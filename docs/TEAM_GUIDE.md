@@ -6,9 +6,7 @@ This project is built by **3 developers** in one repository:
 - Admissions (`feature/admissions`)
 - Placements (`feature/placements`)
 
-Read [`docs/DEVELOPER_WORKFLOW.md`](DEVELOPER_WORKFLOW.md) and [`docs/MODULE_ARCHITECTURE.md`](MODULE_ARCHITECTURE.md) before you write any code.
-
-You do not need to be an expert. Follow these steps the same way every time.
+Read [`docs/DEVELOPER_WORKFLOW.md`](DEVELOPER_WORKFLOW.md), [`docs/BRANCH_STRATEGY.md`](BRANCH_STRATEGY.md), and [`docs/MODULE_ARCHITECTURE.md`](MODULE_ARCHITECTURE.md) before you write any code.
 
 You do not need to be an expert. Follow these steps the same way every time.
 
@@ -107,12 +105,12 @@ This downloads what your teammates already merged.
 
 ### Start a new task
 
-Create a new branch. Use your name and a short task:
+Stay on your module branch. If you need a short-lived branch:
 
 ```bash
 git checkout main
 git pull origin main
-git checkout -b yourname/short-task
+git checkout -b feature/academics
 ```
 
 Examples:
@@ -120,9 +118,8 @@ Examples:
 - `feature/academics`
 - `feature/admissions`
 - `feature/placements`
-- `pavanesh/fix-login-heading`
 
-One task = one branch. Do not mix unrelated changes. Do not commit straight to `main`.
+One task = one branch. Do not mix unrelated changes. Do not commit straight to `main`. Do not switch branches while `git status` shows uncommitted files.
 
 ### While you code
 
@@ -222,4 +219,7 @@ npm run test:e2e
 - `docs/TEST_IDENTITIES.md` — development login labels (not passwords)
 - `docs/PHASE_08C_MODULE_GATEWAY.md` — module gateway
 - `docs/MODULE_ARCHITECTURE.md` — three-module boundaries
-- `docs/DEVELOPER_WORKFLOW.md` — branches and migration timestamps
+- `docs/DEVELOPER_WORKFLOW.md` — daily gates and PR rules
+- `docs/BRANCH_STRATEGY.md` — `main` vs module branches
+- `docs/VERCEL_PREVIEW_WORKFLOW.md` — one Vercel project, preview vs production
+- `docs/DATABASE_MIGRATION_RULES.md` — UTC timestamps, immutable SQL

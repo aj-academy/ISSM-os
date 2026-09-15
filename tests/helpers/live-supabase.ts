@@ -98,11 +98,8 @@ export function createLivePrivilegedClient() {
       fetch: async (input, init) => {
         const headers = new Headers(init?.headers);
         headers.set("apikey", key);
-        const target = String(
-          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-        );
-        if (!target.includes("/auth/v1/") && headers.get("Authorization") === `Bearer ${key}`) {
-          headers.delete("Authorization");
+        if (!headers.get("Authorization")) {
+          headers.set("Authorization", `Bearer ${key}`);
         }
         return fetch(input, { ...init, headers });
       },

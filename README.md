@@ -8,7 +8,11 @@ This is not a generic ERP. Each signed-in user sees only the academic work they 
 
 ## Current phase
 
-**Phase 8C — College OS Module Gateway**
+**Phase 8D — Multi-developer Git and Vercel workflow**
+
+ISSM College OS is one application with three product modules: Academic Operations, Admissions, and Placements. They share one Supabase project, one Auth system, and one student identity.
+
+Work on `feature/academics`, `feature/admissions`, or `feature/placements`. Open a pull request into `main`. Do not develop features on `main`.
 
 ISSM College OS is one application with three product modules: Academic Operations, Admissions, and Placements. They share one Supabase project, one Auth system, and one student identity.
 
@@ -137,4 +141,7 @@ npm run provision:dev
 - `docs/PHASE_08C_MODULE_GATEWAY.md`
 - `docs/MODULE_ARCHITECTURE.md`
 - `docs/DEVELOPER_WORKFLOW.md`
+- `docs/BRANCH_STRATEGY.md`
+- `docs/VERCEL_PREVIEW_WORKFLOW.md`
+- `docs/DATABASE_MIGRATION_RULES.md`
 - `docs/TEAM_GUIDE.md`

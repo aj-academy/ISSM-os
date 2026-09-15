@@ -1,0 +1,37 @@
+# CODEOWNERS template
+
+Do **not** copy this file to `.github/CODEOWNERS` until each `@handle` is a real GitHub username in [aj-academy/ISSM-os](https://github.com/aj-academy/ISSM-os).
+
+Invalid owners make GitHub CODEOWNERS fail.
+
+```
+# ISSM College OS — replace placeholders, then save as .github/CODEOWNERS
+# Shared infrastructure: review required
+/src/proxy.ts @SHARED_GITHUB_HANDLE
+/src/app/page.tsx @SHARED_GITHUB_HANDLE
+/src/app/layout.tsx @SHARED_GITHUB_HANDLE
+/src/server/auth/ @SHARED_GITHUB_HANDLE
+/src/server/authz/ @SHARED_GITHUB_HANDLE
+/src/server/db/ @SHARED_GITHUB_HANDLE
+/src/server/audit/ @SHARED_GITHUB_HANDLE
+/src/lib/modules/ @SHARED_GITHUB_HANDLE
+/next.config.ts @SHARED_GITHUB_HANDLE
+/package.json @SHARED_GITHUB_HANDLE
+/package-lock.json @SHARED_GITHUB_HANDLE
+
+# Academics (routes today also include legacy /super-admin /coordinator /faculty /student files)
+/src/app/(protected)/academics/ @ACADEMICS_GITHUB_HANDLE
+/src/app/(auth)/academics/ @ACADEMICS_GITHUB_HANDLE
+/src/app/(protected)/super-admin/ @ACADEMICS_GITHUB_HANDLE
+/src/app/(protected)/coordinator/ @ACADEMICS_GITHUB_HANDLE
+/src/app/(protected)/faculty/ @ACADEMICS_GITHUB_HANDLE
+/src/app/(protected)/student/ @ACADEMICS_GITHUB_HANDLE
+
+# Admissions
+/src/app/(protected)/admissions/ @ADMISSIONS_GITHUB_HANDLE
+/src/app/(auth)/admissions/ @ADMISSIONS_GITHUB_HANDLE
+
+# Placements
+/src/app/(protected)/placements/ @PLACEMENTS_GITHUB_HANDLE
+/src/app/(auth)/placements/ @PLACEMENTS_GITHUB_HANDLE
+```
