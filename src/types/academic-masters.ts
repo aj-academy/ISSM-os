@@ -1,0 +1,110 @@
+export const MASTER_STATUSES = ["ACTIVE", "ARCHIVED"] as const;
+export type MasterStatus = (typeof MASTER_STATUSES)[number];
+
+export const ACADEMIC_TABS = [
+  "programmes",
+  "academic-years",
+  "batches",
+  "semesters",
+  "sections",
+  "subjects",
+  "specializations",
+] as const;
+
+export type AcademicTab = (typeof ACADEMIC_TABS)[number];
+
+export type MasterEntityType =
+  | "PROGRAMME"
+  | "ACADEMIC_YEAR"
+  | "BATCH"
+  | "SEMESTER"
+  | "SECTION"
+  | "SUBJECT"
+  | "SPECIALIZATION";
+
+export type Programme = {
+  id: string;
+  institution_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AcademicYear = {
+  id: string;
+  institution_id: string;
+  code: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Batch = {
+  id: string;
+  institution_id: string;
+  programme_id: string;
+  academic_year_id: string | null;
+  name: string;
+  code: string | null;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Semester = {
+  id: string;
+  institution_id: string;
+  programme_id: string;
+  name: string;
+  sequence_no: number;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Section = {
+  id: string;
+  institution_id: string;
+  batch_id: string;
+  semester_id: string;
+  name: string;
+  code: string | null;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Subject = {
+  id: string;
+  institution_id: string;
+  programme_id: string;
+  semester_id: string | null;
+  code: string;
+  name: string;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Specialization = {
+  id: string;
+  institution_id: string;
+  programme_id: string;
+  code: string | null;
+  name: string;
+  status: MasterStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MasterOption = {
+  id: string;
+  label: string;
+  programmeId?: string;
+};

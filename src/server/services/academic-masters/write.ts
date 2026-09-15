@@ -1,0 +1,640 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  academicYearInputSchema,
+  archiveInputSchema,
+  batchInputSchema,
+  programmeInputSchema,
+  sectionInputSchema,
+  semesterInputSchema,
+  specializationInputSchema,
+  subjectInputSchema,
+  zodFieldErrors,
+} from "@/lib/validation/academic-masters";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { assertCanManageAcademicMasters } from "@/server/authz/academic-masters";
+import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type { MasterEntityType } from "@/types/academic-masters";
+import { masterStatusAuditAction } from "@/server/services/academic-masters/audit-actions";
+import { mapMasterWriteError } from "@/server/services/academic-masters/db";
+import {
+  assertBatchAcademicYear,
+  assertSectionCompatibility,
+  assertSubjectSemester,
+  resolveInstitutionId,
+} from "@/server/services/academic-masters/hierarchy";
+
+type Client = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+async function requireManager() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+  const session = await requireActiveUser();
+  assertCanManageAcademicMasters(session.roles);
+  return session;
+}
+
+function parseOrThrow<T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false; error: import("zod").ZodError } }, input: unknown): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+async function audit(
+  session: SessionUser,
+  action: "MASTER_CREATED" | "MASTER_UPDATED" | "MASTER_ARCHIVED" | "MASTER_REACTIVATED",
+  entityType: MasterEntityType,
+  entityId: string,
+  before?: Record<string, unknown> | null,
+  after?: Record<string, unknown> | null,
+) {
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action,
+    entityType,
+    entityId,
+    before,
+    after,
+  });
+}
+
+async function countActive(
+  supabase: Client,
+  table: string,
+  column: string,
+  id: string,
+) {
+  const { count, error } = await supabase
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .eq(column, id)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Archive dependency check failed", { table, code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return count ?? 0;
+}
+
+export async function createProgramme(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(programmeInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase
+    .from("programmes")
+    .insert({
+      institution_id: institutionId,
+      code: data.code,
+      name: data.name,
+      description: data.description,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, code, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "PROGRAMME", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateProgramme(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(programmeInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("programmes")
+    .select("id, code, name, description, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND", "Programme was not found.");
+  const { data: row, error } = await supabase
+    .from("programmes")
+    .update({
+      code: data.code,
+      name: data.name,
+      description: data.description,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, code, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "PROGRAMME", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setProgrammeStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  if (data.nextStatus === "ARCHIVED") {
+    const dependents =
+      (await countActive(supabase, "batches", "programme_id", data.id)) +
+      (await countActive(supabase, "semesters", "programme_id", data.id)) +
+      (await countActive(supabase, "subjects", "programme_id", data.id)) +
+      (await countActive(supabase, "specializations", "programme_id", data.id));
+    if (dependents > 0) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Archive active batches, semesters, subjects, and specializations first.",
+      );
+    }
+  }
+  return setStatus(session, supabase, "programmes", "PROGRAMME", data.id, data.nextStatus);
+}
+
+export async function createAcademicYear(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(academicYearInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase
+    .from("academic_years")
+    .insert({
+      institution_id: institutionId,
+      code: data.code,
+      name: data.name,
+      starts_on: data.startsOn,
+      ends_on: data.endsOn,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, code, name, starts_on, ends_on, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "ACADEMIC_YEAR", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateAcademicYear(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(academicYearInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("academic_years")
+    .select("id, code, name, starts_on, ends_on, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const { data: row, error } = await supabase
+    .from("academic_years")
+    .update({
+      code: data.code,
+      name: data.name,
+      starts_on: data.startsOn,
+      ends_on: data.endsOn,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, code, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "ACADEMIC_YEAR", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setAcademicYearStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  if (data.nextStatus === "ARCHIVED") {
+    const dependents = await countActive(supabase, "batches", "academic_year_id", data.id);
+    if (dependents > 0) {
+      throw new AppError("VALIDATION_ERROR", "Archive active batches that use this academic year first.");
+    }
+  }
+  return setStatus(session, supabase, "academic_years", "ACADEMIC_YEAR", data.id, data.nextStatus);
+}
+
+export async function createBatch(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(batchInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const [{ data: programme }, yearResult] = await Promise.all([
+    supabase.from("programmes").select("id, institution_id, status").eq("id", data.programmeId).maybeSingle(),
+    data.academicYearId
+      ? supabase
+          .from("academic_years")
+          .select("id, institution_id, status")
+          .eq("id", data.academicYearId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  assertBatchAcademicYear(institutionId, programme, yearResult.data);
+  const { data: row, error } = await supabase
+    .from("batches")
+    .insert({
+      institution_id: institutionId,
+      programme_id: data.programmeId,
+      academic_year_id: data.academicYearId,
+      name: data.name,
+      code: data.code,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, name, programme_id, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "BATCH", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateBatch(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(batchInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("batches")
+    .select("id, name, code, programme_id, academic_year_id, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const [{ data: programme }, yearResult] = await Promise.all([
+    supabase.from("programmes").select("id, institution_id, status").eq("id", data.programmeId).maybeSingle(),
+    data.academicYearId
+      ? supabase
+          .from("academic_years")
+          .select("id, institution_id, status")
+          .eq("id", data.academicYearId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  assertBatchAcademicYear(session.user.institution_id, programme, yearResult.data);
+  const { data: row, error } = await supabase
+    .from("batches")
+    .update({
+      programme_id: data.programmeId,
+      academic_year_id: data.academicYearId,
+      name: data.name,
+      code: data.code,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "BATCH", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setBatchStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  if (data.nextStatus === "ARCHIVED") {
+    const dependents = await countActive(supabase, "sections", "batch_id", data.id);
+    if (dependents > 0) {
+      throw new AppError("VALIDATION_ERROR", "Archive active sections in this batch first.");
+    }
+  }
+  return setStatus(session, supabase, "batches", "BATCH", data.id, data.nextStatus);
+}
+
+export async function createSemester(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(semesterInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: programme } = await supabase
+    .from("programmes")
+    .select("id, institution_id, status")
+    .eq("id", data.programmeId)
+    .maybeSingle();
+  assertBatchAcademicYear(institutionId, programme, null);
+  const { data: row, error } = await supabase
+    .from("semesters")
+    .insert({
+      institution_id: institutionId,
+      programme_id: data.programmeId,
+      name: data.name,
+      sequence_no: data.sequenceNo,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, name, sequence_no, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "SEMESTER", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateSemester(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(semesterInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("semesters")
+    .select("id, name, sequence_no, programme_id, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const { data: programme } = await supabase
+    .from("programmes")
+    .select("id, institution_id, status")
+    .eq("id", data.programmeId)
+    .maybeSingle();
+  assertBatchAcademicYear(session.user.institution_id, programme, null);
+  const { data: row, error } = await supabase
+    .from("semesters")
+    .update({
+      programme_id: data.programmeId,
+      name: data.name,
+      sequence_no: data.sequenceNo,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "SEMESTER", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setSemesterStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  if (data.nextStatus === "ARCHIVED") {
+    const dependents =
+      (await countActive(supabase, "sections", "semester_id", data.id)) +
+      (await countActive(supabase, "subjects", "semester_id", data.id));
+    if (dependents > 0) {
+      throw new AppError("VALIDATION_ERROR", "Archive active sections and subjects that use this semester first.");
+    }
+  }
+  return setStatus(session, supabase, "semesters", "SEMESTER", data.id, data.nextStatus);
+}
+
+export async function createSection(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(sectionInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const [{ data: batch }, { data: semester }] = await Promise.all([
+    supabase.from("batches").select("id, institution_id, programme_id, status").eq("id", data.batchId).maybeSingle(),
+    supabase.from("semesters").select("id, institution_id, programme_id, status").eq("id", data.semesterId).maybeSingle(),
+  ]);
+  assertSectionCompatibility(institutionId, batch, semester);
+  const { data: row, error } = await supabase
+    .from("sections")
+    .insert({
+      institution_id: institutionId,
+      batch_id: data.batchId,
+      semester_id: data.semesterId,
+      name: data.name,
+      code: data.code,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "SECTION", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateSection(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(sectionInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("sections")
+    .select("id, name, code, batch_id, semester_id, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const [{ data: batch }, { data: semester }] = await Promise.all([
+    supabase.from("batches").select("id, institution_id, programme_id, status").eq("id", data.batchId).maybeSingle(),
+    supabase.from("semesters").select("id, institution_id, programme_id, status").eq("id", data.semesterId).maybeSingle(),
+  ]);
+  assertSectionCompatibility(session.user.institution_id, batch, semester);
+  const { data: row, error } = await supabase
+    .from("sections")
+    .update({
+      batch_id: data.batchId,
+      semester_id: data.semesterId,
+      name: data.name,
+      code: data.code,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "SECTION", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setSectionStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  return setStatus(session, supabase, "sections", "SECTION", data.id, data.nextStatus);
+}
+
+export async function createSubject(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(subjectInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const [{ data: programme }, semesterResult] = await Promise.all([
+    supabase.from("programmes").select("id, institution_id, status").eq("id", data.programmeId).maybeSingle(),
+    data.semesterId
+      ? supabase
+          .from("semesters")
+          .select("id, institution_id, programme_id, status")
+          .eq("id", data.semesterId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  assertSubjectSemester(institutionId, programme, semesterResult.data);
+  const { data: row, error } = await supabase
+    .from("subjects")
+    .insert({
+      institution_id: institutionId,
+      programme_id: data.programmeId,
+      semester_id: data.semesterId,
+      code: data.code,
+      name: data.name,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, code, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "SUBJECT", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateSubject(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(subjectInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("subjects")
+    .select("id, code, name, programme_id, semester_id, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const [{ data: programme }, semesterResult] = await Promise.all([
+    supabase.from("programmes").select("id, institution_id, status").eq("id", data.programmeId).maybeSingle(),
+    data.semesterId
+      ? supabase
+          .from("semesters")
+          .select("id, institution_id, programme_id, status")
+          .eq("id", data.semesterId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  assertSubjectSemester(session.user.institution_id, programme, semesterResult.data);
+  const { data: row, error } = await supabase
+    .from("subjects")
+    .update({
+      programme_id: data.programmeId,
+      semester_id: data.semesterId,
+      code: data.code,
+      name: data.name,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, code, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "SUBJECT", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setSubjectStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  return setStatus(session, supabase, "subjects", "SUBJECT", data.id, data.nextStatus);
+}
+
+export async function createSpecialization(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseOrThrow(specializationInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: programme } = await supabase
+    .from("programmes")
+    .select("id, institution_id, status")
+    .eq("id", data.programmeId)
+    .maybeSingle();
+  assertBatchAcademicYear(institutionId, programme, null);
+  const { data: row, error } = await supabase
+    .from("specializations")
+    .insert({
+      institution_id: institutionId,
+      programme_id: data.programmeId,
+      name: data.name,
+      code: data.code,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("id, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_CREATED", "SPECIALIZATION", row!.id, null, row ?? undefined);
+  return row;
+}
+
+export async function updateSpecialization(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(specializationInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("specializations")
+    .select("id, name, code, programme_id, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const { data: programme } = await supabase
+    .from("programmes")
+    .select("id, institution_id, status")
+    .eq("id", data.programmeId)
+    .maybeSingle();
+  assertBatchAcademicYear(session.user.institution_id, programme, null);
+  const { data: row, error } = await supabase
+    .from("specializations")
+    .update({
+      programme_id: data.programmeId,
+      name: data.name,
+      code: data.code,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, name, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(session, "MASTER_UPDATED", "SPECIALIZATION", id, before, row ?? undefined);
+  return row;
+}
+
+export async function setSpecializationStatus(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(archiveInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  return setStatus(session, supabase, "specializations", "SPECIALIZATION", data.id, data.nextStatus);
+}
+
+async function setStatus(
+  session: SessionUser,
+  supabase: Client,
+  table: string,
+  entityType: MasterEntityType,
+  id: string,
+  nextStatus: "ACTIVE" | "ARCHIVED",
+) {
+  const { data: before } = await supabase
+    .from(table)
+    .select("id, status")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const { data: row, error } = await supabase
+    .from(table)
+    .update({ status: nextStatus, updated_by: session.user.id })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, status")
+    .single();
+  if (error) mapMasterWriteError(error);
+  await audit(
+    session,
+    masterStatusAuditAction(nextStatus),
+    entityType,
+    id,
+    before,
+    row ?? undefined,
+  );
+  return row;
+}

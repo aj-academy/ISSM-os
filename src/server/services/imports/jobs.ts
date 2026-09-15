@@ -1,0 +1,191 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { assertCanManagePeople } from "@/server/authz/people";
+import { requireSuperAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { sanitizeImportRaw } from "@/lib/imports/sanitize";
+import { parseImportFile } from "@/server/services/imports/parse-file";
+import {
+  validateFacultyImportRow,
+  validateStudentImportRow,
+  type MasterLookup,
+} from "@/server/services/imports/validate";
+import type { ImportJobType } from "@/types/people";
+
+export async function createImportPreview(type: ImportJobType, file: File) {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+  const session = await requireSuperAdmin();
+  assertCanManagePeople(session.roles);
+  const rows = await parseImportFile(file);
+  if (rows.length === 0) {
+    throw new AppError("VALIDATION_ERROR", "The file has no data rows.");
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const lookup = type === "STUDENT" ? await loadMasterLookup(session.user.institution_id) : emptyLookup();
+  const seenA = new Set<string>();
+  const seenB = new Set<string>();
+  const validated = rows.map((row, index) => {
+    const result =
+      type === "STUDENT"
+        ? validateStudentImportRow(row, lookup, seenA, seenB)
+        : validateFacultyImportRow(row, seenA, seenB);
+    return {
+      row_number: index + 2,
+      raw_payload: sanitizeImportRaw(row),
+      normalized_payload: {
+        identity: result.identity,
+        pendingAcademicMapping: result.pendingAcademicMapping,
+      },
+      status: result.status,
+      errors: result.errors,
+    };
+  });
+
+  const validRows = validated.filter((row) => row.status === "VALID").length;
+  const { data: job, error } = await supabase
+    .from("import_jobs")
+    .insert({
+      institution_id: session.user.institution_id,
+      type,
+      status: "PREVIEWED",
+      source_filename: file.name,
+      total_rows: validated.length,
+      valid_rows: validRows,
+      invalid_rows: validated.length - validRows,
+      created_by: session.user.id,
+    })
+    .select("*")
+    .single();
+  if (error || !job) {
+    logger.error("Import job create failed", { code: error?.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const { error: rowError } = await supabase.from("import_job_rows").insert(
+    validated.map((row) => ({
+      job_id: job.id,
+      row_number: row.row_number,
+      raw_payload: row.raw_payload,
+      normalized_payload: row.normalized_payload,
+      status: row.status,
+      errors: row.errors,
+    })),
+  );
+  if (rowError) {
+    logger.error("Import rows create failed", { code: rowError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action: "IMPORT_CREATED",
+    entityType: "IMPORT_JOB",
+    entityId: job.id,
+    after: { type, filename: file.name, total: validated.length },
+  });
+
+  return {
+    job,
+    preview: validated.slice(0, 100),
+  };
+}
+
+export async function listImportJobs(type: ImportJobType) {
+  if (!isPublicSupabaseConfigured()) {
+    return [];
+  }
+  const session = await requireSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("import_jobs")
+    .select("id, type, status, source_filename, total_rows, valid_rows, invalid_rows, imported_rows, failed_rows, skipped_rows, created_at")
+    .eq("institution_id", session.user.institution_id)
+    .eq("type", type)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return data ?? [];
+}
+
+export async function getImportJob(jobId: string) {
+  const session = await requireSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: job, error } = await supabase
+    .from("import_jobs")
+    .select("*")
+    .eq("id", jobId)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!job) throw new AppError("NOT_FOUND");
+  const { data: rows } = await supabase
+    .from("import_job_rows")
+    .select("id, row_number, status, errors, normalized_payload")
+    .eq("job_id", jobId)
+    .order("row_number")
+    .limit(200);
+  return {
+    job,
+    rows: (rows ?? []).map((row) => ({
+      ...row,
+      errors: Array.isArray(row.errors) ? row.errors.map(String) : [],
+    })),
+  };
+}
+
+async function loadMasterLookup(institutionId: string): Promise<MasterLookup> {
+  const supabase = await createAuthenticatedServerClient();
+  const [programmes, years, batches, semesters, sections, specializations] = await Promise.all([
+    supabase.from("programmes").select("id, code, name").eq("institution_id", institutionId),
+    supabase.from("academic_years").select("id, code").eq("institution_id", institutionId),
+    supabase.from("batches").select("id, name, programme_id").eq("institution_id", institutionId),
+    supabase.from("semesters").select("id, name, programme_id").eq("institution_id", institutionId),
+    supabase.from("sections").select("id, name, batch_id, semester_id").eq("institution_id", institutionId),
+    supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId),
+  ]);
+
+  return {
+    programmes: new Map(
+      (programmes.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id, name: row.name }]),
+    ),
+    academicYears: new Map((years.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id }])),
+    batches: new Map(
+      (batches.data ?? []).map((row) => [`${row.programme_id}:${row.name.trim().toLowerCase()}`, { id: row.id, programmeId: row.programme_id }]),
+    ),
+    semesters: new Map(
+      (semesters.data ?? []).map((row) => [`${row.programme_id}:${row.name.trim().toLowerCase()}`, { id: row.id, programmeId: row.programme_id }]),
+    ),
+    sections: new Map(
+      (sections.data ?? []).map((row) => [
+        `${row.batch_id}:${row.semester_id}:${row.name.trim().toLowerCase()}`,
+        { id: row.id, batchId: row.batch_id, semesterId: row.semester_id },
+      ]),
+    ),
+    specializations: new Map(
+      (specializations.data ?? []).map((row) => [
+        `${row.programme_id}:${row.name.trim().toLowerCase()}`,
+        { id: row.id, programmeId: row.programme_id },
+      ]),
+    ),
+  };
+}
+
+function emptyLookup(): MasterLookup {
+  return {
+    programmes: new Map(),
+    academicYears: new Map(),
+    batches: new Map(),
+    semesters: new Map(),
+    sections: new Map(),
+    specializations: new Map(),
+  };
+}

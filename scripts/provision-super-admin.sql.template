@@ -1,0 +1,33 @@
+-- ISSM College OS
+-- First Super Admin provisioning template
+--
+-- DO NOT commit real email addresses or passwords.
+-- 1. Invite or create the Auth user in the Supabase dashboard.
+-- 2. Confirm the public.users row was created by handle_new_auth_user().
+-- 3. Replace AUTH_USER_UUID below with that user's UUID.
+-- 4. Run this in the Supabase SQL editor for the development project only.
+
+do $$
+declare
+  target_user uuid := 'AUTH_USER_UUID';
+  super_admin_role uuid;
+begin
+  select id into super_admin_role
+  from public.roles
+  where code = 'SUPER_ADMIN';
+
+  if super_admin_role is null then
+    raise exception 'SUPER_ADMIN role is missing. Apply Phase 2 migrations first.';
+  end if;
+
+  if not exists (select 1 from public.users where id = target_user) then
+    raise exception 'Application user % does not exist. Create the Auth user first.', target_user;
+  end if;
+
+  insert into public.user_roles (user_id, role_id, status, assigned_at)
+  values (target_user, super_admin_role, 'ACTIVE', now())
+  on conflict (user_id, role_id) do update
+    set status = 'ACTIVE',
+        assigned_at = now();
+end;
+$$;

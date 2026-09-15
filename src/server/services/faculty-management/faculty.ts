@@ -1,0 +1,278 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { listOffset, type ListQuery } from "@/lib/pagination";
+import { sanitizeSearchTerm } from "@/lib/search";
+import { facultyInputSchema, facultyStatusSchema, zodFieldErrors } from "@/lib/validation/people";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { assertCanManagePeople, assertOwnsFaculty } from "@/server/authz/people";
+import { requireActiveUser, requireSuperAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import {
+  provisionAuthUser,
+  syncAppUserStatus,
+  userStatusForFaculty,
+} from "@/server/services/user-provisioning/provision";
+import type { FacultyProfile } from "@/types/people";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+export async function listFaculty(query: ListQuery) {
+  requireConfigured();
+  const session = await requireSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const from = listOffset(query);
+  let request = supabase
+    .from("faculty_profiles")
+    .select("*", { count: "exact" })
+    .eq("institution_id", session.user.institution_id)
+    .order("updated_at", { ascending: false })
+    .range(from, from + query.pageSize - 1);
+  if (query.status !== "ALL") request = request.eq("status", query.status);
+  if (query.search) {
+    const term = sanitizeSearchTerm(query.search);
+    request = request.or(
+      `employee_id.ilike.%${term}%,full_name.ilike.%${term}%,official_email.ilike.%${term}%`,
+    );
+  }
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Faculty list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return { items: (data ?? []) as FacultyProfile[], total: count ?? 0 };
+}
+
+export async function getOwnFacultyProfile() {
+  requireConfigured();
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .select("*")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!data) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
+  assertOwnsFaculty(session.user.id, data.user_id);
+  return data as FacultyProfile;
+}
+
+export async function getFacultyById(id: string) {
+  requireConfigured();
+  const session = await requireSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .select("*")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!data) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
+  return data as FacultyProfile;
+}
+
+export async function createFaculty(input: unknown, requestedInstitutionId?: string) {
+  requireConfigured();
+  const session = await requireSuperAdmin();
+  assertCanManagePeople(session.roles);
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const parsed = facultyInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  await assertUniqueFaculty(institutionId, parsed.data.employeeId, parsed.data.officialEmail);
+  const authUser = await provisionAuthUser({
+    email: parsed.data.officialEmail,
+    fullName: parsed.data.fullName,
+    institutionId,
+    role: "FACULTY",
+    actorUserId: session.user.id,
+  });
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .insert({
+      institution_id: institutionId,
+      user_id: authUser.id,
+      employee_id: parsed.data.employeeId,
+      full_name: parsed.data.fullName,
+      official_email: parsed.data.officialEmail,
+      phone: parsed.data.phone,
+      department: parsed.data.department,
+      designation: parsed.data.designation,
+      status: parsed.data.status,
+      created_by: session.user.id,
+      updated_by: session.user.id,
+    })
+    .select("*")
+    .single();
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError("CONFLICT", "A faculty member with this employee ID or email already exists.");
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
+  await syncAppUserStatus({
+    userId: authUser.id,
+    institutionId,
+    status: userStatusForFaculty(parsed.data.status),
+    fullName: parsed.data.fullName,
+  });
+  await writeAuditLog({
+    institutionId,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action: "FACULTY_CREATED",
+    entityType: "FACULTY_PROFILE",
+    entityId: data.id,
+    after: { employee_id: data.employee_id, status: data.status },
+  });
+  await writeAuditLog({
+    institutionId,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action: "USER_ROLE_ASSIGNED",
+    entityType: "USER",
+    entityId: authUser.id,
+    after: { role: "FACULTY" },
+  });
+  return data as FacultyProfile;
+}
+
+export async function updateFaculty(id: string, input: unknown) {
+  requireConfigured();
+  const session = await requireSuperAdmin();
+  const parsed = facultyInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("faculty_profiles")
+    .select("*")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .update({
+      employee_id: parsed.data.employeeId,
+      full_name: parsed.data.fullName,
+      official_email: parsed.data.officialEmail,
+      phone: parsed.data.phone,
+      department: parsed.data.department,
+      designation: parsed.data.designation,
+      status: parsed.data.status,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError("CONFLICT", "A faculty member with this employee ID or email already exists.");
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
+  await syncAppUserStatus({
+    userId: data.user_id,
+    institutionId: session.user.institution_id,
+    status: userStatusForFaculty(parsed.data.status),
+    fullName: parsed.data.fullName,
+  });
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action: "FACULTY_UPDATED",
+    entityType: "FACULTY_PROFILE",
+    entityId: id,
+    before: { employee_id: before.employee_id, status: before.status },
+    after: { employee_id: data.employee_id, status: data.status },
+  });
+  return data as FacultyProfile;
+}
+
+export async function setFacultyStatus(input: unknown) {
+  requireConfigured();
+  const session = await requireSuperAdmin();
+  const parsed = facultyStatusSchema.safeParse(input);
+  if (!parsed.success) throw new AppError("VALIDATION_ERROR", "Invalid status.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("faculty_profiles")
+    .select("id, user_id, status")
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND");
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .update({ status: parsed.data.status, updated_by: session.user.id })
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, user_id, status")
+    .single();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  await syncAppUserStatus({
+    userId: data.user_id,
+    institutionId: session.user.institution_id,
+    status: userStatusForFaculty(parsed.data.status),
+  });
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action: "FACULTY_STATUS_CHANGED",
+    entityType: "FACULTY_PROFILE",
+    entityId: parsed.data.id,
+    before: { status: before.status },
+    after: { status: data.status },
+  });
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action: "USER_STATUS_CHANGED",
+    entityType: "USER",
+    entityId: data.user_id,
+    after: { status: userStatusForFaculty(parsed.data.status) },
+  });
+  return data;
+}
+
+async function assertUniqueFaculty(institutionId: string, employeeId: string, email: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const [{ data: byEmployee }, { data: byEmail }] = await Promise.all([
+    supabase
+      .from("faculty_profiles")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .ilike("employee_id", employeeId)
+      .maybeSingle(),
+    supabase
+      .from("faculty_profiles")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .ilike("official_email", email)
+      .maybeSingle(),
+  ]);
+  if (byEmployee || byEmail) {
+    throw new AppError("CONFLICT", "A faculty member with this employee ID or email already exists.");
+  }
+}

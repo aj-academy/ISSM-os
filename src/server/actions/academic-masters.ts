@@ -1,0 +1,166 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { toSafeClientError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  createAcademicYear,
+  createBatch,
+  createProgramme,
+  createSection,
+  createSemester,
+  createSpecialization,
+  createSubject,
+  setAcademicYearStatus,
+  setBatchStatus,
+  setProgrammeStatus,
+  setSectionStatus,
+  setSemesterStatus,
+  setSpecializationStatus,
+  setSubjectStatus,
+  updateAcademicYear,
+  updateBatch,
+  updateProgramme,
+  updateSection,
+  updateSemester,
+  updateSpecialization,
+  updateSubject,
+} from "@/server/services/academic-masters/write";
+
+export type MasterActionResult =
+  | { ok: true; message: string }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+function formObject(formData: FormData) {
+  return Object.fromEntries(formData.entries());
+}
+
+async function run(label: string, work: () => Promise<unknown>): Promise<MasterActionResult> {
+  try {
+    await work();
+    revalidatePath("/super-admin/academic");
+    return { ok: true, message: label };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Academic master action failed", { label });
+    }
+    return {
+      ok: false,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
+  }
+}
+
+export async function createProgrammeAction(formData: FormData) {
+  return run("Programme created.", () =>
+    createProgramme(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateProgrammeAction(formData: FormData) {
+  return run("Programme updated.", () =>
+    updateProgramme(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function setProgrammeStatusAction(formData: FormData) {
+  return run("Programme status updated.", () => setProgrammeStatus(formObject(formData)));
+}
+
+export async function createAcademicYearAction(formData: FormData) {
+  return run("Academic year created.", () =>
+    createAcademicYear(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateAcademicYearAction(formData: FormData) {
+  return run("Academic year updated.", () =>
+    updateAcademicYear(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function setAcademicYearStatusAction(formData: FormData) {
+  return run("Academic year status updated.", () => setAcademicYearStatus(formObject(formData)));
+}
+
+export async function createBatchAction(formData: FormData) {
+  return run("Batch created.", () =>
+    createBatch(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateBatchAction(formData: FormData) {
+  return run("Batch updated.", () => updateBatch(String(formData.get("id")), formObject(formData)));
+}
+
+export async function setBatchStatusAction(formData: FormData) {
+  return run("Batch status updated.", () => setBatchStatus(formObject(formData)));
+}
+
+export async function createSemesterAction(formData: FormData) {
+  return run("Semester created.", () =>
+    createSemester(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateSemesterAction(formData: FormData) {
+  return run("Semester updated.", () =>
+    updateSemester(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function setSemesterStatusAction(formData: FormData) {
+  return run("Semester status updated.", () => setSemesterStatus(formObject(formData)));
+}
+
+export async function createSectionAction(formData: FormData) {
+  return run("Section created.", () =>
+    createSection(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateSectionAction(formData: FormData) {
+  return run("Section updated.", () =>
+    updateSection(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function setSectionStatusAction(formData: FormData) {
+  return run("Section status updated.", () => setSectionStatus(formObject(formData)));
+}
+
+export async function createSubjectAction(formData: FormData) {
+  return run("Subject created.", () =>
+    createSubject(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateSubjectAction(formData: FormData) {
+  return run("Subject updated.", () =>
+    updateSubject(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function setSubjectStatusAction(formData: FormData) {
+  return run("Subject status updated.", () => setSubjectStatus(formObject(formData)));
+}
+
+export async function createSpecializationAction(formData: FormData) {
+  return run("Specialization created.", () =>
+    createSpecialization(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateSpecializationAction(formData: FormData) {
+  return run("Specialization updated.", () =>
+    updateSpecialization(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function setSpecializationStatusAction(formData: FormData) {
+  return run("Specialization status updated.", () =>
+    setSpecializationStatus(formObject(formData)),
+  );
+}

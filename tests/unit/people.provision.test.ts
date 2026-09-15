@@ -1,0 +1,21 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const source = readFileSync(
+  path.resolve(process.cwd(), "src/server/services/user-provisioning/provision.ts"),
+  "utf8",
+);
+
+describe("controlled user provisioning", () => {
+  it("SEC-01 does not generate or store plaintext passwords", () => {
+    expect(source).toContain("inviteUserByEmail");
+    expect(source).not.toMatch(/123456|welcome123|student@123|generatePassword|plaintext/i);
+    expect(source).not.toContain("password:");
+  });
+
+  it("uses service-role only for auth invite and role assignment", () => {
+    expect(source).toContain("createServiceRoleClient");
+    expect(source).toContain("isServiceRoleConfigured");
+  });
+});

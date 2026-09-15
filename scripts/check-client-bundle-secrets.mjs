@@ -1,0 +1,70 @@
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(".next/static");
+const forbiddenNames = [
+  "SUPABASE_SECRET_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "RESEND_API_KEY",
+  "CRON_SECRET",
+  "RESEND_WEBHOOK_SECRET",
+];
+const forbiddenValues = [
+  process.env.SUPABASE_SECRET_KEY,
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  process.env.RESEND_API_KEY,
+  process.env.CRON_SECRET,
+  process.env.RESEND_WEBHOOK_SECRET,
+].filter((value) => typeof value === "string" && value.length > 8);
+
+function walk(dir) {
+  if (!existsSync(dir)) {
+    return [];
+  }
+  const entries = readdirSync(dir, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...walk(full));
+    } else if (entry.isFile()) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+if (!existsSync(root)) {
+  console.error("AUTH-F10 FAIL: .next/static does not exist. Run npm run build first.");
+  process.exit(1);
+}
+
+const files = walk(root);
+let failed = false;
+
+for (const file of files) {
+  const contents = readFileSync(file, "utf8");
+  const relative = path.relative(process.cwd(), file);
+  for (const name of forbiddenNames) {
+    if (contents.includes(name)) {
+      console.error(`AUTH-F10 FAIL: found ${name} in ${relative}`);
+      failed = true;
+    }
+  }
+  if (contents.includes("sb_secret_")) {
+    console.error(`AUTH-F10 FAIL: found secret-key prefix in ${relative}`);
+    failed = true;
+  }
+  for (const value of forbiddenValues) {
+    if (contents.includes(value)) {
+      console.error(`AUTH-F10 FAIL: found [REDACTED] secret material in ${relative}`);
+      failed = true;
+    }
+  }
+}
+
+if (failed) {
+  process.exit(1);
+}
+
+console.log("AUTH-F10 PASS: privileged secrets were not found in the client bundle.");

@@ -1,0 +1,7 @@
+-- ISSM College OS seed
+-- Roles and the ISSM institution are created by the Phase 2 migration.
+-- Do not put passwords or live user credentials in this file.
+--
+-- Test identities (superAdmin, coordinators, faculty, students, inactiveStudent)
+-- must be created through Supabase Auth, then assigned roles.
+-- See docs/SUPER_ADMIN_PROVISIONING.md and docs/TEST_IDENTITIES.md.

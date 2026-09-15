@@ -1,0 +1,42 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { toSafeClientError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { createStudent, setStudentStatus, updateStudent } from "@/server/services/student-management/students";
+
+export type PeopleActionResult =
+  | { ok: true; message: string }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+function formObject(formData: FormData) {
+  return Object.fromEntries(formData.entries());
+}
+
+async function run(label: string, work: () => Promise<unknown>): Promise<PeopleActionResult> {
+  try {
+    await work();
+    revalidatePath("/super-admin/students");
+    return { ok: true, message: label };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Student action failed", { label });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createStudentAction(formData: FormData) {
+  return run("Student created.", () =>
+    createStudent(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateStudentAction(formData: FormData) {
+  return run("Student updated.", () => updateStudent(String(formData.get("id")), formObject(formData)));
+}
+
+export async function setStudentStatusAction(formData: FormData) {
+  return run("Student status updated.", () => setStudentStatus(formObject(formData)));
+}

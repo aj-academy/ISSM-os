@@ -1,0 +1,172 @@
+import "server-only";
+
+import { getEmailWorkerBatchSize, isResendConfigured, isServiceRoleConfigured } from "@/lib/env/server";
+import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+import { nextAttemptAt, sanitizeProviderError, shouldGiveUp } from "@/lib/notifications/retry";
+import { emailActionForUserStatus } from "@/lib/notifications/user-status";
+import { renderTimetableEmail, templateKeyForEvent } from "@/lib/notifications/templates";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { createEmailProvider } from "@/server/services/email/resend-provider";
+import type { EmailProvider, ProviderResult } from "@/server/services/email/provider";
+import type { NotificationEventKey } from "@/types/notifications";
+
+export type ClaimedDelivery = {
+  id: string;
+  event_id: string;
+  user_id: string;
+  to_email: string;
+  template_key: string;
+  attempt_count: number;
+  max_attempts: number;
+  idempotency_key: string;
+};
+
+export type WorkerRunResult = {
+  ok: boolean;
+  processed: number;
+  accepted: number;
+  failed: number;
+  skipped: number;
+  message: string;
+};
+
+export function workerConfigError() {
+  if (!isPublicSupabaseConfigured() || !isServiceRoleConfigured()) {
+    return "Email worker cannot run because the database is not configured.";
+  }
+  if (!isResendConfigured()) {
+    return "Email worker cannot send because RESEND_API_KEY or EMAIL_FROM is not configured.";
+  }
+  return null;
+}
+
+export async function runEmailWorker(provider: EmailProvider = createEmailProvider()): Promise<WorkerRunResult> {
+  const configError = workerConfigError();
+  if (configError) {
+    return { ok: false, processed: 0, accepted: 0, failed: 0, skipped: 0, message: configError };
+  }
+
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase.rpc("claim_email_deliveries", {
+    p_limit: getEmailWorkerBatchSize(),
+  });
+  if (error) {
+    return { ok: false, processed: 0, accepted: 0, failed: 0, skipped: 0, message: "Email queue could not be claimed." };
+  }
+
+  const claimed = (data ?? []) as ClaimedDelivery[];
+  let accepted = 0;
+  let failed = 0;
+  let skipped = 0;
+
+  for (const row of claimed) {
+    const outcome = await processClaimedDelivery(row, { provider, supabase });
+    if (outcome === "PROVIDER_ACCEPTED") accepted += 1;
+    else if (outcome === "SKIPPED") skipped += 1;
+    else failed += 1;
+  }
+
+  return {
+    ok: true,
+    processed: claimed.length,
+    accepted,
+    failed,
+    skipped,
+    message: claimed.length === 0 ? "No email jobs were due." : "Email worker finished.",
+  };
+}
+
+export async function processClaimedDelivery(
+  row: ClaimedDelivery,
+  deps: {
+    provider: EmailProvider;
+    supabase: ReturnType<typeof createServiceRoleClient>;
+  },
+) {
+  const { data: user } = await deps.supabase
+    .from("users")
+    .select("status")
+    .eq("id", row.user_id)
+    .maybeSingle();
+  if (emailActionForUserStatus(user?.status) === "SKIPPED") {
+    await deps.supabase
+      .from("email_deliveries")
+      .update({
+        status: "SKIPPED",
+        last_error_code: "INACTIVE_USER",
+        last_error_message: "Recipient is not an active user.",
+        failed_at: new Date().toISOString(),
+      })
+      .eq("id", row.id)
+      .eq("status", "PROCESSING");
+    return "SKIPPED";
+  }
+
+  const { data: event } = await deps.supabase
+    .from("notification_events")
+    .select("event_key, title, body_text, metadata")
+    .eq("id", row.event_id)
+    .maybeSingle();
+
+  const metadata = (event?.metadata ?? {}) as {
+    subjectName?: string;
+    sectionName?: string;
+    date?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    room?: string | null;
+  };
+  const appUrl = getPublicEnv().NEXT_PUBLIC_APP_URL || "";
+  const rendered = renderTimetableEmail((event?.event_key ?? "TIMETABLE_UPDATED") as NotificationEventKey, {
+    institutionName: "Your college",
+    subjectName: metadata.subjectName ?? "Class",
+    sectionName: metadata.sectionName ?? "Section",
+    date: metadata.date,
+    startTime: metadata.startTime,
+    endTime: metadata.endTime,
+    room: metadata.room,
+    ctaUrl: appUrl ? `${appUrl.replace(/\/$/, "")}/student/timetable` : "/student/timetable",
+  });
+
+  const result: ProviderResult = await deps.provider.send({
+    to: row.to_email,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+    idempotencyKey: row.idempotency_key,
+  });
+
+  if (result.ok) {
+    await deps.supabase
+      .from("email_deliveries")
+      .update({
+        status: "PROVIDER_ACCEPTED",
+        provider_message_id: result.providerMessageId,
+        sent_at: new Date().toISOString(),
+        last_error_code: null,
+        last_error_message: null,
+      })
+      .eq("id", row.id)
+      .eq("status", "PROCESSING");
+    return "PROVIDER_ACCEPTED";
+  }
+
+  const giveUp = shouldGiveUp(row.attempt_count, row.max_attempts, result.code);
+  await deps.supabase
+    .from("email_deliveries")
+    .update({
+      status: "FAILED",
+      last_error_code: result.code,
+      last_error_message: sanitizeProviderError(result.message),
+      failed_at: new Date().toISOString(),
+      next_attempt_at: giveUp || !result.retryable ? null : nextAttemptAt(row.attempt_count),
+      attempt_count: giveUp ? row.max_attempts : row.attempt_count,
+    })
+    .eq("id", row.id)
+    .eq("status", "PROCESSING");
+  return "FAILED";
+}
+
+export function claimedTemplateKey(eventKey: NotificationEventKey) {
+  return templateKeyForEvent(eventKey);
+}
