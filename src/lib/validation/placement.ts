@@ -183,6 +183,26 @@ export const driveCancelSchema = driveTransitionSchema.extend({
   reason: trimmed(3, 500),
 });
 
+const uuidList = z.preprocess((value) => {
+  if (value == null || value === "") return [];
+  if (Array.isArray(value)) return value.filter((item) => typeof item === "string" && item.trim().length > 0);
+  if (typeof value === "string") return [value];
+  return [];
+}, z.array(z.string().uuid("Select a valid academic record.")));
+
+export const eligibilityRuleInputSchema = z.object({
+  driveId: z.string().uuid("Select a valid drive."),
+  programmeIds: uuidList,
+  batchIds: uuidList,
+  semesterIds: uuidList,
+  sectionIds: uuidList,
+  specializationIds: uuidList,
+});
+
+export const eligibilityGenerateSchema = z.object({
+  driveId: z.string().uuid("Select a valid drive."),
+});
+
 export function zodFieldErrors(error: z.ZodError) {
   const fieldErrors: Record<string, string> = {};
   for (const issue of error.issues) {
