@@ -8,41 +8,103 @@ import {
   setPlacementCompanyStatus,
   updatePlacementCompany,
 } from "@/server/services/placement/companies";
+import {
+  cancelPlacementDrive,
+  closePlacementDriveRegistration,
+  completePlacementDrive,
+  createPlacementDrive,
+  openPlacementDrive,
+  startPlacementDrive,
+  updateDraftPlacementDrive,
+} from "@/server/services/placement/drives";
 
-export type PlacementCompanyActionResult =
+export type PlacementActionResult =
   | { ok: true; message: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+export type PlacementCompanyActionResult = PlacementActionResult;
+
+const COMPANIES_PATH = "/academics/super-admin/placement/companies";
+const DRIVES_PATH = "/academics/super-admin/placement/drives";
 
 function formObject(formData: FormData) {
   return Object.fromEntries(formData.entries());
 }
 
-async function run(label: string, work: () => Promise<unknown>): Promise<PlacementCompanyActionResult> {
+async function run(
+  label: string,
+  work: () => Promise<unknown>,
+  path: string,
+): Promise<PlacementActionResult> {
   try {
     await work();
-    revalidatePath("/academics/super-admin/placement/companies");
+    revalidatePath(path);
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Placement company action failed", { label });
+      logger.error("Placement action failed", { label });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }
 
 export async function createPlacementCompanyAction(formData: FormData) {
-  return run("Company created.", () =>
-    createPlacementCompany(formObject(formData), String(formData.get("institutionId") ?? "")),
+  return run(
+    "Company created.",
+    () => createPlacementCompany(formObject(formData), String(formData.get("institutionId") ?? "")),
+    COMPANIES_PATH,
   );
 }
 
 export async function updatePlacementCompanyAction(formData: FormData) {
-  return run("Company updated.", () =>
-    updatePlacementCompany(String(formData.get("id")), formObject(formData)),
+  return run(
+    "Company updated.",
+    () => updatePlacementCompany(String(formData.get("id")), formObject(formData)),
+    COMPANIES_PATH,
   );
 }
 
 export async function setPlacementCompanyStatusAction(formData: FormData) {
-  return run("Company status updated.", () => setPlacementCompanyStatus(formObject(formData)));
+  return run("Company status updated.", () => setPlacementCompanyStatus(formObject(formData)), COMPANIES_PATH);
+}
+
+export async function createPlacementDriveAction(formData: FormData) {
+  return run(
+    "Drive created as a draft.",
+    () => createPlacementDrive(formObject(formData), String(formData.get("institutionId") ?? "")),
+    DRIVES_PATH,
+  );
+}
+
+export async function updateDraftPlacementDriveAction(formData: FormData) {
+  return run(
+    "Draft drive updated.",
+    () => updateDraftPlacementDrive(String(formData.get("id")), formObject(formData)),
+    DRIVES_PATH,
+  );
+}
+
+export async function openPlacementDriveAction(formData: FormData) {
+  return run("Drive opened for registration.", () => openPlacementDrive(formObject(formData)), DRIVES_PATH);
+}
+
+export async function closePlacementDriveRegistrationAction(formData: FormData) {
+  return run(
+    "Drive registration closed.",
+    () => closePlacementDriveRegistration(formObject(formData)),
+    DRIVES_PATH,
+  );
+}
+
+export async function startPlacementDriveAction(formData: FormData) {
+  return run("Drive marked in progress.", () => startPlacementDrive(formObject(formData)), DRIVES_PATH);
+}
+
+export async function completePlacementDriveAction(formData: FormData) {
+  return run("Drive completed.", () => completePlacementDrive(formObject(formData)), DRIVES_PATH);
+}
+
+export async function cancelPlacementDriveAction(formData: FormData) {
+  return run("Drive cancelled.", () => cancelPlacementDrive(formObject(formData)), DRIVES_PATH);
 }

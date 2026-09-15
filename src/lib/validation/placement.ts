@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { PLACEMENT_COMPANY_STATUSES } from "@/types/placement";
+import { isAppError } from "@/lib/errors/app-error";
+import { assertDriveSchedule } from "@/lib/placement/drive-lifecycle";
+import {
+  PLACEMENT_COMPANY_STATUSES,
+  PLACEMENT_DRIVE_STATUSES,
+  PLACEMENT_EMPLOYMENT_TYPES,
+  PLACEMENT_WORK_MODES,
+} from "@/types/placement";
 
 const trimmed = (min: number, max: number) =>
   z
@@ -73,6 +80,107 @@ export const companyInputSchema = z.object({
 export const companyStatusSchema = z.object({
   id: z.string().uuid("Select a valid company."),
   status: z.enum(PLACEMENT_COMPANY_STATUSES),
+});
+
+const driveCode = z
+  .string()
+  .transform((value) => value.trim().toUpperCase())
+  .refine((value) => value.length >= 2, "Must be at least 2 characters.")
+  .refine((value) => value.length <= 32, "Must be at most 32 characters.")
+  .refine(
+    (value) => /^[A-Z0-9][A-Z0-9._-]*$/.test(value),
+    "Use letters, numbers, dots, hyphens, or underscores. Do not start with punctuation.",
+  );
+
+const optionalInstant = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = value?.trim() ?? "";
+    return next.length === 0 ? null : next;
+  })
+  .refine((value) => {
+    if (value === null) return true;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return true;
+    return !Number.isNaN(Date.parse(value));
+  }, "Enter a valid date and time.");
+
+const optionalMoney = z
+  .union([z.string(), z.number(), z.null(), z.undefined()])
+  .optional()
+  .transform((value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "string" && value.trim().length === 0) return null;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return parsed;
+  })
+  .refine((value) => value === null || (Number.isFinite(value) && value >= 0), "Enter a non-negative amount.");
+
+export const driveInputSchema = z
+  .object({
+    companyId: z.string().uuid("Select a company."),
+    driveCode,
+    title: trimmed(2, 160),
+    jobRole: trimmed(2, 160),
+    jobDescription: optionalTrimmed(4000),
+    employmentType: z.enum(PLACEMENT_EMPLOYMENT_TYPES),
+    ctcMin: optionalMoney,
+    ctcMax: optionalMoney,
+    ctcCurrency: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim().toUpperCase() ?? "";
+        return next.length === 0 ? "INR" : next;
+      })
+      .refine((value) => value === "INR", "Currency must be INR."),
+    jobLocation: trimmed(2, 160),
+    workMode: z.enum(PLACEMENT_WORK_MODES),
+    registrationOpensAt: optionalInstant,
+    registrationDeadline: optionalInstant,
+    driveStartAt: optionalInstant,
+    driveEndAt: optionalInstant,
+    internalNotes: optionalTrimmed(2000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.ctcMin !== null && data.ctcMax !== null && data.ctcMax < data.ctcMin) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ctcMax"],
+        message: "Maximum CTC cannot be less than minimum CTC.",
+      });
+    }
+    try {
+      assertDriveSchedule({
+        registrationOpensAt: data.registrationOpensAt,
+        registrationDeadline: data.registrationDeadline,
+        driveStartAt: data.driveStartAt,
+        driveEndAt: data.driveEndAt,
+      });
+    } catch (error) {
+      if (isAppError(error) && error.fieldErrors) {
+        for (const [path, message] of Object.entries(error.fieldErrors)) {
+          ctx.addIssue({ code: "custom", path: [path], message });
+        }
+      } else {
+        ctx.addIssue({
+          code: "custom",
+          path: ["registrationDeadline"],
+          message: isAppError(error) ? error.safeMessage : "Invalid drive dates.",
+        });
+      }
+    }
+  });
+
+export const driveTransitionSchema = z.object({
+  id: z.string().uuid("Select a valid drive."),
+  expectedStatus: z.enum(PLACEMENT_DRIVE_STATUSES),
+});
+
+export const driveCancelSchema = driveTransitionSchema.extend({
+  reason: trimmed(3, 500),
 });
 
 export function zodFieldErrors(error: z.ZodError) {

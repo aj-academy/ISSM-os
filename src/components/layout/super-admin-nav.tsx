@@ -18,6 +18,11 @@ const links = [
     label: "Companies",
     key: "placement-companies",
   },
+  {
+    href: academicsPath("/academics/super-admin/placement/drives"),
+    label: "Drives",
+    key: "placement-drives",
+  },
 ] as const;
 
 export function SuperAdminNav({

@@ -1,0 +1,94 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const service = read("src/server/services/placement/drives.ts");
+const actions = read("src/server/actions/placement.ts");
+const workspace = read("src/components/placement/drive-workspace.tsx");
+const form = read("src/components/placement/drive-form.tsx");
+const page = read("src/app/(protected)/super-admin/placement/drives/page.tsx");
+const nav = read("src/components/layout/super-admin-nav.tsx");
+
+describe("placement drive service contracts", () => {
+  it("authenticates Super Admin and uses the session-scoped client", () => {
+    expect(service).toContain("requireSuperAdmin");
+    expect(service).toContain("assertCanManagePlacementDrives");
+    expect(service).toContain("createAuthenticatedServerClient");
+    expect(service).not.toContain("createServiceRoleClient");
+  });
+
+  it("derives institution from the session and rejects a spoofed institution id", () => {
+    expect(service).toContain("resolveInstitutionId");
+    expect(service).toContain("session.user.institution_id");
+    expect(actions).toContain('formData.get("institutionId")');
+  });
+
+  it("writes draft audit through writeAuditLog and lifecycle audit through the RPC", () => {
+    expect(service).toContain("writeAuditLog");
+    expect(service).toContain("PLACEMENT_DRIVE_CREATED");
+    expect(service).toContain("PLACEMENT_DRIVE_UPDATED");
+    expect(service).toContain('rpc("transition_placement_drive"');
+    expect(service).not.toContain("PLACEMENT_DRIVE_OPENED");
+    expect(service).not.toContain("placement_audit_logs");
+    expect(service).not.toContain("createServiceRoleClient");
+  });
+
+  it("does not expose a hard-delete workflow", () => {
+    expect(service).not.toMatch(/export async function delete/i);
+    expect(service).not.toMatch(/\.delete\(/);
+    expect(actions).not.toMatch(/deletePlacementDrive/i);
+    expect(workspace).not.toMatch(/\bDelete\b/);
+    expect(page).toContain('guardRoleRoute(["SUPER_ADMIN"])');
+  });
+
+  it("requires an active same-institution company when creating a drive", () => {
+    expect(service).toContain("loadActiveCompany");
+    expect(service).toContain('.eq("status", "ACTIVE")');
+    expect(service).toContain("You cannot use a company from another institution.");
+    expect(service).toContain("Select an active company.");
+  });
+
+  it("rejects OPEN when the company is no longer ACTIVE", () => {
+    expect(service).toContain("requireOpenSchedule: true");
+    expect(service).toContain("if (input.requireOpenSchedule)");
+    expect(service).toContain("await loadActiveCompany(supabase, session.user.institution_id, current.company_id)");
+    expect(service).toContain('if (data.status !== "ACTIVE")');
+  });
+
+  it("maps unique-constraint races to a safe conflict error", () => {
+    expect(service).toContain("23505");
+    expect(service).toContain("A drive with this code already exists.");
+  });
+
+  it("uses conditional draft updates and an expected-status RPC for lifecycle transitions", () => {
+    expect(service).toContain('.eq("status", "DRAFT")');
+    expect(service).toContain("p_expected_status");
+    expect(service).toContain("This drive was changed by another action. Refresh and try again.");
+    expect(service).toContain("PLACEMENT_DRIVE_CONFLICT");
+  });
+
+  it("does not send notifications or evaluate eligibility", () => {
+    expect(service).not.toContain("enqueueNotification");
+    expect(service).not.toContain("notify");
+    expect(service).not.toContain("eligibility");
+    expect(form).not.toContain("cgpa");
+    expect(form).not.toContain("backlog");
+    expect(workspace).not.toContain("Invite students");
+  });
+
+  it("exposes explicit lifecycle actions instead of a status dropdown", () => {
+    expect(workspace).toContain("Open Drive");
+    expect(workspace).toContain("Close Registration");
+    expect(workspace).toContain("Start Drive");
+    expect(workspace).toContain("Complete Drive");
+    expect(workspace).toContain("Confirm cancel");
+    expect(form).not.toContain('name="status"');
+    expect(nav).toContain('label: "Drives"');
+    expect(nav).toContain("/academics/super-admin/placement/drives");
+    expect(workspace).toContain("/academics/super-admin/placement/drives");
+  });
+});

@@ -57,3 +57,115 @@ export function companyAuditSnapshot(row: {
     industry: row.industry ?? null,
   };
 }
+
+export const PLACEMENT_DRIVE_STATUSES = [
+  "DRAFT",
+  "OPEN",
+  "REGISTRATION_CLOSED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
+export type PlacementDriveStatus = (typeof PLACEMENT_DRIVE_STATUSES)[number];
+
+export const PLACEMENT_DRIVE_STATUS_LABELS: Record<PlacementDriveStatus, string> = {
+  DRAFT: "Draft",
+  OPEN: "Open",
+  REGISTRATION_CLOSED: "Registration closed",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+export const PLACEMENT_EMPLOYMENT_TYPES = [
+  "FULL_TIME",
+  "INTERNSHIP",
+  "INTERNSHIP_TO_FULL_TIME",
+  "APPRENTICESHIP",
+  "CONTRACT",
+] as const;
+export type PlacementEmploymentType = (typeof PLACEMENT_EMPLOYMENT_TYPES)[number];
+
+export const PLACEMENT_EMPLOYMENT_TYPE_LABELS: Record<PlacementEmploymentType, string> = {
+  FULL_TIME: "Full time",
+  INTERNSHIP: "Internship",
+  INTERNSHIP_TO_FULL_TIME: "Internship to full time",
+  APPRENTICESHIP: "Apprenticeship",
+  CONTRACT: "Contract",
+};
+
+export const PLACEMENT_WORK_MODES = ["ONSITE", "HYBRID", "REMOTE"] as const;
+export type PlacementWorkMode = (typeof PLACEMENT_WORK_MODES)[number];
+
+export const PLACEMENT_WORK_MODE_LABELS: Record<PlacementWorkMode, string> = {
+  ONSITE: "On-site",
+  HYBRID: "Hybrid",
+  REMOTE: "Remote",
+};
+
+export const PLACEMENT_DRIVE_AUDIT_ACTIONS = [
+  "PLACEMENT_DRIVE_CREATED",
+  "PLACEMENT_DRIVE_UPDATED",
+  "PLACEMENT_DRIVE_OPENED",
+  "PLACEMENT_DRIVE_REGISTRATION_CLOSED",
+  "PLACEMENT_DRIVE_STARTED",
+  "PLACEMENT_DRIVE_COMPLETED",
+  "PLACEMENT_DRIVE_CANCELLED",
+] as const;
+export type PlacementDriveAuditAction = (typeof PLACEMENT_DRIVE_AUDIT_ACTIONS)[number];
+
+export type PlacementDrive = {
+  id: string;
+  institution_id: string;
+  company_id: string;
+  drive_code: string;
+  title: string;
+  job_role: string;
+  job_description: string | null;
+  employment_type: PlacementEmploymentType;
+  ctc_min: number | string | null;
+  ctc_max: number | string | null;
+  ctc_currency: string;
+  job_location: string;
+  work_mode: PlacementWorkMode;
+  registration_opens_at: string | null;
+  registration_deadline: string | null;
+  drive_start_at: string | null;
+  drive_end_at: string | null;
+  status: PlacementDriveStatus;
+  internal_notes: string | null;
+  cancellation_reason: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  placement_companies?: {
+    company_code: string;
+    company_name: string;
+  } | Array<{
+    company_code: string;
+    company_name: string;
+  }> | null;
+};
+
+export function driveAuditSnapshot(row: {
+  drive_code: string;
+  title: string;
+  company_id: string;
+  status: string;
+  job_role?: string;
+  registration_deadline?: string | null;
+  drive_start_at?: string | null;
+}) {
+  return {
+    drive_code: row.drive_code,
+    title: row.title,
+    company_id: row.company_id,
+    status: row.status,
+    job_role: row.job_role ?? null,
+    registration_deadline: row.registration_deadline ?? null,
+    drive_start_at: row.drive_start_at ?? null,
+  };
+}
