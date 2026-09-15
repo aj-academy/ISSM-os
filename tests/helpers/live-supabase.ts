@@ -79,6 +79,8 @@ export function identityCredentials(key: LiveIdentityKey) {
   return { email: firstEnv(spec.email), password: firstEnv(spec.password) };
 }
 
+const signedInClients = new Map<LiveIdentityKey, Promise<SupabaseClient>>();
+
 export function createLiveUserClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
@@ -92,17 +94,43 @@ export function createLivePrivilegedClient() {
   const key = process.env.SUPABASE_SECRET_KEY ?? "";
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("apikey", key);
+        const target = String(
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        );
+        if (!target.includes("/auth/v1/") && headers.get("Authorization") === `Bearer ${key}`) {
+          headers.delete("Authorization");
+        }
+        return fetch(input, { ...init, headers });
+      },
+    },
   });
 }
 
 export async function signInIdentity(key: LiveIdentityKey): Promise<SupabaseClient> {
-  const client = createLiveUserClient();
-  const { email, password } = identityCredentials(key);
-  const { error } = await client.auth.signInWithPassword({ email, password });
-  if (error) {
-    throw new Error(`Live sign-in failed for ${key}`);
+  const existing = signedInClients.get(key);
+  if (existing) {
+    return existing;
   }
-  return client;
+  const pending = (async () => {
+    const client = createLiveUserClient();
+    const { email, password } = identityCredentials(key);
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    if (error) {
+      throw new Error(`Live sign-in failed for ${key}`);
+    }
+    return client;
+  })();
+  signedInClients.set(key, pending);
+  try {
+    return await pending;
+  } catch (error) {
+    signedInClients.delete(key);
+    throw error;
+  }
 }
 
 export async function signInAndUserId(key: LiveIdentityKey) {
@@ -166,8 +194,26 @@ async function requireRow<T extends { id: string }>(
   return result.data;
 }
 
+let fixturesPromise: ReturnType<typeof loadTestFixturesOnce> | null = null;
+
+export function resetTestFixtures() {
+  fixturesPromise = null;
+}
+
 export async function loadTestFixtures() {
-  const admin = createLivePrivilegedClient();
+  if (!fixturesPromise) {
+    fixturesPromise = loadTestFixturesOnce();
+  }
+  try {
+    return await fixturesPromise;
+  } catch (error) {
+    fixturesPromise = null;
+    throw error;
+  }
+}
+
+async function loadTestFixturesOnce() {
+  const admin = await signInIdentity("superAdmin");
   const programmeA = await requireRow(
     await admin.from("programmes").select("id").eq("code", TEST_CODES.programmeA).maybeSingle(),
     "programmeA",

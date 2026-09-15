@@ -88,6 +88,7 @@ Apply these files **in order** to a development project only, through migration 
 8. `supabase/migrations/20260912250000_atomic_timetable_notifications.sql`
 9. `supabase/migrations/20260915120000_phase08b_inactive_session_rls.sql`
 10. `supabase/migrations/20260915130000_phase08b_login_inactive_status.sql`
+11. `supabase/migrations/20260915140000_phase08b_security_advisor.sql`
 
 Do not recreate tables in the Dashboard Table Editor.
 

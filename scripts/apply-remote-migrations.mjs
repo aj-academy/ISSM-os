@@ -65,6 +65,140 @@ const files = readdirSync(dir)
   .sort();
 
 const mode = process.argv[2] || "list";
+if (mode === "rls") {
+  const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      query: `
+        select c.relname as table_name, c.relrowsecurity as rls, c.relforcerowsecurity as forced
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'
+        order by c.relname
+      `,
+    }),
+  });
+  console.log(`query_status=${queryRes.status}`);
+  const rows = JSON.parse(await queryRes.text());
+  let missing = 0;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const ok = row.rls && row.forced;
+    if (!ok) missing += 1;
+    console.log(`table=${row.table_name} rls=${row.rls} forced=${row.forced}`);
+  }
+  console.log(`rls_not_forced=${missing}`);
+  process.exit(0);
+}
+
+if (mode === "policies") {
+  const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      query: `
+        select schemaname, tablename, policyname, roles::text as roles, cmd, qual, with_check
+        from pg_policies
+        where schemaname = 'public'
+        order by tablename, policyname
+      `,
+    }),
+  });
+  console.log(`query_status=${queryRes.status}`);
+  const rows = JSON.parse(await queryRes.text());
+  const list = Array.isArray(rows) ? rows : [];
+  console.log(`policy_count=${list.length}`);
+  let dangerous = 0;
+  for (const row of list) {
+    const qual = String(row.qual || "");
+    const check = String(row.with_check || "");
+    const open = /^(true)$/i.test(qual.trim()) || /^(true)$/i.test(check.trim());
+    if (open) {
+      dangerous += 1;
+      console.log(`DANGEROUS table=${row.tablename} policy=${row.policyname} cmd=${row.cmd} qual=${qual} with_check=${check}`);
+    }
+  }
+  console.log(`dangerous_open_policies=${dangerous}`);
+  process.exit(0);
+}
+
+if (mode === "fixtures") {
+  const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      query: `
+        select 'programmes' as kind, code, name from public.programmes where code in ('TEST_PA','TEST_PB')
+        union all
+        select 'batches', name, code from public.batches where name in ('TEST_BATCH_A','TEST_BATCH_B')
+        union all
+        select 'sections', name, code from public.sections where name in ('TEST_SECTION_A','TEST_SECTION_B')
+        union all
+        select 'subjects', code, name from public.subjects where code in ('TEST_SUBJECT_A','TEST_SUBJECT_B')
+        union all
+        select 'email.events', key, value::text from public.app_settings where key = 'email.events'
+      `,
+    }),
+  });
+  console.log(`query_status=${queryRes.status}`);
+  const rows = JSON.parse(await queryRes.text());
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const value = String(row.name || "").slice(0, 180);
+    console.log(`kind=${row.kind} code=${row.code} value=${value}`);
+  }
+  process.exit(0);
+}
+
+if (mode === "advisors") {
+  const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/advisors/security`, {
+    headers: { Authorization: headers.Authorization, Accept: "application/json" },
+  });
+  console.log(`advisor_status=${res.status}`);
+  const text = await res.text();
+  if (!res.ok) {
+    console.log(`advisor_body=${redact(text).slice(0, 400)}`);
+    process.exit(res.status === 403 ? 0 : 1);
+  }
+  const data = JSON.parse(text);
+  const lints = Array.isArray(data?.lints) ? data.lints : Array.isArray(data) ? data : [];
+  console.log(`advisor_count=${lints.length}`);
+  for (const lint of lints) {
+    const level = lint.level || lint.severity || "UNKNOWN";
+    const title = lint.title || lint.name || "unnamed";
+    const entity = lint.metadata?.entity || lint.metadata?.name || lint.metadata?.schema || "";
+    console.log(`advisor level=${level} name=${lint.name || "none"} title=${title} entity=${entity}`);
+  }
+  process.exit(0);
+}
+
+if (mode === "secdef") {
+  const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      query: `
+        select p.proname as name, pg_get_function_identity_arguments(p.oid) as args, p.prosecdef as security_definer
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname in (
+            'set_updated_at','current_app_user_id','assert_same_institution_programme',
+            'assert_batch_academic_year_institution','assert_section_hierarchy','assert_subject_semester_hierarchy',
+            'assert_enrolment_hierarchy','assert_assignment_hierarchy','notifications_protect_immutable_columns',
+            'timetable_times_overlap','timetable_notification_copy','handle_new_auth_user','rls_auto_enable'
+          )
+        order by p.proname
+      `,
+    }),
+  });
+  console.log(`query_status=${queryRes.status}`);
+  const rows = JSON.parse(await queryRes.text());
+  for (const row of Array.isArray(rows) ? rows : []) {
+    console.log(`fn=${row.name} args=${row.args} secdef=${row.security_definer}`);
+  }
+  process.exit(0);
+}
+
 if (mode === "users") {
   const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
     method: "POST",
@@ -165,6 +299,68 @@ if (mode === "apply-one") {
   }
   console.log(`applied=${file}`);
   process.exit(0);
+}
+
+if (mode === "constraints") {
+  const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      query: `
+        select c.conname, c.conrelid::regclass::text as table_name
+        from pg_constraint c
+        join pg_namespace n on n.oid = c.connamespace
+        where n.nspname = 'public'
+          and c.conname in (
+            'notifications_event_user_uidx',
+            'email_deliveries_idempotency_uidx',
+            'email_deliveries_event_user_template_uidx',
+            'notification_operations_pkey',
+            'student_profiles_institution_register_uidx',
+            'faculty_profiles_institution_employee_uidx'
+          )
+        union all
+        select i.relname, t.relname
+        from pg_index x
+        join pg_class i on i.oid = x.indexrelid
+        join pg_class t on t.oid = x.indrelid
+        join pg_namespace n on n.oid = t.relnamespace
+        where n.nspname = 'public'
+          and x.indisunique
+          and i.relname in (
+            'notifications_event_user_uidx',
+            'email_deliveries_idempotency_uidx',
+            'email_deliveries_event_user_template_uidx',
+            'student_profiles_institution_register_uidx',
+            'faculty_profiles_institution_employee_uidx',
+            'student_academic_enrolments_one_active_uidx',
+            'faculty_assignments_active_duplicate_uidx'
+          )
+        order by 1
+      `,
+    }),
+  });
+  const text = await queryRes.text();
+  console.log(`constraints_http=${queryRes.status}`);
+  if (!queryRes.ok) {
+    console.error(redact(text).slice(0, 800));
+    process.exit(1);
+  }
+  const rows = JSON.parse(text);
+  const names = (Array.isArray(rows) ? rows : []).map((row) => String(row.conname || row.relname || ""));
+  console.log(`unique_objects=${names.join(",") || "(none)"}`);
+  const required = [
+    "notifications_event_user_uidx",
+    "email_deliveries_idempotency_uidx",
+    "email_deliveries_event_user_template_uidx",
+    "student_academic_enrolments_one_active_uidx",
+    "faculty_assignments_active_duplicate_uidx",
+    "student_profiles_institution_register_uidx",
+    "faculty_profiles_institution_employee_uidx",
+  ];
+  const missing = required.filter((name) => !names.includes(name));
+  console.log(`constraints_missing=${missing.join(",") || "(none)"}`);
+  process.exit(missing.length ? 1 : 0);
 }
 
 if (mode === "list") {

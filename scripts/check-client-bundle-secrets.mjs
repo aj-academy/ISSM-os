@@ -1,6 +1,17 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
+const envFile = path.resolve(".env.local");
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    if (!line || line.trim().startsWith("#") || !line.includes("=")) continue;
+    const i = line.indexOf("=");
+    const key = line.slice(0, i).trim();
+    const value = line.slice(i + 1).trim().replace(/^['"]|['"]$/g, "");
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
 const root = path.resolve(".next/static");
 const forbiddenNames = [
   "SUPABASE_SECRET_KEY",

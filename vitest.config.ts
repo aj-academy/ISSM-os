@@ -8,6 +8,8 @@ export default defineConfig({
     setupFiles: ["./tests/helpers/load-local-env.ts"],
     reporters: ["default"],
     passWithNoTests: false,
+    testTimeout: 60_000,
+    fileParallelism: false,
   },
   resolve: {
     alias: {

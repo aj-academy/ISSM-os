@@ -1,24 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   EXPECTED_TABLES,
-  createLivePrivilegedClient,
   liveIdentitiesConfigured,
-  liveSupabaseConfigured,
   loadTestFixtures,
   signInIdentity,
 } from "../helpers/live-supabase";
 
-describe.skipIf(!liveSupabaseConfigured())("live schema objects", () => {
+describe.skipIf(!liveIdentitiesConfigured())("live schema objects", () => {
   it("expected application tables exist", async () => {
-    const admin = createLivePrivilegedClient();
+    const admin = await signInIdentity("superAdmin");
     for (const table of EXPECTED_TABLES) {
       const { error } = await admin.from(table).select("*", { count: "exact", head: true });
       expect(error, table).toBeNull();
     }
-  });
+  }, 120_000);
 
   it("email.events remains disabled", async () => {
-    const admin = createLivePrivilegedClient();
+    const admin = await signInIdentity("superAdmin");
     const { data, error } = await admin.from("app_settings").select("value").eq("key", "email.events").maybeSingle();
     expect(error).toBeNull();
     expect(data?.value).toBeTruthy();
@@ -145,6 +143,9 @@ describe.skipIf(!liveIdentitiesConfigured())("live RLS checks", () => {
       .select("id")
       .eq("id", fixtures.enrolmentB.id);
     expect(otherEnrolment.data ?? []).toEqual([]);
+
+    const mappedStudent = await faculty.from("student_profiles").select("id").eq("id", fixtures.studentA.id);
+    expect((mappedStudent.data ?? []).map((row) => row.id)).toEqual([fixtures.studentA.id]);
 
     const assignments = await faculty.from("faculty_assignments").select("id");
     expect((assignments.data ?? []).map((row) => row.id)).toEqual([fixtures.assignmentA.id]);

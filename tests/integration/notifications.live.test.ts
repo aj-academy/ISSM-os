@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  createLivePrivilegedClient,
   liveIdentitiesConfigured,
-  liveSupabaseConfigured,
   loadTestFixtures,
   signInAndUserId,
   signInIdentity,
@@ -133,11 +131,11 @@ describe.skipIf(!liveIdentitiesConfigured())("live SECURITY DEFINER helpers", ()
   });
 });
 
-describe.skipIf(!liveSupabaseConfigured() || !liveIdentitiesConfigured())("live atomic timetable notifications", () => {
+describe.skipIf(!liveIdentitiesConfigured())("live atomic timetable notifications", () => {
   it("publish commits business row, audit, event, and inbox together without email", async () => {
     const fixtures = await loadTestFixtures();
     const { client: superAdmin, userId } = await signInAndUserId("superAdmin");
-    const admin = createLivePrivilegedClient();
+    const admin = superAdmin;
 
     const { data: institution } = await admin.from("institutions").select("id").eq("short_name", "ISSM").single();
     const specificDate = "2099-06-15";
@@ -198,18 +196,18 @@ describe.skipIf(!liveSupabaseConfigured() || !liveIdentitiesConfigured())("live 
       .eq("source_entity_id", entryId!)
       .eq("event_key", "TIMETABLE_CREATED");
     expect((events ?? []).length).toBeGreaterThan(0);
-
     const eventId = events?.[0]?.id;
-    const { data: inboxA } = await admin
+
+    const studentA = await signInIdentity("studentA");
+    const studentB = await signInIdentity("studentB");
+    const { data: inboxA } = await studentA
       .from("notifications")
       .select("id")
-      .eq("event_id", eventId!)
-      .eq("user_id", fixtures.studentA.user_id);
-    const { data: inboxB } = await admin
+      .eq("event_id", eventId!);
+    const { data: inboxB } = await studentB
       .from("notifications")
       .select("id")
-      .eq("event_id", eventId!)
-      .eq("user_id", fixtures.studentB.user_id);
+      .eq("event_id", eventId!);
     expect((inboxA ?? []).length).toBeGreaterThan(0);
     expect(inboxB ?? []).toEqual([]);
 
@@ -219,8 +217,6 @@ describe.skipIf(!liveSupabaseConfigured() || !liveIdentitiesConfigured())("live 
       .eq("event_id", eventId!);
     expect(emailCount ?? 0).toBe(0);
 
-    const studentA = await signInIdentity("studentA");
-    const studentB = await signInIdentity("studentB");
     const seenA = await studentA.from("timetable_entries").select("id").eq("id", entryId!);
     const seenB = await studentB.from("timetable_entries").select("id").eq("id", entryId!);
     expect((seenA.data ?? []).length).toBe(1);

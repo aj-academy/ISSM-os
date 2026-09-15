@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   liveIdentitiesConfigured,
   loadTestFixtures,
+  resetTestFixtures,
   signInIdentity,
 } from "../helpers/live-supabase";
 
@@ -99,4 +100,126 @@ describe.skipIf(!liveIdentitiesConfigured())("live academic enrolment and mappin
     });
     expect(invalid.error).toBeTruthy();
   });
+
+  it("progresses ACTIVE enrolment atomically and rolls back on failure", async () => {
+    const fixtures = await loadTestFixtures();
+    const admin = await signInIdentity("superAdmin");
+    const { data: current, error: currentError } = await admin
+      .from("student_academic_enrolments")
+      .select("id, programme_id, batch_id, semester_id, section_id, specialization_id, status, effective_from")
+      .eq("student_profile_id", fixtures.studentB.id)
+      .eq("status", "ACTIVE")
+      .single();
+    expect(currentError).toBeNull();
+    expect(current?.status).toBe("ACTIVE");
+
+    const progressFrom = addDays(current!.effective_from ?? "2026-01-01", 1);
+    const restoreFrom = addDays(progressFrom, 1);
+
+    const failed = await admin.rpc("progress_student_enrolment", {
+      p_student_profile_id: fixtures.studentB.id,
+      p_programme_id: current!.programme_id,
+      p_batch_id: current!.batch_id,
+      p_semester_id: current!.semester_id,
+      p_section_id: fixtures.enrolmentA.section_id,
+      p_specialization_id: current!.specialization_id,
+      p_effective_from: progressFrom,
+      p_change_reason: "PHASE_8B_ROLLBACK",
+    });
+    expect(failed.error).toBeTruthy();
+
+    const { data: afterFailure } = await admin
+      .from("student_academic_enrolments")
+      .select("id, status")
+      .eq("student_profile_id", fixtures.studentB.id);
+    const activeAfterFailure = (afterFailure ?? []).filter((row) => row.status === "ACTIVE");
+    expect(activeAfterFailure.map((row) => row.id)).toEqual([current!.id]);
+    expect((afterFailure ?? []).find((row) => row.id === current!.id)?.status).toBe("ACTIVE");
+
+    const { data: institution } = await admin.from("institutions").select("id").eq("short_name", "ISSM").single();
+    const { data: existingSection } = await admin
+      .from("sections")
+      .select("id")
+      .eq("name", "TEST_SECTION_B2")
+      .eq("batch_id", current!.batch_id)
+      .eq("semester_id", current!.semester_id)
+      .maybeSingle();
+    let extraSectionId = existingSection?.id as string | undefined;
+    if (!extraSectionId) {
+      const inserted = await admin
+        .from("sections")
+        .insert({
+          institution_id: institution?.id,
+          batch_id: current!.batch_id,
+          semester_id: current!.semester_id,
+          name: "TEST_SECTION_B2",
+          code: "TEST_SEC_B2",
+          status: "ACTIVE",
+        })
+        .select("id")
+        .single();
+      expect(inserted.error).toBeNull();
+      extraSectionId = inserted.data?.id;
+    }
+
+    const { data: homeSection } = await admin
+      .from("sections")
+      .select("id")
+      .eq("name", "TEST_SECTION_B")
+      .eq("batch_id", current!.batch_id)
+      .eq("semester_id", current!.semester_id)
+      .maybeSingle();
+    expect(homeSection?.id).toBeTruthy();
+
+    try {
+      const progressed = await admin.rpc("progress_student_enrolment", {
+        p_student_profile_id: fixtures.studentB.id,
+        p_programme_id: current!.programme_id,
+        p_batch_id: current!.batch_id,
+        p_semester_id: current!.semester_id,
+        p_section_id: extraSectionId,
+        p_specialization_id: current!.specialization_id,
+        p_effective_from: progressFrom,
+        p_change_reason: "PHASE_8B_PROGRESS",
+      });
+      expect(progressed.error).toBeNull();
+      expect(progressed.data).toBeTruthy();
+
+      const { data: afterProgress } = await admin
+        .from("student_academic_enrolments")
+        .select("id, status, section_id")
+        .eq("student_profile_id", fixtures.studentB.id);
+      const active = (afterProgress ?? []).filter((row) => row.status === "ACTIVE");
+      expect(active).toHaveLength(1);
+      expect(active[0]?.section_id).toBe(extraSectionId);
+      expect((afterProgress ?? []).find((row) => row.id === current!.id)?.status).toBe("CLOSED");
+    } finally {
+      const { data: latestActive } = await admin
+        .from("student_academic_enrolments")
+        .select("id, section_id")
+        .eq("student_profile_id", fixtures.studentB.id)
+        .eq("status", "ACTIVE")
+        .maybeSingle();
+      if (latestActive?.section_id && latestActive.section_id !== homeSection?.id) {
+        const restore = await admin.rpc("progress_student_enrolment", {
+          p_student_profile_id: fixtures.studentB.id,
+          p_programme_id: current!.programme_id,
+          p_batch_id: current!.batch_id,
+          p_semester_id: current!.semester_id,
+          p_section_id: homeSection!.id,
+          p_specialization_id: current!.specialization_id,
+          p_effective_from: restoreFrom,
+          p_change_reason: "PHASE_8B_RESTORE",
+        });
+        expect(restore.error).toBeNull();
+      }
+      resetTestFixtures();
+    }
+  });
 });
+
+function addDays(iso: string, days: number) {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
