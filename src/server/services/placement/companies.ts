@@ -1,0 +1,229 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { listOffset, type ListQuery } from "@/lib/pagination";
+import { sanitizeSearchTerm } from "@/lib/search";
+import {
+  companyInputSchema,
+  companyStatusSchema,
+  zodFieldErrors,
+} from "@/lib/validation/placement";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { assertCanManagePlacementCompanies } from "@/server/authz/placement";
+import { requireSuperAdmin, type SessionUser } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import {
+  companyAuditSnapshot,
+  type PlacementCompany,
+  type PlacementCompanyListItem,
+} from "@/types/placement";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+async function requireManager() {
+  requireConfigured();
+  const session = await requireSuperAdmin();
+  assertCanManagePlacementCompanies(session.roles);
+  return session;
+}
+
+function parseCompanyInput(input: unknown) {
+  const parsed = companyInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+function mapCompanyWriteError(error: { code?: string }) {
+  if (error.code === "23505") {
+    throw new AppError("CONFLICT", "A company with this code or name already exists.");
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
+async function audit(
+  session: SessionUser,
+  action: "PLACEMENT_COMPANY_CREATED" | "PLACEMENT_COMPANY_UPDATED" | "PLACEMENT_COMPANY_STATUS_CHANGED",
+  entityId: string,
+  before?: Record<string, unknown> | null,
+  after?: Record<string, unknown> | null,
+) {
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "SUPER_ADMIN",
+    action,
+    entityType: "PLACEMENT_COMPANY",
+    entityId,
+    before,
+    after,
+  });
+}
+
+function toWriteRow(
+  institutionId: string,
+  actorUserId: string,
+  data: ReturnType<typeof parseCompanyInput>,
+  mode: "insert" | "update",
+) {
+  const row: Record<string, unknown> = {
+    company_code: data.companyCode,
+    company_name: data.companyName,
+    industry: data.industry,
+    website: data.website,
+    status: data.status,
+    contact_person_name: data.contactPersonName,
+    contact_person_email: data.contactPersonEmail,
+    contact_person_mobile: data.contactPersonMobile,
+    internal_notes: data.internalNotes,
+    updated_by: actorUserId,
+  };
+  if (mode === "insert") {
+    row.institution_id = institutionId;
+    row.created_by = actorUserId;
+  }
+  return row;
+}
+
+export async function listPlacementCompanies(query: ListQuery) {
+  const session = await requireManager();
+  const supabase = await createAuthenticatedServerClient();
+  const from = listOffset(query);
+  let request = supabase
+    .from("placement_companies")
+    .select("*", { count: "exact" })
+    .eq("institution_id", session.user.institution_id)
+    .order("updated_at", { ascending: false })
+    .range(from, from + query.pageSize - 1);
+
+  if (query.status !== "ALL") {
+    request = request.eq("status", query.status);
+  }
+  if (query.search) {
+    const term = sanitizeSearchTerm(query.search);
+    request = request.or(
+      `company_code.ilike.%${term}%,company_name.ilike.%${term}%,industry.ilike.%${term}%`,
+    );
+  }
+
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Placement company list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return { items: (data ?? []) as PlacementCompanyListItem[], total: count ?? 0 };
+}
+
+export async function getPlacementCompany(id: string) {
+  const session = await requireManager();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("placement_companies")
+    .select("*")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (error) {
+    logger.error("Placement company get failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "Company was not found.");
+  }
+  return data as PlacementCompany;
+}
+
+export async function createPlacementCompany(input: unknown, requestedInstitutionId?: string) {
+  const session = await requireManager();
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const data = parseCompanyInput(input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase
+    .from("placement_companies")
+    .insert(toWriteRow(institutionId, session.user.id, data, "insert"))
+    .select("id, company_code, company_name, status, industry")
+    .single();
+  if (error) mapCompanyWriteError(error);
+  await audit(session, "PLACEMENT_COMPANY_CREATED", row!.id, null, companyAuditSnapshot(row!));
+  return row;
+}
+
+export async function updatePlacementCompany(id: string, input: unknown) {
+  const session = await requireManager();
+  const data = parseCompanyInput(input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("placement_companies")
+    .select("id, company_code, company_name, status, industry")
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) {
+    throw new AppError("NOT_FOUND", "Company was not found.");
+  }
+  const { data: row, error } = await supabase
+    .from("placement_companies")
+    .update(toWriteRow(session.user.institution_id, session.user.id, data, "update"))
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, company_code, company_name, status, industry")
+    .single();
+  if (error) mapCompanyWriteError(error);
+  await audit(
+    session,
+    "PLACEMENT_COMPANY_UPDATED",
+    id,
+    companyAuditSnapshot(before),
+    companyAuditSnapshot(row!),
+  );
+  return row;
+}
+
+export async function setPlacementCompanyStatus(input: unknown) {
+  const session = await requireManager();
+  const parsed = companyStatusSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("placement_companies")
+    .select("id, company_code, company_name, status, industry")
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) {
+    throw new AppError("NOT_FOUND", "Company was not found.");
+  }
+  const { data: row, error } = await supabase
+    .from("placement_companies")
+    .update({
+      status: parsed.data.status,
+      updated_by: session.user.id,
+    })
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, company_code, company_name, status, industry")
+    .single();
+  if (error) mapCompanyWriteError(error);
+  await audit(
+    session,
+    "PLACEMENT_COMPANY_STATUS_CHANGED",
+    parsed.data.id,
+    companyAuditSnapshot(before),
+    companyAuditSnapshot(row!),
+  );
+  return row;
+}

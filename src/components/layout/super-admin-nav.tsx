@@ -13,6 +13,11 @@ const links = [
   { href: academicsPath("/academics/super-admin/notifications"), label: "Notifications", key: "notifications" },
   { href: academicsPath("/academics/super-admin/delivery"), label: "Delivery", key: "delivery" },
   { href: academicsPath("/academics/super-admin/email"), label: "Email", key: "email" },
+  {
+    href: academicsPath("/academics/super-admin/placement/companies"),
+    label: "Companies",
+    key: "placement-companies",
+  },
 ] as const;
 
 export function SuperAdminNav({
