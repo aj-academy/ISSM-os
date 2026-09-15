@@ -169,3 +169,71 @@ export function driveAuditSnapshot(row: {
     drive_start_at: row.drive_start_at ?? null,
   };
 }
+
+export const PLACEMENT_ELIGIBILITY_AUDIT_ACTIONS = [
+  "PLACEMENT_ELIGIBILITY_RULE_CREATED",
+  "PLACEMENT_ELIGIBILITY_SNAPSHOT_GENERATED",
+] as const;
+export type PlacementEligibilityAuditAction = (typeof PLACEMENT_ELIGIBILITY_AUDIT_ACTIONS)[number];
+
+export type PlacementEligibilityRule = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  rule_version: number;
+  programme_ids: string[];
+  batch_ids: string[];
+  semester_ids: string[];
+  section_ids: string[];
+  specialization_ids: string[];
+  created_at: string;
+  created_by: string | null;
+};
+
+export type PlacementEligibilityGeneration = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  rule_id: string;
+  rule_version: number;
+  evaluated_at: string;
+  total_evaluated: number;
+  eligible_count: number;
+  not_eligible_count: number;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type PlacementEligibilitySnapshot = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  student_id: string;
+  rule_version: number;
+  eligible: boolean;
+  reason_codes: string[];
+  criteria_snapshot: Record<string, unknown>;
+  academic_snapshot: Record<string, unknown>;
+  evaluated_at: string;
+  created_at: string;
+};
+
+export function eligibilityRuleAuditSnapshot(row: {
+  drive_id: string;
+  rule_version: number;
+  programme_ids: string[];
+  batch_ids: string[];
+  semester_ids: string[];
+  section_ids: string[];
+  specialization_ids: string[];
+}) {
+  return {
+    drive_id: row.drive_id,
+    rule_version: row.rule_version,
+    programme_ids: row.programme_ids,
+    batch_ids: row.batch_ids,
+    semester_ids: row.semester_ids,
+    section_ids: row.section_ids,
+    specialization_ids: row.specialization_ids,
+  };
+}

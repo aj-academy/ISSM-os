@@ -17,6 +17,10 @@ import {
   startPlacementDrive,
   updateDraftPlacementDrive,
 } from "@/server/services/placement/drives";
+import {
+  generatePlacementEligibilitySnapshot,
+  savePlacementEligibilityRule,
+} from "@/server/services/placement/eligibility";
 
 export type PlacementActionResult =
   | { ok: true; message: string }
@@ -107,4 +111,37 @@ export async function completePlacementDriveAction(formData: FormData) {
 
 export async function cancelPlacementDriveAction(formData: FormData) {
   return run("Drive cancelled.", () => cancelPlacementDrive(formObject(formData)), DRIVES_PATH);
+}
+
+function eligibilityPath(driveId: string) {
+  return `${DRIVES_PATH}/${driveId}/eligibility`;
+}
+
+function eligibilityFormObject(formData: FormData) {
+  return {
+    driveId: String(formData.get("driveId") ?? ""),
+    programmeIds: formData.getAll("programmeIds").map(String),
+    batchIds: formData.getAll("batchIds").map(String),
+    semesterIds: formData.getAll("semesterIds").map(String),
+    sectionIds: formData.getAll("sectionIds").map(String),
+    specializationIds: formData.getAll("specializationIds").map(String),
+  };
+}
+
+export async function savePlacementEligibilityRuleAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Eligibility rules saved.",
+    () => savePlacementEligibilityRule(eligibilityFormObject(formData)),
+    eligibilityPath(driveId),
+  );
+}
+
+export async function generatePlacementEligibilitySnapshotAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Eligibility snapshot generated.",
+    () => generatePlacementEligibilitySnapshot({ driveId }),
+    eligibilityPath(driveId),
+  );
 }

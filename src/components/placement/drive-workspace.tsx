@@ -395,12 +395,15 @@ function DriveActions({
           View
         </Button>
       )}
+      <Button size="sm" variant="outline" asChild>
+        <Link href={`${BASE}/${id}/eligibility`}>Eligibility</Link>
+      </Button>
       {status === "DRAFT" ? (
         <TransitionButton
           id={id}
           expectedStatus={status}
           label="Open Drive"
-          confirmMessage="Open this drive for registration? Students are not invited in this phase."
+          confirmMessage="Open this drive for registration? Students are not invited in this phase. A current eligibility snapshot is required."
           action={openPlacementDriveAction}
         />
       ) : null}

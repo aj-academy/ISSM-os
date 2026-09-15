@@ -25,3 +25,13 @@ export function assertCanManagePlacementDrives(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a Super Admin can manage placement drives.");
   }
 }
+
+export function canManagePlacementEligibility(roles: RoleCode[]) {
+  return canManagePlacementMasters(roles);
+}
+
+export function assertCanManagePlacementEligibility(roles: RoleCode[]) {
+  if (!canManagePlacementEligibility(roles)) {
+    throw new AppError("FORBIDDEN", "Only a Super Admin can manage placement eligibility.");
+  }
+}

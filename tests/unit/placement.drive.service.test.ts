@@ -71,13 +71,24 @@ describe("placement drive service contracts", () => {
     expect(service).toContain("PLACEMENT_DRIVE_CONFLICT");
   });
 
-  it("does not send notifications or evaluate eligibility", () => {
+  it("does not send notifications or invite students", () => {
     expect(service).not.toContain("enqueueNotification");
     expect(service).not.toContain("notify");
-    expect(service).not.toContain("eligibility");
     expect(form).not.toContain("cgpa");
     expect(form).not.toContain("backlog");
     expect(workspace).not.toContain("Invite students");
+  });
+
+  it("maps a missing snapshot and a zero-evaluated generation to distinct OPEN errors", () => {
+    expect(service).toContain("PLACEMENT_DRIVE_ELIGIBILITY_EMPTY");
+    expect(service).toContain("PLACEMENT_DRIVE_ELIGIBILITY");
+    expect(service).toContain("Generate the eligibility snapshot before opening this placement drive.");
+    expect(service).toContain(
+      "No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive.",
+    );
+    expect(service.indexOf("PLACEMENT_DRIVE_ELIGIBILITY_EMPTY")).toBeLessThan(
+      service.indexOf('message.includes("PLACEMENT_DRIVE_ELIGIBILITY"))'),
+    );
   });
 
   it("exposes explicit lifecycle actions instead of a status dropdown", () => {

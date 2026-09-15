@@ -73,6 +73,18 @@ function mapTransitionError(error: { message?: string } | null) {
   if (message.includes("PLACEMENT_DRIVE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "Drive was not found.");
   }
+  if (message.includes("PLACEMENT_DRIVE_ELIGIBILITY_EMPTY")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive.",
+    );
+  }
+  if (message.includes("PLACEMENT_DRIVE_ELIGIBILITY")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Generate the eligibility snapshot before opening this placement drive.",
+    );
+  }
   if (message.includes("PLACEMENT_DRIVE_VALIDATION")) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.");
   }
