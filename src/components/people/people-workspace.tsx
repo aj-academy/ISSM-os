@@ -67,7 +67,7 @@ export function PeopleWorkspace({
   );
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const base = kind === "students" ? "/super-admin/students" : "/super-admin/faculty";
+  const base = kind === "students" ? "/academics/super-admin/students" : "/academics/super-admin/faculty";
   const title = kind === "students" ? "Students" : "Faculty";
   const statuses = kind === "students" ? STUDENT_STATUSES : FACULTY_STATUSES;
 

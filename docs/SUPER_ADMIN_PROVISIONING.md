@@ -11,7 +11,7 @@ Preferred flow after `supabase db push`:
 3. Auth Admin creates the development `superAdmin` identity.
 4. `handle_new_auth_user` creates `public.users` with **no role**.
 5. The script assigns `SUPER_ADMIN` only, status `ACTIVE`, on the ISSM institution.
-6. Sign in at `/login` and land on `/super-admin`.
+6. Sign in at `/login` and land on `/academics/super-admin`.
 
 A college-owned human administrator can be invited later with the same Auth Admin path. Do not type that person's password into chat or Git.
 

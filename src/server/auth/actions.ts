@@ -14,7 +14,15 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { pickLandingPath } from "@/types/roles";
+import { parseOsModule } from "@/lib/modules/catalog";
+import {
+  MODULE_DASHBOARD,
+  moduleDeniedPath,
+  pathIsInsideModule,
+  pickAcademicLandingPath,
+  safeAppPath,
+} from "@/lib/modules/paths";
+import { listAuthorizedModules } from "@/server/authz/modules";
 
 export type ActionResult =
   | { ok: true; message?: string }
@@ -69,7 +77,20 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       entityId: session.user.id,
     });
 
-    redirect(pickLandingPath(session.roles));
+    const requestedModule = parseOsModule(formData.get("module")) ?? "ACADEMICS";
+    const modules = await listAuthorizedModules(session.user.id);
+    if (!modules.includes(requestedModule)) {
+      redirect(moduleDeniedPath(requestedModule));
+    }
+
+    const nextPath = safeAppPath(String(formData.get("next") || ""), "");
+    if (nextPath && pathIsInsideModule(nextPath, requestedModule)) {
+      redirect(nextPath);
+    }
+    if (requestedModule === "ACADEMICS") {
+      redirect(pickAcademicLandingPath(session.roles));
+    }
+    redirect(MODULE_DASHBOARD[requestedModule]);
   } catch (error) {
     if (isRedirectError(error)) {
       throw error;
@@ -90,7 +111,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
 
 export async function logoutAction() {
   if (!isPublicSupabaseConfigured()) {
-    redirect("/login");
+    redirect("/");
   }
 
   const supabase = await createAuthenticatedServerClient();
@@ -109,7 +130,7 @@ export async function logoutAction() {
   }
 
   await supabase.auth.signOut();
-  redirect("/login");
+  redirect("/");
 }
 
 export async function forgotPasswordAction(formData: FormData): Promise<ActionResult> {
@@ -127,8 +148,9 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
 
   const supabase = await createAuthenticatedServerClient();
   const env = getPublicEnv();
+  const requestedModule = parseOsModule(formData.get("module")) ?? "ACADEMICS";
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${env.NEXT_PUBLIC_APP_URL}/reset-password`,
+    redirectTo: `${env.NEXT_PUBLIC_APP_URL}/reset-password?module=${requestedModule}`,
   });
 
   if (error) {

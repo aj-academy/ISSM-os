@@ -1,33 +1,43 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  isModuleLoginPath,
+  isProtectedModulePath,
+  loginPathForNext,
+  MODULE_DASHBOARD,
+  moduleFromPathname,
+} from "@/lib/modules/paths";
 import { refreshSession } from "@/server/db/middleware-client";
 
-const AUTH_PATHS = new Set(["/login", "/forgot-password"]);
-
-function isProtectedPath(pathname: string) {
-  return (
-    pathname.startsWith("/super-admin") ||
-    pathname.startsWith("/coordinator") ||
-    pathname.startsWith("/faculty") ||
-    pathname.startsWith("/student")
-  );
-}
+const AUTH_PATHS = new Set([
+  "/login",
+  "/academics/login",
+  "/admissions/login",
+  "/placements/login",
+  "/forgot-password",
+  "/reset-password",
+]);
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const { response, user } = await refreshSession(request);
 
-  if (isProtectedPath(pathname) && !user) {
+  if (isProtectedModulePath(pathname) && !user) {
     const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
+    loginUrl.pathname = loginPathForNext(pathname);
+    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && AUTH_PATHS.has(pathname)) {
+  if (user && isModuleLoginPath(pathname)) {
+    const moduleCode = moduleFromPathname(pathname) ?? "ACADEMICS";
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = "/";
+    homeUrl.pathname = MODULE_DASHBOARD[moduleCode];
     homeUrl.search = "";
     return NextResponse.redirect(homeUrl);
+  }
+
+  if (user && AUTH_PATHS.has(pathname) && pathname === "/forgot-password") {
+    return response;
   }
 
   return response;

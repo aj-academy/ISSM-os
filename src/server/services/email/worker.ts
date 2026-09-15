@@ -125,7 +125,7 @@ export async function processClaimedDelivery(
     startTime: metadata.startTime,
     endTime: metadata.endTime,
     room: metadata.room,
-    ctaUrl: appUrl ? `${appUrl.replace(/\/$/, "")}/student/timetable` : "/student/timetable",
+    ctaUrl: appUrl ? `${appUrl.replace(/\/$/, "")}/academics/student/timetable` : "/academics/student/timetable",
   });
 
   const result: ProviderResult = await deps.provider.send({

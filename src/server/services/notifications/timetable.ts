@@ -122,7 +122,7 @@ export function unpublishedTimetableContext(input: {
     sectionId: input.assignment.section_id,
     subjectId: input.assignment.subject_id,
     affectedDate: input.affectedDate ?? null,
-    ctaPath: "/student/timetable",
+    ctaPath: "/academics/student/timetable",
     note: "Draft timetable changes do not notify students or faculty.",
   };
 }

@@ -139,12 +139,12 @@ Audit stores job IDs and identifiers, not full spreadsheet rows. Production logs
 
 ## Routes
 
-- `/super-admin/students` — list, search, pagination, create, edit, activate/deactivate
-- `/super-admin/students/[id]` — profile view
-- `/super-admin/students/import` — preview, confirm, history
-- `/super-admin/faculty` and `/super-admin/faculty/import` — same for faculty
-- `/student/profile` — own identity, mobile-safe
-- `/faculty/profile` — own identity, read-only
+- `/academics/super-admin/students` — list, search, pagination, create, edit, activate/deactivate
+- `/academics/super-admin/students/[id]` — profile view
+- `/academics/super-admin/students/import` — preview, confirm, history
+- `/academics/super-admin/faculty` and `/academics/super-admin/faculty/import` — same for faculty
+- `/academics/student/profile` — own identity, mobile-safe
+- `/academics/faculty/profile` — own identity, read-only
 - `/api/imports/[jobId]/errors` — Super Admin error CSV
 
 Navigation: Dashboard · Academic Masters · Students · Faculty. Later modules are not shown.

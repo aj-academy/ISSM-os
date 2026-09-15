@@ -47,7 +47,7 @@ export default async function StudentAcademicPage({
     >
       <div className="space-y-6">
         <Button asChild variant="outline" size="sm">
-          <Link href={`/super-admin/students/${id}`}>Back to profile</Link>
+          <Link href={`/academics/super-admin/students/${id}`}>Back to profile</Link>
         </Button>
         {!configured ? (
           <Card>

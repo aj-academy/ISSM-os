@@ -73,8 +73,8 @@ export default async function StudentDashboardPage() {
               value={data.previousEnrolmentCount}
               hint="Previous CLOSED enrolments"
             />
-            <TodaysClassesCard metric={data.todaysClasses} href="/student/timetable" label="Open timetable" />
-            <QuickAction href="/student/profile" label="Open my profile" />
+            <TodaysClassesCard metric={data.todaysClasses} href="/academics/student/timetable" label="Open timetable" />
+            <QuickAction href="/academics/student/profile" label="Open my profile" />
           </>
         ) : null}
       </div>

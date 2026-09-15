@@ -116,7 +116,7 @@ All pin `search_path = public`, check active session user, restrict EXECUTE to `
 
 ## Phase 8 integration
 
-`buildTimetableChangeContext(...)` runs **after** a successful write. It returns event type, entry id, faculty user id, student user ids, class context, optional date, and CTA `/student/timetable`.
+`buildTimetableChangeContext(...)` runs **after** a successful write. It returns event type, entry id, faculty user id, student user ids, class context, optional date, and CTA `/academics/student/timetable`.
 
 It does **not** create notifications, email rows, or send Resend mail.
 

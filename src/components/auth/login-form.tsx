@@ -2,14 +2,17 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { OsModule } from "@/lib/modules/catalog";
 
 const initialState: ActionResult | null = null;
 
-export function LoginForm() {
+export function LoginForm({ module }: { module: OsModule }) {
+  const searchParams = useSearchParams();
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) => loginAction(formData),
     initialState,
@@ -17,6 +20,8 @@ export function LoginForm() {
 
   return (
     <form action={formAction} className="space-y-4">
+      <input type="hidden" name="module" value={module} />
+      <input type="hidden" name="next" value={searchParams.get("next") ?? ""} />
       <div className="space-y-2">
         <Label htmlFor="email">Official email</Label>
         <Input
@@ -47,7 +52,10 @@ export function LoginForm() {
         {pending ? "Signing in..." : "Sign in"}
       </Button>
       <p className="text-center text-sm text-muted-foreground">
-        <Link href="/forgot-password" className="underline-offset-4 hover:underline">
+        <Link
+          href={`/forgot-password?module=${module}`}
+          className="underline-offset-4 hover:underline"
+        >
           Forgot password
         </Link>
       </p>

@@ -8,7 +8,13 @@ This is not a generic ERP. Each signed-in user sees only the academic work they 
 
 ## Current phase
 
-**Phase 8B — Supabase Connection & Live Security Validation**
+**Phase 8C — College OS Module Gateway**
+
+ISSM College OS is one application with three product modules: Academic Operations, Admissions, and Placements. They share one Supabase project, one Auth system, and one student identity.
+
+Open [http://localhost:3000](http://localhost:3000) to choose a module. Academic work lives under `/academics`. Admissions and Placements currently expose a protected shell only.
+
+Attendance, assessments, marks, and documents are not built yet. Email remains disabled until DEC-08. WhatsApp is not implemented.
 
 The application uses Supabase's current API-key model:
 
@@ -16,8 +22,6 @@ The application uses Supabase's current API-key model:
 - Privileged server client: `SUPABASE_SECRET_KEY` (bypasses RLS; `server-only`)
 
 This repository is linked to a **development** Supabase Free-tier project only. It is not production.
-
-Attendance, assessments, marks, and documents are not built yet. Email remains disabled until DEC-08. WhatsApp is not implemented.
 
 ## Architecture
 
@@ -89,6 +93,7 @@ Apply these files **in order** to a development project only, through migration 
 9. `supabase/migrations/20260915120000_phase08b_inactive_session_rls.sql`
 10. `supabase/migrations/20260915130000_phase08b_login_inactive_status.sql`
 11. `supabase/migrations/20260915140000_phase08b_security_advisor.sql`
+12. `supabase/migrations/20260915160000_phase08c_module_gateway.sql`
 
 Do not recreate tables in the Dashboard Table Editor.
 
@@ -129,4 +134,7 @@ npm run provision:dev
 - `docs/PHASE_07_TIMETABLE.md`
 - `docs/PHASE_08_NOTIFICATION_EMAIL_ENGINE.md`
 - `docs/PHASE_08B_SUPABASE_CONNECTION.md`
+- `docs/PHASE_08C_MODULE_GATEWAY.md`
+- `docs/MODULE_ARCHITECTURE.md`
+- `docs/DEVELOPER_WORKFLOW.md`
 - `docs/TEAM_GUIDE.md`

@@ -56,12 +56,12 @@ export default async function CoordinatorDashboardPage() {
                   label="Students in My Scope"
                   value={data.studentsInScope}
                   hint="ACTIVE enrolments inside assigned scope"
-                  href="/coordinator/enrolments"
+                  href="/academics/coordinator/enrolments"
                 />
                 <MetricCard
                   label="Active Faculty Assignments in My Scope"
                   value={data.assignmentsInScope}
-                  href="/coordinator/mappings"
+                  href="/academics/coordinator/mappings"
                 />
                 <MetricCard
                   label="Faculty Teaching in My Scope"
@@ -92,15 +92,15 @@ export default async function CoordinatorDashboardPage() {
                 </Card>
               )}
             </section>
-            <TodaysClassesCard metric={data.todaysClasses} href="/coordinator/timetable" label="Open timetable" />
+            <TodaysClassesCard metric={data.todaysClasses} href="/academics/coordinator/timetable" label="Open timetable" />
             <section className="space-y-3">
               <SectionHeader title="Quick actions" />
               <div className="flex flex-wrap gap-2">
-                <QuickAction href="/coordinator/enrolments" label="View Students in Scope" />
-                <QuickAction href="/coordinator/mappings" label="Faculty-Class Mappings" variant="outline" />
-                <QuickAction href="/coordinator/mappings" label="Create Mapping" variant="outline" />
-                <QuickAction href="/coordinator/mappings" label="End Mapping" variant="outline" />
-                <QuickAction href="/coordinator/enrolments" label="View Enrolments" variant="outline" />
+                <QuickAction href="/academics/coordinator/enrolments" label="View Students in Scope" />
+                <QuickAction href="/academics/coordinator/mappings" label="Faculty-Class Mappings" variant="outline" />
+                <QuickAction href="/academics/coordinator/mappings" label="Create Mapping" variant="outline" />
+                <QuickAction href="/academics/coordinator/mappings" label="End Mapping" variant="outline" />
+                <QuickAction href="/academics/coordinator/enrolments" label="View Enrolments" variant="outline" />
               </div>
             </section>
           </>

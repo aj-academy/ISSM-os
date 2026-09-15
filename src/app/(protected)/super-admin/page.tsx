@@ -46,33 +46,33 @@ export default async function SuperAdminDashboardPage() {
             <section className="space-y-3">
               <SectionHeader title="Institution snapshot" description="Active records only. Future modules are not shown as empty cards." />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <MetricCard label="Total Students" value={data.activeStudents} hint="Active student profiles" href="/super-admin/students" />
-                <MetricCard label="Total Faculty" value={data.activeFaculty} hint="Active faculty profiles" href="/super-admin/faculty" />
-                <MetricCard label="Active Programmes" value={data.activeProgrammes} href="/super-admin/academic" />
-                <MetricCard label="Active Academic Enrolments" value={data.activeEnrolments} href="/super-admin/students" />
-                <MetricCard label="Active Faculty Assignments" value={data.activeAssignments} href="/super-admin/mappings" />
+                <MetricCard label="Total Students" value={data.activeStudents} hint="Active student profiles" href="/academics/super-admin/students" />
+                <MetricCard label="Total Faculty" value={data.activeFaculty} hint="Active faculty profiles" href="/academics/super-admin/faculty" />
+                <MetricCard label="Active Programmes" value={data.activeProgrammes} href="/academics/super-admin/academic" />
+                <MetricCard label="Active Academic Enrolments" value={data.activeEnrolments} href="/academics/super-admin/students" />
+                <MetricCard label="Active Faculty Assignments" value={data.activeAssignments} href="/academics/super-admin/mappings" />
                 <MetricCard
                   label="Students Without Academic Enrolment"
                   value={data.studentsWithoutEnrolment}
                   hint="Active students with no ACTIVE enrolment"
-                  href="/super-admin/students"
+                  href="/academics/super-admin/students"
                 />
                 <MetricCard
                   label="Pending Import Academic Mappings"
                   value={data.pendingImportMappings}
                   hint="Validated import rows waiting to become enrolments"
-                  href="/super-admin/pending-mappings"
+                  href="/academics/super-admin/pending-mappings"
                 />
               </div>
             </section>
             <section className="space-y-3">
               <SectionHeader title="Academic structure" />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <MetricCard label="Programmes" value={data.structure.programmes} href="/super-admin/academic" />
-                <MetricCard label="Batches" value={data.structure.batches} href="/super-admin/academic" />
-                <MetricCard label="Semesters" value={data.structure.semesters} href="/super-admin/academic" />
-                <MetricCard label="Sections" value={data.structure.sections} href="/super-admin/academic" />
-                <MetricCard label="Subjects" value={data.structure.subjects} href="/super-admin/academic" />
+                <MetricCard label="Programmes" value={data.structure.programmes} href="/academics/super-admin/academic" />
+                <MetricCard label="Batches" value={data.structure.batches} href="/academics/super-admin/academic" />
+                <MetricCard label="Semesters" value={data.structure.semesters} href="/academics/super-admin/academic" />
+                <MetricCard label="Sections" value={data.structure.sections} href="/academics/super-admin/academic" />
+                <MetricCard label="Subjects" value={data.structure.subjects} href="/academics/super-admin/academic" />
               </div>
             </section>
             <section className="space-y-3">
@@ -94,17 +94,17 @@ export default async function SuperAdminDashboardPage() {
                 </Card>
               )}
             </section>
-            <TodaysClassesCard metric={data.todaysClasses} href="/super-admin/timetable" label="Open timetable" />
+            <TodaysClassesCard metric={data.todaysClasses} href="/academics/super-admin/timetable" label="Open timetable" />
             <section className="space-y-3">
               <SectionHeader title="Quick actions" />
               <div className="flex flex-wrap gap-2">
-                <QuickAction href="/super-admin/academic" label="Academic Masters" />
-                <QuickAction href="/super-admin/students" label="Students" variant="outline" />
-                <QuickAction href="/super-admin/faculty" label="Faculty" variant="outline" />
-                <QuickAction href="/super-admin/mappings" label="Faculty Mappings" variant="outline" />
-                <QuickAction href="/super-admin/pending-mappings" label="Pending Academic Mappings" variant="outline" />
-                <QuickAction href="/super-admin/scopes" label="Coordinator Scopes" variant="outline" />
-                <QuickAction href="/super-admin/timetable" label="Timetable" variant="outline" />
+                <QuickAction href="/academics/super-admin/academic" label="Academic Masters" />
+                <QuickAction href="/academics/super-admin/students" label="Students" variant="outline" />
+                <QuickAction href="/academics/super-admin/faculty" label="Faculty" variant="outline" />
+                <QuickAction href="/academics/super-admin/mappings" label="Faculty Mappings" variant="outline" />
+                <QuickAction href="/academics/super-admin/pending-mappings" label="Pending Academic Mappings" variant="outline" />
+                <QuickAction href="/academics/super-admin/scopes" label="Coordinator Scopes" variant="outline" />
+                <QuickAction href="/academics/super-admin/timetable" label="Timetable" variant="outline" />
               </div>
             </section>
           </>

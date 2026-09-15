@@ -66,7 +66,7 @@ export default async function CoordinatorEnrolmentsPage() {
                           {nameOf(row.programmes)} / {nameOf(row.batches)} / {nameOf(row.sections)}
                         </td>
                         <td className="py-3">
-                          <Link className="text-primary underline" href={`/coordinator/students/${String(row.student_profile_id)}`}>
+                          <Link className="text-primary underline" href={`/academics/coordinator/students/${String(row.student_profile_id)}`}>
                             Academic
                           </Link>
                         </td>

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("Academic Masters is a protected Super Admin route", async ({ page }) => {
-  await page.goto("/super-admin/academic");
+  await page.goto("/academics/super-admin/academic");
   await expect(page).toHaveURL(/\/login/);
 });
 

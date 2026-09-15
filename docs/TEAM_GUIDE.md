@@ -1,14 +1,22 @@
 # Team guide for ISSM College OS
 
-This project is built by **3 developers**. Read this before you write any code.
+This project is built by **3 developers** in one repository:
+
+- Academic Operations (`feature/academics`)
+- Admissions (`feature/admissions`)
+- Placements (`feature/placements`)
+
+Read [`docs/DEVELOPER_WORKFLOW.md`](DEVELOPER_WORKFLOW.md) and [`docs/MODULE_ARCHITECTURE.md`](MODULE_ARCHITECTURE.md) before you write any code.
+
+You do not need to be an expert. Follow these steps the same way every time.
 
 You do not need to be an expert. Follow these steps the same way every time.
 
 ## What this app is
 
-ISSM College OS is the college academic system (students, faculty, timetable, notifications).
+ISSM College OS is one college system with three modules (Academics, Admissions, Placements). Students, faculty, timetable, and academic notifications live in Academics.
 
-It is **not** a generic ERP. Do not add Attendance, marks, documents, or WhatsApp unless the team agrees.
+It is **not** a generic ERP. Do not add Attendance, marks, documents, or WhatsApp unless the team agrees. Admissions and Placements developers must not duplicate login or student identity.
 
 ## Tools you need
 
@@ -109,11 +117,12 @@ git checkout -b yourname/short-task
 
 Examples:
 
+- `feature/academics`
+- `feature/admissions`
+- `feature/placements`
 - `pavanesh/fix-login-heading`
-- `anita/timetable-label`
-- `rahul/readme-typo`
 
-One task = one branch. Do not mix unrelated changes.
+One task = one branch. Do not mix unrelated changes. Do not commit straight to `main`.
 
 ### While you code
 
@@ -186,12 +195,14 @@ npm run test:e2e
 
 ## Who does what (keep it simple)
 
-Agree in the group chat before you start:
-
-- Only **one person** owns a file or feature at a time
+- **Academics owner** — academic masters, students/faculty, enrolments, mappings, timetable, academic notifications, later attendance
+- **Admissions owner** — admissions module only
+- **Placements owner** — placements module only
+- Shared Auth, `users`, module access, middleware, student identity, audit, notifications infrastructure, and `/` need a conversation before you change them
 - The team lead shares `.env.local` values and test logins
 - Nobody runs `npm run provision:dev` or database commands unless the lead asks
 - Nobody pushes to `main` directly
+- Pull latest `main` before creating a Supabase migration. Use a unique UTC timestamp. Never edit a merged migration file.
 
 ## Useful folders
 
@@ -209,4 +220,6 @@ Agree in the group chat before you start:
 - `README.md` — project overview
 - `docs/SECURITY_ARCHITECTURE.md` — how access control works
 - `docs/TEST_IDENTITIES.md` — development login labels (not passwords)
-- `docs/PHASE_08B_SUPABASE_CONNECTION.md` — current database connection notes
+- `docs/PHASE_08C_MODULE_GATEWAY.md` — module gateway
+- `docs/MODULE_ARCHITECTURE.md` — three-module boundaries
+- `docs/DEVELOPER_WORKFLOW.md` — branches and migration timestamps

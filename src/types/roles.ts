@@ -11,10 +11,10 @@ export const USER_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 export const ROLE_HOME: Record<RoleCode, string> = {
-  SUPER_ADMIN: "/super-admin",
-  FACULTY_COORDINATOR: "/coordinator",
-  FACULTY: "/faculty",
-  STUDENT: "/student",
+  SUPER_ADMIN: "/academics/super-admin",
+  FACULTY_COORDINATOR: "/academics/coordinator",
+  FACULTY: "/academics/faculty",
+  STUDENT: "/academics/student",
 };
 
 export const ROLE_PRIORITY: RoleCode[] = [

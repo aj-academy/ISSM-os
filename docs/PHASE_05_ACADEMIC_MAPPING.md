@@ -84,7 +84,7 @@ Coordinator cannot operate on Programme B while scoped to Programme A.
 - student ACTIVE enrolment
 - matching programme + batch + semester + section
 
-Faculty get `/faculty/classes` from their own assignments only. There is no general student list.
+Faculty get `/academics/faculty/classes` from their own assignments only. There is no general student list.
 
 ## Pending import mapping
 
@@ -118,15 +118,15 @@ Server Actions still call `assertCoordinatorAcademicScope` / `assertFacultyAssig
 
 ## Routes
 
-- `/super-admin/students/[id]/academic`
-- `/super-admin/mappings`
-- `/super-admin/pending-mappings`
-- `/super-admin/scopes`
-- `/coordinator/enrolments`
-- `/coordinator/mappings`
-- `/coordinator/students/[id]`
-- `/faculty/classes`
-- `/faculty/classes/[assignmentId]`
+- `/academics/super-admin/students/[id]/academic`
+- `/academics/super-admin/mappings`
+- `/academics/super-admin/pending-mappings`
+- `/academics/super-admin/scopes`
+- `/academics/coordinator/enrolments`
+- `/academics/coordinator/mappings`
+- `/academics/coordinator/students/[id]`
+- `/academics/faculty/classes`
+- `/academics/faculty/classes/[assignmentId]`
 - Student profile now shows current and historical placement
 
 ## Live Supabase test status

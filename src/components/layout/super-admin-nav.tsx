@@ -1,17 +1,18 @@
 import Link from "next/link";
+import { academicsPath } from "@/lib/modules/paths";
 
 const links = [
-  { href: "/super-admin", label: "Dashboard", key: "dashboard" },
-  { href: "/super-admin/academic", label: "Academic Masters", key: "academic" },
-  { href: "/super-admin/students", label: "Students", key: "students" },
-  { href: "/super-admin/faculty", label: "Faculty", key: "faculty" },
-  { href: "/super-admin/mappings", label: "Mappings", key: "mappings" },
-  { href: "/super-admin/pending-mappings", label: "Pending Mappings", key: "pending" },
-  { href: "/super-admin/scopes", label: "Scopes", key: "scopes" },
-  { href: "/super-admin/timetable", label: "Timetable", key: "timetable" },
-  { href: "/super-admin/notifications", label: "Notifications", key: "notifications" },
-  { href: "/super-admin/delivery", label: "Delivery", key: "delivery" },
-  { href: "/super-admin/email", label: "Email", key: "email" },
+  { href: academicsPath("/academics/super-admin"), label: "Dashboard", key: "dashboard" },
+  { href: academicsPath("/academics/super-admin/academic"), label: "Academic Masters", key: "academic" },
+  { href: academicsPath("/academics/super-admin/students"), label: "Students", key: "students" },
+  { href: academicsPath("/academics/super-admin/faculty"), label: "Faculty", key: "faculty" },
+  { href: academicsPath("/academics/super-admin/mappings"), label: "Mappings", key: "mappings" },
+  { href: academicsPath("/academics/super-admin/pending-mappings"), label: "Pending Mappings", key: "pending" },
+  { href: academicsPath("/academics/super-admin/scopes"), label: "Scopes", key: "scopes" },
+  { href: academicsPath("/academics/super-admin/timetable"), label: "Timetable", key: "timetable" },
+  { href: academicsPath("/academics/super-admin/notifications"), label: "Notifications", key: "notifications" },
+  { href: academicsPath("/academics/super-admin/delivery"), label: "Delivery", key: "delivery" },
+  { href: academicsPath("/academics/super-admin/email"), label: "Email", key: "email" },
 ] as const;
 
 export function SuperAdminNav({

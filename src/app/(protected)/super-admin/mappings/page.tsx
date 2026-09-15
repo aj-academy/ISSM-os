@@ -131,10 +131,10 @@ export default async function FacultyMappingsPage({
               <p>{total} record{total === 1 ? "" : "s"} · page {query.page} of {pageCount}</p>
               <div className="flex gap-2">
                 <Button asChild size="sm" variant="outline" disabled={query.page <= 1}>
-                  <Link href={`/super-admin/mappings?page=${Math.max(1, query.page - 1)}&status=${query.status}`}>Previous</Link>
+                  <Link href={`/academics/super-admin/mappings?page=${Math.max(1, query.page - 1)}&status=${query.status}`}>Previous</Link>
                 </Button>
                 <Button asChild size="sm" variant="outline" disabled={query.page >= pageCount}>
-                  <Link href={`/super-admin/mappings?page=${query.page + 1}&status=${query.status}`}>Next</Link>
+                  <Link href={`/academics/super-admin/mappings?page=${query.page + 1}&status=${query.status}`}>Next</Link>
                 </Button>
               </div>
             </div>

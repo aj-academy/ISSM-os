@@ -9,10 +9,10 @@ import { updateEmailEventPolicy } from "@/server/services/notifications/policy-a
 import type { ActiveEmailEventKey } from "@/types/notifications";
 
 const INBOX_PATHS = [
-  "/student/notifications",
-  "/faculty/notifications",
-  "/coordinator/notifications",
-  "/super-admin/notifications",
+  "/academics/student/notifications",
+  "/academics/faculty/notifications",
+  "/academics/coordinator/notifications",
+  "/academics/super-admin/notifications",
 ];
 
 async function run(label: string, work: () => Promise<unknown>): Promise<void> {
@@ -39,7 +39,7 @@ export async function markAllNotificationsReadAction() {
 export async function retryEmailDeliveryAction(formData: FormData) {
   await run("Retry queued.", async () => {
     await retryFailedDelivery(String(formData.get("id") ?? ""));
-    revalidatePath("/super-admin/delivery");
+    revalidatePath("/academics/super-admin/delivery");
   });
 }
 
@@ -50,6 +50,6 @@ export async function updateEmailPolicyAction(formData: FormData) {
       next[key] = formData.get(key) === "on";
     }
     await updateEmailEventPolicy(next);
-    revalidatePath("/super-admin/email");
+    revalidatePath("/academics/super-admin/email");
   });
 }

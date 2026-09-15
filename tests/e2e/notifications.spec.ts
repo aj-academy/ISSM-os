@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 const notificationRoutes = [
-  "/student/notifications",
-  "/faculty/notifications",
-  "/coordinator/notifications",
-  "/super-admin/notifications",
-  "/super-admin/delivery",
-  "/super-admin/email",
+  "/academics/student/notifications",
+  "/academics/faculty/notifications",
+  "/academics/coordinator/notifications",
+  "/academics/super-admin/notifications",
+  "/academics/super-admin/delivery",
+  "/academics/super-admin/email",
 ];
 
 test("notification routes stay protected", async ({ page }) => {
@@ -24,7 +24,7 @@ test("student login page does not expose delivery management", async ({ page }) 
 });
 
 test("unauthenticated delivery route is not a public admin page", async ({ page }) => {
-  await page.goto("/super-admin/delivery");
+  await page.goto("/academics/super-admin/delivery");
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByText(/failed deliveries/i)).toHaveCount(0);
 });

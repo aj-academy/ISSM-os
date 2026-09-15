@@ -4,6 +4,30 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
+  async redirects() {
+    return [
+      { source: "/super-admin", destination: "/academics/super-admin", permanent: false },
+      { source: "/super-admin/:path*", destination: "/academics/super-admin/:path*", permanent: false },
+      { source: "/coordinator", destination: "/academics/coordinator", permanent: false },
+      { source: "/coordinator/:path*", destination: "/academics/coordinator/:path*", permanent: false },
+      { source: "/faculty", destination: "/academics/faculty", permanent: false },
+      { source: "/faculty/:path*", destination: "/academics/faculty/:path*", permanent: false },
+      { source: "/student", destination: "/academics/student", permanent: false },
+      { source: "/student/:path*", destination: "/academics/student/:path*", permanent: false },
+    ];
+  },
+  async rewrites() {
+    return [
+      { source: "/academics/super-admin", destination: "/super-admin" },
+      { source: "/academics/super-admin/:path*", destination: "/super-admin/:path*" },
+      { source: "/academics/coordinator", destination: "/coordinator" },
+      { source: "/academics/coordinator/:path*", destination: "/coordinator/:path*" },
+      { source: "/academics/faculty", destination: "/faculty" },
+      { source: "/academics/faculty/:path*", destination: "/faculty/:path*" },
+      { source: "/academics/student", destination: "/student" },
+      { source: "/academics/student/:path*", destination: "/student/:path*" },
+    ];
+  },
 };
 
 export default nextConfig;

@@ -21,7 +21,7 @@ export async function GET(
     });
   } catch (error) {
     if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      return NextResponse.redirect(new URL("/login", _request.url));
+      return NextResponse.redirect(new URL("/academics/login", _request.url));
     }
     const safe = toSafeClientError(error);
     return NextResponse.json({ message: safe.message }, { status: safe.httpStatus });

@@ -39,7 +39,7 @@ export default async function StudentProfilePage({
     >
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">
-          <Link href="/super-admin/students">Back to students</Link>
+          <Link href="/academics/super-admin/students">Back to students</Link>
         </Button>
         {!configured ? (
           <Card>
@@ -70,7 +70,7 @@ export default async function StudentProfilePage({
               <p><span className="text-muted-foreground">Status</span><br />{student.status}</p>
               <div className="sm:col-span-2">
                 <Button asChild variant="outline">
-                  <Link href={`/super-admin/students/${student.id}/academic`}>Academic placement</Link>
+                  <Link href={`/academics/super-admin/students/${student.id}/academic`}>Academic placement</Link>
                 </Button>
               </div>
             </CardContent>

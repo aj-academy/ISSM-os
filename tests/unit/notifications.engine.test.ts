@@ -66,13 +66,13 @@ describe("notification engine domain", () => {
   });
 
   it("NOT-15 deep-link is correct by role and event", () => {
-    expect(deepLinkForRole("TIMETABLE_UPDATED", "STUDENT", "2026-09-14")).toBe("/student/timetable?week=2026-09-14");
-    expect(deepLinkForRole("TIMETABLE_UPDATED", "FACULTY", "2026-09-14")).toBe("/faculty/timetable?week=2026-09-14");
-    expect(deepLinkForRole("TIMETABLE_UPDATED", "FACULTY_COORDINATOR")).toBe("/coordinator/timetable");
-    expect(deepLinkForRole("TIMETABLE_UPDATED", "SUPER_ADMIN")).toBe("/super-admin/timetable");
+    expect(deepLinkForRole("TIMETABLE_UPDATED", "STUDENT", "2026-09-14")).toBe("/academics/student/timetable?week=2026-09-14");
+    expect(deepLinkForRole("TIMETABLE_UPDATED", "FACULTY", "2026-09-14")).toBe("/academics/faculty/timetable?week=2026-09-14");
+    expect(deepLinkForRole("TIMETABLE_UPDATED", "FACULTY_COORDINATOR")).toBe("/academics/coordinator/timetable");
+    expect(deepLinkForRole("TIMETABLE_UPDATED", "SUPER_ADMIN")).toBe("/academics/super-admin/timetable");
     expect(safeCtaPath("https://evil.example")).toBeNull();
     expect(safeCtaPath("//evil.example")).toBeNull();
-    expect(timetableCtaPath("STUDENT", "2026-09-14")).toBe("/student/timetable?week=2026-09-14");
+    expect(timetableCtaPath("STUDENT", "2026-09-14")).toBe("/academics/student/timetable?week=2026-09-14");
   });
 
   it("EMAIL-03 / EMAIL-04 retryable versus permanent failures", () => {
@@ -104,13 +104,13 @@ describe("notification engine domain", () => {
       startTime: "09:00",
       endTime: "10:30",
       room: "R1",
-      ctaUrl: "/student/timetable",
+      ctaUrl: "/academics/student/timetable",
     });
     const inApp = renderTimetableInApp("TIMETABLE_UPDATED", {
       institutionName: "ISSM College",
       subjectName: "Finance",
       sectionName: "A",
-      ctaUrl: "/student/timetable",
+      ctaUrl: "/academics/student/timetable",
     });
     expect(templateKeyForEvent("TIMETABLE_UPDATED")).toBe("timetable.updated.v1");
     expect(templateContainsForbiddenContent(`${email.html} ${email.text} ${inApp.body}`)).toBe(false);

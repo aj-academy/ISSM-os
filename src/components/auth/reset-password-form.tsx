@@ -2,14 +2,19 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { resetPasswordAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseOsModule } from "@/lib/modules/catalog";
+import { MODULE_LOGIN } from "@/lib/modules/paths";
 
 const initialState: ActionResult | null = null;
 
 export function ResetPasswordForm() {
+  const searchParams = useSearchParams();
+  const moduleCode = parseOsModule(searchParams.get("module")) ?? "ACADEMICS";
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) =>
       resetPasswordAction(formData),
@@ -56,7 +61,7 @@ export function ResetPasswordForm() {
         {pending ? "Updating..." : "Update password"}
       </Button>
       <p className="text-center text-sm text-muted-foreground">
-        <Link href="/login" className="underline-offset-4 hover:underline">
+        <Link href={MODULE_LOGIN[moduleCode]} className="underline-offset-4 hover:underline">
           Back to sign in
         </Link>
       </p>

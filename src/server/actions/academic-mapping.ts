@@ -32,44 +32,44 @@ async function run(label: string, paths: string[], work: () => Promise<unknown>)
 
 export async function createEnrolmentAction(formData: FormData) {
   const studentId = String(formData.get("studentProfileId") ?? "");
-  return run("Enrolment assigned.", [`/super-admin/students/${studentId}/academic`, "/coordinator/enrolments"], () =>
+  return run("Enrolment assigned.", [`/academics/super-admin/students/${studentId}/academic`, "/academics/coordinator/enrolments"], () =>
     createInitialEnrolment(formObject(formData), String(formData.get("institutionId") ?? "")),
   );
 }
 
 export async function progressEnrolmentAction(formData: FormData) {
   const studentId = String(formData.get("studentProfileId") ?? "");
-  return run("Student progressed.", [`/super-admin/students/${studentId}/academic`, "/coordinator/enrolments"], () =>
+  return run("Student progressed.", [`/academics/super-admin/students/${studentId}/academic`, "/academics/coordinator/enrolments"], () =>
     progressStudentEnrolment(formObject(formData)),
   );
 }
 
 export async function createAssignmentAction(formData: FormData) {
-  return run("Faculty assignment created.", ["/super-admin/mappings", "/coordinator/mappings"], () =>
+  return run("Faculty assignment created.", ["/academics/super-admin/mappings", "/academics/coordinator/mappings"], () =>
     createFacultyAssignment(formObject(formData), String(formData.get("institutionId") ?? "")),
   );
 }
 
 export async function endAssignmentAction(formData: FormData) {
-  return run("Faculty assignment ended.", ["/super-admin/mappings", "/coordinator/mappings"], () =>
+  return run("Faculty assignment ended.", ["/academics/super-admin/mappings", "/academics/coordinator/mappings"], () =>
     endFacultyAssignment(formObject(formData)),
   );
 }
 
 export async function applyPendingMappingAction(formData: FormData) {
-  return run("Pending academic mapping applied.", ["/super-admin/pending-mappings"], () =>
+  return run("Pending academic mapping applied.", ["/academics/super-admin/pending-mappings"], () =>
     applyPendingImportMapping(formObject(formData)),
   );
 }
 
 export async function assignScopeAction(formData: FormData) {
-  return run("Coordinator scope assigned.", ["/super-admin/scopes"], () =>
+  return run("Coordinator scope assigned.", ["/academics/super-admin/scopes"], () =>
     assignCoordinatorScope(formObject(formData)),
   );
 }
 
 export async function updateScopeAction(formData: FormData) {
-  return run("Coordinator scope updated.", ["/super-admin/scopes"], () =>
+  return run("Coordinator scope updated.", ["/academics/super-admin/scopes"], () =>
     updateCoordinatorScope(String(formData.get("id")), formObject(formData)),
   );
 }

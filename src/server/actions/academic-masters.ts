@@ -38,7 +38,7 @@ function formObject(formData: FormData) {
 async function run(label: string, work: () => Promise<unknown>): Promise<MasterActionResult> {
   try {
     await work();
-    revalidatePath("/super-admin/academic");
+    revalidatePath("/academics/super-admin/academic");
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);

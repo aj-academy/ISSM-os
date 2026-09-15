@@ -38,7 +38,7 @@ export default async function FacultyProfileAdminPage({
     >
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">
-          <Link href="/super-admin/faculty">Back to faculty</Link>
+          <Link href="/academics/super-admin/faculty">Back to faculty</Link>
         </Button>
         {!configured ? (
           <Card>

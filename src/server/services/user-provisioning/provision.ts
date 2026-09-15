@@ -33,6 +33,7 @@ export async function provisionAuthUser(input: {
       const existing = await findUserByEmail(input.institutionId, input.email);
       if (existing) {
         await assignRole(existing.id, input.role, input.actorUserId);
+        await grantAcademicsModule(existing.id, input.institutionId, input.actorUserId);
         return existing;
       }
       throw new AppError("CONFLICT", "An account already exists for this email.");
@@ -43,6 +44,7 @@ export async function provisionAuthUser(input: {
   const userId = data.user.id;
   await waitForAppUser(userId);
   await assignRole(userId, input.role, input.actorUserId);
+  await grantAcademicsModule(userId, input.institutionId, input.actorUserId);
   return { id: userId, email: input.email };
 }
 
@@ -89,6 +91,24 @@ export async function assignRole(userId: string, role: RoleCode, actorUserId: st
   );
   if (error) {
     logger.error("Role assignment failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+async function grantAcademicsModule(userId: string, institutionId: string, actorUserId: string) {
+  const supabase = createServiceRoleClient();
+  const { error } = await supabase.from("user_module_access").upsert(
+    {
+      institution_id: institutionId,
+      user_id: userId,
+      module: "ACADEMICS",
+      status: "ACTIVE",
+      granted_by: actorUserId,
+    },
+    { onConflict: "user_id,module" },
+  );
+  if (error) {
+    logger.error("Academic module grant failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
 }

@@ -6,12 +6,13 @@ import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { NotificationImportance, NotificationItem } from "@/types/notifications";
 import { ROLE_HOME, type RoleCode } from "@/types/roles";
+import { rewriteLegacyAcademicPath } from "@/lib/modules/paths";
 
 export function notificationsPathForRoles(roles: RoleCode[]) {
-  if (roles.includes("SUPER_ADMIN")) return "/super-admin/notifications";
-  if (roles.includes("FACULTY_COORDINATOR")) return "/coordinator/notifications";
-  if (roles.includes("FACULTY")) return "/faculty/notifications";
-  if (roles.includes("STUDENT")) return "/student/notifications";
+  if (roles.includes("SUPER_ADMIN")) return "/academics/super-admin/notifications";
+  if (roles.includes("FACULTY_COORDINATOR")) return "/academics/coordinator/notifications";
+  if (roles.includes("FACULTY")) return "/academics/faculty/notifications";
+  if (roles.includes("STUDENT")) return "/academics/student/notifications";
   return ROLE_HOME.STUDENT;
 }
 
@@ -51,7 +52,7 @@ export async function listOwnNotifications(): Promise<NotificationItem[]> {
     id: row.id,
     title: row.title,
     bodyText: row.body_text,
-    ctaPath: row.cta_path,
+    ctaPath: rewriteLegacyAcademicPath(row.cta_path ?? "") || row.cta_path,
     importance: row.importance as NotificationImportance,
     readAt: row.read_at,
     createdAt: row.created_at,

@@ -42,7 +42,7 @@ export default async function FacultyDashboardPage() {
               title="No active classes are currently assigned."
               description="Student directories are not available until a Super Admin or Coordinator maps you to a class."
             />
-            <TodaysClassesCard metric={data.todaysClasses} href="/faculty/timetable" label="My Timetable" />
+            <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
           </>
         ) : null}
         {data?.hasAssignments ? (
@@ -50,7 +50,7 @@ export default async function FacultyDashboardPage() {
             <section className="space-y-3">
               <SectionHeader title="My academic work" description="Counts come from your ACTIVE faculty assignments only." />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <MetricCard label="My Active Classes" value={data.activeClassCount} href="/faculty/classes" />
+                <MetricCard label="My Active Classes" value={data.activeClassCount} href="/academics/faculty/classes" />
                 <MetricCard label="My Subjects" value={data.subjectCount} hint="Distinct assigned subjects" />
                 <MetricCard label="My Sections" value={data.sectionCount} hint="Distinct mapped sections" />
                 <MetricCard
@@ -72,7 +72,7 @@ export default async function FacultyDashboardPage() {
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
-                      <QuickAction href={`/faculty/classes/${row.assignmentId}`} label="Open class" variant="outline" />
+                      <QuickAction href={`/academics/faculty/classes/${row.assignmentId}`} label="Open class" variant="outline" />
                     </CardContent>
                   </Card>
                 ))}
@@ -81,9 +81,9 @@ export default async function FacultyDashboardPage() {
             <section className="space-y-3">
               <SectionHeader title="Recently assigned classes" />
               <div className="flex flex-wrap gap-2">
-                <TodaysClassesCard metric={data.todaysClasses} href="/faculty/timetable" label="My Timetable" />
-                <QuickAction href="/faculty/classes" label="View My Classes" />
-                <QuickAction href="/faculty/timetable" label="My Timetable" variant="outline" />
+                <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
+                <QuickAction href="/academics/faculty/classes" label="View My Classes" />
+                <QuickAction href="/academics/faculty/timetable" label="My Timetable" variant="outline" />
               </div>
             </section>
           </>

@@ -136,7 +136,7 @@ DEC-08 is unresolved. Development default is **email disabled** so credentials a
 
 In-app notification cannot be turned off from this policy UI.
 
-Super Admin `/super-admin/email` can toggle the four Timetable email flags. Provider API keys are not shown.
+Super Admin `/academics/super-admin/email` can toggle the four Timetable email flags. Provider API keys are not shown.
 
 ## Email templates
 
@@ -235,11 +235,11 @@ Unread badge uses `count` / `head: true`, not a full inbox load.
 | Cancel occurrence | Yes | `TIMETABLE_CANCELLED` |
 | Reschedule occurrence | Yes | `TIMETABLE_RESCHEDULED` |
 
-CTA: `/student/timetable?week=` and `/faculty/timetable?week=` when a civil date is known.
+CTA: `/academics/student/timetable?week=` and `/academics/faculty/timetable?week=` when a civil date is known.
 
 ## Super Admin delivery monitor
 
-`/super-admin/delivery`
+`/academics/super-admin/delivery`
 
 Shows event key, recipient count, queued, accepted, delivered, failed, bounced. Failed rows can be retried.
 

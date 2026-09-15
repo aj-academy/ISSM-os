@@ -47,7 +47,7 @@ export default async function FacultyClassesPage() {
           {rows.map((row) => (
             <Link
               key={String(row.id)}
-              href={`/faculty/classes/${String(row.id)}`}
+              href={`/academics/faculty/classes/${String(row.id)}`}
               className="block rounded-md border border-border p-3 text-sm hover:bg-secondary"
             >
               <p className="font-medium">{nameOf(row.subjects)}</p>

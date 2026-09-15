@@ -42,7 +42,7 @@ export default async function FacultyClassStudentsPage({
     >
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">
-          <Link href="/faculty/classes">Back to my classes</Link>
+          <Link href="/academics/faculty/classes">Back to my classes</Link>
         </Button>
         <Card>
           <CardHeader>

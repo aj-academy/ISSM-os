@@ -148,6 +148,7 @@ export const EXPECTED_TABLES = [
   "roles",
   "user_roles",
   "user_role_scopes",
+  "user_module_access",
   "app_settings",
   "audit_logs",
   "programmes",

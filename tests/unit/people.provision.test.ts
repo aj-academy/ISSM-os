@@ -18,4 +18,10 @@ describe("controlled user provisioning", () => {
     expect(source).toContain("createServiceRoleClient");
     expect(source).toContain("isServiceRoleConfigured");
   });
+
+  it("grants Academic Operations only during academic user provisioning", () => {
+    expect(source).toContain('module: "ACADEMICS"');
+    expect(source).not.toContain('module: "ADMISSIONS"');
+    expect(source).not.toContain('module: "PLACEMENTS"');
+  });
 });

@@ -13,7 +13,7 @@ export default async function ProtectedLayout({
     await requireActiveUser();
   } catch (error) {
     if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect("/login");
+      redirect("/");
     }
     redirect("/unauthorized");
   }

@@ -54,6 +54,17 @@ export type UserRoleScope = {
   updated_at: string;
 };
 
+export type UserModuleAccess = {
+  id: string;
+  institution_id: string;
+  user_id: string;
+  module: "ACADEMICS" | "ADMISSIONS" | "PLACEMENTS";
+  status: AssignmentStatus;
+  granted_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type AuthenticatedSession = {
   user: AppUser;
   roles: RoleCode[];
