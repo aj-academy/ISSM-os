@@ -10,7 +10,7 @@ import {
   loginSchema,
   resetPasswordSchema,
 } from "@/lib/validation/auth";
-import { writeAuditLog } from "@/server/audit/write-audit";
+import { recordAuthAuditEvent } from "@/server/audit/write-audit";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -68,14 +68,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
-    await writeAuditLog({
-      institutionId: session.user.institution_id,
-      actorUserId: session.user.id,
-      actorRole: session.roles[0] ?? null,
-      action: "AUTH_LOGIN",
-      entityType: "users",
-      entityId: session.user.id,
-    });
+    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
 
     const requestedModule = parseOsModule(formData.get("module")) ?? "ACADEMICS";
     const modules = await listAuthorizedModules(session.user.id);
@@ -116,17 +109,10 @@ export async function logoutAction() {
 
   const supabase = await createAuthenticatedServerClient();
   try {
-    const session = await requireAuthenticatedUser();
-    await writeAuditLog({
-      institutionId: session.user.institution_id,
-      actorUserId: session.user.id,
-      actorRole: session.roles[0] ?? null,
-      action: "AUTH_LOGOUT",
-      entityType: "users",
-      entityId: session.user.id,
-    });
+    await requireAuthenticatedUser();
+    await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
   } catch {
-    // Best-effort audit. Always clear the session.
+    // Session may already be gone. Always clear the cookie.
   }
 
   await supabase.auth.signOut();
