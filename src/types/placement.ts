@@ -237,3 +237,60 @@ export function eligibilityRuleAuditSnapshot(row: {
     specialization_ids: row.specialization_ids,
   };
 }
+
+export const PLACEMENT_REGISTRATION_STATUSES = ["REGISTERED", "NOT_INTERESTED"] as const;
+export type PlacementRegistrationStatus = (typeof PLACEMENT_REGISTRATION_STATUSES)[number];
+
+export const PLACEMENT_REGISTRATION_STATUS_LABELS: Record<PlacementRegistrationStatus, string> = {
+  REGISTERED: "Registered",
+  NOT_INTERESTED: "Not interested",
+};
+
+export const PLACEMENT_REGISTRATION_AUDIT_ACTIONS = [
+  "PLACEMENT_DRIVE_REGISTERED",
+  "PLACEMENT_DRIVE_NOT_INTERESTED",
+] as const;
+export type PlacementRegistrationAuditAction = (typeof PLACEMENT_REGISTRATION_AUDIT_ACTIONS)[number];
+
+export type PlacementRegistration = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  student_id: string;
+  eligibility_generation_id: string;
+  status: PlacementRegistrationStatus;
+  responded_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PlacementRegistrationListItem = Pick<
+  PlacementRegistration,
+  "id" | "drive_id" | "student_id" | "status" | "responded_at" | "eligibility_generation_id"
+> & {
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+  placement_drives?: {
+    drive_code: string;
+    title: string;
+    placement_companies?: { company_name: string } | { company_name: string }[] | null;
+  } | null;
+};
+
+export function registrationAuditSnapshot(row: {
+  drive_id: string;
+  student_id: string;
+  eligibility_generation_id: string;
+  status: string;
+  responded_at: string;
+}) {
+  return {
+    drive_id: row.drive_id,
+    student_id: row.student_id,
+    eligibility_generation_id: row.eligibility_generation_id,
+    status: row.status,
+    responded_at: row.responded_at,
+  };
+}

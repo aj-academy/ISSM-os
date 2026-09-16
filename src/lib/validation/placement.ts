@@ -5,6 +5,7 @@ import {
   PLACEMENT_COMPANY_STATUSES,
   PLACEMENT_DRIVE_STATUSES,
   PLACEMENT_EMPLOYMENT_TYPES,
+  PLACEMENT_REGISTRATION_STATUSES,
   PLACEMENT_WORK_MODES,
 } from "@/types/placement";
 
@@ -201,6 +202,11 @@ export const eligibilityRuleInputSchema = z.object({
 
 export const eligibilityGenerateSchema = z.object({
   driveId: z.string().uuid("Select a valid drive."),
+});
+
+export const registrationResponseSchema = z.object({
+  driveId: z.string().uuid("Select a valid drive."),
+  response: z.enum(PLACEMENT_REGISTRATION_STATUSES),
 });
 
 export function zodFieldErrors(error: z.ZodError) {

@@ -21,6 +21,7 @@ import {
   generatePlacementEligibilitySnapshot,
   savePlacementEligibilityRule,
 } from "@/server/services/placement/eligibility";
+import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
   | { ok: true; message: string }
@@ -144,4 +145,19 @@ export async function generatePlacementEligibilitySnapshotAction(formData: FormD
     () => generatePlacementEligibilitySnapshot({ driveId }),
     eligibilityPath(driveId),
   );
+}
+
+export async function respondToPlacementDriveAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  const response = String(formData.get("response") ?? "");
+  try {
+    await respondToPlacementDrive({ driveId, response });
+    return { ok: true as const, message: "Your response was recorded." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement registration action failed");
+    }
+    return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }

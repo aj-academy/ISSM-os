@@ -35,3 +35,23 @@ export function assertCanManagePlacementEligibility(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a Super Admin can manage placement eligibility.");
   }
 }
+
+export function canViewPlacementRegistrations(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["SUPER_ADMIN"]);
+}
+
+export function assertCanViewPlacementRegistrations(roles: RoleCode[]) {
+  if (!canViewPlacementRegistrations(roles)) {
+    throw new AppError("FORBIDDEN", "Only a Super Admin can view placement registrations.");
+  }
+}
+
+export function canRespondToPlacementDrive(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanRespondToPlacementDrive(roles: RoleCode[]) {
+  if (!canRespondToPlacementDrive(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can respond to a placement drive.");
+  }
+}
