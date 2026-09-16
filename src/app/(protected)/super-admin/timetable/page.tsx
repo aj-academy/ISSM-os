@@ -1,6 +1,5 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { TimetableManagerWorkspace } from "@/components/timetable/manager-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -48,7 +47,7 @@ export default async function SuperAdminTimetablePage({
       title="Timetable"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="timetable" />}
+      sidebarCurrent="timetable"
     >
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}

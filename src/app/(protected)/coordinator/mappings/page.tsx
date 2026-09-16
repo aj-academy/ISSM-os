@@ -1,8 +1,6 @@
 import { AssignmentForm } from "@/components/academic-mapping/placement-form";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { coordinatorNavLinks } from "@/components/layout/app-nav-links";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -39,9 +37,7 @@ export default async function CoordinatorMappingsPage({
       title="Scoped faculty mappings"
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
-      nav={
-        <RoleNav current="mappings" links={coordinatorNavLinks} />
-      }
+      sidebarCurrent="mappings"
     >
       <div className="space-y-6">
         <Card>

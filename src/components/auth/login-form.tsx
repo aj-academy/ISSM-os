@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import type { OsModule } from "@/lib/modules/catalog";
 
 const initialState: ActionResult | null = null;
@@ -19,11 +18,11 @@ export function LoginForm({ module }: { module: OsModule }) {
   );
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={formAction} className="text-left">
       <input type="hidden" name="module" value={module} />
       <input type="hidden" name="next" value={searchParams.get("next") ?? ""} />
-      <div className="space-y-2">
-        <Label htmlFor="email">Official email</Label>
+      <div className="issm-field">
+        <label htmlFor="email">Official email</label>
         <Input
           id="email"
           name="email"
@@ -33,8 +32,8 @@ export function LoginForm({ module }: { module: OsModule }) {
           placeholder="name@issm.ac.in"
         />
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+      <div className="issm-field">
+        <label htmlFor="password">Password</label>
         <Input
           id="password"
           name="password"
@@ -43,22 +42,22 @@ export function LoginForm({ module }: { module: OsModule }) {
           required
         />
       </div>
+      <div className="forgot mb-3 text-right">
+        <Link
+          href={`/forgot-password?module=${module}`}
+          className="text-[11px] font-bold text-[var(--issm-brand-dark)] no-underline hover:underline"
+        >
+          Forgot password
+        </Link>
+      </div>
       {state && !state.ok ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="notice mb-3 text-[11px]" role="alert">
           {state.message}
         </p>
       ) : null}
       <Button type="submit" className="w-full" disabled={pending}>
         {pending ? "Signing in..." : "Sign in"}
       </Button>
-      <p className="text-center text-sm text-muted-foreground">
-        <Link
-          href={`/forgot-password?module=${module}`}
-          className="underline-offset-4 hover:underline"
-        >
-          Forgot password
-        </Link>
-      </p>
     </form>
   );
 }

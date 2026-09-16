@@ -182,8 +182,8 @@ export function PeopleWorkspace({
           ) : null}
 
           {rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-sm">
+            <div className="issm-table-wrap scrollbar-hidden">
+              <table>
                 <thead>
                   <tr className="border-b border-border text-muted-foreground">
                     <th className="py-2 pr-3 font-medium">{kind === "students" ? "Register no." : "Employee ID"}</th>

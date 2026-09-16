@@ -11,7 +11,7 @@ const actions = read("src/server/actions/placement.ts");
 const workspace = read("src/components/placement/drive-workspace.tsx");
 const form = read("src/components/placement/drive-form.tsx");
 const page = read("src/app/(protected)/super-admin/placement/drives/page.tsx");
-const nav = read("src/components/layout/super-admin-nav.tsx");
+const nav = read("src/lib/navigation/super-admin-links.ts");
 
 describe("placement drive service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -35,7 +34,7 @@ export default async function StudentProfilePage({
       title="Student profile"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="students" />}
+      sidebarCurrent="students"
     >
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">

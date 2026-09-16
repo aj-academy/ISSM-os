@@ -4,9 +4,7 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { facultyNavLinks } from "@/components/layout/app-nav-links";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -31,7 +29,7 @@ export default async function FacultyDashboardPage() {
       title="My Dashboard"
       roleLabel="Faculty"
       userName={session.user.full_name}
-      nav={<RoleNav current="dashboard" links={facultyNavLinks} />}
+      sidebarCurrent="dashboard"
     >
       <div className="space-y-8">
         {!configured ? <DashboardUnconfigured /> : null}

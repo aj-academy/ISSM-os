@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { PeopleWorkspace } from "@/components/people/people-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -42,7 +41,7 @@ export default async function FacultyPage({
       title="Faculty"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="faculty" />}
+      sidebarCurrent="faculty"
     >
       <PeopleWorkspace
         kind="faculty"

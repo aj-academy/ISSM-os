@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { AssignmentForm } from "@/components/academic-mapping/placement-form";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -45,7 +44,7 @@ export default async function FacultyMappingsPage({
       title="Faculty-class mappings"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="mappings" />}
+      sidebarCurrent="mappings"
     >
       <div className="space-y-6">
         {!configured ? (

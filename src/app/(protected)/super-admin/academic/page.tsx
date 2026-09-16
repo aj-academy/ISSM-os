@@ -1,6 +1,5 @@
 import { AcademicWorkspace } from "@/components/academic/academic-workspace";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
@@ -66,7 +65,7 @@ export default async function AcademicMastersPage({
       title="Academic Masters"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="academic" />}
+      sidebarCurrent="academic"
     >
       <AcademicWorkspace
         tab={tab}

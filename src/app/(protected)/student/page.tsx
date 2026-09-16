@@ -4,9 +4,7 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { studentNavLinks } from "@/components/layout/app-nav-links";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -31,7 +29,7 @@ export default async function StudentDashboardPage() {
       title="Home"
       roleLabel="Student"
       userName={session.user.full_name}
-      nav={<RoleNav current="dashboard" links={studentNavLinks} />}
+      sidebarCurrent="dashboard"
     >
       <div className="mx-auto max-w-xl space-y-6">
         {!configured ? <DashboardUnconfigured /> : null}

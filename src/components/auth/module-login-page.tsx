@@ -1,36 +1,34 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { BrandMark } from "@/components/layout/brand-mark";
 import { LoginForm } from "@/components/auth/login-form";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { IssmLogo } from "@/components/shared/issm-logo";
 import type { OsModule } from "@/lib/modules/catalog";
 import { MODULE_LABEL } from "@/lib/modules/catalog";
 
 export function ModuleLoginPage({ module }: { module: OsModule }) {
+  const label = MODULE_LABEL[module];
+
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-8">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <BrandMark product={MODULE_LABEL[module]} />
-          <p className="pt-4 text-sm font-medium text-muted-foreground">ISSM College OS</p>
-          <h1 className="text-lg font-semibold">{MODULE_LABEL[module]}</h1>
-          <CardTitle>Sign in</CardTitle>
-          <CardDescription>
-            Sign in with the official email issued by the college. Accounts are
-            created by administrators only.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <Suspense>
-            <LoginForm module={module} />
-          </Suspense>
-          <p className="text-center text-sm text-muted-foreground">
-            <Link href="/" className="underline-offset-4 hover:underline">
-              Back to Module Selection
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
+    <main className="issm-login scrollbar-hidden">
+      <div className="issm-login-card">
+        <div className="mb-5 flex justify-center">
+          <IssmLogo variant="login" />
+        </div>
+        <p className="m-0 text-xs text-[var(--issm-muted)]">ISSM College OS</p>
+        <h1 className="m-0 mt-2 text-[22px] font-bold text-[var(--issm-navy)]">{label}</h1>
+        <h2 className="sr-only">Sign in</h2>
+        <p className="issm-login-sub mb-6 mt-2 text-xs text-[var(--issm-muted)]">
+          Sign in with your college account. Accounts are created by administrators only.
+        </p>
+        <Suspense>
+          <LoginForm module={module} />
+        </Suspense>
+        <p className="issm-login-credit mt-5 text-[10px] text-[#98a2b3]">
+          <Link href="/" className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline">
+            Back to Module Selection
+          </Link>
+        </p>
+      </div>
     </main>
   );
 }

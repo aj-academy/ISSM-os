@@ -1,7 +1,5 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
-import { coordinatorNavLinks } from "@/components/layout/app-nav-links";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { RoleNav } from "@/components/layout/role-nav";
 import { TimetableManagerWorkspace } from "@/components/timetable/manager-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -49,7 +47,7 @@ export default async function CoordinatorTimetablePage({
       title="Scoped timetable"
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
-      nav={<RoleNav current="timetable" links={coordinatorNavLinks} />}
+      sidebarCurrent="timetable"
     >
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -43,7 +42,7 @@ export default async function StudentAcademicPage({
       title="Student academic placement"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="students" />}
+      sidebarCurrent="students"
     >
       <div className="space-y-6">
         <Button asChild variant="outline" size="sm">

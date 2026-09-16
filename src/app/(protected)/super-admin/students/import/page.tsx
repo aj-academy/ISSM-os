@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { ImportWorkspace } from "@/components/people/import-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -41,7 +40,7 @@ export default async function StudentImportPage({
       title="Import students"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="students" />}
+      sidebarCurrent="students"
     >
       <ImportWorkspace
         type="STUDENT"

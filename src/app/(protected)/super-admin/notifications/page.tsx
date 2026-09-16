@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { NotificationPageBody } from "@/components/notifications/notification-page";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 
@@ -12,7 +11,7 @@ export default async function SuperAdminNotificationsPage() {
       title="Notifications"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="notifications" />}
+      sidebarCurrent="notifications"
     >
       <NotificationPageBody />
     </DashboardShell>

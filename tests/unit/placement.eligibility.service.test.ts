@@ -66,7 +66,7 @@ describe("placement eligibility service contracts", () => {
   });
 
   it("integrates eligibility into the existing Super Admin drive area", () => {
-    expect(page).toContain('current="placement-drives"');
+    expect(page).toContain('sidebarCurrent="placement-drives"');
     expect(driveWorkspace).toContain("/eligibility");
     expect(driveWorkspace).toContain("Eligibility");
     expect(studentDashboard).not.toContain("placement_eligibility_snapshots");

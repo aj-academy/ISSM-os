@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field } from "@/components/academic/fields";
@@ -35,7 +34,7 @@ export default async function CoordinatorScopesPage() {
       title="Coordinator scopes"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="scopes" />}
+      sidebarCurrent="scopes"
     >
       <div className="space-y-6">
         <Card>

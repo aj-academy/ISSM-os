@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { coordinatorNavLinks } from "@/components/layout/app-nav-links";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -29,9 +27,7 @@ export default async function CoordinatorEnrolmentsPage() {
       title="Scoped enrolments"
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
-      nav={
-        <RoleNav current="enrolments" links={coordinatorNavLinks} />
-      }
+      sidebarCurrent="enrolments"
     >
       <Card>
         <CardHeader>

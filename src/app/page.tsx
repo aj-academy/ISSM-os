@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrandMark } from "@/components/layout/brand-mark";
+import { IssmLogo } from "@/components/shared/issm-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -26,35 +26,37 @@ export default async function ModuleGatewayPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col justify-center px-4 py-12">
-      <div className="mb-10 max-w-2xl">
-        <BrandMark />
-        <h1 className="mt-8 text-3xl font-semibold tracking-tight">ISSM College OS</h1>
-        <p className="mt-3 text-muted-foreground">
-          Choose a module to continue. Access is granted by the college administrator.
-        </p>
-      </div>
-      <div className="grid gap-6 md:grid-cols-3">
-        {OS_MODULES.map((moduleCode) => {
-          const href = signedIn && authorized.has(moduleCode)
-            ? MODULE_DASHBOARD[moduleCode]
-            : signedIn
-              ? `/modules/denied?module=${moduleCode}`
-              : MODULE_LOGIN[moduleCode];
-          return (
-            <Card key={moduleCode}>
-              <CardHeader>
-                <CardTitle>{MODULE_LABEL[moduleCode]}</CardTitle>
-                <CardDescription>{MODULE_DESCRIPTION[moduleCode]}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button asChild className="w-full">
-                  <Link href={href}>{MODULE_CTA[moduleCode]}</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          );
-        })}
+    <main className="issm-login scrollbar-hidden">
+      <div className="w-full max-w-5xl px-4 py-8">
+        <div className="mb-10 flex flex-col items-center text-center">
+          <IssmLogo variant="login" />
+          <h1 className="mt-6 text-3xl font-bold text-[var(--issm-navy)]">ISSM College OS</h1>
+          <p className="mt-3 max-w-xl text-sm text-[var(--issm-muted)]">
+            Choose a module to continue. Access is granted by the college administrator.
+          </p>
+        </div>
+        <div className="grid gap-6 md:grid-cols-3">
+          {OS_MODULES.map((moduleCode) => {
+            const href = signedIn && authorized.has(moduleCode)
+              ? MODULE_DASHBOARD[moduleCode]
+              : signedIn
+                ? `/modules/denied?module=${moduleCode}`
+                : MODULE_LOGIN[moduleCode];
+            return (
+              <Card key={moduleCode}>
+                <CardHeader>
+                  <CardTitle>{MODULE_LABEL[moduleCode]}</CardTitle>
+                  <CardDescription>{MODULE_DESCRIPTION[moduleCode]}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Button asChild className="w-full">
+                    <Link href={href}>{MODULE_CTA[moduleCode]}</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
       </div>
     </main>
   );

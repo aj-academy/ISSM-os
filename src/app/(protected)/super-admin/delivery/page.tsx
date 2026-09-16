@@ -1,6 +1,5 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { DeliveryMonitor } from "@/components/notifications/delivery-monitor";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -31,7 +30,7 @@ export default async function SuperAdminDeliveryPage() {
       title="Delivery monitoring"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="delivery" />}
+      sidebarCurrent="delivery"
     >
       <div className="space-y-4">
         {!configured ? <DashboardUnconfigured /> : null}

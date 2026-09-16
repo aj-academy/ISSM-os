@@ -5,9 +5,7 @@ import { QuickAction } from "@/components/dashboard/quick-action";
 import { ScopeSummary } from "@/components/dashboard/scope-summary";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { coordinatorNavLinks } from "@/components/layout/app-nav-links";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -32,7 +30,7 @@ export default async function CoordinatorDashboardPage() {
       title="Coordinator Dashboard"
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
-      nav={<RoleNav current="dashboard" links={coordinatorNavLinks} />}
+      sidebarCurrent="dashboard"
     >
       <div className="space-y-8">
         {!configured ? <DashboardUnconfigured /> : null}

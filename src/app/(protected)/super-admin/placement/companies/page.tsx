@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { CompanyWorkspace } from "@/components/placement/company-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -42,7 +41,7 @@ export default async function PlacementCompaniesPage({
       title="Company Master"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="placement-companies" />}
+      sidebarCurrent="placement-companies"
     >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">

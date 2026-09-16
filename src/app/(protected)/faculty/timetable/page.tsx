@@ -1,7 +1,5 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
-import { facultyNavLinks } from "@/components/layout/app-nav-links";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { RoleNav } from "@/components/layout/role-nav";
 import { WeekSchedule } from "@/components/timetable/week-schedule";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -37,7 +35,7 @@ export default async function FacultyTimetablePage({
       title="My timetable"
       roleLabel="Faculty"
       userName={session.user.full_name}
-      nav={<RoleNav current="timetable" links={facultyNavLinks} />}
+      sidebarCurrent="timetable"
     >
       <Card>
         <CardHeader>

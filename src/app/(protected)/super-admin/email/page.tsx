@@ -1,6 +1,5 @@
 import { DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { EmailPolicyForm } from "@/components/notifications/email-policy-form";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -18,7 +17,7 @@ export default async function SuperAdminEmailPage() {
       title="Email settings"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="email" />}
+      sidebarCurrent="email"
     >
       <div className="space-y-4">
         {!configured ? <DashboardUnconfigured /> : null}

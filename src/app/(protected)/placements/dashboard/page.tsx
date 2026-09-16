@@ -1,38 +1,25 @@
 import Link from "next/link";
-import { BrandMark } from "@/components/layout/brand-mark";
-import { ModuleSwitcher } from "@/components/layout/module-switcher";
-import { SignOutButton } from "@/components/layout/sign-out-button";
+import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guardModuleRoute } from "@/server/authz/guard-route";
-import { listAuthorizedModules } from "@/server/authz/modules";
 
 export default async function PlacementsDashboardPage() {
   const session = await guardModuleRoute("PLACEMENTS");
-  const modules = await listAuthorizedModules(session.user.id);
 
   return (
-    <main className="min-h-screen bg-background">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4">
-          <BrandMark product="Placements" />
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-            >
-              Module Selection
-            </Link>
-            <ModuleSwitcher modules={modules} current="PLACEMENTS" />
-            <SignOutButton />
-          </div>
-        </div>
-      </header>
-      <div className="mx-auto w-full max-w-6xl px-4 py-8">
-        <h1 className="text-2xl font-semibold tracking-tight">Placements</h1>
-        <p className="mt-4 text-muted-foreground">Placements module is being developed.</p>
-        <Link href="/" className="mt-6 inline-block text-sm underline-offset-4 hover:underline">
-          Back to Module Selection
-        </Link>
-      </div>
-    </main>
+    <DashboardShell
+      title="Placements"
+      roleLabel="Placements"
+      userName={session.user.full_name}
+      sidebarCurrent="dashboard"
+      module="PLACEMENTS"
+    >
+      <p className="text-[var(--issm-muted)]">Placements module is being developed.</p>
+      <Link
+        href="/"
+        className="mt-6 inline-block text-[11px] font-bold text-[var(--issm-brand-dark)] hover:underline"
+      >
+        Back to Module Selection
+      </Link>
+    </DashboardShell>
   );
 }

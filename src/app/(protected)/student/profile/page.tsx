@@ -1,6 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { studentNavLinks } from "@/components/layout/app-nav-links";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -32,9 +30,7 @@ export default async function StudentOwnProfilePage() {
       title="My profile"
       roleLabel="Student"
       userName={session.user.full_name}
-      nav={
-        <RoleNav current="profile" links={studentNavLinks} />
-      }
+      sidebarCurrent="profile"
     >
       <Card>
         <CardHeader>

@@ -5,7 +5,6 @@ import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -30,7 +29,7 @@ export default async function SuperAdminDashboardPage() {
       title="Super Admin Dashboard"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="dashboard" />}
+      sidebarCurrent="dashboard"
     >
       <div className="space-y-8">
         {!configured ? <DashboardUnconfigured /> : null}

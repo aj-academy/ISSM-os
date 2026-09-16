@@ -1,22 +1,38 @@
 @import "tailwindcss";
 
+/* ISSM Admissions-approved design tokens (issm-admission.vercel.app) */
 :root {
-  --background: #f4f1ea;
-  --foreground: #122033;
-  --card: #fffcf7;
-  --card-foreground: #122033;
-  --primary: #16324f;
-  --primary-foreground: #f8f4ea;
-  --secondary: #e7dfd0;
-  --secondary-foreground: #16324f;
-  --muted: #ece6da;
-  --muted-foreground: #5c6570;
-  --accent: #d4b36a;
-  --accent-foreground: #16324f;
-  --border: #d9d0c1;
-  --input: #d9d0c1;
-  --ring: #16324f;
-  --destructive: #9f2d2d;
+  --issm-brand: #ef3b2c;
+  --issm-brand-dark: #ce2d20;
+  --issm-brand-soft: #fff2f0;
+  --issm-navy: #182b6b;
+  --issm-ink: #172033;
+  --issm-muted: #687386;
+  --issm-line: #e7eaf0;
+  --issm-bg: #f6f8fb;
+  --issm-green: #118347;
+  --issm-amber: #a95d00;
+  --issm-blue: #2557a7;
+  --issm-danger: #b42318;
+  --issm-shadow: 0 14px 40px rgba(24, 43, 107, 0.08);
+  --issm-radius: 16px;
+
+  --background: var(--issm-bg);
+  --foreground: var(--issm-ink);
+  --card: #ffffff;
+  --card-foreground: var(--issm-ink);
+  --primary: var(--issm-brand);
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f6;
+  --secondary-foreground: var(--issm-ink);
+  --muted: #eceef2;
+  --muted-foreground: var(--issm-muted);
+  --accent: var(--issm-brand-soft);
+  --accent-foreground: var(--issm-brand-dark);
+  --border: var(--issm-line);
+  --input: #d8dee8;
+  --ring: var(--issm-brand);
+  --destructive: var(--issm-danger);
 }
 
 @theme inline {
@@ -36,7 +52,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
-  --font-sans: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 * {
@@ -47,4 +63,226 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+
+.issm-shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 258px 1fr;
+  background: var(--issm-bg);
+  color: var(--issm-ink);
+}
+
+.issm-sidebar {
+  height: 100dvh;
+  position: sticky;
+  top: 0;
+  overflow: auto;
+  background: #fff;
+  border-right: 1px solid var(--issm-line);
+  padding: 15px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.issm-brand {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px 15px;
+  border-bottom: 1px solid var(--issm-line);
+}
+
+.issm-nav-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 9px 10px;
+  color: #3e4a5e;
+  font-weight: 700;
+  font-size: 11px;
+  margin: 2px 0;
+  text-decoration: none;
+}
+
+.issm-nav-btn:hover,
+.issm-nav-btn-active {
+  background: var(--issm-brand-soft);
+  color: var(--issm-brand-dark);
+}
+
+.issm-nav-ico {
+  width: 22px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.issm-side-user {
+  margin-top: auto;
+  padding: 14px 8px;
+  border-top: 1px solid var(--issm-line);
+}
+
+.issm-main {
+  min-width: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.issm-topbar {
+  height: 68px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--issm-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 22px;
+  gap: 12px;
+}
+
+.issm-content {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+}
+
+.issm-page-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: flex-end;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.issm-page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #17233a;
+}
+
+.issm-page-head p {
+  margin: 4px 0 0;
+  color: var(--issm-muted);
+  font-size: 11px;
+}
+
+.issm-login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background:
+    radial-gradient(circle at 50% 0, rgba(239, 59, 44, 0.09), transparent 35%),
+    linear-gradient(180deg, #fff, #f8f9fc);
+}
+
+.issm-login-card {
+  width: min(430px, 100%);
+  padding: 34px;
+  background: #fff;
+  border: 1px solid var(--issm-line);
+  border-radius: 24px;
+  box-shadow: 0 24px 70px rgba(16, 24, 40, 0.11);
+  text-align: center;
+}
+
+.issm-field {
+  text-align: left;
+  margin-bottom: 12px;
+}
+
+.issm-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 800;
+  color: #475467;
+}
+
+.issm-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--issm-line);
+  border-radius: 13px;
+  background: #fff;
+}
+
+.issm-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.issm-table-wrap th,
+.issm-table-wrap td {
+  padding: 10px 11px;
+  border-bottom: 1px solid #edf0f4;
+  text-align: left;
+  vertical-align: middle;
+  font-size: 10px;
+}
+
+.issm-table-wrap th {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #697386;
+  background: #fbfcfe;
+  position: sticky;
+  top: 0;
+}
+
+.notice {
+  padding: 11px 12px;
+  border: 1px solid #f4d4cf;
+  border-radius: 12px;
+  background: #fff7f5;
+  color: #7d2d25;
+  line-height: 1.55;
+}
+
+.issm-badge {
+  display: inline-flex;
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: #f1f3f6;
+  color: #445;
+}
+
+@media (max-width: 1024px) {
+  .issm-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .issm-sidebar {
+    height: auto;
+    position: relative;
+    max-height: 40dvh;
+  }
 }

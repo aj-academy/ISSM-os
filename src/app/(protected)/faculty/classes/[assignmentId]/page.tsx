@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { facultyNavLinks } from "@/components/layout/app-nav-links";
-import { RoleNav } from "@/components/layout/role-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -36,9 +34,7 @@ export default async function FacultyClassStudentsPage({
       title="Class students"
       roleLabel="Faculty"
       userName={session.user.full_name}
-      nav={
-        <RoleNav current="classes" links={facultyNavLinks} />
-      }
+      sidebarCurrent="classes"
     >
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">

@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { SuperAdminNav } from "@/components/layout/super-admin-nav";
 import { EligibilityWorkspace } from "@/components/placement/eligibility-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -86,7 +85,7 @@ export default async function PlacementEligibilityPage({
       title="Drive eligibility"
       roleLabel="Super Admin"
       userName={session.user.full_name}
-      nav={<SuperAdminNav current="placement-drives" />}
+      sidebarCurrent="placement-drives"
     >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
