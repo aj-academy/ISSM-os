@@ -119,6 +119,10 @@ function eligibilityPath(driveId: string) {
   return `${DRIVES_PATH}/${driveId}/eligibility`;
 }
 
+function attendancePath(driveId: string) {
+  return `${DRIVES_PATH}/${driveId}/attendance`;
+}
+
 function eligibilityFormObject(formData: FormData) {
   return {
     driveId: String(formData.get("driveId") ?? ""),
@@ -149,17 +153,18 @@ export async function generatePlacementEligibilitySnapshotAction(formData: FormD
 }
 
 export async function markPlacementDriveAttendanceAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
   return run(
     "Attendance saved.",
     () =>
       markPlacementDriveAttendance({
-        driveId: String(formData.get("driveId") ?? ""),
+        driveId,
         studentId: String(formData.get("studentId") ?? ""),
         status: String(formData.get("status") ?? ""),
         reason: formData.get("reason"),
         remarks: formData.get("remarks"),
       }),
-    DRIVES_PATH,
+    attendancePath(driveId),
   );
 }
 
