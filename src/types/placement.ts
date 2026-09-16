@@ -294,3 +294,92 @@ export function registrationAuditSnapshot(row: {
     responded_at: row.responded_at,
   };
 }
+
+export const PLACEMENT_ATTENDANCE_STATUSES = ["PRESENT", "ABSENT"] as const;
+export type PlacementAttendanceStatus = (typeof PLACEMENT_ATTENDANCE_STATUSES)[number];
+
+export const PLACEMENT_ATTENDANCE_STATUS_LABELS: Record<PlacementAttendanceStatus, string> = {
+  PRESENT: "Present",
+  ABSENT: "Absent",
+};
+
+export const PLACEMENT_ATTENDANCE_AUDIT_ACTIONS = [
+  "PLACEMENT_DRIVE_ATTENDANCE_MARKED",
+  "PLACEMENT_DRIVE_ATTENDANCE_CORRECTED",
+] as const;
+export type PlacementAttendanceAuditAction = (typeof PLACEMENT_ATTENDANCE_AUDIT_ACTIONS)[number];
+
+export type PlacementDriveAttendance = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  student_id: string;
+  registration_id: string;
+  status: PlacementAttendanceStatus;
+  marked_at: string;
+  marked_by_user_id: string;
+  remarks: string | null;
+  created_at: string;
+  updated_at: string;
+  corrected?: boolean;
+};
+
+export type PlacementAttendanceListItem = Pick<
+  PlacementDriveAttendance,
+  | "id"
+  | "drive_id"
+  | "student_id"
+  | "registration_id"
+  | "status"
+  | "marked_at"
+  | "marked_by_user_id"
+  | "remarks"
+> & {
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+  placement_drives?: {
+    drive_code: string;
+    title: string;
+    placement_companies?: { company_name: string } | { company_name: string }[] | null;
+  } | null;
+  placement_registrations?: {
+    status: string;
+  } | null;
+};
+
+export type PlacementAttendanceRosterItem = {
+  registration_id: string;
+  student_id: string;
+  register_number: string;
+  full_name: string;
+  registration_status: "REGISTERED";
+  attendance_id: string | null;
+  attendance_status: PlacementAttendanceStatus | null;
+  marked_at: string | null;
+  marked_by_user_id: string | null;
+  remarks: string | null;
+};
+
+export function attendanceAuditSnapshot(row: {
+  attendance_id: string;
+  drive_id: string;
+  student_id: string;
+  registration_id: string;
+  status: string;
+  marked_at: string;
+  marked_by_user_id: string;
+  remarks?: string | null;
+}) {
+  return {
+    attendance_id: row.attendance_id,
+    drive_id: row.drive_id,
+    student_id: row.student_id,
+    registration_id: row.registration_id,
+    status: row.status,
+    marked_at: row.marked_at,
+    marked_by_user_id: row.marked_by_user_id,
+    remarks: row.remarks ?? null,
+  };
+}

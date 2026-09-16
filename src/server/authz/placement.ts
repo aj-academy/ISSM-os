@@ -55,3 +55,33 @@ export function assertCanRespondToPlacementDrive(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a student can respond to a placement drive.");
   }
 }
+
+export function canManagePlacementAttendance(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["SUPER_ADMIN"]);
+}
+
+export function assertCanManagePlacementAttendance(roles: RoleCode[]) {
+  if (!canManagePlacementAttendance(roles)) {
+    throw new AppError("FORBIDDEN", "Only a Super Admin can mark placement drive attendance.");
+  }
+}
+
+export function canViewPlacementAttendance(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["SUPER_ADMIN"]);
+}
+
+export function assertCanViewPlacementAttendance(roles: RoleCode[]) {
+  if (!canViewPlacementAttendance(roles)) {
+    throw new AppError("FORBIDDEN", "Only a Super Admin can view placement drive attendance.");
+  }
+}
+
+export function canViewOwnPlacementAttendance(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementAttendance(roles: RoleCode[]) {
+  if (!canViewOwnPlacementAttendance(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can view their own placement attendance.");
+  }
+}

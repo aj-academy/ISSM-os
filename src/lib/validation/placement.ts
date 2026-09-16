@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isAppError } from "@/lib/errors/app-error";
 import { assertDriveSchedule } from "@/lib/placement/drive-lifecycle";
 import {
+  PLACEMENT_ATTENDANCE_STATUSES,
   PLACEMENT_COMPANY_STATUSES,
   PLACEMENT_DRIVE_STATUSES,
   PLACEMENT_EMPLOYMENT_TYPES,
@@ -207,6 +208,14 @@ export const eligibilityGenerateSchema = z.object({
 export const registrationResponseSchema = z.object({
   driveId: z.string().uuid("Select a valid drive."),
   response: z.enum(PLACEMENT_REGISTRATION_STATUSES),
+});
+
+export const attendanceMarkSchema = z.object({
+  driveId: z.string().uuid("Select a valid drive."),
+  studentId: z.string().uuid("Select a valid student."),
+  status: z.enum(PLACEMENT_ATTENDANCE_STATUSES),
+  reason: optionalTrimmed(500),
+  remarks: optionalTrimmed(2000),
 });
 
 export function zodFieldErrors(error: z.ZodError) {

@@ -21,6 +21,7 @@ import {
   generatePlacementEligibilitySnapshot,
   savePlacementEligibilityRule,
 } from "@/server/services/placement/eligibility";
+import { markPlacementDriveAttendance } from "@/server/services/placement/attendance";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -144,6 +145,21 @@ export async function generatePlacementEligibilitySnapshotAction(formData: FormD
     "Eligibility snapshot generated.",
     () => generatePlacementEligibilitySnapshot({ driveId }),
     eligibilityPath(driveId),
+  );
+}
+
+export async function markPlacementDriveAttendanceAction(formData: FormData) {
+  return run(
+    "Attendance saved.",
+    () =>
+      markPlacementDriveAttendance({
+        driveId: String(formData.get("driveId") ?? ""),
+        studentId: String(formData.get("studentId") ?? ""),
+        status: String(formData.get("status") ?? ""),
+        reason: formData.get("reason"),
+        remarks: formData.get("remarks"),
+      }),
+    DRIVES_PATH,
   );
 }
 
