@@ -1,0 +1,122 @@
+import "server-only";
+
+import { redirect } from "next/navigation";
+import { AppError, isAppError } from "@/lib/errors/app-error";
+import {
+  assertCanManageAdmissionsTeam,
+  canManageAdmissionsTeam,
+} from "@/lib/admissions/access";
+import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
+import { requireModule } from "@/server/authz/modules";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type { SessionUser } from "@/server/authz/require-user";
+import { hasAnyRole } from "@/types/roles";
+import {
+  isAdmissionsStaffRole,
+  type AdmissionsStaffMembership,
+  type AdmissionsStaffRole,
+} from "@/types/admissions";
+
+export type AdmissionsAccessContext = {
+  session: SessionUser;
+  membership: AdmissionsStaffMembership | null;
+  admissionsRole: AdmissionsStaffRole | "SUPER_ADMIN";
+  canManageTeam: boolean;
+};
+
+export {
+  assertCanManageAdmissionsTeam,
+  canAccessAdmissionsStaff,
+  canManageAdmissionsTeam,
+} from "@/lib/admissions/access";
+
+export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
+  const session = await requireModule("ADMISSIONS");
+  const isSuperAdmin = hasAnyRole(session.roles, ["SUPER_ADMIN"]);
+  if (isSuperAdmin) {
+    return {
+      session,
+      membership: null,
+      admissionsRole: "SUPER_ADMIN",
+      canManageTeam: canManageAdmissionsTeam(session.roles, true),
+    };
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admissions_staff_memberships")
+    .select(
+      "id, institution_id, user_id, role_code, status, created_at, updated_at, created_by, updated_by",
+    )
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!data || data.status !== "ACTIVE") {
+    throw new AppError("FORBIDDEN", "You do not have an active Admissions staff membership.");
+  }
+  if (data.institution_id !== session.user.institution_id) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (!isAdmissionsStaffRole(data.role_code)) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+
+  return {
+    session,
+    membership: data as AdmissionsStaffMembership,
+    admissionsRole: data.role_code,
+    canManageTeam: false,
+  };
+}
+
+export async function requireAdmissionsRole(
+  allowedRoles: AdmissionsStaffRole[],
+): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  if (ctx.admissionsRole === "SUPER_ADMIN") {
+    return ctx;
+  }
+  if (!allowedRoles.includes(ctx.admissionsRole)) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  return ctx;
+}
+
+export async function requireAdmissionsSuperAdmin(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsTeam(ctx.canManageTeam);
+  return ctx;
+}
+
+export async function guardAdmissionsStaffRoute() {
+  try {
+    return await requireAdmissionsUser();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN.ADMISSIONS);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath("ADMISSIONS"));
+    }
+    redirect("/unauthorized");
+  }
+}
+
+export async function guardAdmissionsSuperAdminRoute() {
+  try {
+    return await requireAdmissionsSuperAdmin();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN.ADMISSIONS);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath("ADMISSIONS"));
+    }
+    redirect("/unauthorized");
+  }
+}

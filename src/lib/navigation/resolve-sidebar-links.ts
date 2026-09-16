@@ -3,14 +3,14 @@ import {
   facultyNavLinks,
   studentNavLinks,
 } from "@/components/layout/app-nav-links";
-import { admissionsNavLinks, placementsNavLinks } from "@/lib/navigation/module-links";
+import { getAdmissionsNavLinks, placementsNavLinks } from "@/lib/navigation/module-links";
 import { superAdminNavLinks } from "@/lib/navigation/super-admin-links";
 import type { NavLink } from "@/lib/navigation/types";
 import type { OsModule } from "@/lib/modules/catalog";
 
 export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLink[] {
   if (module === "ADMISSIONS") {
-    return admissionsNavLinks;
+    return getAdmissionsNavLinks(roleLabel === "Super Admin");
   }
   if (module === "PLACEMENTS") {
     return placementsNavLinks;
