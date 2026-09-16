@@ -71,10 +71,31 @@ describe("admissions access foundation migration", () => {
   it("grants ADMISSIONS only to existing active Super Admins and does not grant PLACEMENTS", () => {
     expect(migration).toContain("select u.institution_id, u.id, 'ADMISSIONS', 'ACTIVE'");
     expect(migration).toContain("r.code = 'SUPER_ADMIN'");
+    expect(migration).toContain("ur.status = 'ACTIVE'");
+    expect(migration).toContain("where u.status = 'ACTIVE'");
     expect(migration).toContain("on conflict (user_id, module) do update");
+    expect(migration).toContain("set status = 'ACTIVE'");
     expect(migration).not.toContain("select u.institution_id, u.id, 'PLACEMENTS'");
+    expect(migration).not.toMatch(/insert into public\.user_module_access[\s\S]*'PLACEMENTS'/);
     expect(gateway).not.toContain("select u.institution_id, u.id, 'ADMISSIONS'");
     expect(provision).not.toContain('module: "ADMISSIONS"');
+    expect(provision).toContain('module: "ACADEMICS"');
+  });
+
+  it("keeps the Super Admin ADMISSIONS backfill idempotent and exclusive", () => {
+    const grantBlock = migration.slice(
+      migration.indexOf("insert into public.user_module_access"),
+      migration.indexOf("-- Atomic membership"),
+    );
+    expect(grantBlock).toContain("'ADMISSIONS'");
+    expect(grantBlock).toContain("r.code = 'SUPER_ADMIN'");
+    expect(grantBlock).toContain("ur.status = 'ACTIVE'");
+    expect(grantBlock).toContain("u.status = 'ACTIVE'");
+    expect(grantBlock).toContain("on conflict (user_id, module) do update");
+    expect(grantBlock).not.toContain("'PLACEMENTS'");
+    expect(grantBlock).not.toContain("'ACADEMICS'");
+    expect(grantBlock).not.toContain("FACULTY");
+    expect(grantBlock).not.toContain("STUDENT");
   });
 
   it("keeps membership and ADMISSIONS module changes atomic and never touches other modules", () => {

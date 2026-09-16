@@ -89,8 +89,17 @@ describe.skipIf(!liveIdentitiesConfigured())("live module access", () => {
     expect(students.error).toBeNull();
   });
 
-  it("Super Admin is not auto-granted Admissions or Placements", async () => {
+  it("Phase 1 Super Admin has ACADEMICS and ADMISSIONS but is not auto-granted PLACEMENTS", async (ctx) => {
+    // Post-migration contract from 20260916200000_admissions_access_foundation.sql.
+    // Skips only when that migration has not been applied to the development database yet.
     const { client: admin, userId } = await signInAndUserId("superAdmin");
+    const probe = await admin.from("admissions_staff_memberships").select("id").limit(1);
+    if (probe.error) {
+      ctx.skip(
+        "Admissions Phase 1 migration is not applied to this development database yet. Static migration tests still enforce the grant contract.",
+      );
+    }
+
     const { data, error } = await admin
       .from("user_module_access")
       .select("module, status")
@@ -99,7 +108,14 @@ describe.skipIf(!liveIdentitiesConfigured())("live module access", () => {
     expect(error).toBeNull();
     const modules = (data ?? []).map((row) => row.module);
     expect(modules).toContain("ACADEMICS");
-    expect(modules).not.toContain("ADMISSIONS");
+    expect(modules).toContain("ADMISSIONS");
     expect(modules).not.toContain("PLACEMENTS");
+
+    const admissions = await admin.rpc("current_user_has_module", { p_module: "ADMISSIONS" });
+    expect(admissions.data).toBe(true);
+    const placements = await admin.rpc("current_user_has_module", { p_module: "PLACEMENTS" });
+    expect(placements.data).toBe(false);
+    const academics = await admin.rpc("current_user_has_module", { p_module: "ACADEMICS" });
+    expect(academics.data).toBe(true);
   });
 });
