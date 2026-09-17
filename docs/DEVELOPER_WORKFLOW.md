@@ -6,9 +6,11 @@ Read these in this order:
 
 1. [`docs/TEAM_GUIDE.md`](TEAM_GUIDE.md) — clone, first run, what not to commit
 2. [`docs/MODULE_ARCHITECTURE.md`](MODULE_ARCHITECTURE.md) — three modules, one identity
-3. [`docs/BRANCH_STRATEGY.md`](BRANCH_STRATEGY.md) — `main` vs module branches
-4. [`docs/DATABASE_MIGRATION_RULES.md`](DATABASE_MIGRATION_RULES.md) — timestamps, immutable history
-5. [`docs/VERCEL_PREVIEW_WORKFLOW.md`](VERCEL_PREVIEW_WORKFLOW.md) — one Vercel project, preview vs production
+3. [`docs/LOGIN_ARCHITECTURE.md`](LOGIN_ARCHITECTURE.md) — module login + requested role
+4. [`docs/DEVELOPMENT_IDENTITIES.md`](DEVELOPMENT_IDENTITIES.md) — DEV_* vs SECURITY_E2E_* (no passwords)
+5. [`docs/BRANCH_STRATEGY.md`](BRANCH_STRATEGY.md) — `main` vs module branches
+6. [`docs/DATABASE_MIGRATION_RULES.md`](DATABASE_MIGRATION_RULES.md) — timestamps, immutable history
+7. [`docs/VERCEL_PREVIEW_WORKFLOW.md`](VERCEL_PREVIEW_WORKFLOW.md) — one Vercel project, preview vs production
 
 Do not develop features on `main`. Do not force-push `main`. Do not start Attendance until the manager approves it.
 

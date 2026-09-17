@@ -23,9 +23,21 @@ function client() {
   return createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-async function signIn(emailKey: string, passwordKey: string) {
-  const email = env[emailKey];
-  const password = env[passwordKey];
+async function signIn(emailKeys: string[], passwordKeys: string[]) {
+  let email = "";
+  let password = "";
+  for (const key of emailKeys) {
+    if (env[key]) {
+      email = env[key]!;
+      break;
+    }
+  }
+  for (const key of passwordKeys) {
+    if (env[key]) {
+      password = env[key]!;
+      break;
+    }
+  }
   if (!email || !password) return null;
   const sb = client();
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -35,8 +47,10 @@ async function signIn(emailKey: string, passwordKey: string) {
 
 describe("Phase 8F live GSA authorization", () => {
   it("AUTH-GSA helpers exist and GSA is recognized", async () => {
-    const sb = await signIn("E2E_SUPER_ADMIN_EMAIL", "E2E_SUPER_ADMIN_PASSWORD")
-      ?? await signIn("E2E_GLOBAL_SUPER_ADMIN_EMAIL", "E2E_GLOBAL_SUPER_ADMIN_PASSWORD");
+    const sb = await signIn(
+      ["SECURITY_E2E_GSA_EMAIL", "DEV_GSA_EMAIL", "E2E_SUPER_ADMIN_EMAIL", "E2E_GLOBAL_SUPER_ADMIN_EMAIL"],
+      ["SECURITY_E2E_GSA_PASSWORD", "DEV_GSA_PASSWORD", "E2E_SUPER_ADMIN_PASSWORD", "E2E_GLOBAL_SUPER_ADMIN_PASSWORD"],
+    );
     if (!sb) {
       expect(true).toBe(true);
       return;
@@ -47,7 +61,10 @@ describe("Phase 8F live GSA authorization", () => {
   });
 
   it("AUTH-GSA-05/10 academics admin is not global and cannot assign module admin", async () => {
-    const sb = await signIn("E2E_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_PASSWORD");
+    const sb = await signIn(
+      ["DEV_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_EMAIL"],
+      ["DEV_ACADEMICS_ADMIN_PASSWORD", "E2E_ACADEMICS_ADMIN_PASSWORD"],
+    );
     if (!sb) {
       expect(true).toBe(true);
       return;
@@ -65,7 +82,10 @@ describe("Phase 8F live GSA authorization", () => {
   });
 
   it("AUTH-GSA-11/12 student cannot self-grant module access or module admin", async () => {
-    const sb = await signIn("E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_PASSWORD");
+    const sb = await signIn(
+      ["SECURITY_E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_EMAIL"],
+      ["SECURITY_E2E_STUDENT_A_PASSWORD", "E2E_STUDENT_A_PASSWORD"],
+    );
     if (!sb) {
       expect(true).toBe(true);
       return;
@@ -90,7 +110,10 @@ describe("Phase 8F live GSA authorization", () => {
   });
 
   it("AUTH-GSA-06/07 academics admin is not admissions or placements admin", async () => {
-    const sb = await signIn("E2E_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_PASSWORD");
+    const sb = await signIn(
+      ["DEV_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_EMAIL"],
+      ["DEV_ACADEMICS_ADMIN_PASSWORD", "E2E_ACADEMICS_ADMIN_PASSWORD"],
+    );
     if (!sb) {
       expect(true).toBe(true);
       return;

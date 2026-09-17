@@ -93,9 +93,9 @@ describe.skipIf(!liveIdentitiesConfigured())("live module access", () => {
     expect(students.error).toBeNull();
   });
 
-  it("Phase 1 Super Admin has ACADEMICS and ADMISSIONS but is not auto-granted PLACEMENTS", async (ctx) => {
-    // Post-migration contract from 20260916200000_admissions_access_foundation.sql.
-    // Skips only when that migration has not been applied to the development database yet.
+  it("Phase 1/8F Super Admin has ACADEMICS+ADMISSIONS grants; GSA bypasses PLACEMENTS without a grant row", async (ctx) => {
+    // Post-migration contract from 20260916200000_admissions_access_foundation.sql
+    // plus Phase 8F current_user_has_module GSA bypass.
     const { client: admin, userId } = await signInAndUserId("superAdmin");
     const probe = await admin.from("admissions_staff_memberships").select("id").limit(1);
     if (probe.error) {
@@ -113,13 +113,15 @@ describe.skipIf(!liveIdentitiesConfigured())("live module access", () => {
     const modules = (data ?? []).map((row) => row.module);
     expect(modules).toContain("ACADEMICS");
     expect(modules).toContain("ADMISSIONS");
+    // Placements remains opt-in in user_module_access (no auto-grant row).
     expect(modules).not.toContain("PLACEMENTS");
 
     const admissions = await admin.rpc("current_user_has_module", { p_module: "ADMISSIONS" });
     expect(admissions.data).toBe(true);
-    const placements = await admin.rpc("current_user_has_module", { p_module: "PLACEMENTS" });
-    expect(placements.data).toBe(false);
     const academics = await admin.rpc("current_user_has_module", { p_module: "ACADEMICS" });
     expect(academics.data).toBe(true);
+    // GLOBAL_SUPER_ADMIN may enter any active module without a grant row.
+    const placements = await admin.rpc("current_user_has_module", { p_module: "PLACEMENTS" });
+    expect(placements.data).toBe(true);
   });
 });

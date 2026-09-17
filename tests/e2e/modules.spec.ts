@@ -4,6 +4,7 @@ import {
   identityCredentials,
   signInIdentity,
 } from "../helpers/live-supabase";
+import { moduleLogin } from "../helpers/e2e-login";
 
 test("MOD-01 root displays Academics, Admissions, Placements", async ({ page }) => {
   await page.goto("/");
@@ -82,10 +83,12 @@ test.describe("authenticated module boundaries", () => {
     page,
   }) => {
     const { email, password } = identityCredentials("studentA");
-    await page.goto("/academics/login");
-    await page.getByLabel("Official email").fill(email);
-    await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email,
+      password,
+      role: "STUDENT",
+    });
     await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 30_000 });
 
     await page.goto("/admissions/dashboard");
@@ -122,10 +125,12 @@ test.describe("authenticated module boundaries", () => {
     );
 
     try {
-      await page.goto("/academics/login");
-      await page.getByLabel("Official email").fill(email);
-      await page.getByLabel("Password").fill(password);
-      await page.getByRole("button", { name: "Sign in" }).click();
+      await moduleLogin(page, {
+        path: "/academics/login",
+        email,
+        password,
+        role: "FACULTY_COORDINATOR",
+      });
       await expect(page.getByRole("heading", { name: "Coordinator Dashboard" })).toBeVisible({
         timeout: 30_000,
       });

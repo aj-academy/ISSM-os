@@ -7,6 +7,7 @@ import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OsModule } from "@/lib/modules/catalog";
+import { loginRolesForModule, type LoginRoleOption } from "@/lib/auth/login-roles";
 
 const initialState: ActionResult | null = null;
 
@@ -21,6 +22,9 @@ export function LoginForm({ module }: { module: LoginModule }) {
 
   const forgotHref =
     module === "GLOBAL" ? "/forgot-password?module=ACADEMICS" : `/forgot-password?module=${module}`;
+
+  const roleOptions: LoginRoleOption[] =
+    module === "GLOBAL" ? [] : loginRolesForModule(module as OsModule);
 
   return (
     <form action={formAction} className="text-left">
@@ -47,6 +51,24 @@ export function LoginForm({ module }: { module: LoginModule }) {
           required
         />
       </div>
+      {roleOptions.length > 0 ? (
+        <div className="issm-field">
+          <label htmlFor="requestedRole">Sign in as</label>
+          <select
+            id="requestedRole"
+            name="requestedRole"
+            required
+            defaultValue={roleOptions[0]?.code}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {roleOptions.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <div className="forgot mb-3 text-right">
         <Link
           href={forgotHref}

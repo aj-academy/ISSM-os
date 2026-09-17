@@ -11,16 +11,15 @@ import {
   loginSchema,
   resetPasswordSchema,
 } from "@/lib/validation/auth";
+import { isLoginRoleForModule, workspaceForModuleRole } from "@/lib/auth/login-roles";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
+import { userHasRequestedModuleRole } from "@/server/authz/login-role";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { parseOsModule, type OsModule } from "@/lib/modules/catalog";
 import {
-  MODULE_DASHBOARD,
-  moduleDeniedPath,
   pathIsInsideModule,
-  pickAcademicLandingPath,
   safeAppPath,
 } from "@/lib/modules/paths";
 import { listAuthorizedModules } from "@/server/authz/modules";
@@ -49,6 +48,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   const parsed = loginSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
+    requestedRole: formData.get("requestedRole") || undefined,
   });
 
   if (!parsed.success) {
@@ -77,15 +77,15 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
-    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
-
     const requestedModule = parseLoginModule(formData.get("module"));
     const isGsa = isGlobalSuperAdminRole(session.roles);
 
     if (requestedModule === "GLOBAL") {
       if (!isGsa) {
-        redirect("/unauthorized");
+        await supabase.auth.signOut();
+        return { ok: false, message: "You do not have access to the selected role." };
       }
+      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
       const nextPath = safeAppPath(String(formData.get("next") || ""), "");
       if (nextPath && nextPath.startsWith("/super-admin")) {
         redirect(nextPath);
@@ -94,19 +94,33 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     }
 
     const moduleCode = requestedModule ?? "ACADEMICS";
+    const requestedRole = (parsed.data.requestedRole || "").trim().toUpperCase();
+
+    if (!requestedRole || !isLoginRoleForModule(moduleCode, requestedRole)) {
+      await supabase.auth.signOut();
+      return { ok: false, message: "Select a valid role to sign in." };
+    }
+
     const modules = await listAuthorizedModules(session.user.id);
     if (!isGsa && !modules.includes(moduleCode)) {
-      redirect(moduleDeniedPath(moduleCode));
+      await supabase.auth.signOut();
+      return { ok: false, message: "You do not have access to this ISSM module." };
     }
+
+    const hasRole = await userHasRequestedModuleRole(session, moduleCode, requestedRole);
+    if (!hasRole) {
+      await supabase.auth.signOut();
+      return { ok: false, message: "You do not have access to the selected role." };
+    }
+
+    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
 
     const nextPath = safeAppPath(String(formData.get("next") || ""), "");
     if (nextPath && pathIsInsideModule(nextPath, moduleCode)) {
       redirect(nextPath);
     }
-    if (moduleCode === "ACADEMICS") {
-      redirect(pickAcademicLandingPath(session.roles));
-    }
-    redirect(MODULE_DASHBOARD[moduleCode]);
+
+    redirect(workspaceForModuleRole(moduleCode, requestedRole));
   } catch (error) {
     if (isRedirectError(error)) {
       throw error;

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { identityCredentials, liveIdentitiesConfigured } from "../helpers/live-supabase";
+import { moduleLogin } from "../helpers/e2e-login";
 
 const VIEWPORTS = [
   { name: "1366x768", width: 1366, height: 768 },
@@ -60,10 +61,12 @@ test.describe("UI-01A visual acceptance", () => {
     test(`shell metrics @ ${vp.name}`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       const { email, password } = identityCredentials("superAdmin");
-      await page.goto("/academics/login");
-      await page.getByLabel("Official email").fill(email);
-      await page.getByLabel("Password").fill(password);
-      await page.getByRole("button", { name: "Sign in" }).click();
+      await moduleLogin(page, {
+        path: "/academics/login",
+        email,
+        password,
+        role: "MODULE_ADMIN",
+      });
       await expect(page.getByRole("heading", { name: "Admin Dashboard", level: 1 })).toBeVisible({
         timeout: 45_000,
       });

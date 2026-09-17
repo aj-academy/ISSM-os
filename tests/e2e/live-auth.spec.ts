@@ -1,45 +1,56 @@
 import { expect, test } from "@playwright/test";
+import { envCred as cred, firstEnv, moduleLogin, type ModuleLoginRole } from "../helpers/e2e-login";
 
 test.use({ screenshot: "off", video: "off", trace: "off" });
 
-function cred(emailKey: string, passwordKey: string) {
-  return {
-    email: process.env[emailKey] ?? "",
-    password: process.env[passwordKey] ?? "",
-  };
-}
+const SUPER_ADMIN = {
+  email: ["SECURITY_E2E_GSA_EMAIL", "DEV_GSA_EMAIL", "E2E_SUPER_ADMIN_EMAIL", "E2E_GLOBAL_SUPER_ADMIN_EMAIL"],
+  password: [
+    "SECURITY_E2E_GSA_PASSWORD",
+    "DEV_GSA_PASSWORD",
+    "E2E_SUPER_ADMIN_PASSWORD",
+    "E2E_GLOBAL_SUPER_ADMIN_PASSWORD",
+  ],
+};
+const COORDINATOR_A = {
+  email: ["SECURITY_E2E_COORDINATOR_A_EMAIL", "E2E_COORDINATOR_A_EMAIL"],
+  password: ["SECURITY_E2E_COORDINATOR_A_PASSWORD", "E2E_COORDINATOR_A_PASSWORD"],
+};
+const FACULTY_A = {
+  email: ["SECURITY_E2E_FACULTY_A_EMAIL", "E2E_FACULTY_A_EMAIL"],
+  password: ["SECURITY_E2E_FACULTY_A_PASSWORD", "E2E_FACULTY_A_PASSWORD"],
+};
+const STUDENT_A = {
+  email: ["SECURITY_E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_EMAIL"],
+  password: ["SECURITY_E2E_STUDENT_A_PASSWORD", "E2E_STUDENT_A_PASSWORD"],
+};
+const INACTIVE_STUDENT = {
+  email: ["SECURITY_E2E_INACTIVE_STUDENT_EMAIL", "E2E_INACTIVE_STUDENT_EMAIL"],
+  password: ["SECURITY_E2E_INACTIVE_STUDENT_PASSWORD", "E2E_INACTIVE_STUDENT_PASSWORD"],
+};
 
 const configured = Boolean(
   process.env.NEXT_PUBLIC_SUPABASE_URL &&
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY &&
-    process.env.E2E_SUPER_ADMIN_EMAIL &&
-    process.env.E2E_SUPER_ADMIN_PASSWORD &&
-    process.env.E2E_COORDINATOR_A_EMAIL &&
-    process.env.E2E_COORDINATOR_A_PASSWORD &&
-    process.env.E2E_FACULTY_A_EMAIL &&
-    process.env.E2E_FACULTY_A_PASSWORD &&
-    process.env.E2E_STUDENT_A_EMAIL &&
-    process.env.E2E_STUDENT_A_PASSWORD &&
-    process.env.E2E_INACTIVE_STUDENT_EMAIL &&
-    process.env.E2E_INACTIVE_STUDENT_PASSWORD,
+    firstEnv(...SUPER_ADMIN.email) &&
+    firstEnv(...SUPER_ADMIN.password) &&
+    firstEnv(...COORDINATOR_A.email) &&
+    firstEnv(...COORDINATOR_A.password) &&
+    firstEnv(...FACULTY_A.email) &&
+    firstEnv(...FACULTY_A.password) &&
+    firstEnv(...STUDENT_A.email) &&
+    firstEnv(...STUDENT_A.password) &&
+    firstEnv(...INACTIVE_STUDENT.email) &&
+    firstEnv(...INACTIVE_STUDENT.password),
 );
 
-async function login(page: import("@playwright/test").Page, email: string, password: string) {
-  await page.goto("/academics/login");
-  const emailField = page.getByLabel("Official email");
-  if (!(await emailField.isVisible().catch(() => false))) {
-    const signOut = page.getByRole("button", { name: "Sign out" });
-    if (await signOut.isVisible().catch(() => false)) {
-      await signOut.click();
-      await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible({
-        timeout: 30_000,
-      });
-    }
-    await page.goto("/academics/login");
-  }
-  await page.getByLabel("Official email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+async function login(
+  page: import("@playwright/test").Page,
+  email: string,
+  password: string,
+  role: ModuleLoginRole,
+) {
+  await moduleLogin(page, { path: "/academics/login", email, password, role });
 }
 
 async function logout(page: import("@playwright/test").Page) {
@@ -60,8 +71,8 @@ test.describe("authenticated development dashboards", () => {
   test("Super Admin can open academic, people, mapping, timetable, and notification pages", async ({
     page,
   }) => {
-    const { email, password } = cred("E2E_SUPER_ADMIN_EMAIL", "E2E_SUPER_ADMIN_PASSWORD");
-    await login(page, email, password);
+    const { email, password } = cred(SUPER_ADMIN.email, SUPER_ADMIN.password);
+    await login(page, email, password, "MODULE_ADMIN");
     await expect(pageHeading(page, "Admin Dashboard")).toBeVisible({ timeout: 30_000 });
 
     await page.goto("/academics/admin/academic");
@@ -83,8 +94,8 @@ test.describe("authenticated development dashboards", () => {
   test("Coordinator, faculty, and student land on their dashboards and cannot open Super Admin", async ({
     page,
   }) => {
-    const coordinator = cred("E2E_COORDINATOR_A_EMAIL", "E2E_COORDINATOR_A_PASSWORD");
-    await login(page, coordinator.email, coordinator.password);
+    const coordinator = cred(COORDINATOR_A.email, COORDINATOR_A.password);
+    await login(page, coordinator.email, coordinator.password, "FACULTY_COORDINATOR");
     await expect(pageHeading(page, "Coordinator Dashboard")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/coordinator/enrolments");
     await expect(pageHeading(page, "Scoped enrolments")).toBeVisible({ timeout: 30_000 });
@@ -97,8 +108,8 @@ test.describe("authenticated development dashboards", () => {
     await page.goto("/academics/coordinator");
     await logout(page);
 
-    const faculty = cred("E2E_FACULTY_A_EMAIL", "E2E_FACULTY_A_PASSWORD");
-    await login(page, faculty.email, faculty.password);
+    const faculty = cred(FACULTY_A.email, FACULTY_A.password);
+    await login(page, faculty.email, faculty.password, "FACULTY");
     await expect(pageHeading(page, "My Dashboard")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/faculty/classes");
     await expect(pageHeading(page, "My classes")).toBeVisible({ timeout: 30_000 });
@@ -109,8 +120,8 @@ test.describe("authenticated development dashboards", () => {
     await page.goto("/academics/faculty");
     await logout(page);
 
-    const student = cred("E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_PASSWORD");
-    await login(page, student.email, student.password);
+    const student = cred(STUDENT_A.email, STUDENT_A.password);
+    await login(page, student.email, student.password, "STUDENT");
     await expect(pageHeading(page, "Home")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/student/profile");
     await expect(pageHeading(page, "My profile")).toBeVisible({ timeout: 30_000 });
@@ -123,8 +134,8 @@ test.describe("authenticated development dashboards", () => {
   });
 
   test("inactive account cannot use protected routes", async ({ page }) => {
-    const inactive = cred("E2E_INACTIVE_STUDENT_EMAIL", "E2E_INACTIVE_STUDENT_PASSWORD");
-    await login(page, inactive.email, inactive.password);
+    const inactive = cred(INACTIVE_STUDENT.email, INACTIVE_STUDENT.password);
+    await login(page, inactive.email, inactive.password, "STUDENT");
     await expect(page.getByText(/disabled/i)).toBeVisible({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/login/);
   });
