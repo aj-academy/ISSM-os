@@ -11,13 +11,20 @@ const INST_A = "11111111-1111-4111-8111-111111111111";
 const INST_B = "22222222-2222-4222-8222-222222222222";
 
 describe("admissions authorization", () => {
-  it("allows Super Admin with ADMISSIONS module access to manage the team", () => {
+  it("allows Global Super Admin or Admissions Admin with ADMISSIONS module access to manage the team", () => {
     expect(canManageAdmissionsTeam(["SUPER_ADMIN"], true)).toBe(true);
+    expect(canManageAdmissionsTeam(["GLOBAL_SUPER_ADMIN"], true)).toBe(true);
+    expect(
+      canManageAdmissionsTeam(["MODULE_ADMIN"], true, [
+        { module: "ADMISSIONS", role: "MODULE_ADMIN" },
+      ]),
+    ).toBe(true);
     expect(() => assertCanManageAdmissionsTeam(true)).not.toThrow();
   });
 
   it("denies Super Admin without ADMISSIONS module access", () => {
     expect(canManageAdmissionsTeam(["SUPER_ADMIN"], false)).toBe(false);
+    expect(canManageAdmissionsTeam(["GLOBAL_SUPER_ADMIN"], false)).toBe(false);
     expect(
       canAccessAdmissionsStaff({
         hasAdmissionsModule: false,

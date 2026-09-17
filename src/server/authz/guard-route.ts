@@ -3,6 +3,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { type OsModule } from "@/lib/modules/catalog";
 import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
 import { requireAcademicRole, requireModule, requireModuleRole } from "@/server/authz/modules";
+import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import type { RoleCode } from "@/types/roles";
 
 export async function guardModuleRoute(moduleCode: OsModule) {
@@ -46,4 +47,15 @@ export async function guardAcademicRoleRoute(required: RoleCode[]) {
 
 export async function guardRoleRoute(required: RoleCode[]) {
   return guardAcademicRoleRoute(required);
+}
+
+export async function guardGlobalSuperAdminRoute() {
+  try {
+    return await requireGlobalSuperAdmin();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect("/super-admin/login");
+    }
+    redirect("/unauthorized");
+  }
 }

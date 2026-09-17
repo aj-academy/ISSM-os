@@ -35,6 +35,15 @@ Push the feature branch. Open a pull request **into `main`**. Fill `.github/PULL
 
 authentication, users, module access, student identity, `src/proxy.ts`, `/` gateway, audit, shared notifications, Supabase clients, global layouts, shared DB helpers, `package-lock.json`, `next.config.ts`
 
+### Shared auth ownership
+
+Global Super Admin, Module Admin, session loading, login landing, and `src/server/authz/*` are **shared**. Module owners must not invent parallel privilege checks or weaken RLS. See:
+
+- [`docs/AUTHORIZATION_ARCHITECTURE.md`](AUTHORIZATION_ARCHITECTURE.md)
+- [`docs/GLOBAL_SUPER_ADMIN.md`](GLOBAL_SUPER_ADMIN.md)
+- [`docs/MODULE_ADMIN_MODEL.md`](MODULE_ADMIN_MODEL.md)
+- [`docs/ROLE_MIGRATION.md`](ROLE_MIGRATION.md)
+
 ## Quality gates
 
 On the feature branch, before you ask for review:

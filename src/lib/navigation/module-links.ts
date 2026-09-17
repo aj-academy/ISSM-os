@@ -12,6 +12,7 @@ export function getAdmissionsNavLinks(canManageTeam: boolean): NavLink[] {
     { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
   ];
   if (canManageTeam) {
+    links.unshift({ href: "/admissions/admin", label: "Admin", key: "admin", icon: "◈" });
     links.push({ href: "/admissions/team", label: "Team Access", key: "team", icon: "◎" });
   }
   return links;
@@ -24,6 +25,7 @@ export const placementsNavLinks: NavLink[] = [
 ];
 
 export const placementsAdminNavLinks: NavLink[] = [
+  { href: "/placements/admin", label: "Admin", key: "admin", icon: "◈" },
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },

@@ -9,22 +9,37 @@ import {
   placementsNavLinks,
   placementsStudentNavLinks,
 } from "@/lib/navigation/module-links";
-import { superAdminNavLinks } from "@/lib/navigation/super-admin-links";
+import { academicsAdminNavLinks } from "@/lib/navigation/academics-admin-links";
+import { globalSuperAdminNavLinks } from "@/lib/navigation/global-super-admin-links";
 import type { NavLink } from "@/lib/navigation/types";
 import type { OsModule } from "@/lib/modules/catalog";
 
+function isAdminRoleLabel(roleLabel: string) {
+  return (
+    roleLabel === "Admin" ||
+    roleLabel === "Super Admin" ||
+    roleLabel === "Module Admin" ||
+    roleLabel === "Global Super Admin"
+  );
+}
+
 export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLink[] {
+  if (roleLabel === "Global Super Admin") {
+    return globalSuperAdminNavLinks;
+  }
   if (module === "ADMISSIONS") {
-    return getAdmissionsNavLinks(roleLabel === "Super Admin");
+    return getAdmissionsNavLinks(isAdminRoleLabel(roleLabel));
   }
   if (module === "PLACEMENTS") {
-    if (roleLabel === "Super Admin") return placementsAdminNavLinks;
+    if (isAdminRoleLabel(roleLabel)) return placementsAdminNavLinks;
     if (roleLabel === "Student") return placementsStudentNavLinks;
     return placementsNavLinks;
   }
   switch (roleLabel) {
+    case "Admin":
     case "Super Admin":
-      return superAdminNavLinks;
+    case "Module Admin":
+      return academicsAdminNavLinks;
     case "Faculty Coordinator":
       return coordinatorNavLinks;
     case "Faculty":
@@ -32,6 +47,6 @@ export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLin
     case "Student":
       return studentNavLinks;
     default:
-      return superAdminNavLinks;
+      return academicsAdminNavLinks;
   }
 }

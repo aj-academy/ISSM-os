@@ -25,8 +25,13 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      { source: "/super-admin", destination: "/academics/super-admin", permanent: false },
-      { source: "/super-admin/:path*", destination: "/academics/super-admin/:path*", permanent: false },
+      { source: "/super-admin", destination: "/super-admin/dashboard", permanent: false },
+      { source: "/academics/super-admin", destination: "/academics/admin", permanent: false },
+      { source: "/academics/super-admin/:path*", destination: "/academics/admin/:path*", permanent: false },
+      { source: "/academics/admin/placement/companies", destination: "/placements/companies", permanent: false },
+      { source: "/academics/admin/placement/companies/:path*", destination: "/placements/companies/:path*", permanent: false },
+      { source: "/academics/admin/placement/drives", destination: "/placements/drives", permanent: false },
+      { source: "/academics/admin/placement/drives/:path*", destination: "/placements/drives/:path*", permanent: false },
       { source: "/coordinator", destination: "/academics/coordinator", permanent: false },
       { source: "/coordinator/:path*", destination: "/academics/coordinator/:path*", permanent: false },
       { source: "/faculty", destination: "/academics/faculty", permanent: false },
@@ -37,8 +42,8 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
-      { source: "/academics/super-admin", destination: "/super-admin" },
-      { source: "/academics/super-admin/:path*", destination: "/super-admin/:path*" },
+      { source: "/academics/admin", destination: "/academics-admin" },
+      { source: "/academics/admin/:path*", destination: "/academics-admin/:path*" },
       { source: "/academics/coordinator", destination: "/coordinator" },
       { source: "/academics/coordinator/:path*", destination: "/coordinator/:path*" },
       { source: "/academics/faculty", destination: "/faculty" },

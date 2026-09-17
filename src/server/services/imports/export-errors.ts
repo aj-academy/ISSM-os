@@ -2,7 +2,7 @@ import "server-only";
 
 import { buildImportErrorCsv } from "@/lib/imports/error-report";
 import { AppError } from "@/lib/errors/app-error";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
 type NormalizedPayload = {
@@ -15,7 +15,7 @@ type NormalizedPayload = {
 };
 
 export async function exportImportErrorsCsv(jobId: string) {
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data: job, error: jobError } = await supabase
     .from("import_jobs")

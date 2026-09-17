@@ -61,7 +61,7 @@ export default async function PlacementsAttendancePage({
   return (
     <DashboardShell
       title="Drive attendance"
-      roleLabel="Super Admin"
+      roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"

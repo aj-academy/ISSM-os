@@ -1,0 +1,34 @@
+# Authorization architecture
+
+ISSM uses one identity across product modules. Authorization has three layers:
+
+1. **Session roles** (`user_roles` → `roles.code`)
+2. **Module access** (`user_module_access`) — may the user enter a product module?
+3. **Module roles** (`user_module_roles`) — what privilege do they hold inside a module?
+
+## Platform vs module privilege
+
+| Role | Scope | Meaning |
+|---|---|---|
+| `GLOBAL_SUPER_ADMIN` | Platform | Institution-wide console at `/super-admin/*`. Bypasses module-access checks. |
+| `MODULE_ADMIN` | Per module | Admin of one product module (Academics / Admissions / Placements). |
+| `SUPER_ADMIN` | Deprecated | Legacy alias accepted as global platform admin during transition. |
+| `FACULTY_COORDINATOR` / `FACULTY` / `STUDENT` | Module | Existing Academics (and shared) operational roles. |
+
+## Application helpers
+
+- `requireGlobalSuperAdmin()` — platform console and module-access grants
+- `requireModuleAdmin(module)` — module admin services (GSA also passes)
+- `requireAcademicAdmin()` — alias for Academics module admin
+- `requireModule` / `requireModuleRole` — module entry + role checks (`satisfiesAdminRole` treats GSA / module admin as satisfying legacy `SUPER_ADMIN` requirements)
+
+## Ownership
+
+Shared authz (`src/server/authz/*`, `src/types/roles.ts`, `src/proxy.ts`, login actions) is **shared infrastructure**. Module owners must not invent parallel privilege models. See `docs/DEVELOPER_WORKFLOW.md`.
+
+## Related docs
+
+- [`GLOBAL_SUPER_ADMIN.md`](GLOBAL_SUPER_ADMIN.md)
+- [`MODULE_ADMIN_MODEL.md`](MODULE_ADMIN_MODEL.md)
+- [`PERMISSION_CATALOGUE.md`](PERMISSION_CATALOGUE.md)
+- [`ROLE_MIGRATION.md`](ROLE_MIGRATION.md)

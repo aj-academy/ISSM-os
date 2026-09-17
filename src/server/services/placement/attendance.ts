@@ -15,7 +15,7 @@ import {
   assertCanViewOwnPlacementAttendance,
   assertCanViewPlacementAttendance,
 } from "@/server/authz/placement";
-import { requireRole, requireSuperAdmin } from "@/server/authz/require-user";
+import { requireRole, requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   type PlacementAttendanceListItem,
@@ -47,7 +47,7 @@ function mapAttendanceRpcError(error: { message?: string; code?: string } | null
     throw new AppError("FORBIDDEN", "This account is inactive.");
   }
   if (message.includes("PLACEMENT_ATTENDANCE_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can mark placement drive attendance.");
+    throw new AppError("FORBIDDEN", "Only a Placements Admin can mark placement drive attendance.");
   }
   if (message.includes("PLACEMENT_ATTENDANCE_DRIVE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "Drive was not found.");
@@ -113,7 +113,7 @@ async function loadStudentProfile(supabase: Authed, userId: string) {
 
 export async function markPlacementDriveAttendance(input: unknown) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireModuleAdmin("PLACEMENTS");
   assertCanManagePlacementAttendance(session.roles);
   const parsed = attendanceMarkSchema.safeParse(input);
   if (!parsed.success) {
@@ -137,7 +137,7 @@ export async function markPlacementDriveAttendance(input: unknown) {
 
 export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireModuleAdmin("PLACEMENTS");
   assertCanViewPlacementAttendance(session.roles);
   const supabase = await createAuthenticatedServerClient();
   const from = attendanceListOffset(query);
@@ -231,7 +231,7 @@ export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
 
 export async function listPlacementDriveAttendanceRoster(query: AttendanceRosterQuery) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireModuleAdmin("PLACEMENTS");
   assertCanViewPlacementAttendance(session.roles);
   assertUuid(query.driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();

@@ -10,14 +10,14 @@ const service = read("src/server/services/placement/eligibility.ts");
 const actions = read("src/server/actions/placement.ts");
 const workspace = read("src/components/placement/eligibility-workspace.tsx");
 const form = read("src/components/placement/eligibility-form.tsx");
-const page = read("src/app/(protected)/super-admin/placement/drives/[driveId]/eligibility/page.tsx");
+const page = read("src/app/(protected)/academics-admin/placement/drives/[driveId]/eligibility/page.tsx");
 const driveWorkspace = read("src/components/placement/drive-workspace.tsx");
 const studentDashboard = read("src/app/(protected)/student/page.tsx");
 const facultyDashboard = read("src/app/(protected)/faculty/page.tsx");
 
 describe("placement eligibility service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {
-    expect(service).toContain("requireSuperAdmin");
+    expect(service).toContain("requireModuleAdmin");
     expect(service).toContain("assertCanManagePlacementEligibility");
     expect(service).toContain("createAuthenticatedServerClient");
     expect(service).not.toContain("createServiceRoleClient");

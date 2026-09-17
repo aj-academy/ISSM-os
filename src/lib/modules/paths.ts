@@ -17,7 +17,9 @@ export const MODULE_DASHBOARD: Record<OsModule, string> = {
 export const MODULE_DENIED = "/modules/denied";
 
 const ACADEMIC_ROLE_HOME: Record<RoleCode, string> = {
-  SUPER_ADMIN: "/academics/super-admin",
+  GLOBAL_SUPER_ADMIN: "/academics/admin",
+  MODULE_ADMIN: "/academics/admin",
+  SUPER_ADMIN: "/academics/admin",
   FACULTY_COORDINATOR: "/academics/coordinator",
   FACULTY: "/academics/faculty",
   STUDENT: "/academics/student",
@@ -41,9 +43,10 @@ export function academicsPath(path: string) {
 export function rewriteLegacyAcademicPath(path: string) {
   const [pathname, search = ""] = path.split("?");
   const suffix = search ? `?${search}` : "";
+  if (pathname === "/academics/super-admin" || pathname.startsWith("/academics/super-admin/")) {
+    return `${pathname.replace(/^\/academics\/super-admin/, "/academics/admin")}${suffix}`;
+  }
   if (
-    pathname === "/super-admin" ||
-    pathname.startsWith("/super-admin/") ||
     pathname === "/coordinator" ||
     pathname.startsWith("/coordinator/") ||
     pathname === "/faculty" ||
@@ -69,8 +72,8 @@ export function moduleFromPathname(pathname: string): OsModule | null {
   if (pathname === "/academics" || pathname.startsWith("/academics/")) return "ACADEMICS";
   if (pathname === "/admissions" || pathname.startsWith("/admissions/")) return "ADMISSIONS";
   if (pathname === "/placements" || pathname.startsWith("/placements/")) return "PLACEMENTS";
+  // /super-admin is reserved for the global platform console (not Academics).
   if (
-    pathname.startsWith("/super-admin") ||
     pathname.startsWith("/coordinator") ||
     pathname.startsWith("/faculty") ||
     pathname.startsWith("/student")
@@ -82,7 +85,9 @@ export function moduleFromPathname(pathname: string): OsModule | null {
 
 export function loginPathForNext(nextPath: string | null | undefined) {
   if (!nextPath) return MODULE_LOGIN.ACADEMICS;
-  const moduleCode = moduleFromPathname(nextPath.split("?")[0] ?? nextPath);
+  const pathname = nextPath.split("?")[0] ?? nextPath;
+  if (isGlobalSuperAdminPath(pathname)) return "/super-admin/login";
+  const moduleCode = moduleFromPathname(pathname);
   return moduleCode ? MODULE_LOGIN[moduleCode] : MODULE_LOGIN.ACADEMICS;
 }
 
@@ -91,13 +96,23 @@ export function isModuleLoginPath(pathname: string) {
     pathname === "/login" ||
     pathname === "/academics/login" ||
     pathname === "/admissions/login" ||
-    pathname === "/placements/login"
+    pathname === "/placements/login" ||
+    pathname === "/super-admin/login"
   );
+}
+
+export function isGlobalSuperAdminPath(pathname: string) {
+  return pathname === "/super-admin" || pathname.startsWith("/super-admin/");
 }
 
 export function isProtectedModulePath(pathname: string) {
   if (isModuleLoginPath(pathname)) return false;
+  if (isGlobalSuperAdminPath(pathname)) return true;
   return Boolean(moduleFromPathname(pathname));
+}
+
+export function loginPathForGlobalOrModule(nextPath: string | null | undefined) {
+  return loginPathForNext(nextPath);
 }
 
 export function moduleDeniedPath(moduleCode: OsModule) {

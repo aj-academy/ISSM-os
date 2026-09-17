@@ -2,7 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
@@ -26,7 +26,7 @@ export async function getSuperAdminDashboard(requestedInstitutionId?: string): P
   if (!isPublicSupabaseConfigured()) {
     return emptySuperAdminDashboard();
   }
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
 
   const supabase = await createAuthenticatedServerClient();

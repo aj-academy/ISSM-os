@@ -12,7 +12,7 @@ export type ImportActionResult =
   | { ok: false; message: string };
 
 function pathFor(type: ImportJobType) {
-  return type === "STUDENT" ? "/academics/super-admin/students/import" : "/academics/super-admin/faculty/import";
+  return type === "STUDENT" ? "/academics/admin/students/import" : "/academics/admin/faculty/import";
 }
 
 export async function previewImportAction(formData: FormData): Promise<ImportActionResult> {

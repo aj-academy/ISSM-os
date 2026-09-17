@@ -44,8 +44,8 @@ Every master table has RLS enabled and forced. Policies use `is_super_admin()` a
 
 ## Routes
 
-- `/academics/super-admin` — dashboard link
-- `/academics/super-admin/academic` — tabbed masters UI
+- `/academics/admin` — dashboard link
+- `/academics/admin/academic` — tabbed masters UI
 
 ## Validation
 

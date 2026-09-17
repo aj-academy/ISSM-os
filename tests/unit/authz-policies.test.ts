@@ -36,7 +36,9 @@ describe("AUTH-F02 to AUTH-F06 authorization policies", () => {
     expect(pickLandingPath(["STUDENT"])).toBe("/academics/student");
     expect(pickLandingPath(["FACULTY"])).toBe("/academics/faculty");
     expect(pickLandingPath(["FACULTY_COORDINATOR"])).toBe("/academics/coordinator");
-    expect(pickLandingPath(["SUPER_ADMIN"])).toBe("/academics/super-admin");
+    expect(pickLandingPath(["SUPER_ADMIN"])).toBe("/academics/admin");
+    expect(pickLandingPath(["GLOBAL_SUPER_ADMIN"])).toBe("/super-admin/dashboard");
+    expect(pickLandingPath(["MODULE_ADMIN"])).toBe("/academics/admin");
     expect(pickLandingPath(["FACULTY", "FACULTY_COORDINATOR"])).toBe("/academics/coordinator");
   });
 });

@@ -13,6 +13,7 @@ const AUTH_PATHS = new Set([
   "/academics/login",
   "/admissions/login",
   "/placements/login",
+  "/super-admin/login",
   "/forgot-password",
   "/reset-password",
 ]);
@@ -29,9 +30,13 @@ export async function proxy(request: NextRequest) {
   }
 
   if (user && isModuleLoginPath(pathname)) {
-    const moduleCode = moduleFromPathname(pathname) ?? "ACADEMICS";
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = MODULE_DASHBOARD[moduleCode];
+    if (pathname === "/super-admin/login") {
+      homeUrl.pathname = "/super-admin/dashboard";
+    } else {
+      const moduleCode = moduleFromPathname(pathname) ?? "ACADEMICS";
+      homeUrl.pathname = MODULE_DASHBOARD[moduleCode];
+    }
     homeUrl.search = "";
     return NextResponse.redirect(homeUrl);
   }

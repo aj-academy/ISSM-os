@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople } from "@/server/authz/people";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
 import { parseImportFile } from "@/server/services/imports/parse-file";
@@ -20,7 +20,7 @@ export async function createImportPreview(type: ImportJobType, file: File) {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   assertCanManagePeople(session.roles);
   const rows = await parseImportFile(file);
   if (rows.length === 0) {
@@ -103,7 +103,7 @@ export async function listImportJobs(type: ImportJobType) {
   if (!isPublicSupabaseConfigured()) {
     return [];
   }
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("import_jobs")
@@ -117,7 +117,7 @@ export async function listImportJobs(type: ImportJobType) {
 }
 
 export async function getImportJob(jobId: string) {
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data: job, error } = await supabase
     .from("import_jobs")

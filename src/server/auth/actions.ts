@@ -15,7 +15,7 @@ import { recordAuthAuditEvent } from "@/server/audit/write-audit";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { parseOsModule } from "@/lib/modules/catalog";
+import { parseOsModule, type OsModule } from "@/lib/modules/catalog";
 import {
   MODULE_DASHBOARD,
   moduleDeniedPath,
@@ -24,6 +24,7 @@ import {
   safeAppPath,
 } from "@/lib/modules/paths";
 import { listAuthorizedModules } from "@/server/authz/modules";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 
 export type ActionResult =
   | { ok: true; message?: string }
@@ -31,6 +32,13 @@ export type ActionResult =
 
 function safeAuthFailure(): ActionResult {
   return { ok: false, message: "Invalid email or password." };
+}
+
+function parseLoginModule(value: FormDataEntryValue | null): OsModule | "GLOBAL" | null {
+  if (value == null || value === "") return null;
+  const raw = String(value).trim().toUpperCase();
+  if (raw === "GLOBAL" || raw === "NULL") return "GLOBAL";
+  return parseOsModule(raw);
 }
 
 export async function loginAction(formData: FormData): Promise<ActionResult> {
@@ -71,20 +79,34 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
 
     await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
 
-    const requestedModule = parseOsModule(formData.get("module")) ?? "ACADEMICS";
+    const requestedModule = parseLoginModule(formData.get("module"));
+    const isGsa = isGlobalSuperAdminRole(session.roles);
+
+    if (requestedModule === "GLOBAL") {
+      if (!isGsa) {
+        redirect("/unauthorized");
+      }
+      const nextPath = safeAppPath(String(formData.get("next") || ""), "");
+      if (nextPath && nextPath.startsWith("/super-admin")) {
+        redirect(nextPath);
+      }
+      redirect("/super-admin/dashboard");
+    }
+
+    const moduleCode = requestedModule ?? "ACADEMICS";
     const modules = await listAuthorizedModules(session.user.id);
-    if (!modules.includes(requestedModule)) {
-      redirect(moduleDeniedPath(requestedModule));
+    if (!isGsa && !modules.includes(moduleCode)) {
+      redirect(moduleDeniedPath(moduleCode));
     }
 
     const nextPath = safeAppPath(String(formData.get("next") || ""), "");
-    if (nextPath && pathIsInsideModule(nextPath, requestedModule)) {
+    if (nextPath && pathIsInsideModule(nextPath, moduleCode)) {
       redirect(nextPath);
     }
-    if (requestedModule === "ACADEMICS") {
+    if (moduleCode === "ACADEMICS") {
       redirect(pickAcademicLandingPath(session.roles));
     }
-    redirect(MODULE_DASHBOARD[requestedModule]);
+    redirect(MODULE_DASHBOARD[moduleCode]);
   } catch (error) {
     if (isRedirectError(error)) {
       throw error;
@@ -137,7 +159,9 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const requestedModule = parseOsModule(formData.get("module")) ?? "ACADEMICS";
+  const moduleRaw = String(formData.get("module") || "ACADEMICS").toUpperCase();
+  const requestedModule =
+    moduleRaw === "GLOBAL" ? "ACADEMICS" : (parseOsModule(moduleRaw) ?? "ACADEMICS");
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
   });

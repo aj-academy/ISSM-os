@@ -118,10 +118,10 @@ Server Actions still call `assertCoordinatorAcademicScope` / `assertFacultyAssig
 
 ## Routes
 
-- `/academics/super-admin/students/[id]/academic`
-- `/academics/super-admin/mappings`
-- `/academics/super-admin/pending-mappings`
-- `/academics/super-admin/scopes`
+- `/academics/admin/students/[id]/academic`
+- `/academics/admin/mappings`
+- `/academics/admin/pending-mappings`
+- `/academics/admin/scopes`
 - `/academics/coordinator/enrolments`
 - `/academics/coordinator/mappings`
 - `/academics/coordinator/students/[id]`

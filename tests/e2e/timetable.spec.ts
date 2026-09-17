@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("timetable routes stay protected", async ({ page }) => {
   for (const route of [
-    "/academics/super-admin/timetable",
+    "/academics/admin/timetable",
     "/academics/coordinator/timetable",
     "/academics/faculty/timetable",
     "/academics/student/timetable",

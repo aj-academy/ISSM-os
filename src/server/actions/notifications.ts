@@ -12,7 +12,7 @@ const INBOX_PATHS = [
   "/academics/student/notifications",
   "/academics/faculty/notifications",
   "/academics/coordinator/notifications",
-  "/academics/super-admin/notifications",
+  "/academics/admin/notifications",
 ];
 
 async function run(label: string, work: () => Promise<unknown>): Promise<void> {
@@ -39,7 +39,7 @@ export async function markAllNotificationsReadAction() {
 export async function retryEmailDeliveryAction(formData: FormData) {
   await run("Retry queued.", async () => {
     await retryFailedDelivery(String(formData.get("id") ?? ""));
-    revalidatePath("/academics/super-admin/delivery");
+    revalidatePath("/academics/admin/delivery");
   });
 }
 
@@ -50,6 +50,6 @@ export async function updateEmailPolicyAction(formData: FormData) {
       next[key] = formData.get(key) === "on";
     }
     await updateEmailEventPolicy(next);
-    revalidatePath("/academics/super-admin/email");
+    revalidatePath("/academics/admin/email");
   });
 }

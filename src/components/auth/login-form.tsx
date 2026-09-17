@@ -10,12 +10,17 @@ import type { OsModule } from "@/lib/modules/catalog";
 
 const initialState: ActionResult | null = null;
 
-export function LoginForm({ module }: { module: OsModule }) {
+export type LoginModule = OsModule | "GLOBAL";
+
+export function LoginForm({ module }: { module: LoginModule }) {
   const searchParams = useSearchParams();
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) => loginAction(formData),
     initialState,
   );
+
+  const forgotHref =
+    module === "GLOBAL" ? "/forgot-password?module=ACADEMICS" : `/forgot-password?module=${module}`;
 
   return (
     <form action={formAction} className="text-left">
@@ -44,7 +49,7 @@ export function LoginForm({ module }: { module: OsModule }) {
       </div>
       <div className="forgot mb-3 text-right">
         <Link
-          href={`/forgot-password?module=${module}`}
+          href={forgotHref}
           className="text-[11px] font-bold text-[var(--issm-brand-dark)] no-underline hover:underline"
         >
           Forgot password

@@ -84,7 +84,7 @@ export default async function PlacementsEligibilityPage({
   return (
     <DashboardShell
       title="Drive eligibility"
-      roleLabel="Super Admin"
+      roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"

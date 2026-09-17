@@ -1,5 +1,5 @@
-export const ACADEMICS_PLACEMENT_COMPANIES = "/academics/super-admin/placement/companies";
-export const ACADEMICS_PLACEMENT_DRIVES = "/academics/super-admin/placement/drives";
+export const ACADEMICS_PLACEMENT_COMPANIES = "/academics/admin/placement/companies";
+export const ACADEMICS_PLACEMENT_DRIVES = "/academics/admin/placement/drives";
 
 export const PLACEMENTS_COMPANIES = "/placements/companies";
 export const PLACEMENTS_DRIVES = "/placements/drives";

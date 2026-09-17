@@ -194,13 +194,18 @@ export async function getAdmissionsDashboardContext() {
     institutionName: institution?.name ?? "ISSM",
     institutionShortName: institution?.short_name ?? "ISSM",
     roleLabel:
-      ctx.admissionsRole === "SUPER_ADMIN"
-        ? "Super Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole],
+      ctx.admissionsRole === "SUPER_ADMIN" || ctx.admissionsRole === "GLOBAL_SUPER_ADMIN"
+        ? "Global Super Admin"
+        : ctx.admissionsRole === "MODULE_ADMIN"
+          ? "Admin"
+          : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole],
   };
 }
 
 export function admissionsRoleLabel(ctx: AdmissionsAccessContext) {
-  if (ctx.admissionsRole === "SUPER_ADMIN") return "Super Admin";
+  if (ctx.admissionsRole === "SUPER_ADMIN" || ctx.admissionsRole === "GLOBAL_SUPER_ADMIN") {
+    return "Global Super Admin";
+  }
+  if (ctx.admissionsRole === "MODULE_ADMIN") return "Admin";
   return ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 }

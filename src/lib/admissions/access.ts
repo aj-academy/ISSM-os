@@ -1,10 +1,23 @@
 import { AppError } from "@/lib/errors/app-error";
-import type { RoleCode } from "@/types/roles";
-import { hasAnyRole } from "@/types/roles";
+import type { ModuleRoleAssignment, RoleCode } from "@/types/roles";
+import {
+  hasModuleAdminFor,
+  isGlobalSuperAdminRole,
+  isModuleAdminRole,
+} from "@/types/roles";
 import type { AdmissionsMembershipStatus } from "@/types/admissions";
 
-export function canManageAdmissionsTeam(roles: RoleCode[], hasAdmissionsModule: boolean) {
-  return hasAdmissionsModule && hasAnyRole(roles, ["SUPER_ADMIN"]);
+export function canManageAdmissionsTeam(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!hasAdmissionsModule) return false;
+  if (isGlobalSuperAdminRole(roles)) return true;
+  if (hasModuleAdminFor(moduleRoles, "ADMISSIONS")) return true;
+  // Synthesized MODULE_ADMIN in roles alone is insufficient without module assignment,
+  // but keep SUPER_ADMIN legacy covered by isGlobalSuperAdminRole.
+  return false;
 }
 
 export function canAccessAdmissionsStaff(input: {
@@ -28,6 +41,20 @@ export function canAccessAdmissionsStaff(input: {
 
 export function assertCanManageAdmissionsTeam(canManageTeam: boolean) {
   if (!canManageTeam) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can manage Admissions team access.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Global Super Admin or Admissions Admin can manage Admissions team access.",
+    );
   }
+}
+
+export function isAdmissionsAdminRoles(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "ADMISSIONS") ||
+    (isModuleAdminRole(roles) && hasModuleAdminFor(moduleRoles, "ADMISSIONS"))
+  );
 }

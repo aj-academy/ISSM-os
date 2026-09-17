@@ -3,18 +3,32 @@ import "server-only";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { type OsModule, isOsModule } from "@/lib/modules/catalog";
 import { assertActiveStatus, assertHasRole } from "@/server/authz/policies";
 import type { AppUser } from "@/types/database";
-import type { RoleCode } from "@/types/roles";
-import { isRoleCode } from "@/types/roles";
+import {
+  type ModuleRoleAssignment,
+  type RoleCode,
+  hasModuleAdminFor,
+  isGlobalSuperAdminRole,
+  isModuleAdminRole,
+  isRoleCode,
+} from "@/types/roles";
 
 export type SessionUser = {
   user: AppUser;
   roles: RoleCode[];
+  moduleRoles: ModuleRoleAssignment[];
 };
 
 type UserRoleRow = {
   status: string;
+  roles: { code: string } | { code: string }[] | null;
+};
+
+type UserModuleRoleRow = {
+  status: string;
+  modules: { code: string; status: string } | { code: string; status: string }[] | null;
   roles: { code: string } | { code: string }[] | null;
 };
 
@@ -32,6 +46,40 @@ function extractRoleCodes(rows: UserRoleRow[] | null): RoleCode[] {
     if (role && isRoleCode(role.code)) {
       codes.push(role.code);
     }
+  }
+  return codes;
+}
+
+function extractModuleRoles(rows: UserModuleRoleRow[] | null): ModuleRoleAssignment[] {
+  if (!rows) {
+    return [];
+  }
+
+  const assignments: ModuleRoleAssignment[] = [];
+  for (const row of rows) {
+    if (row.status !== "ACTIVE") {
+      continue;
+    }
+    const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!moduleRow || moduleRow.status !== "ACTIVE" || !role) {
+      continue;
+    }
+    assignments.push({ module: moduleRow.code, role: role.code });
+  }
+  return assignments;
+}
+
+function mergeSessionRoles(
+  globalRoles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[],
+): RoleCode[] {
+  const codes = [...globalRoles];
+  if (
+    moduleRoles.some((row) => row.role === "MODULE_ADMIN") &&
+    !codes.includes("MODULE_ADMIN")
+  ) {
+    codes.push("MODULE_ADMIN");
   }
   return codes;
 }
@@ -87,9 +135,28 @@ export async function requireAuthenticatedUser(): Promise<SessionUser> {
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const { data: moduleRoleRows, error: moduleRoleError } = await supabase
+    .from("user_module_roles")
+    .select("status, modules!inner(code, status), roles!inner(code)")
+    .eq("user_id", authUser.id);
+
+  if (moduleRoleError) {
+    // Table may not exist until Phase 8F migration is applied; fail closed to empty.
+    logger.warn("Failed to load user module roles", {
+      userId: authUser.id,
+      code: moduleRoleError.code,
+    });
+  }
+
+  const moduleRoles = extractModuleRoles(
+    (moduleRoleRows as UserModuleRoleRow[] | null) ?? [],
+  );
+  const globalRoles = extractRoleCodes((roleRows as UserRoleRow[] | null) ?? []);
+
   return {
     user: appUser as AppUser,
-    roles: extractRoleCodes((roleRows as UserRoleRow[] | null) ?? []),
+    roles: mergeSessionRoles(globalRoles, moduleRoles),
+    moduleRoles,
   };
 }
 
@@ -105,6 +172,43 @@ export async function requireRole(required: RoleCode[]): Promise<SessionUser> {
   return session;
 }
 
-export async function requireSuperAdmin(): Promise<SessionUser> {
-  return requireRole(["SUPER_ADMIN"]);
+export async function requireGlobalSuperAdmin(): Promise<SessionUser> {
+  const session = await requireActiveUser();
+  if (!isGlobalSuperAdminRole(session.roles)) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  return session;
 }
+
+export async function requireModuleAdmin(moduleCode: OsModule | string): Promise<SessionUser> {
+  const session = await requireActiveUser();
+  const code = String(moduleCode).toUpperCase();
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return session;
+  }
+  if (hasModuleAdminFor(session.moduleRoles, code)) {
+    return session;
+  }
+  // Legacy: SUPER_ADMIN already covered by isGlobalSuperAdminRole.
+  // MODULE_ADMIN in user_roles alone is not enough without module assignment.
+  if (isOsModule(code)) {
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase.rpc("is_module_admin", { p_module: code });
+    if (!error && data === true) {
+      return session;
+    }
+  }
+  throw new AppError("FORBIDDEN", "You do not have access.");
+}
+
+/** @deprecated Prefer requireAcademicAdmin / requireModuleAdmin('ACADEMICS'). */
+export async function requireAcademicAdmin(): Promise<SessionUser> {
+  return requireModuleAdmin("ACADEMICS");
+}
+
+/** @deprecated Prefer requireGlobalSuperAdmin or requireModuleAdmin. */
+export async function requireSuperAdmin(): Promise<SessionUser> {
+  return requireAcademicAdmin();
+}
+
+export { isGlobalSuperAdminRole, isModuleAdminRole, hasModuleAdminFor };

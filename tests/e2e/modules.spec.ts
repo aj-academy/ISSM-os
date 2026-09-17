@@ -78,7 +78,7 @@ test.describe("authenticated module boundaries", () => {
   test.skip(!liveIdentitiesConfigured(), "development identities are not configured");
   test.setTimeout(180_000);
 
-  test("MOD-06 / MOD-07 / SEC-MOD-01 / SEC-MOD-03 academic-only student cannot enter other modules", async ({
+  test("MOD-06 / MOD-07 / SEC-MOD-01 / SEC-MOD-03 academic student cannot enter Admissions or Placements admin", async ({
     page,
   }) => {
     const { email, password } = identityCredentials("studentA");
@@ -87,7 +87,6 @@ test.describe("authenticated module boundaries", () => {
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel("Switch Module")).toHaveCount(0);
 
     await page.goto("/admissions/dashboard");
     await expect(page.getByRole("heading", { name: /You do not have access to this ISSM module/i })).toBeVisible({
@@ -95,10 +94,8 @@ test.describe("authenticated module boundaries", () => {
     });
     await expect(page.getByRole("link", { name: "Back to Module Selection" })).toBeVisible();
 
-    await page.goto("/placements/dashboard");
-    await expect(page.getByRole("heading", { name: /You do not have access to this ISSM module/i })).toBeVisible({
-      timeout: 30_000,
-    });
+    await page.goto("/placements/companies");
+    await expect(page).toHaveURL(/unauthorized|login|denied|placements\/login/i, { timeout: 30_000 });
   });
 
   test("MOD-08 / MOD-09 multi-module user can enter granted modules and sees only those in the switcher", async ({

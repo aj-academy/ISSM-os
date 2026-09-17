@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("role dashboards stay protected", async ({ page }) => {
-  for (const route of ["/academics/super-admin", "/academics/coordinator", "/academics/faculty", "/academics/student"]) {
+  for (const route of ["/academics/admin", "/academics/coordinator", "/academics/faculty", "/academics/student"]) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/login/);
   }

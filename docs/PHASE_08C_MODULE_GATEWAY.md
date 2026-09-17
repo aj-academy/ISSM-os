@@ -9,7 +9,7 @@ This phase splits the product into three modules inside the existing ISSM Colleg
 - `/` is the College OS module gateway (Academic Operations, Admissions, Placements).
 - Module logins at `/academics/login`, `/admissions/login`, `/placements/login` reuse Phase 2 Supabase Auth.
 - `user_module_access` stores explicit module grants. Existing users are backfilled with **ACADEMICS only**. Super Admin is not auto-granted Admissions or Placements.
-- Academic pages are addressed as `/academics/super-admin`, `/academics/coordinator`, `/academics/faculty`, `/academics/student`. Legacy URLs redirect. Notification CTAs resolve into the Academic namespace (example: `/academics/student/timetable`).
+- Academic pages are addressed as `/academics/admin`, `/academics/coordinator`, `/academics/faculty`, `/academics/student`. Legacy URLs redirect. Notification CTAs resolve into the Academic namespace (example: `/academics/student/timetable`).
 - `/admissions/dashboard` and `/placements/dashboard` are protected shells: “module is being developed.”
 - Authenticated users with more than one grant see **Switch Module**. Unauthorized module URLs show a denied page, not a silent hop into another module.
 

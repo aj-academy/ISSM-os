@@ -16,7 +16,7 @@ function formObject(formData: FormData) {
 async function run(label: string, work: () => Promise<unknown>): Promise<PeopleActionResult> {
   try {
     await work();
-    revalidatePath("/academics/super-admin/students");
+    revalidatePath("/academics/admin/students");
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);

@@ -6,7 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import { applyPendingMappingSchema, zodFieldErrors } from "@/lib/validation/academic-mapping";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { getActiveStudentEnrolment } from "@/server/authz/academic-access";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createInitialEnrolment } from "@/server/services/academic-mapping/enrolments";
 import { sameAcademicPlacement } from "@/lib/academic/scope";
@@ -32,7 +32,7 @@ type JobRow = {
 
 export async function listPendingImportMappings() {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data: jobs } = await supabase
     .from("import_jobs")
@@ -61,7 +61,7 @@ export async function listPendingImportMappings() {
 
 export async function applyPendingImportMapping(input: unknown) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const parsed = applyPendingMappingSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {

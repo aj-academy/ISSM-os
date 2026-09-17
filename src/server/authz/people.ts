@@ -1,14 +1,18 @@
 import { AppError } from "@/lib/errors/app-error";
 import type { RoleCode } from "@/types/roles";
-import { hasAnyRole } from "@/types/roles";
+import { isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
+
+function isAcademicAdmin(roles: RoleCode[]) {
+  return isGlobalSuperAdminRole(roles) || isModuleAdminRole(roles);
+}
 
 export function canManagePeople(roles: RoleCode[]) {
-  return hasAnyRole(roles, ["SUPER_ADMIN"]);
+  return isAcademicAdmin(roles);
 }
 
 export function assertCanManagePeople(roles: RoleCode[]) {
   if (!canManagePeople(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can manage students and faculty.");
+    throw new AppError("FORBIDDEN", "Only an Academics Admin can manage students and faculty.");
   }
 }
 
@@ -18,7 +22,7 @@ export function canAccessImports(roles: RoleCode[]) {
 
 export function assertCanAccessImports(roles: RoleCode[]) {
   if (!canAccessImports(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can access imports.");
+    throw new AppError("FORBIDDEN", "Only an Academics Admin can access imports.");
   }
 }
 

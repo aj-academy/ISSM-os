@@ -5,22 +5,23 @@ import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
   assertCanManageAdmissionsTeam,
   canManageAdmissionsTeam,
+  isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
 import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
 import { requireModule } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { SessionUser } from "@/server/authz/require-user";
-import { hasAnyRole } from "@/types/roles";
 import {
   isAdmissionsStaffRole,
   type AdmissionsStaffMembership,
   type AdmissionsStaffRole,
 } from "@/types/admissions";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 
 export type AdmissionsAccessContext = {
   session: SessionUser;
   membership: AdmissionsStaffMembership | null;
-  admissionsRole: AdmissionsStaffRole | "SUPER_ADMIN";
+  admissionsRole: AdmissionsStaffRole | "SUPER_ADMIN" | "MODULE_ADMIN" | "GLOBAL_SUPER_ADMIN";
   canManageTeam: boolean;
 };
 
@@ -32,13 +33,19 @@ export {
 
 export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
   const session = await requireModule("ADMISSIONS");
-  const isSuperAdmin = hasAnyRole(session.roles, ["SUPER_ADMIN"]);
-  if (isSuperAdmin) {
+  const canManageTeam = canManageAdmissionsTeam(
+    session.roles,
+    true,
+    session.moduleRoles,
+  );
+  if (isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
     return {
       session,
       membership: null,
-      admissionsRole: "SUPER_ADMIN",
-      canManageTeam: canManageAdmissionsTeam(session.roles, true),
+      admissionsRole: isGlobalSuperAdminRole(session.roles)
+        ? "GLOBAL_SUPER_ADMIN"
+        : "MODULE_ADMIN",
+      canManageTeam,
     };
   }
 
@@ -78,7 +85,11 @@ export async function requireAdmissionsRole(
   allowedRoles: AdmissionsStaffRole[],
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
-  if (ctx.admissionsRole === "SUPER_ADMIN") {
+  if (
+    ctx.admissionsRole === "SUPER_ADMIN" ||
+    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" ||
+    ctx.admissionsRole === "MODULE_ADMIN"
+  ) {
     return ctx;
   }
   if (!allowedRoles.includes(ctx.admissionsRole)) {

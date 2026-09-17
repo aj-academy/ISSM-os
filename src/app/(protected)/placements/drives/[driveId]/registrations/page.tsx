@@ -51,7 +51,7 @@ export default async function PlacementsRegistrationsPage({
   return (
     <DashboardShell
       title="Drive registrations"
-      roleLabel="Super Admin"
+      roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"
