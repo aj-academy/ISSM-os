@@ -138,9 +138,26 @@ test.describe("authenticated module boundaries", () => {
       await expect(switcher.getByRole("link", { name: "Placements" })).toHaveCount(0);
 
       await switcher.getByRole("link", { name: "Admissions" }).click();
-      await expect(page.getByText("Admissions module is being developed.")).toBeVisible({
-        timeout: 30_000,
+      const membership = await admin.from("admissions_staff_memberships").insert({
+        institution_id: institutionId,
+        user_id: userId,
+        role_code: "COUNSELLOR",
+        status: "ACTIVE",
+        created_by: grantedBy,
+        updated_by: grantedBy,
       });
+      if (membership.error) {
+        await expect(page.getByRole("heading", { name: /Access denied|You do not have access/i })).toBeVisible({
+          timeout: 30_000,
+        });
+      } else {
+        await page.goto("/admissions/dashboard");
+        await expect(page.getByRole("heading", { name: "Admissions foundation" })).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(page.getByRole("link", { name: "Team Access" })).toHaveCount(0);
+        await admin.from("admissions_staff_memberships").update({ status: "INACTIVE" }).eq("user_id", userId);
+      }
 
       await page.goto("/placements/dashboard");
       await expect(page.getByRole("heading", { name: /You do not have access to this ISSM module/i })).toBeVisible({

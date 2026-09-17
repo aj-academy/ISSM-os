@@ -4,7 +4,7 @@ import {
   studentNavLinks,
 } from "@/components/layout/app-nav-links";
 import {
-  admissionsNavLinks,
+  getAdmissionsNavLinks,
   placementsAdminNavLinks,
   placementsNavLinks,
   placementsStudentNavLinks,
@@ -15,7 +15,7 @@ import type { OsModule } from "@/lib/modules/catalog";
 
 export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLink[] {
   if (module === "ADMISSIONS") {
-    return admissionsNavLinks;
+    return getAdmissionsNavLinks(roleLabel === "Super Admin");
   }
   if (module === "PLACEMENTS") {
     if (roleLabel === "Super Admin") return placementsAdminNavLinks;

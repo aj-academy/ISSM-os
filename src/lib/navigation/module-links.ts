@@ -7,9 +7,17 @@ import {
   PLACEMENTS_MY_DRIVES,
 } from "@/lib/placement/paths";
 
-export const admissionsNavLinks: NavLink[] = [
-  { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
-];
+export function getAdmissionsNavLinks(canManageTeam: boolean): NavLink[] {
+  const links: NavLink[] = [
+    { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
+  ];
+  if (canManageTeam) {
+    links.push({ href: "/admissions/team", label: "Team Access", key: "team", icon: "◎" });
+  }
+  return links;
+}
+
+export const admissionsNavLinks = getAdmissionsNavLinks(false);
 
 export const placementsNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
