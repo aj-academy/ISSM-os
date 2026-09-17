@@ -17,6 +17,7 @@ import {
   type PlacementDriveStatus,
   type PlacementRegistrationStatus,
 } from "@/types/placement";
+import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type RegistrationRow = {
   id: string;
@@ -30,8 +31,6 @@ type RegistrationRow = {
     full_name: string;
   } | null;
 };
-
-const DRIVES = "/academics/super-admin/placement/drives";
 
 function companyLabel(drive: Record<string, unknown>) {
   const nested = drive.placement_companies;
@@ -52,6 +51,7 @@ export function RegistrationWorkspace({
   filter,
   configured,
   loadError,
+  basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
   drive: Record<string, unknown>;
   rows: RegistrationRow[];
@@ -62,6 +62,7 @@ export function RegistrationWorkspace({
   filter: string;
   configured: boolean;
   loadError?: string;
+  basePath?: string;
 }) {
   const router = useRouter();
   const driveId = String(drive.id);
@@ -74,25 +75,25 @@ export function RegistrationWorkspace({
     params.set("pageSize", String(pageSize));
     params.set("search", next.search ?? search);
     params.set("filter", next.filter ?? filter);
-    return `${DRIVES}/${driveId}/registrations?${params.toString()}`;
+    return `${basePath}/${driveId}/registrations?${params.toString()}`;
   }
 
   return (
     <div className="space-y-6">
       <p>
-        <Link href={DRIVES} className="text-sm text-primary underline-offset-4 hover:underline">
+        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
           Back to drives
         </Link>
         {" · "}
         <Link
-          href={`${DRIVES}/${driveId}/eligibility`}
+          href={`${basePath}/${driveId}/eligibility`}
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           Eligibility
         </Link>
         {" · "}
         <Link
-          href={`${DRIVES}/${driveId}/attendance`}
+          href={`${basePath}/${driveId}/attendance`}
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           Attendance

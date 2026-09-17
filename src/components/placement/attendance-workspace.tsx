@@ -22,6 +22,7 @@ import {
   type PlacementAttendanceStatus,
   type PlacementDriveStatus,
 } from "@/types/placement";
+import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type RosterRow = {
   registration_id: string;
@@ -35,8 +36,6 @@ type RosterRow = {
   marked_by_user_id: string | null;
   remarks: string | null;
 };
-
-const DRIVES = "/academics/super-admin/placement/drives";
 
 function companyLabel(drive: Record<string, unknown>) {
   const nested = drive.placement_companies;
@@ -57,6 +56,7 @@ export function AttendanceWorkspace({
   filter,
   configured,
   loadError,
+  basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
   drive: Record<string, unknown>;
   rows: RosterRow[];
@@ -67,6 +67,7 @@ export function AttendanceWorkspace({
   filter: string;
   configured: boolean;
   loadError?: string;
+  basePath?: string;
 }) {
   const router = useRouter();
   const driveId = String(drive.id);
@@ -87,25 +88,25 @@ export function AttendanceWorkspace({
     params.set("pageSize", String(pageSize));
     params.set("search", next.search ?? search);
     params.set("filter", next.filter ?? filter);
-    return `${DRIVES}/${driveId}/attendance?${params.toString()}`;
+    return `${basePath}/${driveId}/attendance?${params.toString()}`;
   }
 
   return (
     <div className="space-y-6">
       <p>
-        <Link href={DRIVES} className="text-sm text-primary underline-offset-4 hover:underline">
+        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
           Back to drives
         </Link>
         {" · "}
         <Link
-          href={`${DRIVES}/${driveId}/registrations`}
+          href={`${basePath}/${driveId}/registrations`}
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           Registrations
         </Link>
         {" · "}
         <Link
-          href={`${DRIVES}/${driveId}/eligibility`}
+          href={`${basePath}/${driveId}/eligibility`}
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           Eligibility

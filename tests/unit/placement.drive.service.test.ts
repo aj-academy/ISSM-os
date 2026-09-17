@@ -100,6 +100,7 @@ describe("placement drive service contracts", () => {
     expect(form).not.toContain('name="status"');
     expect(nav).toContain('label: "Drives"');
     expect(nav).toContain("/academics/super-admin/placement/drives");
-    expect(workspace).toContain("/academics/super-admin/placement/drives");
+    expect(workspace).toContain("ACADEMICS_PLACEMENT_DRIVES");
+    expect(workspace).toContain("basePath");
   });
 });

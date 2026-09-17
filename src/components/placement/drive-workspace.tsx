@@ -33,10 +33,9 @@ import {
   type PlacementEmploymentType,
   type PlacementWorkMode,
 } from "@/types/placement";
+import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type Row = Record<string, unknown>;
-
-const BASE = "/academics/super-admin/placement/drives";
 
 export function DriveWorkspace({
   rows,
@@ -50,6 +49,7 @@ export function DriveWorkspace({
   configured,
   loadError,
   timeZone,
+  basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
   rows: Row[];
   total: number;
@@ -62,6 +62,7 @@ export function DriveWorkspace({
   configured: boolean;
   loadError?: string;
   timeZone: string | null;
+  basePath?: string;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit" | "view">("list");
@@ -81,7 +82,7 @@ export function DriveWorkspace({
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
     params.set("companyId", next.companyId ?? companyId);
-    return `${BASE}?${params.toString()}`;
+    return `${basePath}?${params.toString()}`;
   }
 
   return (
@@ -235,6 +236,7 @@ export function DriveWorkspace({
                         <td className="py-3">
                           <DriveActions
                             row={row}
+                            basePath={basePath}
                             onEdit={() => {
                               setCurrent(row);
                               setMode("edit");
@@ -374,10 +376,12 @@ function Detail({ label, value }: { label: string; value: string }) {
 
 function DriveActions({
   row,
+  basePath,
   onEdit,
   onView,
 }: {
   row: Row;
+  basePath: string;
   onEdit: () => void;
   onView: () => void;
 }) {
@@ -396,13 +400,13 @@ function DriveActions({
         </Button>
       )}
       <Button size="sm" variant="outline" asChild>
-        <Link href={`${BASE}/${id}/eligibility`}>Eligibility</Link>
+        <Link href={`${basePath}/${id}/eligibility`}>Eligibility</Link>
       </Button>
       <Button size="sm" variant="outline" asChild>
-        <Link href={`${BASE}/${id}/registrations`}>Registrations</Link>
+        <Link href={`${basePath}/${id}/registrations`}>Registrations</Link>
       </Button>
       <Button size="sm" variant="outline" asChild>
-        <Link href={`${BASE}/${id}/attendance`}>Attendance</Link>
+        <Link href={`${basePath}/${id}/attendance`}>Attendance</Link>
       </Button>
       {status === "DRAFT" ? (
         <TransitionButton
