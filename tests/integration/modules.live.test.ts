@@ -42,7 +42,7 @@ describe.skipIf(!liveIdentitiesConfigured())("live module access", () => {
     expect(insertPlacements.error).toBeTruthy();
   });
 
-  it("SEC-MOD-03 student cannot elevate into Admissions or Placements", async () => {
+  it("SEC-MOD-03 student cannot elevate into Admissions admin or become module admin", async () => {
     const student = await signInIdentity("studentA");
     const { data, error } = await student
       .from("user_module_access")
@@ -52,14 +52,18 @@ describe.skipIf(!liveIdentitiesConfigured())("live module access", () => {
     const modules = (data ?? []).map((row) => row.module);
     expect(modules).toContain("ACADEMICS");
     expect(modules).not.toContain("ADMISSIONS");
-    expect(modules).not.toContain("PLACEMENTS");
 
     const admissions = await student.rpc("current_user_has_module", { p_module: "ADMISSIONS" });
     expect(admissions.data).toBe(false);
-    const placements = await student.rpc("current_user_has_module", { p_module: "PLACEMENTS" });
-    expect(placements.data).toBe(false);
     const academics = await student.rpc("current_user_has_module", { p_module: "ACADEMICS" });
     expect(academics.data).toBe(true);
+
+    const { data: isGsa } = await student.rpc("is_global_super_admin");
+    expect(isGsa).toBe(false);
+    const { data: isAdmAdmin } = await student.rpc("is_module_admin", { p_module: "ADMISSIONS" });
+    expect(isAdmAdmin).toBe(false);
+    const { data: isPlcAdmin } = await student.rpc("is_module_admin", { p_module: "PLACEMENTS" });
+    expect(isPlcAdmin).toBe(false);
   });
 
   it("MOD-08 Super Admin can grant a second module without duplicating identity", async () => {

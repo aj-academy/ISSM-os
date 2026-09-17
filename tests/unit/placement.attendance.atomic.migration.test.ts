@@ -65,7 +65,7 @@ describe("placement drive attendance atomic migration", () => {
 
   it("wires the service to the RPC without direct table writes", () => {
     expect(service).toContain('rpc("mark_placement_drive_attendance"');
-    expect(service).toContain("requireSuperAdmin()");
+    expect(service).toContain("requireModuleAdmin(\"PLACEMENTS\")");
     expect(service).not.toContain("createServiceRoleClient");
     expect(service).not.toMatch(/\.insert\(/);
     expect(service).not.toMatch(/\.update\(/);

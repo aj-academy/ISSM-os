@@ -8,7 +8,7 @@ import { sanitizeSearchTerm } from "@/lib/search";
 import { facultyInputSchema, facultyStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsFaculty } from "@/server/authz/people";
-import { requireActiveUser, requireSuperAdmin } from "@/server/authz/require-user";
+import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
@@ -26,7 +26,7 @@ function requireConfigured() {
 
 export async function listFaculty(query: ListQuery) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const from = listOffset(query);
   let request = supabase
@@ -67,7 +67,7 @@ export async function getOwnFacultyProfile() {
 
 export async function getFacultyById(id: string) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("faculty_profiles")
@@ -82,7 +82,7 @@ export async function getFacultyById(id: string) {
 
 export async function createFaculty(input: unknown, requestedInstitutionId?: string) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   assertCanManagePeople(session.roles);
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const parsed = facultyInputSchema.safeParse(input);
@@ -152,7 +152,7 @@ export async function createFaculty(input: unknown, requestedInstitutionId?: str
 
 export async function updateFaculty(id: string, input: unknown) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const parsed = facultyInputSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
@@ -210,7 +210,7 @@ export async function updateFaculty(id: string, input: unknown) {
 
 export async function setFacultyStatus(input: unknown) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const parsed = facultyStatusSchema.safeParse(input);
   if (!parsed.success) throw new AppError("VALIDATION_ERROR", "Invalid status.");
   const supabase = await createAuthenticatedServerClient();

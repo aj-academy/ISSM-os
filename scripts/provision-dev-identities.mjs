@@ -64,14 +64,51 @@ function sqlLit(value) {
 }
 
 const IDENTITIES = [
-  { label: "superAdmin", email: "super-admin@issm.test", name: "TEST Super Admin", role: "SUPER_ADMIN", envEmail: "E2E_SUPER_ADMIN_EMAIL", envPassword: "E2E_SUPER_ADMIN_PASSWORD" },
-  { label: "coordinatorProgrammeA", email: "coordinator-a@issm.test", name: "TEST Coordinator A", role: "FACULTY_COORDINATOR", envEmail: "E2E_COORDINATOR_A_EMAIL", envPassword: "E2E_COORDINATOR_A_PASSWORD" },
-  { label: "coordinatorProgrammeB", email: "coordinator-b@issm.test", name: "TEST Coordinator B", role: "FACULTY_COORDINATOR", envEmail: "E2E_COORDINATOR_B_EMAIL", envPassword: "E2E_COORDINATOR_B_PASSWORD" },
-  { label: "facultyA", email: "faculty-a@issm.test", name: "TEST Faculty A", role: "FACULTY", envEmail: "E2E_FACULTY_A_EMAIL", envPassword: "E2E_FACULTY_A_PASSWORD" },
-  { label: "facultyB", email: "faculty-b@issm.test", name: "TEST Faculty B", role: "FACULTY", envEmail: "E2E_FACULTY_B_EMAIL", envPassword: "E2E_FACULTY_B_PASSWORD" },
-  { label: "studentA", email: "student-a@issm.test", name: "TEST Student A", role: "STUDENT", envEmail: "E2E_STUDENT_A_EMAIL", envPassword: "E2E_STUDENT_A_PASSWORD" },
-  { label: "studentB", email: "student-b@issm.test", name: "TEST Student B", role: "STUDENT", envEmail: "E2E_STUDENT_B_EMAIL", envPassword: "E2E_STUDENT_B_PASSWORD" },
-  { label: "inactiveStudent", email: "inactive-student@issm.test", name: "TEST Inactive Student", role: "STUDENT", envEmail: "E2E_INACTIVE_STUDENT_EMAIL", envPassword: "E2E_INACTIVE_STUDENT_PASSWORD" },
+  {
+    label: "superAdmin",
+    email: "super-admin@issm.test",
+    name: "TEST Global Super Admin",
+    role: "GLOBAL_SUPER_ADMIN",
+    modules: ["ACADEMICS", "ADMISSIONS", "PLACEMENTS"],
+    envEmail: "E2E_SUPER_ADMIN_EMAIL",
+    envPassword: "E2E_SUPER_ADMIN_PASSWORD",
+    aliasEnvEmail: "E2E_GLOBAL_SUPER_ADMIN_EMAIL",
+    aliasEnvPassword: "E2E_GLOBAL_SUPER_ADMIN_PASSWORD",
+  },
+  {
+    label: "academicsAdmin",
+    email: "academics-admin@issm.test",
+    name: "TEST Academics Admin",
+    role: "MODULE_ADMIN",
+    modules: ["ACADEMICS"],
+    envEmail: "E2E_ACADEMICS_ADMIN_EMAIL",
+    envPassword: "E2E_ACADEMICS_ADMIN_PASSWORD",
+  },
+  {
+    label: "admissionsAdmin",
+    email: "admissions-admin@issm.test",
+    name: "TEST Admissions Admin",
+    role: "MODULE_ADMIN",
+    modules: ["ADMISSIONS"],
+    envEmail: "E2E_ADMISSIONS_ADMIN_EMAIL",
+    envPassword: "E2E_ADMISSIONS_ADMIN_PASSWORD",
+  },
+  {
+    label: "placementsAdmin",
+    email: "placements-admin@issm.test",
+    name: "TEST Placements Admin",
+    role: "MODULE_ADMIN",
+    modules: ["PLACEMENTS"],
+    envEmail: "E2E_PLACEMENTS_ADMIN_EMAIL",
+    envPassword: "E2E_PLACEMENTS_ADMIN_PASSWORD",
+  },
+  { label: "coordinatorProgrammeA", email: "coordinator-a@issm.test", name: "TEST Coordinator A", role: "FACULTY_COORDINATOR", modules: ["ACADEMICS"], envEmail: "E2E_COORDINATOR_A_EMAIL", envPassword: "E2E_COORDINATOR_A_PASSWORD" },
+  { label: "coordinatorProgrammeB", email: "coordinator-b@issm.test", name: "TEST Coordinator B", role: "FACULTY_COORDINATOR", modules: ["ACADEMICS"], envEmail: "E2E_COORDINATOR_B_EMAIL", envPassword: "E2E_COORDINATOR_B_PASSWORD" },
+  { label: "facultyA", email: "faculty-a@issm.test", name: "TEST Faculty A", role: "FACULTY", modules: ["ACADEMICS", "PLACEMENTS"], envEmail: "E2E_FACULTY_A_EMAIL", envPassword: "E2E_FACULTY_A_PASSWORD" },
+  { label: "facultyB", email: "faculty-b@issm.test", name: "TEST Faculty B", role: "FACULTY", modules: ["ACADEMICS", "PLACEMENTS"], envEmail: "E2E_FACULTY_B_EMAIL", envPassword: "E2E_FACULTY_B_PASSWORD" },
+  { label: "studentA", email: "student-a@issm.test", name: "TEST Student A", role: "STUDENT", modules: ["ACADEMICS", "PLACEMENTS"], envEmail: "E2E_STUDENT_A_EMAIL", envPassword: "E2E_STUDENT_A_PASSWORD" },
+  { label: "studentB", email: "student-b@issm.test", name: "TEST Student B", role: "STUDENT", modules: ["ACADEMICS", "PLACEMENTS"], envEmail: "E2E_STUDENT_B_EMAIL", envPassword: "E2E_STUDENT_B_PASSWORD" },
+  { label: "inactiveStudent", email: "inactive-student@issm.test", name: "TEST Inactive Student", role: "STUDENT", modules: ["ACADEMICS"], envEmail: "E2E_INACTIVE_STUDENT_EMAIL", envPassword: "E2E_INACTIVE_STUDENT_PASSWORD" },
 ];
 
 async function applySql(pat, name, query) {
@@ -192,7 +229,8 @@ ${userBlocks}
 do $$
 declare
   inst uuid;
-  role_super uuid;
+  role_gsa uuid;
+  role_mod uuid;
   role_coord uuid;
   role_fac uuid;
   role_stu uuid;
@@ -208,6 +246,9 @@ declare
   sub_a uuid;
   sub_b uuid;
   super_id uuid;
+  acad_admin uuid;
+  adm_admin uuid;
+  plc_admin uuid;
   coord_a uuid;
   coord_b uuid;
   fac_a uuid;
@@ -220,13 +261,26 @@ declare
   fp_a uuid;
   fp_b uuid;
   ur uuid;
+  mod_academics uuid;
+  mod_admissions uuid;
+  mod_placements uuid;
 begin
   select id into inst from public.institutions where short_name = 'ISSM' order by created_at asc limit 1;
-  select id into role_super from public.roles where code = 'SUPER_ADMIN';
+  select id into role_gsa from public.roles where code = 'GLOBAL_SUPER_ADMIN';
+  if role_gsa is null then
+    select id into role_gsa from public.roles where code = 'SUPER_ADMIN';
+  end if;
+  select id into role_mod from public.roles where code = 'MODULE_ADMIN';
   select id into role_coord from public.roles where code = 'FACULTY_COORDINATOR';
   select id into role_fac from public.roles where code = 'FACULTY';
   select id into role_stu from public.roles where code = 'STUDENT';
+  select id into mod_academics from public.modules where code = 'ACADEMICS';
+  select id into mod_admissions from public.modules where code = 'ADMISSIONS';
+  select id into mod_placements from public.modules where code = 'PLACEMENTS';
   select id into super_id from auth.users where lower(email) = 'super-admin@issm.test';
+  select id into acad_admin from auth.users where lower(email) = 'academics-admin@issm.test';
+  select id into adm_admin from auth.users where lower(email) = 'admissions-admin@issm.test';
+  select id into plc_admin from auth.users where lower(email) = 'placements-admin@issm.test';
   select id into coord_a from auth.users where lower(email) = 'coordinator-a@issm.test';
   select id into coord_b from auth.users where lower(email) = 'coordinator-b@issm.test';
   select id into fac_a from auth.users where lower(email) = 'faculty-a@issm.test';
@@ -236,8 +290,15 @@ begin
   select id into stu_inact from auth.users where lower(email) = 'inactive-student@issm.test';
 
   insert into public.user_roles (user_id, role_id, status, assigned_by)
-  select super_id, role_super, 'ACTIVE', super_id
-  where not exists (select 1 from public.user_roles where user_id = super_id and role_id = role_super);
+  select super_id, role_gsa, 'ACTIVE', super_id
+  where role_gsa is not null
+    and not exists (select 1 from public.user_roles where user_id = super_id and role_id = role_gsa);
+  -- Keep legacy SUPER_ADMIN inactive if present; GSA is the active platform role.
+  update public.user_roles ur
+  set status = 'INACTIVE', updated_at = now()
+  from public.roles r
+  where ur.user_id = super_id and ur.role_id = r.id and r.code = 'SUPER_ADMIN' and ur.status = 'ACTIVE';
+
   insert into public.user_roles (user_id, role_id, status, assigned_by)
   select coord_a, role_coord, 'ACTIVE', super_id
   where not exists (select 1 from public.user_roles where user_id = coord_a and role_id = role_coord);
@@ -259,6 +320,50 @@ begin
   insert into public.user_roles (user_id, role_id, status, assigned_by)
   select stu_inact, role_stu, 'ACTIVE', super_id
   where not exists (select 1 from public.user_roles where user_id = stu_inact and role_id = role_stu);
+
+  -- Module access + module admin grants
+  insert into public.user_module_access (institution_id, user_id, module, status, granted_by)
+  select inst, u.id, m.module, 'ACTIVE', super_id
+  from (values
+    ('super-admin@issm.test', 'ACADEMICS'),
+    ('super-admin@issm.test', 'ADMISSIONS'),
+    ('super-admin@issm.test', 'PLACEMENTS'),
+    ('academics-admin@issm.test', 'ACADEMICS'),
+    ('admissions-admin@issm.test', 'ADMISSIONS'),
+    ('placements-admin@issm.test', 'PLACEMENTS'),
+    ('coordinator-a@issm.test', 'ACADEMICS'),
+    ('coordinator-b@issm.test', 'ACADEMICS'),
+    ('faculty-a@issm.test', 'ACADEMICS'),
+    ('faculty-a@issm.test', 'PLACEMENTS'),
+    ('faculty-b@issm.test', 'ACADEMICS'),
+    ('faculty-b@issm.test', 'PLACEMENTS'),
+    ('student-a@issm.test', 'ACADEMICS'),
+    ('student-a@issm.test', 'PLACEMENTS'),
+    ('student-b@issm.test', 'ACADEMICS'),
+    ('student-b@issm.test', 'PLACEMENTS'),
+    ('inactive-student@issm.test', 'ACADEMICS')
+  ) as m(email, module)
+  join auth.users u on lower(u.email) = lower(m.email)
+  on conflict (user_id, module) do update set status = 'ACTIVE', updated_at = now();
+
+  if role_mod is not null and mod_academics is not null then
+    insert into public.user_module_roles (institution_id, user_id, module_id, role_id, status, assigned_by)
+    select inst, acad_admin, mod_academics, role_mod, 'ACTIVE', super_id
+    where acad_admin is not null
+    on conflict (user_id, module_id, role_id) do update set status = 'ACTIVE', updated_at = now();
+  end if;
+  if role_mod is not null and mod_admissions is not null then
+    insert into public.user_module_roles (institution_id, user_id, module_id, role_id, status, assigned_by)
+    select inst, adm_admin, mod_admissions, role_mod, 'ACTIVE', super_id
+    where adm_admin is not null
+    on conflict (user_id, module_id, role_id) do update set status = 'ACTIVE', updated_at = now();
+  end if;
+  if role_mod is not null and mod_placements is not null then
+    insert into public.user_module_roles (institution_id, user_id, module_id, role_id, status, assigned_by)
+    select inst, plc_admin, mod_placements, role_mod, 'ACTIVE', super_id
+    where plc_admin is not null
+    on conflict (user_id, module_id, role_id) do update set status = 'ACTIVE', updated_at = now();
+  end if;
 
   insert into public.academic_years (institution_id, code, name, starts_on, ends_on, status, created_by, updated_by)
   select inst, 'TEST_YEAR_2026', 'TEST Academic Year 2026', '2026-01-01', '2026-12-31', 'ACTIVE', super_id, super_id
@@ -378,6 +483,8 @@ async function main() {
     const password = passwordFor(envMap, identity.envPassword);
     envUpdates[identity.envEmail] = identity.email;
     envUpdates[identity.envPassword] = password;
+    if (identity.aliasEnvEmail) envUpdates[identity.aliasEnvEmail] = identity.email;
+    if (identity.aliasEnvPassword) envUpdates[identity.aliasEnvPassword] = password;
     return { ...identity, password };
   });
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { superAdminNavLinks } from "@/lib/navigation/super-admin-links";
+import { superAdminNavLinks } from "@/lib/navigation/academics-admin-links";
 
 /** @deprecated Sidebar navigation is rendered by IssmAppShell. Kept for legacy imports. */
 export function SuperAdminNav({

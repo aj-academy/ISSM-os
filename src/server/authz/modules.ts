@@ -2,14 +2,45 @@ import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { type OsModule, isOsModule } from "@/lib/modules/catalog";
+import { type OsModule, OS_MODULES, isOsModule } from "@/lib/modules/catalog";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
+import {
+  requireActiveUser,
+  requireGlobalSuperAdmin,
+  type SessionUser,
+} from "@/server/authz/require-user";
 import { assertHasRole } from "@/server/authz/policies";
-import type { RoleCode } from "@/types/roles";
+import {
+  type RoleCode,
+  hasModuleAdminFor,
+  isGlobalSuperAdminRole,
+  satisfiesAdminRole,
+} from "@/types/roles";
 
 export async function listAuthorizedModules(userId: string): Promise<OsModule[]> {
+  const session = await requireActiveUser().catch(() => null);
+  if (session && session.user.id === userId && isGlobalSuperAdminRole(session.roles)) {
+    return [...OS_MODULES];
+  }
+
   const supabase = await createAuthenticatedServerClient();
+
+  if (!session || session.user.id !== userId) {
+    // Caller may already have a session for a different path; fall back to DB + GSA check.
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("status, roles!inner(code)")
+      .eq("user_id", userId)
+      .eq("status", "ACTIVE");
+    const isGsa = (roleRows ?? []).some((row) => {
+      const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+      return role?.code === "GLOBAL_SUPER_ADMIN" || role?.code === "SUPER_ADMIN";
+    });
+    if (isGsa) {
+      return [...OS_MODULES];
+    }
+  }
+
   const { data, error } = await supabase
     .from("user_module_access")
     .select("module")
@@ -33,6 +64,9 @@ export async function userHasModule(userId: string, moduleCode: OsModule) {
 
 export async function requireModule(moduleCode: OsModule): Promise<SessionUser> {
   const session = await requireActiveUser();
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return session;
+  }
   const allowed = await userHasModule(session.user.id, moduleCode);
   if (!allowed) {
     throw new AppError("FORBIDDEN", "You do not have access to this ISSM module.");
@@ -45,14 +79,25 @@ export async function requireModuleRole(
   required: RoleCode[],
 ): Promise<SessionUser> {
   const session = await requireModule(moduleCode);
+  if (
+    satisfiesAdminRole(session.roles, required, session.moduleRoles, moduleCode)
+  ) {
+    return session;
+  }
+  // MODULE_ADMIN for this module satisfies SUPER_ADMIN / MODULE_ADMIN requirements.
+  if (
+    required.some((role) => role === "SUPER_ADMIN" || role === "MODULE_ADMIN") &&
+    (isGlobalSuperAdminRole(session.roles) ||
+      hasModuleAdminFor(session.moduleRoles, moduleCode))
+  ) {
+    return session;
+  }
   assertHasRole(session.roles, required);
   return session;
 }
 
 export async function requireAcademicRole(required: RoleCode[]): Promise<SessionUser> {
-  const session = await requireModule("ACADEMICS");
-  assertHasRole(session.roles, required);
-  return session;
+  return requireModuleRole("ACADEMICS", required);
 }
 
 export async function grantModuleAccess(input: {
@@ -61,6 +106,7 @@ export async function grantModuleAccess(input: {
   module: OsModule;
   grantedBy: string | null;
 }) {
+  await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.from("user_module_access").upsert(
     {

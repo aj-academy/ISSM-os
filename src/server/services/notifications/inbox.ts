@@ -9,7 +9,7 @@ import { ROLE_HOME, type RoleCode } from "@/types/roles";
 import { rewriteLegacyAcademicPath } from "@/lib/modules/paths";
 
 export function notificationsPathForRoles(roles: RoleCode[]) {
-  if (roles.includes("SUPER_ADMIN")) return "/academics/super-admin/notifications";
+  if (roles.includes("SUPER_ADMIN")) return "/academics/admin/notifications";
   if (roles.includes("FACULTY_COORDINATOR")) return "/academics/coordinator/notifications";
   if (roles.includes("FACULTY")) return "/academics/faculty/notifications";
   if (roles.includes("STUDENT")) return "/academics/student/notifications";

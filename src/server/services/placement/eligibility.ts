@@ -16,7 +16,7 @@ import {
   zodFieldErrors,
 } from "@/lib/validation/placement";
 import { assertCanManagePlacementEligibility } from "@/server/authz/placement";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   type PlacementDrive,
@@ -32,7 +32,7 @@ function requireConfigured() {
 
 async function requireManager() {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireModuleAdmin("PLACEMENTS");
   assertCanManagePlacementEligibility(session.roles);
   return session;
 }
@@ -71,7 +71,7 @@ function mapRpcError(
     throw new AppError("CONFLICT", "This eligibility record was changed by another action. Refresh and try again.");
   }
   if (message.includes("PLACEMENT_ELIGIBILITY_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can manage placement eligibility.");
+    throw new AppError("FORBIDDEN", "Only a Placements Admin can manage placement eligibility.");
   }
   if (message.includes("PLACEMENT_ELIGIBILITY_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "Drive was not found.");

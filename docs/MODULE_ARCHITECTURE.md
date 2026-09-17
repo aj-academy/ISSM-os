@@ -67,7 +67,7 @@ Public:
 Protected Academic (canonical):
 
 - `/academics/dashboard` → role home
-- `/academics/super-admin/...`
+- `/academics/admin/...`
 - `/academics/coordinator/...`
 - `/academics/faculty/...`
 - `/academics/student/...`
@@ -77,7 +77,7 @@ Protected shells (no business features yet):
 - `/admissions/dashboard`
 - `/placements/dashboard`
 
-Legacy Academic URLs (`/super-admin`, `/coordinator`, `/faculty`, `/student`) redirect to the `/academics/...` equivalents. Internal App Router files currently remain under those legacy folders and are rewritten so bookmarks and tests keep working without a destructive file move.
+Legacy Academic URLs (`/coordinator`, `/faculty`, `/student`) redirect to the `/academics/...` equivalents. Academic Admin App Router files live under `academics-admin` and are rewritten from `/academics/admin`. `/academics/super-admin` redirects to `/academics/admin`. `/super-admin` is reserved for the global platform console.
 
 ## Shared student identity
 
@@ -97,7 +97,7 @@ This repository does **not** require a giant folder move. Boundaries today:
 | Shared DB clients, audit, env | `src/server/db`, `src/server/audit`, `src/lib/env` |
 | Shared UI | `src/components` |
 | Academic services | `src/server/services` (masters, people, timetable, notifications, email) |
-| Academic pages | `src/app/(protected)/super-admin`, `coordinator`, `faculty`, `student` (URLs under `/academics/...`) |
+| Academic pages | `src/app/(protected)/academics-admin`, `coordinator`, `faculty`, `student` (URLs under `/academics/...`) |
 | Admissions shell | `src/app/(auth)/admissions`, `src/app/(protected)/admissions` |
 | Placements shell | `src/app/(auth)/placements`, `src/app/(protected)/placements` |
 | Gateway | `src/app/page.tsx` |

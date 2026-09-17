@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 test("student and faculty management routes stay protected", async ({ page }) => {
-  await page.goto("/academics/super-admin/students");
+  await page.goto("/academics/admin/students");
   await expect(page).toHaveURL(/\/login/);
-  await page.goto("/academics/super-admin/faculty");
+  await page.goto("/academics/admin/faculty");
   await expect(page).toHaveURL(/\/login/);
 });
 

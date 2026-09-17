@@ -64,7 +64,7 @@ test.describe("UI-01A visual acceptance", () => {
       await page.getByLabel("Official email").fill(email);
       await page.getByLabel("Password").fill(password);
       await page.getByRole("button", { name: "Sign in" }).click();
-      await expect(page.getByRole("heading", { name: "Super Admin Dashboard", level: 1 })).toBeVisible({
+      await expect(page.getByRole("heading", { name: "Admin Dashboard", level: 1 })).toBeVisible({
         timeout: 45_000,
       });
 

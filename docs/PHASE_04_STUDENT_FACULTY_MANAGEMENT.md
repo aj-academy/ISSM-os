@@ -139,10 +139,10 @@ Audit stores job IDs and identifiers, not full spreadsheet rows. Production logs
 
 ## Routes
 
-- `/academics/super-admin/students` — list, search, pagination, create, edit, activate/deactivate
-- `/academics/super-admin/students/[id]` — profile view
-- `/academics/super-admin/students/import` — preview, confirm, history
-- `/academics/super-admin/faculty` and `/academics/super-admin/faculty/import` — same for faculty
+- `/academics/admin/students` — list, search, pagination, create, edit, activate/deactivate
+- `/academics/admin/students/[id]` — profile view
+- `/academics/admin/students/import` — preview, confirm, history
+- `/academics/admin/faculty` and `/academics/admin/faculty/import` — same for faculty
 - `/academics/student/profile` — own identity, mobile-safe
 - `/academics/faculty/profile` — own identity, read-only
 - `/api/imports/[jobId]/errors` — Super Admin error CSV

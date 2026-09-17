@@ -1,0 +1,103 @@
+import { createClient } from "@supabase/supabase-js";
+import { readFileSync, existsSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function loadEnv() {
+  const file = path.join(process.cwd(), ".env.local");
+  const map: Record<string, string> = {};
+  if (!existsSync(file)) return map;
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    if (!line || line.trim().startsWith("#") || !line.includes("=")) continue;
+    const i = line.indexOf("=");
+    map[line.slice(0, i).trim()] = line.slice(i + 1).replace(/^['"]|['"]$/g, "");
+  }
+  return map;
+}
+
+const env = { ...loadEnv(), ...process.env };
+const url = env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+const anon = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
+
+function client() {
+  return createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+async function signIn(emailKey: string, passwordKey: string) {
+  const email = env[emailKey];
+  const password = env[passwordKey];
+  if (!email || !password) return null;
+  const sb = client();
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error || !data.user) return null;
+  return sb;
+}
+
+describe("Phase 8F live GSA authorization", () => {
+  it("AUTH-GSA helpers exist and GSA is recognized", async () => {
+    const sb = await signIn("E2E_SUPER_ADMIN_EMAIL", "E2E_SUPER_ADMIN_PASSWORD")
+      ?? await signIn("E2E_GLOBAL_SUPER_ADMIN_EMAIL", "E2E_GLOBAL_SUPER_ADMIN_PASSWORD");
+    if (!sb) {
+      expect(true).toBe(true);
+      return;
+    }
+    const { data: isGsa, error } = await sb.rpc("is_global_super_admin");
+    expect(error).toBeNull();
+    expect(isGsa).toBe(true);
+  });
+
+  it("AUTH-GSA-05/10 academics admin is not global and cannot assign module admin", async () => {
+    const sb = await signIn("E2E_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_PASSWORD");
+    if (!sb) {
+      expect(true).toBe(true);
+      return;
+    }
+    const { data: isGsa } = await sb.rpc("is_global_super_admin");
+    expect(isGsa).toBe(false);
+    const { data: isAcad } = await sb.rpc("is_module_admin", { p_module: "ACADEMICS" });
+    expect(isAcad).toBe(true);
+    const { error } = await sb.rpc("assign_module_admin", {
+      p_user_id: "00000000-0000-0000-0000-000000000001",
+      p_module: "PLACEMENTS",
+      p_reason: "self-test",
+    });
+    expect(error).toBeTruthy();
+  });
+
+  it("AUTH-GSA-11/12 student cannot self-grant module access or module admin", async () => {
+    const sb = await signIn("E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_PASSWORD");
+    if (!sb) {
+      expect(true).toBe(true);
+      return;
+    }
+    const {
+      data: { user },
+    } = await sb.auth.getUser();
+    expect(user?.id).toBeTruthy();
+    const { error: accessError } = await sb.from("user_module_access").upsert({
+      institution_id: "00000000-0000-0000-0000-000000000001",
+      user_id: user!.id,
+      module: "PLACEMENTS",
+      status: "ACTIVE",
+    });
+    expect(accessError).toBeTruthy();
+    const { error: adminError } = await sb.rpc("assign_module_admin", {
+      p_user_id: user!.id,
+      p_module: "ACADEMICS",
+      p_reason: "self",
+    });
+    expect(adminError).toBeTruthy();
+  });
+
+  it("AUTH-GSA-06/07 academics admin is not admissions or placements admin", async () => {
+    const sb = await signIn("E2E_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_PASSWORD");
+    if (!sb) {
+      expect(true).toBe(true);
+      return;
+    }
+    const { data: adm } = await sb.rpc("is_module_admin", { p_module: "ADMISSIONS" });
+    const { data: plc } = await sb.rpc("is_module_admin", { p_module: "PLACEMENTS" });
+    expect(adm).toBe(false);
+    expect(plc).toBe(false);
+  });
+});

@@ -5,7 +5,6 @@ const roots = ["src", "tests", "docs", "README.md"];
 const skip = new Set(["node_modules", ".next", "supabase"]);
 
 const pairs = [
-  ["/super-admin", "/academics/super-admin"],
   ["/coordinator", "/academics/coordinator"],
   ["/faculty", "/academics/faculty"],
   ["/student", "/academics/student"],

@@ -1,18 +1,22 @@
 import { AppError } from "@/lib/errors/app-error";
 import type { RoleCode } from "@/types/roles";
-import { hasAnyRole } from "@/types/roles";
+import { hasAnyRole, isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
+
+function isAcademicAdmin(roles: RoleCode[]) {
+  return isGlobalSuperAdminRole(roles) || isModuleAdminRole(roles);
+}
 
 export function canManageAcademicMasters(roles: RoleCode[]) {
-  return hasAnyRole(roles, ["SUPER_ADMIN"]);
+  return isAcademicAdmin(roles);
 }
 
 export function canReadAcademicMasters(roles: RoleCode[]) {
-  return hasAnyRole(roles, ["SUPER_ADMIN", "FACULTY_COORDINATOR"]);
+  return isAcademicAdmin(roles) || hasAnyRole(roles, ["FACULTY_COORDINATOR"]);
 }
 
 export function assertCanManageAcademicMasters(roles: RoleCode[]) {
   if (!canManageAcademicMasters(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can change academic masters.");
+    throw new AppError("FORBIDDEN", "Only an Academics Admin can change academic masters.");
   }
 }
 

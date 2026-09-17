@@ -12,6 +12,7 @@ export async function DashboardShell({
   userName,
   sidebarCurrent,
   module = "ACADEMICS",
+  productLabel,
   pageSubtitle,
   children,
 }: {
@@ -20,6 +21,7 @@ export async function DashboardShell({
   userName: string;
   sidebarCurrent: string;
   module?: OsModule;
+  productLabel?: string;
   pageSubtitle?: string;
   children?: ReactNode;
 }) {
@@ -32,11 +34,12 @@ export async function DashboardShell({
   }
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, module);
-  const showNotifications = module === "ACADEMICS";
+  const showNotifications = module === "ACADEMICS" && roleLabel !== "Global Super Admin";
 
   return (
     <IssmAppShell
       module={module}
+      productLabel={productLabel}
       pageTitle={title}
       pageSubtitle={pageSubtitle ?? roleLabel}
       userName={userName}

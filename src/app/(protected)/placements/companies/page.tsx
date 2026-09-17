@@ -40,7 +40,7 @@ export default async function PlacementsCompaniesPage({
   return (
     <DashboardShell
       title="Companies"
-      roleLabel="Super Admin"
+      roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="placement-companies"
       module="PLACEMENTS"

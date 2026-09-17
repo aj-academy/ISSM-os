@@ -51,10 +51,13 @@ describe("admissions UI and routing", () => {
     expect(placementsDash).toContain('module="PLACEMENTS"');
     expect(placementsDash).toContain("Placement workspace");
     expect(placementsLogin).toContain('module="PLACEMENTS"');
-    expect(academicDash).toContain("requireSuperAdmin");
+    expect(academicDash).toContain("requireAcademicAdmin");
     expect(resolveSidebarLinks("Super Admin", "ACADEMICS").some((link) => link.key === "dashboard")).toBe(
       true,
     );
+    expect(
+      resolveSidebarLinks("Global Super Admin", "ACADEMICS").some((link) => link.key === "users"),
+    ).toBe(true);
     expect(
       resolveSidebarLinks("Super Admin", "PLACEMENTS").some((link) => link.key === "placement-companies"),
     ).toBe(true);

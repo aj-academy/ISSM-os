@@ -3,14 +3,14 @@ import "server-only";
 import { AppError } from "@/lib/errors/app-error";
 import { canManualRetry, isTerminalSuccess } from "@/lib/notifications/recipients";
 import { writeAuditLog } from "@/server/audit/write-audit";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 import type { DeliveryMonitorSummary, EmailDeliveryAdminRow, EmailDeliveryStatus } from "@/types/notifications";
 
 export async function listDeliveryMonitor(): Promise<DeliveryMonitorSummary[]> {
-  await requireSuperAdmin();
+  await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data: events, error } = await supabase
     .from("notification_events")
@@ -46,7 +46,7 @@ export async function listDeliveryMonitor(): Promise<DeliveryMonitorSummary[]> {
 }
 
 export async function listFailedDeliveries(): Promise<EmailDeliveryAdminRow[]> {
-  await requireSuperAdmin();
+  await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("email_deliveries")
@@ -76,7 +76,7 @@ export async function listFailedDeliveries(): Promise<EmailDeliveryAdminRow[]> {
 }
 
 export async function retryFailedDelivery(id: string) {
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   if (!isServiceRoleConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Privileged database access is not configured.");
   }

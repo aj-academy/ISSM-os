@@ -5,7 +5,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { coordinatorScopeInputSchema, zodFieldErrors } from "@/lib/validation/academic-mapping";
 import { writeAuditLog } from "@/server/audit/write-audit";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 
@@ -17,7 +17,7 @@ function requireConfigured() {
 
 export async function listCoordinatorScopes() {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data: roles } = await supabase.from("roles").select("id").eq("code", "FACULTY_COORDINATOR").maybeSingle();
   if (!roles) return { coordinators: [], scopes: [] };
@@ -42,7 +42,7 @@ export async function listCoordinatorScopes() {
 
 export async function assignCoordinatorScope(input: unknown) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const parsed = coordinatorScopeInputSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
@@ -87,7 +87,7 @@ export async function assignCoordinatorScope(input: unknown) {
 
 export async function updateCoordinatorScope(id: string, input: unknown) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   const parsed = coordinatorScopeInputSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {

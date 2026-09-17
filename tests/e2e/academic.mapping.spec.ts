@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("academic mapping routes stay protected", async ({ page }) => {
-  await page.goto("/academics/super-admin/mappings");
+  await page.goto("/academics/admin/mappings");
   await expect(page).toHaveURL(/\/login/);
   await page.goto("/academics/faculty/classes");
   await expect(page).toHaveURL(/\/login/);

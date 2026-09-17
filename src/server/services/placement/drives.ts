@@ -20,7 +20,7 @@ import {
 } from "@/lib/validation/placement";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePlacementDrives } from "@/server/authz/placement";
-import { requireSuperAdmin, type SessionUser } from "@/server/authz/require-user";
+import { requireModuleAdmin, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
@@ -40,7 +40,7 @@ function requireConfigured() {
 
 async function requireManager() {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireModuleAdmin("PLACEMENTS");
   assertCanManagePlacementDrives(session.roles);
   return session;
 }
@@ -68,7 +68,7 @@ function mapTransitionError(error: { message?: string } | null) {
     throw new AppError("CONFLICT", "This drive was changed by another action. Refresh and try again.");
   }
   if (message.includes("PLACEMENT_DRIVE_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "Only a Super Admin can manage placement drives.");
+    throw new AppError("FORBIDDEN", "Only a Placements Admin can manage placement drives.");
   }
   if (message.includes("PLACEMENT_DRIVE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "Drive was not found.");

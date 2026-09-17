@@ -1,15 +1,24 @@
 import type { RoleCode } from "@/types/roles";
+import { isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
 import { academicsPath, rewriteLegacyAcademicPath } from "@/lib/modules/paths";
 
 export function notificationsInboxPath(roles: RoleCode[]) {
-  if (roles.includes("SUPER_ADMIN")) return academicsPath("/academics/super-admin/notifications");
+  if (isGlobalSuperAdminRole(roles) || isModuleAdminRole(roles)) {
+    return academicsPath("/academics/admin/notifications");
+  }
   if (roles.includes("FACULTY_COORDINATOR")) return academicsPath("/academics/coordinator/notifications");
   if (roles.includes("FACULTY")) return academicsPath("/academics/faculty/notifications");
   return academicsPath("/academics/student/notifications");
 }
 
 export function notificationsHrefFromRoleLabel(roleLabel: string) {
-  if (roleLabel === "Super Admin") return academicsPath("/academics/super-admin/notifications");
+  if (
+    roleLabel === "Admin" ||
+    roleLabel === "Super Admin" ||
+    roleLabel === "Global Super Admin"
+  ) {
+    return academicsPath("/academics/admin/notifications");
+  }
   if (roleLabel === "Faculty Coordinator") return academicsPath("/academics/coordinator/notifications");
   if (roleLabel === "Faculty") return academicsPath("/academics/faculty/notifications");
   if (roleLabel === "Student") return academicsPath("/academics/student/notifications");
@@ -34,10 +43,10 @@ export function safeCtaPath(path: string | null | undefined) {
 
 export function deepLinkForRole(eventKey: string, role: RoleCode, weekDate?: string | null) {
   if (eventKey.startsWith("TIMETABLE_")) {
-    if (role === "SUPER_ADMIN") {
+    if (role === "SUPER_ADMIN" || role === "GLOBAL_SUPER_ADMIN" || role === "MODULE_ADMIN") {
       return weekDate
-        ? `${academicsPath("/academics/super-admin/timetable")}?date=${weekDate}`
-        : academicsPath("/academics/super-admin/timetable");
+        ? `${academicsPath("/academics/admin/timetable")}?date=${weekDate}`
+        : academicsPath("/academics/admin/timetable");
     }
     if (role === "FACULTY_COORDINATOR") {
       return weekDate

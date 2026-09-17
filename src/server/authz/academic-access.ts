@@ -3,10 +3,22 @@ import "server-only";
 import { assertCanManageAcademicMapping } from "@/lib/academic/authz";
 import { AppError } from "@/lib/errors/app-error";
 import { anyScopeMatches } from "@/lib/academic/scope";
-import { requireActiveUser, requireSuperAdmin, type SessionUser } from "@/server/authz/require-user";
+import {
+  requireActiveUser,
+  requireAcademicAdmin,
+  requireSuperAdmin,
+  type SessionUser,
+} from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { hasAnyRole } from "@/types/roles";
+import { hasAnyRole, isGlobalSuperAdminRole, hasModuleAdminFor } from "@/types/roles";
 import type { CoordinatorScope, FacultyAssignment, StudentAcademicEnrolment } from "@/types/academic-mapping";
+
+function isAcademicAdminSession(session: SessionUser) {
+  return (
+    isGlobalSuperAdminRole(session.roles) ||
+    hasModuleAdminFor(session.moduleRoles, "ACADEMICS")
+  );
+}
 
 export async function getActiveStudentEnrolment(studentProfileId: string) {
   const supabase = await createAuthenticatedServerClient();
@@ -55,7 +67,7 @@ export async function getFacultyAssignmentsFromSession() {
 
 export async function assertFacultyAssignmentAccess(assignmentId: string) {
   const session = await requireActiveUser();
-  if (hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
+  if (isAcademicAdminSession(session)) {
     return loadAssignment(assignmentId);
   }
   const assignments = await getFacultyAssignmentsFromSession();
@@ -73,7 +85,7 @@ export async function assertFacultySectionAccess(input: {
   sectionId: string;
 }) {
   const session = await requireActiveUser();
-  if (hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
+  if (isAcademicAdminSession(session)) {
     return;
   }
   const assignments = await getFacultyAssignmentsFromSession();
@@ -91,7 +103,7 @@ export async function assertFacultySectionAccess(input: {
 
 export async function assertFacultyStudentAccess(studentProfileId: string) {
   const session = await requireActiveUser();
-  if (hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
+  if (isAcademicAdminSession(session)) {
     return assertStudentHasActiveEnrolment(studentProfileId);
   }
   const enrolment = await assertStudentHasActiveEnrolment(studentProfileId);
@@ -140,7 +152,7 @@ export async function assertCoordinatorAcademicScope(input: {
   sectionId?: string | null;
 }) {
   const session = await requireActiveUser();
-  if (hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
+  if (isAcademicAdminSession(session)) {
     return session;
   }
   if (!hasAnyRole(session.roles, ["FACULTY_COORDINATOR"])) {
@@ -188,7 +200,10 @@ export async function requireMappingManager() {
 
 export async function requireSuperAdminOrCoordinator() {
   const session = await requireActiveUser();
-  if (!hasAnyRole(session.roles, ["SUPER_ADMIN", "FACULTY_COORDINATOR"])) {
+  if (
+    !isAcademicAdminSession(session) &&
+    !hasAnyRole(session.roles, ["FACULTY_COORDINATOR"])
+  ) {
     throw new AppError("FORBIDDEN");
   }
   return session;
@@ -210,4 +225,4 @@ async function loadAssignment(assignmentId: string) {
   return data as FacultyAssignment;
 }
 
-export { requireSuperAdmin };
+export { requireSuperAdmin, requireAcademicAdmin };

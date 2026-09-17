@@ -13,7 +13,7 @@ import {
   assertCanRespondToPlacementDrive,
   assertCanViewPlacementRegistrations,
 } from "@/server/authz/placement";
-import { requireRole, requireSuperAdmin } from "@/server/authz/require-user";
+import { requireRole, requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   type PlacementRegistration,
@@ -259,7 +259,7 @@ export async function listStudentEligibleOpenDrives() {
 
 export async function listPlacementRegistrations(query: RegistrationListQuery) {
   requireConfigured();
-  const session = await requireSuperAdmin();
+  const session = await requireModuleAdmin("PLACEMENTS");
   assertCanViewPlacementRegistrations(session.roles);
   const supabase = await createAuthenticatedServerClient();
   const from = registrationListOffset(query);

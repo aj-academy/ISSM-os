@@ -69,7 +69,7 @@ describe("notification engine domain", () => {
     expect(deepLinkForRole("TIMETABLE_UPDATED", "STUDENT", "2026-09-14")).toBe("/academics/student/timetable?week=2026-09-14");
     expect(deepLinkForRole("TIMETABLE_UPDATED", "FACULTY", "2026-09-14")).toBe("/academics/faculty/timetable?week=2026-09-14");
     expect(deepLinkForRole("TIMETABLE_UPDATED", "FACULTY_COORDINATOR")).toBe("/academics/coordinator/timetable");
-    expect(deepLinkForRole("TIMETABLE_UPDATED", "SUPER_ADMIN")).toBe("/academics/super-admin/timetable");
+    expect(deepLinkForRole("TIMETABLE_UPDATED", "SUPER_ADMIN")).toBe("/academics/admin/timetable");
     expect(safeCtaPath("https://evil.example")).toBeNull();
     expect(safeCtaPath("//evil.example")).toBeNull();
     expect(timetableCtaPath("STUDENT", "2026-09-14")).toBe("/academics/student/timetable?week=2026-09-14");

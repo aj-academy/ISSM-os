@@ -39,7 +39,7 @@ describe("placement registration service contracts", () => {
 
   it("provides super admin registration reads with pagination", () => {
     expect(service).toContain("listPlacementRegistrations");
-    expect(service).toContain("requireSuperAdmin");
+    expect(service).toContain("requireModuleAdmin");
     expect(service).toContain("registrationListOffset");
     expect(service).toContain('.eq("institution_id", session.user.institution_id)');
   });

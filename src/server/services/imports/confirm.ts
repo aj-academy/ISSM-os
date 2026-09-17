@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople } from "@/server/authz/people";
-import { requireSuperAdmin } from "@/server/authz/require-user";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { importConfirmMode } from "@/lib/imports/confirm-mode";
 import { createFaculty } from "@/server/services/faculty-management/faculty";
@@ -17,7 +17,7 @@ export async function confirmImportJob(jobId: string) {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
-  const session = await requireSuperAdmin();
+  const session = await requireAcademicAdmin();
   assertCanManagePeople(session.roles);
   const supabase = await createAuthenticatedServerClient();
   const { data: job } = await supabase

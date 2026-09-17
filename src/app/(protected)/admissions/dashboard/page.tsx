@@ -20,7 +20,7 @@ export default async function AdmissionsDashboardPage() {
       })
     : null;
   const ctx = context ?? fallback;
-  const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Super Admin" : "Admissions");
+  const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
 
   return (
     <DashboardShell
@@ -70,7 +70,7 @@ export default async function AdmissionsDashboardPage() {
             </p>
             <p className="text-muted-foreground">
               Access requires an active College OS session, explicit ADMISSIONS module access, and
-              either Super Admin or an active Admissions staff membership.
+              either Global Super Admin / Admissions Admin or an active Admissions staff membership.
             </p>
           </CardContent>
         </Card>
@@ -91,7 +91,7 @@ export default async function AdmissionsDashboardPage() {
           </Card>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Team Access is managed by the institution Super Admin.
+            Team Access is managed by a Global Super Admin or Admissions Admin.
           </p>
         )}
         <Link

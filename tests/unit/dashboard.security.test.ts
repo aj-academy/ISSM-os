@@ -58,7 +58,7 @@ describe("dashboard identity isolation", () => {
   });
 
   it("super admin dashboard requires Super Admin and session institution", () => {
-    expect(superAdminDash).toContain("requireSuperAdmin");
+    expect(superAdminDash).toContain("requireAcademicAdmin");
     expect(superAdminDash).toContain("resolveInstitutionId");
   });
 });

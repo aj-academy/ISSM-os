@@ -62,19 +62,19 @@ test.describe("authenticated development dashboards", () => {
   }) => {
     const { email, password } = cred("E2E_SUPER_ADMIN_EMAIL", "E2E_SUPER_ADMIN_PASSWORD");
     await login(page, email, password);
-    await expect(pageHeading(page, "Super Admin Dashboard")).toBeVisible({ timeout: 30_000 });
+    await expect(pageHeading(page, "Admin Dashboard")).toBeVisible({ timeout: 30_000 });
 
-    await page.goto("/academics/super-admin/academic");
+    await page.goto("/academics/admin/academic");
     await expect(pageHeading(page, "Academic Masters")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin/students");
+    await page.goto("/academics/admin/students");
     await expect(pageHeading(page, "Students")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin/faculty");
+    await page.goto("/academics/admin/faculty");
     await expect(pageHeading(page, "Faculty")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin/mappings");
+    await page.goto("/academics/admin/mappings");
     await expect(pageHeading(page, "Faculty-class mappings")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin/timetable");
+    await page.goto("/academics/admin/timetable");
     await expect(pageHeading(page, "Timetable")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin/notifications");
+    await page.goto("/academics/admin/notifications");
     await expect(pageHeading(page, "Notifications")).toBeVisible({ timeout: 30_000 });
 
     await logout(page);
@@ -92,7 +92,7 @@ test.describe("authenticated development dashboards", () => {
     await expect(pageHeading(page, "Scoped faculty mappings")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/coordinator/timetable");
     await expect(pageHeading(page, "Scoped timetable")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin");
+    await page.goto("/academics/admin");
     await expect(pageHeading(page, "Access denied")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/coordinator");
     await logout(page);
@@ -104,7 +104,7 @@ test.describe("authenticated development dashboards", () => {
     await expect(pageHeading(page, "My classes")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/faculty/timetable");
     await expect(pageHeading(page, "My timetable")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin");
+    await page.goto("/academics/admin");
     await expect(pageHeading(page, "Access denied")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/faculty");
     await logout(page);
@@ -118,7 +118,7 @@ test.describe("authenticated development dashboards", () => {
     await expect(pageHeading(page, "My timetable")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/student/notifications");
     await expect(pageHeading(page, "Notifications")).toBeVisible({ timeout: 30_000 });
-    await page.goto("/academics/super-admin");
+    await page.goto("/academics/admin");
     await expect(pageHeading(page, "Access denied")).toBeVisible({ timeout: 30_000 });
   });
 

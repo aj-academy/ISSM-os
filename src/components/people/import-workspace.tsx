@@ -34,7 +34,7 @@ export function ImportWorkspace({
   rows: ImportJobRow[];
 }) {
   const router = useRouter();
-  const base = type === "STUDENT" ? "/academics/super-admin/students" : "/academics/super-admin/faculty";
+  const base = type === "STUDENT" ? "/academics/admin/students" : "/academics/admin/faculty";
   const [previewResult, previewAction, previewPending] = useActionState(
     async (_prev: ImportActionResult | null, formData: FormData) => {
       const result = await previewImportAction(formData);

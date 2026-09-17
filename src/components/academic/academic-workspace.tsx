@@ -128,7 +128,7 @@ export function AcademicWorkspace({
     params.set("pageSize", String(pageSize));
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
-    return `/academics/super-admin/academic?${params.toString()}`;
+    return `/academics/admin/academic?${params.toString()}`;
   }
 
   return (
