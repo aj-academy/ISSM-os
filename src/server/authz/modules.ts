@@ -40,6 +40,15 @@ export async function requireModule(moduleCode: OsModule): Promise<SessionUser> 
   return session;
 }
 
+export async function requireModuleRole(
+  moduleCode: OsModule,
+  required: RoleCode[],
+): Promise<SessionUser> {
+  const session = await requireModule(moduleCode);
+  assertHasRole(session.roles, required);
+  return session;
+}
+
 export async function requireAcademicRole(required: RoleCode[]): Promise<SessionUser> {
   const session = await requireModule("ACADEMICS");
   assertHasRole(session.roles, required);

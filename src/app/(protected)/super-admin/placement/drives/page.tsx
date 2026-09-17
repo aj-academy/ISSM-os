@@ -35,15 +35,19 @@ export default async function PlacementDrivesPage({
 
   if (configured) {
     try {
-      const [list, options, zone] = await Promise.all([
+      timeZone = await getInstitutionTimezone(session.user.institution_id);
+    } catch {
+      timeZone = null;
+    }
+
+    try {
+      const [list, options] = await Promise.all([
         listPlacementDrives(query),
         listActivePlacementCompanyOptions(),
-        getInstitutionTimezone(session.user.institution_id),
       ]);
       rows = list.items as unknown as Record<string, unknown>[];
       total = list.total;
       companies = options;
-      timeZone = zone;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Drives could not be loaded.";
     }
@@ -58,8 +62,8 @@ export default async function PlacementDrivesPage({
     >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
-          Maintain Placement drives for this institution. Eligibility, student registration, and
-          invitations are not in this phase.
+          Maintain Placement drives for this institution. Open a drive to manage eligibility,
+          registrations, and attendance.
         </p>
         <DriveWorkspace
           rows={rows}

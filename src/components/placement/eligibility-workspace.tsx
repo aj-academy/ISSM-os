@@ -19,6 +19,7 @@ import {
   type PlacementActionResult,
 } from "@/server/actions/placement";
 import { PLACEMENT_DRIVE_STATUS_LABELS, type PlacementDriveStatus } from "@/types/placement";
+import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type Option = { id: string; label: string };
 type ResultRow = {
@@ -33,8 +34,6 @@ type ResultRow = {
   section_id: string | null;
   specialization_id: string | null;
 };
-
-const DRIVES = "/academics/super-admin/placement/drives";
 
 function selectedLabels(ids: string[], options: Option[]) {
   if (ids.length === 0) return "No restriction";
@@ -65,6 +64,7 @@ export function EligibilityWorkspace({
   labels,
   configured,
   loadError,
+  basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
   drive: Record<string, unknown>;
   rule: {
@@ -98,6 +98,7 @@ export function EligibilityWorkspace({
   labels: Record<string, string>;
   configured: boolean;
   loadError?: string;
+  basePath?: string;
 }) {
   const driveId = String(drive.id);
   const status = String(drive.status) as PlacementDriveStatus;
@@ -122,7 +123,7 @@ export function EligibilityWorkspace({
     params.set("pageSize", String(pageSize));
     params.set("search", next.search ?? search);
     params.set("filter", next.filter ?? filter);
-    return `${DRIVES}/${driveId}/eligibility?${params.toString()}`;
+    return `${basePath}/${driveId}/eligibility?${params.toString()}`;
   }
 
   const summary = {
@@ -136,7 +137,7 @@ export function EligibilityWorkspace({
   return (
     <div className="space-y-6">
       <p>
-        <Link href={DRIVES} className="text-sm text-primary underline-offset-4 hover:underline">
+        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
           Back to drives
         </Link>
       </p>
