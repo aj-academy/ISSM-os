@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  placementCompaniesPaths,
+  placementDriveChildPaths,
+  placementDrivesPaths,
+  PLACEMENTS_MY_DRIVES,
+} from "@/lib/placement/paths";
+import {
   createPlacementCompany,
   setPlacementCompanyStatus,
   updatePlacementCompany,
@@ -30,21 +36,24 @@ export type PlacementActionResult =
 
 export type PlacementCompanyActionResult = PlacementActionResult;
 
-const COMPANIES_PATH = "/academics/super-admin/placement/companies";
-const DRIVES_PATH = "/academics/super-admin/placement/drives";
-
 function formObject(formData: FormData) {
   return Object.fromEntries(formData.entries());
+}
+
+function revalidateAll(paths: string[]) {
+  for (const path of paths) {
+    revalidatePath(path);
+  }
 }
 
 async function run(
   label: string,
   work: () => Promise<unknown>,
-  path: string,
+  paths: string[],
 ): Promise<PlacementActionResult> {
   try {
     await work();
-    revalidatePath(path);
+    revalidateAll(paths);
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -59,7 +68,7 @@ export async function createPlacementCompanyAction(formData: FormData) {
   return run(
     "Company created.",
     () => createPlacementCompany(formObject(formData), String(formData.get("institutionId") ?? "")),
-    COMPANIES_PATH,
+    placementCompaniesPaths(),
   );
 }
 
@@ -67,19 +76,23 @@ export async function updatePlacementCompanyAction(formData: FormData) {
   return run(
     "Company updated.",
     () => updatePlacementCompany(String(formData.get("id")), formObject(formData)),
-    COMPANIES_PATH,
+    placementCompaniesPaths(),
   );
 }
 
 export async function setPlacementCompanyStatusAction(formData: FormData) {
-  return run("Company status updated.", () => setPlacementCompanyStatus(formObject(formData)), COMPANIES_PATH);
+  return run(
+    "Company status updated.",
+    () => setPlacementCompanyStatus(formObject(formData)),
+    placementCompaniesPaths(),
+  );
 }
 
 export async function createPlacementDriveAction(formData: FormData) {
   return run(
     "Drive created as a draft.",
     () => createPlacementDrive(formObject(formData), String(formData.get("institutionId") ?? "")),
-    DRIVES_PATH,
+    placementDrivesPaths(),
   );
 }
 
@@ -87,40 +100,32 @@ export async function updateDraftPlacementDriveAction(formData: FormData) {
   return run(
     "Draft drive updated.",
     () => updateDraftPlacementDrive(String(formData.get("id")), formObject(formData)),
-    DRIVES_PATH,
+    placementDrivesPaths(),
   );
 }
 
 export async function openPlacementDriveAction(formData: FormData) {
-  return run("Drive opened for registration.", () => openPlacementDrive(formObject(formData)), DRIVES_PATH);
+  return run("Drive opened for registration.", () => openPlacementDrive(formObject(formData)), placementDrivesPaths());
 }
 
 export async function closePlacementDriveRegistrationAction(formData: FormData) {
   return run(
     "Drive registration closed.",
     () => closePlacementDriveRegistration(formObject(formData)),
-    DRIVES_PATH,
+    placementDrivesPaths(),
   );
 }
 
 export async function startPlacementDriveAction(formData: FormData) {
-  return run("Drive marked in progress.", () => startPlacementDrive(formObject(formData)), DRIVES_PATH);
+  return run("Drive marked in progress.", () => startPlacementDrive(formObject(formData)), placementDrivesPaths());
 }
 
 export async function completePlacementDriveAction(formData: FormData) {
-  return run("Drive completed.", () => completePlacementDrive(formObject(formData)), DRIVES_PATH);
+  return run("Drive completed.", () => completePlacementDrive(formObject(formData)), placementDrivesPaths());
 }
 
 export async function cancelPlacementDriveAction(formData: FormData) {
-  return run("Drive cancelled.", () => cancelPlacementDrive(formObject(formData)), DRIVES_PATH);
-}
-
-function eligibilityPath(driveId: string) {
-  return `${DRIVES_PATH}/${driveId}/eligibility`;
-}
-
-function attendancePath(driveId: string) {
-  return `${DRIVES_PATH}/${driveId}/attendance`;
+  return run("Drive cancelled.", () => cancelPlacementDrive(formObject(formData)), placementDrivesPaths());
 }
 
 function eligibilityFormObject(formData: FormData) {
@@ -139,7 +144,7 @@ export async function savePlacementEligibilityRuleAction(formData: FormData) {
   return run(
     "Eligibility rules saved.",
     () => savePlacementEligibilityRule(eligibilityFormObject(formData)),
-    eligibilityPath(driveId),
+    placementDriveChildPaths(driveId, "eligibility"),
   );
 }
 
@@ -148,7 +153,7 @@ export async function generatePlacementEligibilitySnapshotAction(formData: FormD
   return run(
     "Eligibility snapshot generated.",
     () => generatePlacementEligibilitySnapshot({ driveId }),
-    eligibilityPath(driveId),
+    placementDriveChildPaths(driveId, "eligibility"),
   );
 }
 
@@ -164,7 +169,7 @@ export async function markPlacementDriveAttendanceAction(formData: FormData) {
         reason: formData.get("reason"),
         remarks: formData.get("remarks"),
       }),
-    attendancePath(driveId),
+    placementDriveChildPaths(driveId, "attendance"),
   );
 }
 
@@ -173,6 +178,7 @@ export async function respondToPlacementDriveAction(formData: FormData) {
   const response = String(formData.get("response") ?? "");
   try {
     await respondToPlacementDrive({ driveId, response });
+    revalidateAll([PLACEMENTS_MY_DRIVES, ...placementDrivesPaths()]);
     return { ok: true as const, message: "Your response was recorded." };
   } catch (error) {
     const safe = toSafeClientError(error);

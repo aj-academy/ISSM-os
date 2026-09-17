@@ -24,10 +24,9 @@ import {
   PLACEMENT_COMPANY_STATUSES,
   type PlacementCompanyStatus,
 } from "@/types/placement";
+import { ACADEMICS_PLACEMENT_COMPANIES } from "@/lib/placement/paths";
 
 type Row = Record<string, string | number | null>;
-
-const BASE = "/academics/super-admin/placement/companies";
 
 export function CompanyWorkspace({
   rows,
@@ -38,6 +37,7 @@ export function CompanyWorkspace({
   status,
   configured,
   loadError,
+  basePath = ACADEMICS_PLACEMENT_COMPANIES,
 }: {
   rows: Row[];
   total: number;
@@ -47,6 +47,7 @@ export function CompanyWorkspace({
   status: string;
   configured: boolean;
   loadError?: string;
+  basePath?: string;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
@@ -65,7 +66,7 @@ export function CompanyWorkspace({
     params.set("pageSize", String(pageSize));
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
-    return `${BASE}?${params.toString()}`;
+    return `${basePath}?${params.toString()}`;
   }
 
   return (

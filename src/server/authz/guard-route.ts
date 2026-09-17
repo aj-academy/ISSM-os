@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { isAppError } from "@/lib/errors/app-error";
 import { type OsModule } from "@/lib/modules/catalog";
 import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
-import { requireAcademicRole, requireModule } from "@/server/authz/modules";
+import { requireAcademicRole, requireModule, requireModuleRole } from "@/server/authz/modules";
 import type { RoleCode } from "@/types/roles";
 
 export async function guardModuleRoute(moduleCode: OsModule) {
@@ -13,6 +13,20 @@ export async function guardModuleRoute(moduleCode: OsModule) {
       redirect(MODULE_LOGIN[moduleCode]);
     }
     redirect(moduleDeniedPath(moduleCode));
+  }
+}
+
+export async function guardModuleRoleRoute(moduleCode: OsModule, required: RoleCode[]) {
+  try {
+    return await requireModuleRole(moduleCode, required);
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN[moduleCode]);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath(moduleCode));
+    }
+    redirect("/unauthorized");
   }
 }
 

@@ -174,7 +174,9 @@ export async function listStudentEligibleOpenDrives() {
 
   const { data: openDrives, error: driveError } = await supabase
     .from("placement_drives")
-    .select("id, drive_code, title, registration_opens_at, registration_deadline")
+    .select(
+      "id, drive_code, title, registration_opens_at, registration_deadline, placement_companies(company_name)",
+    )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "OPEN")
     .order("registration_deadline", { ascending: true });
@@ -234,11 +236,16 @@ export async function listStudentEligibleOpenDrives() {
       .eq("student_id", profile.id)
       .maybeSingle();
 
+    const companyNested = (drive as { placement_companies?: unknown }).placement_companies;
+    const companyRec = (
+      Array.isArray(companyNested) ? companyNested[0] : companyNested
+    ) as { company_name?: string } | undefined;
+
     rows.push({
       drive_id: String(drive.id),
       drive_code: String(drive.drive_code),
       title: String(drive.title),
-      company_name: "",
+      company_name: companyRec?.company_name ? String(companyRec.company_name) : "",
       registration_opens_at: drive.registration_opens_at,
       registration_deadline: drive.registration_deadline,
       rule_version: Number(snapshot.rule_version),

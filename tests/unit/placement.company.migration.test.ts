@@ -66,7 +66,10 @@ describe("placement company migration", () => {
 
   it("leaves the /placements gateway files intact", () => {
     expect(placementsDashboard).toContain('guardModuleRoute("PLACEMENTS")');
-    expect(placementsDashboard).toContain("Placements module is being developed.");
+    expect(placementsDashboard).toContain('module="PLACEMENTS"');
+    expect(placementsDashboard).not.toContain("Placements module is being developed.");
+    expect(placementsDashboard).toContain("PLACEMENTS_COMPANIES");
+    expect(placementsDashboard).toContain("PLACEMENTS_MY_DRIVES");
     expect(placementsLogin).toContain('module="PLACEMENTS"');
   });
 });
