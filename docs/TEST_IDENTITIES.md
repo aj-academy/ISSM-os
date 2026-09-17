@@ -1,47 +1,28 @@
 # Test identities
 
-Development-only security identities. Do not use real student information.
+Development-only security automation identities (`SECURITY_E2E_*`). Do not use real student information.
 
-| Key | Role | Notes |
-|---|---|---|
-| superAdmin | SUPER_ADMIN | Development institution admin |
-| coordinatorProgrammeA | FACULTY_COORDINATOR | Scope TEST_PROGRAMME_A |
-| coordinatorProgrammeB | FACULTY_COORDINATOR | Scope TEST_PROGRAMME_B |
-| facultyA | FACULTY | Assignment on TEST_SECTION_A |
-| facultyB | FACULTY | Assignment on TEST_SECTION_B |
-| studentA | STUDENT | Enrolment on TEST_SECTION_A |
-| studentB | STUDENT | Enrolment on TEST_SECTION_B |
-| inactiveStudent | STUDENT | `users.status = INACTIVE` |
+UI developer identities use the separate `DEV_*` namespace — see [DEVELOPMENT_IDENTITIES.md](./DEVELOPMENT_IDENTITIES.md).
 
-Create them only in the development Supabase project:
+| Key | Email | Role | Notes |
+|---|---|---|---|
+| superAdmin | `security-gsa@issm.test` | `GLOBAL_SUPER_ADMIN` | Privileged automation |
+| coordinatorProgrammeA | `security-coordinator-a@issm.test` | `FACULTY_COORDINATOR` | Scope TEST_PROGRAMME_A |
+| coordinatorProgrammeB | `security-coordinator-b@issm.test` | `FACULTY_COORDINATOR` | Scope TEST_PROGRAMME_B |
+| facultyA | `security-faculty-a@issm.test` | `FACULTY` | Assignment on TEST_SECTION_A |
+| facultyB | `security-faculty-b@issm.test` | `FACULTY` | Assignment on TEST_SECTION_B |
+| studentA | `security-student-a@issm.test` | `STUDENT` | Enrolment on TEST_SECTION_A |
+| studentB | `security-student-b@issm.test` | `STUDENT` | Enrolment on TEST_SECTION_B |
+| inactiveStudent | `security-inactive-student@issm.test` | `STUDENT` | `users.status = INACTIVE` |
+
+Create / refresh them only in the development Supabase project:
 
 ```bash
-npm run provision:dev
+npm run identities:dry-run
+CONFIRM_DEV_IDENTITY_RESET=true DRY_RUN=0 npm run identities:reset
+PROVISION_HANDOFF=1 npm run identities:provision
 ```
 
-The script uses Auth Admin (`SUPABASE_SECRET_KEY`), then assigns roles, TEST academic masters, enrolments, and faculty assignments. Passwords are written to `.env.local` only.
-
-Optional local env names (never commit values):
-
-```
-E2E_SUPER_ADMIN_EMAIL=
-E2E_SUPER_ADMIN_PASSWORD=
-E2E_COORDINATOR_A_EMAIL=
-E2E_COORDINATOR_A_PASSWORD=
-E2E_COORDINATOR_B_EMAIL=
-E2E_COORDINATOR_B_PASSWORD=
-E2E_FACULTY_A_EMAIL=
-E2E_FACULTY_A_PASSWORD=
-E2E_FACULTY_B_EMAIL=
-E2E_FACULTY_B_PASSWORD=
-E2E_STUDENT_A_EMAIL=
-E2E_STUDENT_A_PASSWORD=
-E2E_STUDENT_B_EMAIL=
-E2E_STUDENT_B_PASSWORD=
-E2E_INACTIVE_STUDENT_EMAIL=
-E2E_INACTIVE_STUDENT_PASSWORD=
-```
-
-Addresses use a controlled `@issm.test` pattern. Document labels, not passwords.
+Passwords are written to `.env.local` only (never commit values). Temporary `E2E_*` aliases may also be written for transitional test helpers; prefer `SECURITY_E2E_*`.
 
 Live RLS tests skip until those values exist. Do not invent credentials in source.

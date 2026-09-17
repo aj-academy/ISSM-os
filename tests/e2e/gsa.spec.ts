@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { firstEnv, globalSuperAdminLogin } from "../helpers/e2e-login";
 
 test("legacy academics super-admin URL redirects to academics admin", async ({ page }) => {
   await page.goto("/academics/super-admin");
@@ -18,14 +19,20 @@ test("global super admin routes stay protected", async ({ page }) => {
 });
 
 test("GSA can open platform dashboard when credentials exist", async ({ page }) => {
-  const email = process.env.E2E_GLOBAL_SUPER_ADMIN_EMAIL || process.env.E2E_SUPER_ADMIN_EMAIL;
-  const password =
-    process.env.E2E_GLOBAL_SUPER_ADMIN_PASSWORD || process.env.E2E_SUPER_ADMIN_PASSWORD;
+  const email = firstEnv(
+    "SECURITY_E2E_GSA_EMAIL",
+    "DEV_GSA_EMAIL",
+    "E2E_GLOBAL_SUPER_ADMIN_EMAIL",
+    "E2E_SUPER_ADMIN_EMAIL",
+  );
+  const password = firstEnv(
+    "SECURITY_E2E_GSA_PASSWORD",
+    "DEV_GSA_PASSWORD",
+    "E2E_GLOBAL_SUPER_ADMIN_PASSWORD",
+    "E2E_SUPER_ADMIN_PASSWORD",
+  );
   test.skip(!email || !password, "GSA credentials not configured");
 
-  await page.goto("/super-admin/login");
-  await page.getByLabel(/official email/i).fill(email!);
-  await page.getByLabel(/password/i).fill(password!);
-  await page.getByRole("button", { name: /sign in/i }).click();
-  await expect(page).toHaveURL(/\/super-admin\/dashboard/);
+  await globalSuperAdminLogin(page, email, password);
+  await expect(page).toHaveURL(/\/super-admin\/dashboard/, { timeout: 45_000 });
 });

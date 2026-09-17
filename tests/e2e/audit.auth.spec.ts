@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { identityCredentials, liveIdentitiesConfigured } from "../helpers/live-supabase";
+import { moduleLogin, type ModuleLoginRole } from "../helpers/e2e-login";
+
+const ROLE_BY_IDENTITY = {
+  studentA: "STUDENT",
+  facultyA: "FACULTY",
+  coordinatorProgrammeA: "FACULTY_COORDINATOR",
+} as const satisfies Record<string, ModuleLoginRole>;
 
 test.describe("concurrent login and logout", () => {
   test.skip(!liveIdentitiesConfigured(), "development identities are not configured");
@@ -15,10 +22,12 @@ test.describe("concurrent login and logout", () => {
         const { email, password } = identityCredentials(key);
         const context = await browser.newContext();
         const page = await context.newPage();
-        await page.goto("/academics/login");
-        await page.getByLabel("Official email").fill(email);
-        await page.getByLabel("Password").fill(password);
-        await page.getByRole("button", { name: "Sign in" }).click();
+        await moduleLogin(page, {
+          path: "/academics/login",
+          email,
+          password,
+          role: ROLE_BY_IDENTITY[key],
+        });
         await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible({
           timeout: 30_000,
         });
