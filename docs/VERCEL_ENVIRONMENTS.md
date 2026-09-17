@@ -1,0 +1,49 @@
+# Vercel environments
+
+## Current policy
+
+| Setting | Value |
+|---|---|
+| Production branch | `main` |
+| Preview deployments | **Disabled** (team currently deploys production `main` only) |
+| Vercel projects | **One** project for ISSM College OS |
+
+Do not create separate Vercel projects per module.
+
+## Required environment variables
+
+### Browser-safe (`NEXT_PUBLIC_*`)
+
+| Name | Production note |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable / anon key |
+| `NEXT_PUBLIC_APP_URL` | **Must** be the production site origin (e.g. `https://<your-domain>`). Do **not** leave `http://localhost:3000` in Vercel Production. |
+
+### Server-only (never `NEXT_PUBLIC_`)
+
+| Name | Production note |
+|---|---|
+| `SUPABASE_SECRET_KEY` | Secret / service-role key — server only |
+| `CRON_SECRET` | Optional until email worker is enabled (≥16 chars) |
+| `RESEND_API_KEY` | Optional; leave empty until email sending is approved |
+| `EMAIL_FROM` | Optional with Resend |
+| `RESEND_WEBHOOK_SECRET` | Optional with Resend webhook |
+
+## Local development
+
+Copy `.env.example` → `.env.local`. Local `NEXT_PUBLIC_APP_URL=http://localhost:3000` is correct on a laptop.
+
+On Vercel, `resolveAppUrl()` refuses to keep a localhost APP_URL when `VERCEL=1` and falls back to `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`. Still set `NEXT_PUBLIC_APP_URL` explicitly in Production so password-reset emails and docs stay deterministic.
+
+## Build / CI
+
+GitHub Actions PR checks run lint, typecheck, unit tests, build, and `npm run check:bundle-secrets` **without** production secrets.
+
+After each production deploy, confirm privileged secrets are absent from `.next/static` (CI or local `npm run check:bundle-secrets`).
+
+## Related
+
+- [`VERCEL_PREVIEW_WORKFLOW.md`](VERCEL_PREVIEW_WORKFLOW.md) — historical preview guidance (previews currently disabled)
+- [`SUPABASE_AUTH_DEPLOYMENT.md`](SUPABASE_AUTH_DEPLOYMENT.md)
+- [`SECURITY_RUNTIME.md`](SECURITY_RUNTIME.md)

@@ -1,7 +1,8 @@
 import "server-only";
 
+import { resolveAppUrl } from "@/lib/env/app-url";
 import { getEmailWorkerBatchSize, isResendConfigured, isServiceRoleConfigured } from "@/lib/env/server";
-import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { nextAttemptAt, sanitizeProviderError, shouldGiveUp } from "@/lib/notifications/retry";
 import { emailActionForUserStatus } from "@/lib/notifications/user-status";
 import { renderTimetableEmail, templateKeyForEvent } from "@/lib/notifications/templates";
@@ -116,7 +117,7 @@ export async function processClaimedDelivery(
     endTime?: string | null;
     room?: string | null;
   };
-  const appUrl = getPublicEnv().NEXT_PUBLIC_APP_URL || "";
+  const appUrl = resolveAppUrl();
   const rendered = renderTimetableEmail((event?.event_key ?? "TIMETABLE_UPDATED") as NotificationEventKey, {
     institutionName: "Your college",
     subjectName: metadata.subjectName ?? "Class",
@@ -125,7 +126,7 @@ export async function processClaimedDelivery(
     startTime: metadata.startTime,
     endTime: metadata.endTime,
     room: metadata.room,
-    ctaUrl: appUrl ? `${appUrl.replace(/\/$/, "")}/academics/student/timetable` : "/academics/student/timetable",
+    ctaUrl: `${appUrl}/academics/student/timetable`,
   });
 
   const result: ProviderResult = await deps.provider.send({

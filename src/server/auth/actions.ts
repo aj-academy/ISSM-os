@@ -2,7 +2,8 @@
 
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
-import { isPublicSupabaseConfigured, getPublicEnv } from "@/lib/env/public";
+import { resolveAppUrl } from "@/lib/env/app-url";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError, toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -98,7 +99,10 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
         message: "This account is not provisioned. Contact the administrator.",
       };
     }
-    throw error;
+    logger.error("Login post-auth setup failed", {
+      code: error instanceof AppError ? error.code : "UNKNOWN",
+    });
+    return safeAuthFailure();
   }
 }
 
@@ -133,10 +137,9 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const env = getPublicEnv();
   const requestedModule = parseOsModule(formData.get("module")) ?? "ACADEMICS";
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${env.NEXT_PUBLIC_APP_URL}/reset-password?module=${requestedModule}`,
+    redirectTo: `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
   });
 
   if (error) {

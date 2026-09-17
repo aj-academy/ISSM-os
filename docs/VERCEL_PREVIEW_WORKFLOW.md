@@ -4,7 +4,9 @@ Preferred hosting:
 
 - **One** Vercel project
 - **One** production deployment from `main`
-- **Branch preview deployments** for `feature/academics`, `feature/admissions`, `feature/placements` (and other PR branches)
+- **Preview deployments are currently disabled** (production `main` only)
+
+When previews are re-enabled later, use branch previews for `feature/academics`, `feature/admissions`, and `feature/placements` against the **development** Supabase project — never production student data.
 
 Do not create three production Vercel projects. This is still one Next.js application.
 
