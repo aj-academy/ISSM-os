@@ -4,13 +4,18 @@
  * Usage:
  *   npm run placements:demo-seed
  *
+ * Covers Phases 1–7 synthetic demo data:
+ *   Companies → Drives → Eligibility → Registrations → Attendance
+ *   → Assessments / published results → Selection stages / candidates / decisions
+ *
  * Safety:
  *   - Refuses unless NEXT_PUBLIC_SUPABASE_URL host contains ulfpefapjpglqrqbmgxp
  *     OR ISSM_ALLOW_DEV_PROVISION=1
- *   - Uses DEMO_* codes only; does not touch production-looking masters
+ *   - Uses DEMO_* codes / DEMO display names only
  *   - Does not print passwords
  *
  * Requires: SUPABASE_ACCESS_TOKEN, NEXT_PUBLIC_SUPABASE_URL (from .env.local)
+ * Optional: .env.identities.local for Placement Head credentials (Phase 6/7 RPCs)
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -18,12 +23,20 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
+const IDS_FILE = path.join(ROOT, ".env.identities.local");
 const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 
-function loadEnvFile() {
+const DEMO_ASSESSMENT_NAME = "DEMO Technical Assessment";
+const DEMO_ASSESSMENT_DRAFT_NAME = "DEMO Aptitude Draft";
+const DEMO_STAGE_1 = "DEMO Screening Round";
+const DEMO_STAGE_2 = "DEMO Technical Interview";
+const DEMO_STAGE_3 = "DEMO HR Interview";
+const DEMO_LIVE_CODE = "DEMO_LIVE_2026";
+
+function loadEnvFile(filePath) {
   const map = {};
-  if (!existsSync(ENV_FILE)) return map;
-  for (const line of readFileSync(ENV_FILE, "utf8").split(/\r?\n/)) {
+  if (!existsSync(filePath)) return map;
+  for (const line of readFileSync(filePath, "utf8").split(/\r?\n/)) {
     if (!line || line.trim().startsWith("#") || !line.includes("=")) continue;
     const i = line.indexOf("=");
     map[line.slice(0, i).trim()] = line.slice(i + 1).replace(/^['"]|['"]$/g, "");
@@ -65,6 +78,23 @@ async function applySql(pat, name, query) {
   if (!res.ok) {
     throw new Error(`sql_http_${res.status}:${text.slice(0, 400)}`);
   }
+}
+
+async function querySql(pat, query) {
+  const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${pat}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ query }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`query_http_${res.status}:${text.slice(0, 400)}`);
+  }
+  return JSON.parse(text);
 }
 
 function buildDemoSql() {
@@ -207,7 +237,7 @@ begin
       where institution_id = inst and lower(btrim(drive_code)) = 'demo_open_2026'
     );
 
-  -- IN_PROGRESS drive (attendance demo)
+  -- IN_PROGRESS drive (attendance + Phase 6/7 demo)
   insert into public.placement_drives (
     institution_id, company_id, drive_code, title, job_role, job_description,
     employment_type, ctc_min, ctc_max, ctc_currency, job_location, work_mode,
@@ -215,7 +245,7 @@ begin
     status, internal_notes, created_by, updated_by
   )
   select inst, c_orbit, 'DEMO_LIVE_2026', 'DEMO In-Progress Drive', 'Data Analyst',
-    'Synthetic in-progress drive for attendance demonstration.',
+    'Synthetic in-progress drive for attendance, assessment, and selection demonstration.',
     'FULL_TIME', 500000, 750000, 'INR', 'Hyderabad', 'ONSITE',
     now() - interval '20 days', now() - interval '5 days',
     now() - interval '1 day', now() + interval '1 day',
@@ -465,8 +495,440 @@ end $$;
 `;
 }
 
+async function signIn(url, anonKey, email, password) {
+  const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: anonKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const body = await res.json();
+  if (!res.ok || !body.access_token) {
+    throw new Error(`head_signin_fail status=${res.status}`);
+  }
+  return body.access_token;
+}
+
+async function restGet(url, anonKey, token, table, query) {
+  const res = await fetch(`${url}/rest/v1/${table}?${query}`, {
+    headers: {
+      apikey: anonKey,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`rest_get_${table}_http_${res.status}:${text.slice(0, 240)}`);
+  }
+  return text ? JSON.parse(text) : [];
+}
+
+async function rpc(url, anonKey, token, name, args) {
+  const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      apikey: anonKey,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+    },
+    body: JSON.stringify(args),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`rpc_${name}_http_${res.status}:${text.slice(0, 320)}`);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+async function transitionAssessment(url, anon, token, id, from, to) {
+  return rpc(url, anon, token, "transition_placement_assessment", {
+    p_id: id,
+    p_expected_status: from,
+    p_next_status: to,
+    p_reason: null,
+  });
+}
+
+async function transitionStage(url, anon, token, id, from, to) {
+  return rpc(url, anon, token, "transition_placement_selection_stage", {
+    p_id: id,
+    p_expected_status: from,
+    p_next_status: to,
+    p_reason: null,
+  });
+}
+
+async function ensureAssessmentPublished(url, anon, token, driveId, studentAId, studentBId) {
+  const existing = await restGet(
+    url,
+    anon,
+    token,
+    "placement_assessments",
+    `select=id,status,name&drive_id=eq.${driveId}&name=eq.${encodeURIComponent(DEMO_ASSESSMENT_NAME)}&limit=1`,
+  );
+  let assessment = existing[0] ?? null;
+
+  if (!assessment) {
+    assessment = await rpc(url, anon, token, "create_placement_assessment", {
+      p_drive_id: driveId,
+      p_name: DEMO_ASSESSMENT_NAME,
+      p_assessment_type: "TECHNICAL",
+      p_assessment_mode: "OFFLINE",
+      p_scoring_mode: "NUMERIC",
+      p_scheduled_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      p_max_marks: 100,
+      p_qualifying_marks: 60,
+      p_instructions: "P-DEMO synthetic technical assessment for manager demo.",
+    });
+  }
+
+  const id = assessment.id;
+  let status = assessment.status;
+
+  // Participants/results only while COMPLETED or RESULTS_DRAFT — never after publish.
+  if (status !== "RESULTS_PUBLISHED") {
+    if (status === "DRAFT") {
+      const row = await transitionAssessment(url, anon, token, id, "DRAFT", "SCHEDULED");
+      status = row.status ?? "SCHEDULED";
+    }
+    if (status === "SCHEDULED") {
+      const row = await transitionAssessment(url, anon, token, id, "SCHEDULED", "COMPLETED");
+      status = row.status ?? "COMPLETED";
+    }
+
+    await rpc(url, anon, token, "generate_placement_assessment_participants", {
+      p_assessment_id: id,
+      p_source: "REGISTERED",
+    });
+
+    if (studentAId) {
+      await rpc(url, anon, token, "upsert_placement_assessment_result", {
+        p_assessment_id: id,
+        p_student_id: studentAId,
+        p_score: 82,
+        p_outcome: "QUALIFIED",
+        p_reason: null,
+      });
+    }
+    if (studentBId) {
+      await rpc(url, anon, token, "upsert_placement_assessment_result", {
+        p_assessment_id: id,
+        p_student_id: studentBId,
+        p_score: 48,
+        p_outcome: "NOT_QUALIFIED",
+        p_reason: null,
+      });
+    }
+
+    if (status === "COMPLETED") {
+      const row = await transitionAssessment(url, anon, token, id, "COMPLETED", "RESULTS_DRAFT");
+      status = row.status ?? "RESULTS_DRAFT";
+    }
+    if (status === "RESULTS_DRAFT") {
+      const row = await transitionAssessment(
+        url,
+        anon,
+        token,
+        id,
+        "RESULTS_DRAFT",
+        "RESULTS_PUBLISHED",
+      );
+      status = row.status ?? "RESULTS_PUBLISHED";
+    }
+  }
+
+  // Optional second assessment left in DRAFT for Head UI demo (create-only)
+  const draftExisting = await restGet(
+    url,
+    anon,
+    token,
+    "placement_assessments",
+    `select=id,status&drive_id=eq.${driveId}&name=eq.${encodeURIComponent(DEMO_ASSESSMENT_DRAFT_NAME)}&limit=1`,
+  );
+  if (!draftExisting[0]) {
+    await rpc(url, anon, token, "create_placement_assessment", {
+      p_drive_id: driveId,
+      p_name: DEMO_ASSESSMENT_DRAFT_NAME,
+      p_assessment_type: "APTITUDE",
+      p_assessment_mode: "ONLINE",
+      p_scoring_mode: "OUTCOME_ONLY",
+      p_scheduled_at: null,
+      p_max_marks: null,
+      p_qualifying_marks: null,
+      p_instructions: "P-DEMO draft aptitude assessment (not published).",
+    });
+  }
+
+  return { id, status };
+}
+
+async function ensureStage(url, anon, token, driveId, displayName, stageType, sequenceNo) {
+  const existing = await restGet(
+    url,
+    anon,
+    token,
+    "placement_selection_stages",
+    `select=id,status,display_name,sequence_no,stage_type&drive_id=eq.${driveId}&display_name=eq.${encodeURIComponent(displayName)}&limit=1`,
+  );
+  if (existing[0]) return existing[0];
+  return rpc(url, anon, token, "create_placement_selection_stage", {
+    p_drive_id: driveId,
+    p_stage_type: stageType,
+    p_display_name: displayName,
+    p_sequence_no: sequenceNo,
+    p_scheduled_at: new Date(Date.now() + sequenceNo * 86400_000).toISOString(),
+    p_stage_mode: "OFFLINE",
+    p_venue: "P-DEMO Campus Hall",
+    p_instructions: `P-DEMO ${displayName}`,
+  });
+}
+
+async function advanceStageTo(url, anon, token, stage, target) {
+  let status = stage.status;
+  const id = stage.id;
+  const steps = [
+    ["DRAFT", "OPEN"],
+    ["OPEN", "RESULTS_DRAFT"],
+    ["RESULTS_DRAFT", "RESULTS_PUBLISHED"],
+  ];
+  for (const [from, to] of steps) {
+    if (status === target) break;
+    if (status === from) {
+      // stop before stepping past target
+      const order = ["DRAFT", "OPEN", "RESULTS_DRAFT", "RESULTS_PUBLISHED"];
+      if (order.indexOf(to) > order.indexOf(target)) break;
+      const row = await transitionStage(url, anon, token, id, from, to);
+      status = row.status ?? to;
+    }
+  }
+  return status;
+}
+
+async function ensureSelectionPipeline(url, anon, token, driveId, assessmentId, studentAId, studentBId) {
+  let stage1 = await ensureStage(url, anon, token, driveId, DEMO_STAGE_1, "SHORTLIST", 1);
+  let stage2 = await ensureStage(url, anon, token, driveId, DEMO_STAGE_2, "TECHNICAL_ROUND", 2);
+  let stage3 = await ensureStage(url, anon, token, driveId, DEMO_STAGE_3, "HR_ROUND", 3);
+
+  // Stage 1 → published with decisions
+  if (stage1.status === "DRAFT") {
+    stage1 = { ...stage1, status: await advanceStageTo(url, anon, token, stage1, "OPEN") };
+  }
+  if (stage1.status === "OPEN" || stage1.status === "RESULTS_DRAFT") {
+    await rpc(url, anon, token, "generate_placement_selection_candidates", {
+      p_stage_id: stage1.id,
+      p_source: "ASSESSMENT_QUALIFIED",
+      p_source_ref_id: assessmentId,
+    });
+    // Also add PRESENT pool for richer roster if not already present
+    await rpc(url, anon, token, "generate_placement_selection_candidates", {
+      p_stage_id: stage1.id,
+      p_source: "PRESENT",
+      p_source_ref_id: null,
+    });
+    if (studentAId) {
+      await rpc(url, anon, token, "upsert_placement_selection_decision", {
+        p_stage_id: stage1.id,
+        p_student_id: studentAId,
+        p_decision: "PROGRESSED",
+        p_remarks: "P-DEMO progressed to technical interview",
+        p_reason: null,
+        p_gd_group_code: null,
+        p_ensure_company_shortlist: false,
+      });
+    }
+    if (studentBId) {
+      // May not be candidate if not QUALIFIED/PRESENT — ignore failure for B
+      try {
+        await rpc(url, anon, token, "upsert_placement_selection_decision", {
+          p_stage_id: stage1.id,
+          p_student_id: studentBId,
+          p_decision: "NOT_PROGRESSED",
+          p_remarks: "P-DEMO not progressed",
+          p_reason: null,
+          p_gd_group_code: null,
+          p_ensure_company_shortlist: false,
+        });
+      } catch {
+        /* student B may not be in candidate pool */
+      }
+    }
+    if (stage1.status === "OPEN") {
+      stage1 = { ...stage1, status: await advanceStageTo(url, anon, token, stage1, "RESULTS_DRAFT") };
+    }
+    if (stage1.status === "RESULTS_DRAFT") {
+      stage1 = {
+        ...stage1,
+        status: await advanceStageTo(url, anon, token, stage1, "RESULTS_PUBLISHED"),
+      };
+    }
+  }
+
+  // Stage 2 → OPEN or RESULTS_DRAFT with previous-stage candidates
+  if (stage2.status === "DRAFT") {
+    stage2 = { ...stage2, status: await advanceStageTo(url, anon, token, stage2, "OPEN") };
+  }
+  if (stage2.status === "OPEN" || stage2.status === "RESULTS_DRAFT") {
+    await rpc(url, anon, token, "generate_placement_selection_candidates", {
+      p_stage_id: stage2.id,
+      p_source: "PREVIOUS_STAGE",
+      p_source_ref_id: null,
+    });
+    if (studentAId) {
+      await rpc(url, anon, token, "upsert_placement_selection_decision", {
+        p_stage_id: stage2.id,
+        p_student_id: studentAId,
+        p_decision: "PENDING",
+        p_remarks: "P-DEMO awaiting technical interview outcome",
+        p_reason: null,
+        p_gd_group_code: null,
+        p_ensure_company_shortlist: false,
+      });
+    }
+    if (stage2.status === "OPEN") {
+      // Leave active operational stage as RESULTS_DRAFT for manager demo variety
+      stage2 = { ...stage2, status: await advanceStageTo(url, anon, token, stage2, "RESULTS_DRAFT") };
+    }
+  }
+
+  // Stage 3 stays DRAFT (upcoming)
+  return { stage1, stage2, stage3 };
+}
+
+async function repairIncompleteDemoSelection(pat, driveId, studentAId) {
+  const rows = await querySql(
+    pat,
+    `
+    select s.id, s.display_name, s.status,
+      (select count(*)::int from public.placement_selection_decisions d
+        where d.stage_id = s.id and d.student_id = '${studentAId}'::uuid) as demo_decisions
+    from public.placement_selection_stages s
+    where s.drive_id = '${driveId}'::uuid
+      and s.display_name in ('${DEMO_STAGE_1}', '${DEMO_STAGE_2}', '${DEMO_STAGE_3}')
+    `,
+  );
+  const stage1 = (rows ?? []).find((r) => r.display_name === DEMO_STAGE_1);
+  if (!stage1) return;
+  if (Number(stage1.demo_decisions) > 0) return;
+
+  // DEMO-scoped rebuild only — incomplete prior seed left published stage without decisions.
+  await applySql(
+    pat,
+    `pdemo_selection_incomplete_repair_${Date.now()}`,
+    `
+    delete from public.placement_selection_decisions d
+    using public.placement_selection_stages s
+    where d.stage_id = s.id
+      and s.drive_id = '${driveId}'::uuid
+      and s.display_name in ('${DEMO_STAGE_1}', '${DEMO_STAGE_2}', '${DEMO_STAGE_3}');
+
+    delete from public.placement_selection_candidates c
+    using public.placement_selection_stages s
+    where c.stage_id = s.id
+      and s.drive_id = '${driveId}'::uuid
+      and s.display_name in ('${DEMO_STAGE_1}', '${DEMO_STAGE_2}', '${DEMO_STAGE_3}');
+
+    delete from public.placement_selection_stages s
+    where s.drive_id = '${driveId}'::uuid
+      and s.display_name in ('${DEMO_STAGE_1}', '${DEMO_STAGE_2}', '${DEMO_STAGE_3}');
+    `,
+  );
+  console.log("phase67_selection_rebuild=DEMO_INCOMPLETE_REPAIR");
+}
+
+async function seedPhase67(env) {
+  const url = required("NEXT_PUBLIC_SUPABASE_URL", env);
+  const anon =
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!anon) throw new Error("NEXT_PUBLIC_SUPABASE_ANON_KEY (or publishable key) is missing");
+
+  const headEmail =
+    env.DEV_PLACEMENTS_HEAD_EMAIL || env.DEV_PLACEMENTS_ADMIN_EMAIL || "placements-admin-ui@issm.test";
+  const headPassword = env.DEV_PLACEMENTS_HEAD_PASSWORD || env.DEV_PLACEMENTS_ADMIN_PASSWORD;
+  if (!headPassword) {
+    throw new Error("DEV_PLACEMENTS_HEAD_PASSWORD missing (load .env.identities.local)");
+  }
+
+  const token = await signIn(url, anon, headEmail, headPassword);
+
+  const drives = await restGet(
+    url,
+    anon,
+    token,
+    "placement_drives",
+    `select=id,drive_code,status&drive_code=eq.${DEMO_LIVE_CODE}&limit=1`,
+  );
+  if (!drives[0]) throw new Error(`${DEMO_LIVE_CODE} drive missing after base seed`);
+  const driveId = drives[0].id;
+
+  const pat = required("SUPABASE_ACCESS_TOKEN", env);
+  const studentRows = await querySql(
+    pat,
+    `
+    select lower(au.email) as email, sp.id
+    from public.student_profiles sp
+    join auth.users au on au.id = sp.user_id
+    where lower(au.email) in ('placements-student-ui@issm.test', 'security-student-a@issm.test')
+    `,
+  );
+  const byEmail = Object.fromEntries((studentRows ?? []).map((r) => [r.email, r.id]));
+  const studentA = byEmail["placements-student-ui@issm.test"] ?? null;
+  const studentB = byEmail["security-student-a@issm.test"] ?? null;
+  if (!studentA) throw new Error("demo student profile missing for placements-student-ui@issm.test");
+
+  await repairIncompleteDemoSelection(pat, driveId, studentA);
+
+  const assessment = await ensureAssessmentPublished(
+    url,
+    anon,
+    token,
+    driveId,
+    studentA,
+    studentB,
+  );
+  await ensureSelectionPipeline(url, anon, token, driveId, assessment.id, studentA, studentB);
+  console.log(`phase67_drive=${DEMO_LIVE_CODE}`);
+  console.log(`phase67_assessment=${DEMO_ASSESSMENT_NAME} status=${assessment.status}`);
+  console.log(`phase67_stages=${DEMO_STAGE_1}|${DEMO_STAGE_2}|${DEMO_STAGE_3}`);
+}
+
+async function reportCounts(pat) {
+  const rows = await querySql(
+    pat,
+    `
+    with inst as (
+      select id from public.institutions where short_name = 'ISSM' order by created_at asc limit 1
+    ),
+    live as (
+      select d.id
+      from public.placement_drives d
+      join inst i on i.id = d.institution_id
+      where d.drive_code = 'DEMO_LIVE_2026'
+    )
+    select
+      (select count(*)::int from public.placement_companies c join inst i on i.id = c.institution_id where c.company_code like 'DEMO_%') as companies,
+      (select count(*)::int from public.placement_drives d join inst i on i.id = d.institution_id where d.drive_code like 'DEMO_%') as drives,
+      (select count(*)::int from public.placement_eligibility_snapshots s join live l on l.id = s.drive_id) as eligibility_snapshots,
+      (select count(*)::int from public.placement_registrations r join live l on l.id = r.drive_id) as registrations,
+      (select count(*)::int from public.placement_drive_attendance a join live l on l.id = a.drive_id) as attendance,
+      (select count(*)::int from public.placement_assessments a join live l on l.id = a.drive_id) as assessments,
+      (select count(*)::int from public.placement_assessment_participants p join live l on l.id = p.drive_id) as assessment_participants,
+      (select count(*)::int from public.placement_assessment_results r
+         join public.placement_assessments a on a.id = r.assessment_id
+         join live l on l.id = a.drive_id) as assessment_results,
+      (select count(*)::int from public.placement_selection_stages s join live l on l.id = s.drive_id) as selection_stages,
+      (select count(*)::int from public.placement_selection_candidates c join live l on l.id = c.drive_id) as selection_candidates,
+      (select count(*)::int from public.placement_selection_decisions d
+         join public.placement_selection_stages s on s.id = d.stage_id
+         join live l on l.id = s.drive_id) as selection_decisions
+    `,
+  );
+  return rows[0] ?? {};
+}
+
 async function main() {
-  const envMap = loadEnvFile();
+  const envMap = { ...loadEnvFile(ENV_FILE), ...loadEnvFile(IDS_FILE) };
   for (const [k, v] of Object.entries(envMap)) {
     if (process.env[k] === undefined) process.env[k] = v;
   }
@@ -475,10 +937,25 @@ async function main() {
   assertDevProjectAllowed(url);
 
   await applySql(pat, `pdemo_placement_demo_seed_${Date.now()}`, buildDemoSql());
+  console.log("placements_demo_seed_base=OK");
+
+  await seedPhase67(envMap);
+  console.log("placements_demo_seed_phase67=OK");
+
+  const counts = await reportCounts(pat);
   console.log("placements_demo_seed=OK");
-  console.log("phase=P-DEMO");
-  console.log("companies=DEMO_NOVA,DEMO_ORBIT,DEMO_HELIX");
-  console.log("drives=DEMO_OPEN_2026(OPEN),DEMO_LIVE_2026(IN_PROGRESS),DEMO_DONE_2025(COMPLETED)");
+  console.log("phase=P-DEMO-6-7");
+  console.log(`companies=${counts.companies}`);
+  console.log(`drives=${counts.drives}`);
+  console.log(`eligibility_snapshots_live=${counts.eligibility_snapshots}`);
+  console.log(`registrations_live=${counts.registrations}`);
+  console.log(`attendance_live=${counts.attendance}`);
+  console.log(`assessments_live=${counts.assessments}`);
+  console.log(`assessment_participants_live=${counts.assessment_participants}`);
+  console.log(`assessment_results_live=${counts.assessment_results}`);
+  console.log(`selection_stages_live=${counts.selection_stages}`);
+  console.log(`selection_candidates_live=${counts.selection_candidates}`);
+  console.log(`selection_decisions_live=${counts.selection_decisions}`);
   console.log("student=placements-student-ui@issm.test");
   console.log("passwords=[NOT PRINTED]");
 }
