@@ -28,6 +28,8 @@ const nextConfig: NextConfig = {
       { source: "/super-admin", destination: "/super-admin/dashboard", permanent: false },
       { source: "/academics/super-admin", destination: "/academics/admin", permanent: false },
       { source: "/academics/super-admin/:path*", destination: "/academics/admin/:path*", permanent: false },
+      { source: "/academics-admin", destination: "/academics/admin", permanent: false },
+      { source: "/academics-admin/:path*", destination: "/academics/admin/:path*", permanent: false },
       { source: "/academics/admin/placement/companies", destination: "/placements/companies", permanent: false },
       { source: "/academics/admin/placement/companies/:path*", destination: "/placements/companies/:path*", permanent: false },
       { source: "/academics/admin/placement/drives", destination: "/placements/drives", permanent: false },
@@ -42,8 +44,6 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
-      { source: "/academics/admin", destination: "/academics-admin" },
-      { source: "/academics/admin/:path*", destination: "/academics-admin/:path*" },
       { source: "/academics/coordinator", destination: "/coordinator" },
       { source: "/academics/coordinator/:path*", destination: "/coordinator/:path*" },
       { source: "/academics/faculty", destination: "/faculty" },

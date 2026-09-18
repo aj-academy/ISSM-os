@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test";
+import { envCred, moduleLogin } from "../helpers/e2e-login";
+
+test.describe("Academic Admin dashboard chrome + routes", () => {
+  test.describe.configure({ mode: "serial" });
+  test.setTimeout(180_000);
+
+  const admin = envCred(
+    ["DEV_ACADEMICS_ADMIN_EMAIL", "DEV_GSA_EMAIL", "SECURITY_E2E_GSA_EMAIL"],
+    ["DEV_ACADEMICS_ADMIN_PASSWORD", "DEV_GSA_PASSWORD", "SECURITY_E2E_GSA_PASSWORD"],
+  );
+  const configured = Boolean(admin.email && admin.password);
+  test.skip(!configured, "Academic Admin identity is not configured");
+
+  test("AA-DASH-01 top Modules text and header Sign out are absent; Sign out is in sidebar", async ({
+    page,
+  }) => {
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email: admin.email,
+      password: admin.password,
+      role: "MODULE_ADMIN",
+    });
+    await expect(page).toHaveURL(/\/academics\/admin\/?$/, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Admin Dashboard", level: 1 })).toBeVisible({
+      timeout: 60_000,
+    });
+
+    const topbarModules = page.locator("header.issm-topbar").getByRole("link", { name: "Modules" });
+    await expect(topbarModules).toHaveCount(0);
+    await expect(page.locator("header.issm-topbar")).toHaveCount(0);
+    await expect(page.getByLabel(/^Notifications/i)).toBeVisible();
+    const sidebarSignOut = page.locator(".issm-side-user").getByRole("button", { name: "Sign out" });
+    await expect(sidebarSignOut).toBeVisible();
+  });
+
+  test("AA-DASH-02 structure cards and sidebar stay authenticated", async ({ page }) => {
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email: admin.email,
+      password: admin.password,
+      role: "MODULE_ADMIN",
+    });
+    await expect(page).toHaveURL(/\/academics\/admin\/?$/, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Admin Dashboard", level: 1 })).toBeVisible({
+      timeout: 60_000,
+    });
+
+    await page.getByRole("link", { name: "Programmes" }).first().click();
+    await expect(page).toHaveURL(/\/academics\/admin\/academic/, { timeout: 30_000 });
+    await expect(page).not.toHaveURL(/\/academics\/login/);
+    await expect(page.getByRole("heading", { name: "Academic Masters", level: 1 })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const routes: Array<{ label: string; heading: RegExp | string }> = [
+      { label: "Dashboard", heading: "Admin Dashboard" },
+      { label: "Academic Masters", heading: "Academic Masters" },
+      { label: "Students", heading: "Students" },
+      { label: "Faculty", heading: "Faculty" },
+      { label: "Mappings", heading: /Faculty-class mappings|Mappings/i },
+      { label: "Pending Mappings", heading: /Pending/i },
+      { label: "Scopes", heading: /Scope/i },
+      { label: "Timetable", heading: "Timetable" },
+      { label: "Notifications", heading: "Notifications" },
+    ];
+
+    for (const route of routes) {
+      await page.locator(".issm-sidebar").getByRole("link", { name: route.label, exact: true }).click();
+      await expect(page).not.toHaveURL(/\/academics\/login/);
+      await expect(page.getByRole("heading", { name: route.heading, level: 1 })).toBeVisible({
+        timeout: 30_000,
+      });
+    }
+
+    await expect(page.locator(".issm-content").getByText("Quick actions")).toHaveCount(0);
+  });
+
+  test("AA-DASH-03 sidebar Sign out works", async ({ page }) => {
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email: admin.email,
+      password: admin.password,
+      role: "MODULE_ADMIN",
+    });
+    await expect(page).toHaveURL(/\/academics\/admin\/?$/, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Admin Dashboard", level: 1 })).toBeVisible({
+      timeout: 60_000,
+    });
+    await Promise.all([
+      page.waitForURL((url) => url.pathname === "/" || url.pathname.endsWith("/login"), {
+        timeout: 30_000,
+      }),
+      page.locator(".issm-side-user form").evaluate((form: HTMLFormElement) => form.requestSubmit()),
+    ]);
+  });
+});

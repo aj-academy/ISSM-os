@@ -31,6 +31,15 @@ export type RecentActivityDto = {
 export type TodaysClassesMetric = {
   timezoneConfigured: boolean;
   count: number | null;
+  classes?: TodaysClassSummary[];
+};
+
+export type TodaysClassSummary = {
+  startTime: string;
+  endTime: string;
+  subjectName: string;
+  sectionName: string;
+  facultyName: string;
 };
 
 export type SuperAdminDashboardDto = {
