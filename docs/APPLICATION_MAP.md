@@ -1,0 +1,186 @@
+# ISSM COLLEGE OS — APPLICATION MAP
+
+> Current-state reference generated from **`main` @ `f9c591e`** only.  
+> Reflects merged Placement Phases 1–6, Phase 8H login alignment, Academic Admin  
+> canonical routes + dashboard cleanup, and current GSA / Admissions surfaces.  
+> Not a roadmap.
+
+```
+ISSM COLLEGE OS
+|
++-- GLOBAL SUPER ADMIN
+|
++-- ACADEMICS
+|
++-- ADMISSIONS
+|
++-- PLACEMENTS
+```
+
+Active product modules (`OS_MODULES`): **ACADEMICS**, **ADMISSIONS**, **PLACEMENTS**.
+
+---
+
+## GLOBAL SUPER ADMIN
+
+**Role:** `GLOBAL_SUPER_ADMIN`  
+**Login:** `/super-admin/login` → `/super-admin/dashboard`  
+**Shell:** `GlobalSuperAdminPageShell`
+
+| Area | Route | Status | What exists on screen |
+|---|---|---|---|
+| Root | `/super-admin` | REDIRECT | → dashboard |
+| Dashboard | `/super-admin/dashboard` | PARTIAL | Hub cards / deep links; no live KPIs |
+| Users | `/super-admin/users` | FUNCTIONAL | Institution directory (name, email, status) |
+| Modules | `/super-admin/modules` | PARTIAL | Static `OS_MODULES` labels |
+| Roles | `/super-admin/roles` | PARTIAL | Static role code list |
+| Module Access | `/super-admin/module-access` | SHELL | Grant UI reserved |
+| Admins | `/super-admin/admins` | SHELL | Assignment UI reserved |
+| Permissions | `/super-admin/permissions` | SHELL | Points at catalogue docs |
+| Audit | `/super-admin/audit` | SHELL | Viewer reserved |
+| Settings | `/super-admin/settings` | SHELL | No editable settings UI |
+
+**Module switch:** via gateway `/` and per-module logins. GSA console is separate from Academics Admin.
+
+**Delegated administration:** Module Admin / module access live in DB (`user_module_roles`, `user_module_access`); GSA management UIs are mostly shells.
+
+---
+
+## ACADEMICS
+
+### Academic Admin (`MODULE_ADMIN` / elevated)
+
+**Canonical routes:** `/academics/admin/**` (filesystem under `src/app/(protected)/academics/admin/`).  
+**Legacy:** `/academics-admin/**` and `/academics/super-admin/**` → redirects only (no leftover folder).
+
+**Sidebar order:**
+
+1. Dashboard  
+2. Academic Masters  
+3. Students  
+4. Faculty  
+5. Mappings  
+6. Pending Mappings  
+7. Scopes  
+8. Timetable  
+9. Notifications  
+10. Delivery  
+11. Email  
+12. Companies → **redirects** to `/placements/companies`  
+13. Drives → **redirects** to `/placements/drives`
+
+| Feature | Routes | Completeness |
+|---|---|---|
+| Dashboard | `/academics/admin` | FUNCTIONAL — compact structure metrics, latest records, today’s classes (post-cleanup) |
+| Academic Masters | `/academics/admin/academic` | FUNCTIONAL — programmes, years, batches, semesters, sections, subjects, specializations |
+| Students | list / import / `[id]` / `[id]/academic` | FUNCTIONAL |
+| Faculty | list / import / `[id]` | FUNCTIONAL |
+| Mappings / Pending / Scopes | respective routes | FUNCTIONAL |
+| Timetable | `/academics/admin/timetable` | FUNCTIONAL — draft/publish, conflicts, exceptions |
+| Notifications / Delivery | inbox + monitor | FUNCTIONAL |
+| Email | `/academics/admin/email` | PARTIAL — policy UI; **sending off by default** |
+| Placement mirrors under admin | `placement/**` pages on disk | REDIRECT at URL layer to Placements (no assessments mirror) |
+
+**Academic attendance:** NOT STARTED — reserved permissions only (`academics.attendance.*`).
+
+### Faculty Coordinator (`FACULTY_COORDINATOR`)
+
+Canonical `/academics/coordinator/**` → rewrite → `/coordinator/**`.  
+Sidebar: Dashboard · Students · Faculty Mappings · Enrolments · Timetable · Notifications.  
+Scoped via `user_role_scopes`.
+
+### Faculty (`FACULTY`)
+
+Canonical `/academics/faculty/**`.  
+Sidebar: My Dashboard · My Classes · My Timetable · My Profile · Notifications.
+
+### Student (`STUDENT`) — Academics
+
+Canonical `/academics/student/**`.  
+Sidebar: Home · Timetable · Profile · Notifications.
+
+---
+
+## ADMISSIONS
+
+| Route | Role | Status | Notes |
+|---|---|---|---|
+| `/admissions/login` | public | FUNCTIONAL | Admin / Admissions Officer picker |
+| `/admissions` | module | REDIRECT | → dashboard |
+| `/admissions/admin` | MODULE_ADMIN | SHELL | Links to dashboard + team |
+| `/admissions/dashboard` | Admin + Officer | PARTIAL | Foundation landing; no CRM |
+| `/admissions/team` | MODULE_ADMIN | FUNCTIONAL | Staff memberships |
+
+**Not in this repo:** leads, applications, counselling, selection, payments.
+
+**DB:** `admissions_staff_memberships`.
+
+---
+
+## PLACEMENTS (Phases 1–6 + Phase 8H)
+
+### Phase 8H login alignment
+
+| Visible label | Code | Landing |
+|---|---|---|
+| Placement Head | `MODULE_ADMIN` | `/placements/admin` |
+| Placement Coordinator | `PLACEMENT_COORDINATOR` | `/placements/coordinator` |
+| Student | `STUDENT` | `/placements/my-drives` |
+
+Operators share company/drive/eligibility/registration/attendance/assessment **management** via `requirePlacementOperator` / RLS `is_placement_operator()`.  
+**Publish assessment results** requires Placement Head / placements admin (`is_placements_admin()`).
+
+### Placement Head
+
+**Sidebar:** Placement Head · Dashboard · Companies · Drives  
+
+Hub + operational surfaces: companies, drives, and per-drive eligibility / registrations / attendance / **assessments**.
+
+### Placement Coordinator
+
+**Sidebar:** Coordinator · Dashboard · Companies · Drives  
+
+Same operational surfaces except **cannot publish** assessment results.
+
+### Placement Student
+
+**Sidebar:** Dashboard · My drives · **My assessments**  
+
+- My drives: REGISTERED / NOT_INTERESTED  
+- My assessments: published outcomes (and awaited states); no unpublished scores
+
+### End-to-end flow (implemented)
+
+```
+Company → Drive → Eligibility (snapshot required to OPEN)
+  → Student registration → Drive attendance
+  → Assessments (rounds) → Results draft → Publish (Head only)
+```
+
+### Not implemented (Phase 7+)
+
+- Offers / shortlisting  
+- Online exam engines  
+- Final placement-outcome CRM beyond assessment publish  
+
+---
+
+## SHARED SYSTEMS
+
+| System | Used by |
+|---|---|
+| Supabase Auth + `users` | All |
+| `user_module_access` | Gateway |
+| Roles / module roles / scopes | Authz |
+| Permissions catalogue | Documented; role gates primary |
+| Notifications + email tables | Academics UI primary; email events disabled |
+| `student_profiles` / `faculty_profiles` | Academics + Placement eligibility |
+| IssmAppShell / DashboardShell | Protected UIs |
+
+---
+
+## RELATED DOCS
+
+- `docs/ROUTE_INVENTORY.md`  
+- `docs/MODULE_FEATURE_MATRIX.md`  
+- `docs/CURRENT_SYSTEM_STATUS.md`
