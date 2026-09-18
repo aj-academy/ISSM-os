@@ -19,6 +19,10 @@ describe("admissions UI and routing", () => {
   it("protects the Admissions dashboard with the Admissions staff helper", () => {
     expect(dashboard).toContain("guardAdmissionsStaffRoute");
     expect(dashboard).toContain("Admissions foundation");
+    expect(dashboard).toContain(
+      "Lead management, applications, documents and selection workflows will be introduced through the upcoming Admissions phases.",
+    );
+    expect(dashboard).not.toMatch(/payment|fee|receipt|refund|finance/i);
     expect(dashboard).not.toMatch(/Total leads|Applications received|fake/i);
     expect(dashboard).toContain("/admissions/team");
     expect(dashboard).toContain("ctx.canManageTeam");
