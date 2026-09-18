@@ -4,6 +4,7 @@ import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DASHBOARD,
   PLACEMENTS_DRIVES,
+  PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
 } from "@/lib/placement/paths";
 
@@ -41,4 +42,5 @@ export const placementsCoordinatorNavLinks: NavLink[] = [
 export const placementsStudentNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: PLACEMENTS_MY_DRIVES, label: "My drives", key: "my-drives", icon: "◎" },
+  { href: PLACEMENTS_MY_ASSESSMENTS, label: "My assessments", key: "my-assessments", icon: "▣" },
 ];

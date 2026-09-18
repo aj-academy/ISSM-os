@@ -7,6 +7,7 @@ import {
   placementCompaniesPaths,
   placementDriveChildPaths,
   placementDrivesPaths,
+  PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
 } from "@/lib/placement/paths";
 import {
@@ -28,6 +29,14 @@ import {
   savePlacementEligibilityRule,
 } from "@/server/services/placement/eligibility";
 import { markPlacementDriveAttendance } from "@/server/services/placement/attendance";
+import {
+  bulkImportPlacementAssessmentResults,
+  createPlacementAssessment,
+  generatePlacementAssessmentParticipants,
+  transitionPlacementAssessment,
+  updatePlacementAssessmentDraft,
+  upsertPlacementAssessmentResult,
+} from "@/server/services/placement/assessments";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -186,5 +195,104 @@ export async function respondToPlacementDriveAction(formData: FormData) {
       logger.error("Placement registration action failed");
     }
     return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createPlacementAssessmentAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Assessment created.",
+    () => createPlacementAssessment(formObject(formData)),
+    placementDriveChildPaths(driveId, "assessments"),
+  );
+}
+
+export async function updatePlacementAssessmentDraftAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Draft assessment updated.",
+    () => updatePlacementAssessmentDraft(formObject(formData)),
+    placementDriveChildPaths(driveId, "assessments"),
+  );
+}
+
+export async function transitionPlacementAssessmentAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Assessment status updated.",
+    () =>
+      transitionPlacementAssessment({
+        id: String(formData.get("id") ?? ""),
+        expectedStatus: String(formData.get("expectedStatus") ?? ""),
+        nextStatus: String(formData.get("nextStatus") ?? ""),
+        reason: formData.get("reason"),
+      }),
+    [...placementDriveChildPaths(driveId, "assessments"), PLACEMENTS_MY_ASSESSMENTS],
+  );
+}
+
+export async function generatePlacementAssessmentParticipantsAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Participants generated.",
+    () =>
+      generatePlacementAssessmentParticipants({
+        assessmentId: String(formData.get("assessmentId") ?? ""),
+        source: String(formData.get("source") ?? ""),
+      }),
+    placementDriveChildPaths(driveId, "assessments"),
+  );
+}
+
+export async function upsertPlacementAssessmentResultAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Result saved.",
+    () =>
+      upsertPlacementAssessmentResult({
+        assessmentId: String(formData.get("assessmentId") ?? ""),
+        studentId: String(formData.get("studentId") ?? ""),
+        score: formData.get("score"),
+        outcome: String(formData.get("outcome") ?? ""),
+        reason: formData.get("reason"),
+      }),
+    placementDriveChildPaths(driveId, "assessments"),
+  );
+}
+
+export type PlacementAssessmentImportActionResult =
+  | {
+      ok: true;
+      message: string;
+      imported: number;
+      failed: number;
+      errors: Array<{ row: number; message: string }>;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+export async function bulkImportPlacementAssessmentResultsAction(
+  formData: FormData,
+): Promise<PlacementAssessmentImportActionResult> {
+  const driveId = String(formData.get("driveId") ?? "");
+  const assessmentId = String(formData.get("assessmentId") ?? "");
+  const csvText = String(formData.get("csvText") ?? "");
+  try {
+    const summary = await bulkImportPlacementAssessmentResults(assessmentId, csvText);
+    revalidateAll(placementDriveChildPaths(driveId, "assessments"));
+    return {
+      ok: true,
+      message: `Imported ${summary.imported} result${summary.imported === 1 ? "" : "s"}${
+        summary.failed > 0 ? `, ${summary.failed} failed` : ""
+      }.`,
+      imported: summary.imported,
+      failed: summary.failed,
+      errors: summary.errors,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement assessment import action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }

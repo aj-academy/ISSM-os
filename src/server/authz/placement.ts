@@ -1,7 +1,8 @@
 import { AppError } from "@/lib/errors/app-error";
-import type { RoleCode } from "@/types/roles";
+import type { ModuleRoleAssignment, RoleCode } from "@/types/roles";
 import {
   hasAnyRole,
+  hasModuleAdminFor,
   isGlobalSuperAdminRole,
   isModuleAdminRole,
 } from "@/types/roles";
@@ -114,5 +115,64 @@ export function canViewOwnPlacementAttendance(roles: RoleCode[]) {
 export function assertCanViewOwnPlacementAttendance(roles: RoleCode[]) {
   if (!canViewOwnPlacementAttendance(roles)) {
     throw new AppError("FORBIDDEN", "Only a student can view their own placement attendance.");
+  }
+}
+
+export function canManagePlacementAssessments(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementAssessments(roles: RoleCode[]) {
+  if (!canManagePlacementAssessments(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement assessments.",
+    );
+  }
+}
+
+export function canManagePlacementAssessmentResults(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementAssessmentResults(roles: RoleCode[]) {
+  if (!canManagePlacementAssessmentResults(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can enter placement assessment results.",
+    );
+  }
+}
+
+export function canPublishPlacementAssessmentResults(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "PLACEMENTS")
+  );
+}
+
+export function assertCanPublishPlacementAssessmentResults(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canPublishPlacementAssessmentResults(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can publish placement assessment results.",
+    );
+  }
+}
+
+export function canViewOwnPlacementAssessments(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementAssessments(roles: RoleCode[]) {
+  if (!canViewOwnPlacementAssessments(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can view their own placement assessments.");
   }
 }

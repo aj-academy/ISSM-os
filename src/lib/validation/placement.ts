@@ -2,6 +2,12 @@ import { z } from "zod";
 import { isAppError } from "@/lib/errors/app-error";
 import { assertDriveSchedule } from "@/lib/placement/drive-lifecycle";
 import {
+  PLACEMENT_ASSESSMENT_MODES,
+  PLACEMENT_ASSESSMENT_OUTCOMES,
+  PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCES,
+  PLACEMENT_ASSESSMENT_SCORING_MODES,
+  PLACEMENT_ASSESSMENT_STATUSES,
+  PLACEMENT_ASSESSMENT_TYPES,
   PLACEMENT_ATTENDANCE_STATUSES,
   PLACEMENT_COMPANY_STATUSES,
   PLACEMENT_DRIVE_STATUSES,
@@ -217,6 +223,150 @@ export const attendanceMarkSchema = z.object({
   reason: optionalTrimmed(500),
   remarks: optionalTrimmed(2000),
 });
+
+const optionalMarks = z
+  .union([z.string(), z.number(), z.null(), z.undefined()])
+  .optional()
+  .transform((value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "string" && value.trim().length === 0) return null;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return parsed;
+  })
+  .refine(
+    (value) => value === null || (Number.isFinite(value) && value >= 0),
+    "Enter a non-negative marks value.",
+  );
+
+export const assessmentInputSchema = z
+  .object({
+    driveId: z.string().uuid("Select a valid drive."),
+    name: trimmed(2, 160),
+    assessmentType: z.enum(PLACEMENT_ASSESSMENT_TYPES),
+    assessmentMode: z.enum(PLACEMENT_ASSESSMENT_MODES),
+    scoringMode: z.enum(PLACEMENT_ASSESSMENT_SCORING_MODES),
+    scheduledAt: optionalInstant,
+    maxMarks: optionalMarks,
+    qualifyingMarks: optionalMarks,
+    instructions: optionalTrimmed(4000),
+  })
+  .superRefine(refineAssessmentMarks);
+
+function refineAssessmentMarks(
+  data: {
+    scoringMode: (typeof PLACEMENT_ASSESSMENT_SCORING_MODES)[number];
+    maxMarks: number | null;
+    qualifyingMarks: number | null;
+  },
+  ctx: z.RefinementCtx,
+) {
+  if (
+    data.scoringMode === "NUMERIC" &&
+    data.maxMarks !== null &&
+    data.qualifyingMarks !== null &&
+    data.qualifyingMarks > data.maxMarks
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["qualifyingMarks"],
+      message: "Qualifying marks cannot exceed maximum marks.",
+    });
+  }
+  if (data.scoringMode === "OUTCOME_ONLY") {
+    if (data.maxMarks !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["maxMarks"],
+        message: "Maximum marks are not used for outcome-only scoring.",
+      });
+    }
+    if (data.qualifyingMarks !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["qualifyingMarks"],
+        message: "Qualifying marks are not used for outcome-only scoring.",
+      });
+    }
+  }
+}
+
+const assessmentFieldsSchema = z.object({
+  name: trimmed(2, 160),
+  assessmentType: z.enum(PLACEMENT_ASSESSMENT_TYPES),
+  assessmentMode: z.enum(PLACEMENT_ASSESSMENT_MODES),
+  scoringMode: z.enum(PLACEMENT_ASSESSMENT_SCORING_MODES),
+  scheduledAt: optionalInstant,
+  maxMarks: optionalMarks,
+  qualifyingMarks: optionalMarks,
+  instructions: optionalTrimmed(4000),
+});
+
+export const assessmentUpdateSchema = assessmentFieldsSchema
+  .extend({
+    id: z.string().uuid("Select a valid assessment."),
+  })
+  .superRefine(refineAssessmentMarks);
+
+export const assessmentTransitionSchema = z.object({
+  id: z.string().uuid("Select a valid assessment."),
+  expectedStatus: z.enum(PLACEMENT_ASSESSMENT_STATUSES),
+  nextStatus: z.enum(PLACEMENT_ASSESSMENT_STATUSES),
+  reason: optionalTrimmed(500),
+});
+
+export const assessmentCancelSchema = assessmentTransitionSchema.extend({
+  reason: trimmed(3, 500),
+});
+
+export const assessmentGenerateParticipantsSchema = z.object({
+  assessmentId: z.string().uuid("Select a valid assessment."),
+  source: z.enum(PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCES),
+});
+
+export const assessmentResultUpsertSchema = z.object({
+  assessmentId: z.string().uuid("Select a valid assessment."),
+  studentId: z.string().uuid("Select a valid student."),
+  score: optionalMarks,
+  outcome: z.enum(PLACEMENT_ASSESSMENT_OUTCOMES),
+  reason: optionalTrimmed(500),
+});
+
+export const assessmentResultImportRowSchema = z
+  .object({
+    registerNumber: optionalTrimmed(64),
+    studentId: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim() ?? "";
+        return next.length === 0 ? null : next;
+      })
+      .refine((value) => value === null || z.string().uuid().safeParse(value).success, "Invalid student id."),
+    score: optionalMarks,
+    outcome: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim().toUpperCase() ?? "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) =>
+          value === null || (PLACEMENT_ASSESSMENT_OUTCOMES as readonly string[]).includes(value),
+        "Choose a valid outcome.",
+      ),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.registerNumber && !data.studentId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["registerNumber"],
+        message: "Provide register_number or student_id.",
+      });
+    }
+  });
 
 export function zodFieldErrors(error: z.ZodError) {
   const fieldErrors: Record<string, string> = {};
