@@ -9,6 +9,7 @@ import {
   placementDrivesPaths,
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
+  PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 import {
   createPlacementCompany,
@@ -37,6 +38,14 @@ import {
   updatePlacementAssessmentDraft,
   upsertPlacementAssessmentResult,
 } from "@/server/services/placement/assessments";
+import {
+  bulkImportPlacementSelectionDecisions,
+  createPlacementSelectionStage,
+  generatePlacementSelectionCandidates,
+  transitionPlacementSelectionStage,
+  updatePlacementSelectionStageDraft,
+  upsertPlacementSelectionDecision,
+} from "@/server/services/placement/selection-stages";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -292,6 +301,116 @@ export async function bulkImportPlacementAssessmentResultsAction(
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Placement assessment import action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createPlacementSelectionStageAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Selection stage created.",
+    () => createPlacementSelectionStage(formObject(formData)),
+    placementDriveChildPaths(driveId, "selection-stages"),
+  );
+}
+
+export async function updatePlacementSelectionStageDraftAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Draft selection stage updated.",
+    () => updatePlacementSelectionStageDraft(formObject(formData)),
+    placementDriveChildPaths(driveId, "selection-stages"),
+  );
+}
+
+export async function transitionPlacementSelectionStageAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Selection stage status updated.",
+    () =>
+      transitionPlacementSelectionStage({
+        id: String(formData.get("id") ?? ""),
+        expectedStatus: String(formData.get("expectedStatus") ?? ""),
+        nextStatus: String(formData.get("nextStatus") ?? ""),
+        reason: formData.get("reason"),
+      }),
+    [
+      ...placementDriveChildPaths(driveId, "selection-stages"),
+      PLACEMENTS_MY_SELECTION_STATUS,
+    ],
+  );
+}
+
+export async function generatePlacementSelectionCandidatesAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Candidates generated.",
+    () =>
+      generatePlacementSelectionCandidates({
+        stageId: String(formData.get("stageId") ?? ""),
+        source: String(formData.get("source") ?? ""),
+        sourceRefId: formData.get("sourceRefId"),
+      }),
+    placementDriveChildPaths(driveId, "selection-stages"),
+  );
+}
+
+export async function upsertPlacementSelectionDecisionAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Decision saved.",
+    () =>
+      upsertPlacementSelectionDecision({
+        stageId: String(formData.get("stageId") ?? ""),
+        studentId: String(formData.get("studentId") ?? ""),
+        decision: String(formData.get("decision") ?? ""),
+        remarks: formData.get("remarks"),
+        reason: formData.get("reason"),
+        gdGroupCode: formData.get("gdGroupCode"),
+        ensureCompanyShortlist: formData.get("ensureCompanyShortlist"),
+      }),
+    placementDriveChildPaths(driveId, "selection-stages"),
+  );
+}
+
+export type PlacementSelectionImportActionResult =
+  | {
+      ok: true;
+      message: string;
+      imported: number;
+      failed: number;
+      errors: Array<{ row: number; message: string }>;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+export async function bulkImportPlacementSelectionDecisionsAction(
+  formData: FormData,
+): Promise<PlacementSelectionImportActionResult> {
+  const driveId = String(formData.get("driveId") ?? "");
+  const stageId = String(formData.get("stageId") ?? "");
+  const csvText = String(formData.get("csvText") ?? "");
+  const allowCompanyShortlist =
+    String(formData.get("allowCompanyShortlist") ?? "") === "true" ||
+    String(formData.get("allowCompanyShortlist") ?? "") === "on";
+  try {
+    const summary = await bulkImportPlacementSelectionDecisions(stageId, csvText, {
+      allowCompanyShortlist,
+    });
+    revalidateAll(placementDriveChildPaths(driveId, "selection-stages"));
+    return {
+      ok: true,
+      message: `Imported ${summary.imported} decision${summary.imported === 1 ? "" : "s"}${
+        summary.failed > 0 ? `, ${summary.failed} failed` : ""
+      }.`,
+      imported: summary.imported,
+      failed: summary.failed,
+      errors: summary.errors,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement selection import action failed");
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }

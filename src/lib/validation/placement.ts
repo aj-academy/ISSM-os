@@ -13,6 +13,11 @@ import {
   PLACEMENT_DRIVE_STATUSES,
   PLACEMENT_EMPLOYMENT_TYPES,
   PLACEMENT_REGISTRATION_STATUSES,
+  PLACEMENT_SELECTION_CANDIDATE_SOURCES,
+  PLACEMENT_SELECTION_DECISIONS,
+  PLACEMENT_SELECTION_STAGE_MODES,
+  PLACEMENT_SELECTION_STAGE_STATUSES,
+  PLACEMENT_SELECTION_STAGE_TYPES,
   PLACEMENT_WORK_MODES,
 } from "@/types/placement";
 
@@ -364,6 +369,148 @@ export const assessmentResultImportRowSchema = z
         code: "custom",
         path: ["registerNumber"],
         message: "Provide register_number or student_id.",
+      });
+    }
+  });
+
+const selectionStageFieldsSchema = z.object({
+  stageType: z.enum(PLACEMENT_SELECTION_STAGE_TYPES),
+  displayName: trimmed(2, 160),
+  sequenceNo: z.coerce.number().int().min(1, "Sequence must be at least 1."),
+  scheduledAt: optionalInstant,
+  stageMode: z
+    .enum(PLACEMENT_SELECTION_STAGE_MODES)
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((value) => (value === "" || value == null ? null : value)),
+  venue: optionalTrimmed(240),
+  instructions: optionalTrimmed(4000),
+});
+
+export const selectionStageInputSchema = selectionStageFieldsSchema
+  .extend({
+    driveId: z.string().uuid("Select a valid drive."),
+  })
+  .superRefine((data, ctx) => {
+    if (data.stageType === "OTHER" && data.displayName.trim().length < 2) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["displayName"],
+        message: "Provide a company-specific display name for OTHER stages.",
+      });
+    }
+  });
+
+export const selectionStageUpdateSchema = selectionStageFieldsSchema
+  .extend({
+    id: z.string().uuid("Select a valid selection stage."),
+  })
+  .superRefine((data, ctx) => {
+    if (data.stageType === "OTHER" && data.displayName.trim().length < 2) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["displayName"],
+        message: "Provide a company-specific display name for OTHER stages.",
+      });
+    }
+  });
+
+export const selectionStageTransitionSchema = z.object({
+  id: z.string().uuid("Select a valid selection stage."),
+  expectedStatus: z.enum(PLACEMENT_SELECTION_STAGE_STATUSES),
+  nextStatus: z.enum(PLACEMENT_SELECTION_STAGE_STATUSES),
+  reason: optionalTrimmed(500),
+});
+
+export const selectionStageCancelSchema = selectionStageTransitionSchema.extend({
+  reason: trimmed(3, 500),
+});
+
+export const selectionGenerateCandidatesSchema = z
+  .object({
+    stageId: z.string().uuid("Select a valid selection stage."),
+    source: z.enum(PLACEMENT_SELECTION_CANDIDATE_SOURCES),
+    sourceRefId: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim() ?? "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) => value === null || z.string().uuid().safeParse(value).success,
+        "Invalid source reference id.",
+      ),
+  })
+  .superRefine((data, ctx) => {
+    if (data.source === "ASSESSMENT_QUALIFIED" && !data.sourceRefId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sourceRefId"],
+        message: "Select a published assessment for Phase 6 qualified candidates.",
+      });
+    }
+  });
+
+export const selectionDecisionUpsertSchema = z.object({
+  stageId: z.string().uuid("Select a valid selection stage."),
+  studentId: z.string().uuid("Select a valid student."),
+  decision: z.enum(PLACEMENT_SELECTION_DECISIONS),
+  remarks: optionalTrimmed(1000),
+  reason: optionalTrimmed(500),
+  gdGroupCode: optionalTrimmed(40),
+  ensureCompanyShortlist: z
+    .union([z.boolean(), z.string(), z.null()])
+    .optional()
+    .transform((value) => value === true || value === "true" || value === "on"),
+});
+
+export const selectionDecisionImportRowSchema = z
+  .object({
+    registerNumber: optionalTrimmed(64),
+    studentId: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim() ?? "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) => value === null || z.string().uuid().safeParse(value).success,
+        "Invalid student id.",
+      ),
+    decision: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim().toUpperCase() ?? "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) =>
+          value === null || (PLACEMENT_SELECTION_DECISIONS as readonly string[]).includes(value),
+        "Choose a valid decision.",
+      ),
+    gdGroupCode: optionalTrimmed(40),
+    remarks: optionalTrimmed(1000),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.registerNumber && !data.studentId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["registerNumber"],
+        message: "Provide register_number or student_id.",
+      });
+    }
+    if (!data.decision) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decision"],
+        message: "Provide a decision.",
       });
     }
   });

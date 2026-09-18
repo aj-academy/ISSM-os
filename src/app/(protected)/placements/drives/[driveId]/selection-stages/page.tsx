@@ -1,0 +1,123 @@
+import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { SelectionStageWorkspace } from "@/components/placement/selection-stage-workspace";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isAppError } from "@/lib/errors/app-error";
+import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
+import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
+import { canPublishPlacementSelectionResults } from "@/server/authz/placement";
+import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { getPlacementDrive } from "@/server/services/placement/drives";
+import {
+  listPlacementSelectionCandidates,
+  listPlacementSelectionDecisions,
+  listPlacementSelectionStagesForDrive,
+} from "@/server/services/placement/selection-stages";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
+import type {
+  PlacementSelectionCandidate,
+  PlacementSelectionDecision,
+  PlacementSelectionStageListItem,
+} from "@/types/placement";
+
+export const dynamic = "force-dynamic";
+
+export default async function PlacementsSelectionStagesPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ driveId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const session = await guardModuleRoleRoute("PLACEMENTS", [
+    "SUPER_ADMIN",
+    "MODULE_ADMIN",
+    "GLOBAL_SUPER_ADMIN",
+    "PLACEMENT_COORDINATOR",
+  ]);
+  const { driveId } = await params;
+  const queryParams = await searchParams;
+  const stageIdParam = queryParams.stageId;
+  const selectedStageId =
+    typeof stageIdParam === "string" && stageIdParam.length > 0 ? stageIdParam : null;
+
+  const configured = isPublicSupabaseConfigured();
+  let drive: Record<string, unknown> | null = null;
+  let stages: PlacementSelectionStageListItem[] = [];
+  let candidates: PlacementSelectionCandidate[] = [];
+  let decisions: PlacementSelectionDecision[] = [];
+  let timeZone: string | null = null;
+  let loadError: string | undefined;
+
+  const canPublish = canPublishPlacementSelectionResults(session.roles, session.moduleRoles);
+
+  if (configured) {
+    try {
+      const [driveRow, stageRows, tz] = await Promise.all([
+        getPlacementDrive(driveId),
+        listPlacementSelectionStagesForDrive(driveId),
+        getInstitutionTimezone(session.user.institution_id),
+      ]);
+      drive = driveRow as unknown as Record<string, unknown>;
+      stages = stageRows;
+      timeZone = tz;
+
+      const activeId =
+        selectedStageId && stages.some((row) => row.id === selectedStageId)
+          ? selectedStageId
+          : stages[0]?.id ?? null;
+
+      if (activeId) {
+        const [candidateRows, decisionRows] = await Promise.all([
+          listPlacementSelectionCandidates(activeId),
+          listPlacementSelectionDecisions(activeId),
+        ]);
+        candidates = candidateRows;
+        decisions = decisionRows;
+      }
+    } catch (error) {
+      loadError = isAppError(error)
+        ? error.safeMessage
+        : "Selection stages could not be loaded.";
+    }
+  }
+
+  const activeSelectedId =
+    selectedStageId && stages.some((row) => row.id === selectedStageId)
+      ? selectedStageId
+      : stages[0]?.id ?? null;
+
+  return (
+    <DashboardShell
+      title="Drive selection stages"
+      roleLabel={placementStaffRoleLabel(session)}
+      userName={session.user.full_name}
+      sidebarCurrent="placement-drives"
+      module="PLACEMENTS"
+      pageSubtitle="Shortlisting & selection pipeline"
+    >
+      <div className="space-y-2">
+        <p className="text-sm text-[var(--issm-muted)]">
+          Configure company-specific stages, candidate pools, decisions, and published outcomes.
+        </p>
+        {drive ? (
+          <SelectionStageWorkspace
+            drive={drive}
+            stages={stages}
+            selectedStageId={activeSelectedId}
+            candidates={candidates}
+            decisions={decisions}
+            configured={configured}
+            loadError={loadError}
+            canPublish={canPublish}
+            timeZone={timeZone}
+            basePath={PLACEMENTS_DRIVES}
+          />
+        ) : (
+          <p className="text-sm text-[var(--issm-muted)]">
+            {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
+          </p>
+        )}
+      </div>
+    </DashboardShell>
+  );
+}

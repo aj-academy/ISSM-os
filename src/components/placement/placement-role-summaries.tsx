@@ -11,6 +11,7 @@ import {
   PLACEMENTS_DRIVES,
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
+  PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 import type {
   PlacementStaffSummary,
@@ -80,7 +81,8 @@ export function PlacementStaffSummaryCards({
           </Link>
         </div>
         <p className="text-xs text-[var(--issm-muted)]">
-          Eligibility, registrations, attendance, and assessments open from each drive.
+          Eligibility, registrations, attendance, assessments, and selection stages open from each
+          drive.
         </p>
       </CardContent>
     </Card>
@@ -120,6 +122,12 @@ export function PlacementStudentSummaryCards({
             className="ml-4 inline-block text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
           >
             Open My assessments →
+          </Link>
+          <Link
+            href={PLACEMENTS_MY_SELECTION_STATUS}
+            className="ml-4 inline-block text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
+          >
+            Open My selection status →
           </Link>
         </CardContent>
       </Card>
