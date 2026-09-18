@@ -191,7 +191,7 @@ export function DriveWorkspace({
           </form>
 
           {configured && rows.length === 0 && !loadError && !search && status === "ALL" && !companyId ? (
-            <p className="text-sm text-muted-foreground">No drives have been added yet.</p>
+            <p className="text-sm text-muted-foreground">No placement drives available.</p>
           ) : null}
           {configured &&
           rows.length === 0 &&

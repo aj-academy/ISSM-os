@@ -16,7 +16,7 @@ import {
   zodFieldErrors,
 } from "@/lib/validation/placement";
 import { assertCanManagePlacementEligibility } from "@/server/authz/placement";
-import { requireModuleAdmin } from "@/server/authz/require-user";
+import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   type PlacementDrive,
@@ -32,7 +32,7 @@ function requireConfigured() {
 
 async function requireManager() {
   requireConfigured();
-  const session = await requireModuleAdmin("PLACEMENTS");
+  const session = await requirePlacementOperator();
   assertCanManagePlacementEligibility(session.roles);
   return session;
 }

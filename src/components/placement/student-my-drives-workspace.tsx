@@ -107,7 +107,7 @@ export function StudentMyDrivesWorkspace({
       {configured && !loadError && rows.length === 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>No open drives</CardTitle>
+            <CardTitle>No placement drives available</CardTitle>
             <CardDescription>
               There are no open eligible drives for you right now. Check back when registration is
               open.

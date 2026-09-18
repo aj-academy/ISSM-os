@@ -1,13 +1,22 @@
 import { AppError } from "@/lib/errors/app-error";
 import type { RoleCode } from "@/types/roles";
-import { hasAnyRole, isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
+import {
+  hasAnyRole,
+  isGlobalSuperAdminRole,
+  isModuleAdminRole,
+} from "@/types/roles";
 
-function isPlacementsAdmin(roles: RoleCode[]) {
-  return isGlobalSuperAdminRole(roles) || isModuleAdminRole(roles);
+/** Placement Head (MODULE_ADMIN / GSA) or Placement Coordinator — operational staff. */
+function isPlacementOperator(roles: RoleCode[]) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    roles.includes("PLACEMENT_COORDINATOR")
+  );
 }
 
 export function canManagePlacementMasters(roles: RoleCode[]) {
-  return isPlacementsAdmin(roles);
+  return isPlacementOperator(roles);
 }
 
 export function canManagePlacementCompanies(roles: RoleCode[]) {
@@ -20,13 +29,19 @@ export function canManagePlacementDrives(roles: RoleCode[]) {
 
 export function assertCanManagePlacementCompanies(roles: RoleCode[]) {
   if (!canManagePlacementCompanies(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can manage placement companies.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement companies.",
+    );
   }
 }
 
 export function assertCanManagePlacementDrives(roles: RoleCode[]) {
   if (!canManagePlacementDrives(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can manage placement drives.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement drives.",
+    );
   }
 }
 
@@ -36,17 +51,23 @@ export function canManagePlacementEligibility(roles: RoleCode[]) {
 
 export function assertCanManagePlacementEligibility(roles: RoleCode[]) {
   if (!canManagePlacementEligibility(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can manage placement eligibility.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement eligibility.",
+    );
   }
 }
 
 export function canViewPlacementRegistrations(roles: RoleCode[]) {
-  return isPlacementsAdmin(roles);
+  return isPlacementOperator(roles);
 }
 
 export function assertCanViewPlacementRegistrations(roles: RoleCode[]) {
   if (!canViewPlacementRegistrations(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can view placement registrations.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can view placement registrations.",
+    );
   }
 }
 
@@ -61,22 +82,28 @@ export function assertCanRespondToPlacementDrive(roles: RoleCode[]) {
 }
 
 export function canManagePlacementAttendance(roles: RoleCode[]) {
-  return isPlacementsAdmin(roles);
+  return isPlacementOperator(roles);
 }
 
 export function assertCanManagePlacementAttendance(roles: RoleCode[]) {
   if (!canManagePlacementAttendance(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can mark placement drive attendance.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can mark placement drive attendance.",
+    );
   }
 }
 
 export function canViewPlacementAttendance(roles: RoleCode[]) {
-  return isPlacementsAdmin(roles);
+  return isPlacementOperator(roles);
 }
 
 export function assertCanViewPlacementAttendance(roles: RoleCode[]) {
   if (!canViewPlacementAttendance(roles)) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can view placement drive attendance.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can view placement drive attendance.",
+    );
   }
 }
 

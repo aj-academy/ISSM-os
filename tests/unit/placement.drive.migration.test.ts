@@ -72,12 +72,13 @@ describe("placement drive migration", () => {
     expect(migration).toContain("placement_drives_registration_deadline_idx");
   });
 
-  it("does not add eligibility, registration, or Placement staff roles", () => {
+  it("does not add eligibility, registration, or invent PLACEMENT_HEAD", () => {
     expect(migration).not.toMatch(/insert into public\.roles/i);
     expect(migration).not.toContain("placement_eligible");
     expect(migration).not.toContain("placement_drive_registrations");
+    expect(migration).not.toContain("PLACEMENT_COORDINATOR");
     expect(roles).not.toContain("PLACEMENT_HEAD");
-    expect(roles).not.toContain("PLACEMENT_COORDINATOR");
+    expect(roles).not.toContain("PLACEMENT_ADMIN");
     expect(placementsDashboard).toContain('guardModuleRoute("PLACEMENTS")');
   });
 });

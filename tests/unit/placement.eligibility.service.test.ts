@@ -17,7 +17,7 @@ const facultyDashboard = read("src/app/(protected)/faculty/page.tsx");
 
 describe("placement eligibility service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {
-    expect(service).toContain("requireModuleAdmin");
+    expect(service).toContain("requirePlacementOperator");
     expect(service).toContain("assertCanManagePlacementEligibility");
     expect(service).toContain("createAuthenticatedServerClient");
     expect(service).not.toContain("createServiceRoleClient");

@@ -146,7 +146,7 @@ export function CompanyWorkspace({
           </form>
 
           {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
-            <p className="text-sm text-muted-foreground">No companies have been added yet.</p>
+            <p className="text-sm text-muted-foreground">No companies added yet.</p>
           ) : null}
           {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
             <p className="text-sm text-muted-foreground">No records match this filter.</p>

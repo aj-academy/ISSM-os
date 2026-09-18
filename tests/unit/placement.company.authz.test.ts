@@ -13,6 +13,11 @@ describe("placement company authorization", () => {
     expect(() => assertCanManagePlacementCompanies(["SUPER_ADMIN"])).not.toThrow();
   });
 
+  it("allows Placement Head and Placement Coordinator", () => {
+    expect(canManagePlacementCompanies(["MODULE_ADMIN"])).toBe(true);
+    expect(canManagePlacementCompanies(["PLACEMENT_COORDINATOR"])).toBe(true);
+  });
+
   it("denies students", () => {
     expect(canManagePlacementCompanies(["STUDENT"])).toBe(false);
     expect(() => assertCanManagePlacementCompanies(["STUDENT"])).toThrow(AppError);

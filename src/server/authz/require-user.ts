@@ -75,11 +75,10 @@ function mergeSessionRoles(
   moduleRoles: ModuleRoleAssignment[],
 ): RoleCode[] {
   const codes = [...globalRoles];
-  if (
-    moduleRoles.some((row) => row.role === "MODULE_ADMIN") &&
-    !codes.includes("MODULE_ADMIN")
-  ) {
-    codes.push("MODULE_ADMIN");
+  for (const row of moduleRoles) {
+    if (isRoleCode(row.role) && !codes.includes(row.role)) {
+      codes.push(row.role);
+    }
   }
   return codes;
 }

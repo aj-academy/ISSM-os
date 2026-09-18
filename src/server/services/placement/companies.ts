@@ -12,7 +12,8 @@ import {
 } from "@/lib/validation/placement";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePlacementCompanies } from "@/server/authz/placement";
-import { requireModuleAdmin, type SessionUser } from "@/server/authz/require-user";
+import { requirePlacementOperator } from "@/server/authz/modules";
+import { type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
@@ -29,7 +30,7 @@ function requireConfigured() {
 
 async function requireManager() {
   requireConfigured();
-  const session = await requireModuleAdmin("PLACEMENTS");
+  const session = await requirePlacementOperator();
   assertCanManagePlacementCompanies(session.roles);
   return session;
 }

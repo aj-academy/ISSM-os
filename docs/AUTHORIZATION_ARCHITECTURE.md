@@ -11,9 +11,10 @@ ISSM uses one identity across product modules. Authorization has three layers:
 | Role | Scope | Meaning |
 |---|---|---|
 | `GLOBAL_SUPER_ADMIN` | Platform | Institution-wide console at `/super-admin/*`. Bypasses module-access checks. |
-| `MODULE_ADMIN` | Per module | Admin of one product module (Academics / Admissions / Placements). |
+| `MODULE_ADMIN` | Per module | Admin of one product module (Academics / Admissions / Placements). Placements UI label: **Placement Head**. |
 | `SUPER_ADMIN` | Deprecated | Legacy alias accepted as global platform admin during transition. |
 | `FACULTY_COORDINATOR` / `FACULTY` / `STUDENT` | Module | Existing Academics (and shared) operational roles. |
+| `PLACEMENT_COORDINATOR` | MODULE / PLACEMENTS | Operational Placement Coordinator (not Module Admin). |
 
 ## Application helpers
 
@@ -21,6 +22,7 @@ ISSM uses one identity across product modules. Authorization has three layers:
 - `requireModuleAdmin(module)` — module admin services (GSA also passes)
 - `requireAcademicAdmin()` — alias for Academics module admin
 - `requireModule` / `requireModuleRole` — module entry + role checks (`satisfiesAdminRole` treats GSA / module admin as satisfying legacy `SUPER_ADMIN` requirements)
+- `requirePlacementOperator()` — Placement Head (`MODULE_ADMIN` / GSA) or `PLACEMENT_COORDINATOR` for operational Placement services
 
 ## Ownership
 

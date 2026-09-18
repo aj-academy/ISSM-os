@@ -13,6 +13,11 @@ describe("placement eligibility authorization", () => {
     expect(() => assertCanManagePlacementEligibility(["SUPER_ADMIN"])).not.toThrow();
   });
 
+  it("allows Placement Head and Placement Coordinator", () => {
+    expect(canManagePlacementEligibility(["MODULE_ADMIN"])).toBe(true);
+    expect(canManagePlacementEligibility(["PLACEMENT_COORDINATOR"])).toBe(true);
+  });
+
   it("denies students", () => {
     expect(canManagePlacementEligibility(["STUDENT"])).toBe(false);
     expect(() => assertCanManagePlacementEligibility(["STUDENT"])).toThrow(AppError);

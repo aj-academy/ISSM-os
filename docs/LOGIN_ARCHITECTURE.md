@@ -38,18 +38,24 @@ The dropdown is UX only. The browser submits a **requested** role code. The serv
 | Label | Code | Workspace |
 |---|---|---|
 | Admin | `MODULE_ADMIN` | `/admissions/admin` |
-| Admissions Admin | `ADMISSIONS_ADMIN` | `/admissions/dashboard` |
+| Admissions Officer | `ADMISSIONS_ADMIN` | `/admissions/dashboard` |
 
-`ADMISSIONS_ADMIN` is an existing Admissions staff membership role (not invented for UI).
+`ADMISSIONS_ADMIN` remains the existing Admissions staff membership role.
+The UI label **Admissions Officer** clarifies it is not Module Admin.
 
 ### Placements
 
 | Label | Code | Workspace |
 |---|---|---|
-| Admin | `MODULE_ADMIN` | `/placements/admin` |
+| Placement Head | `MODULE_ADMIN` | `/placements/admin` |
+| Placement Coordinator | `PLACEMENT_COORDINATOR` | `/placements/coordinator` |
 | Student | `STUDENT` | `/placements/my-drives` |
 
-No Placement “officer” role exists beyond Student/Admin today.
+**Placement Head** is a display label only. Authorization role is still `MODULE_ADMIN`
+for the PLACEMENTS module. Do not invent `PLACEMENT_HEAD` / `PLACEMENT_ADMIN`.
+
+**Placement Coordinator** is a real MODULE-scoped role (`PLACEMENT_COORDINATOR`) with
+operational Placement permissions. It is not Module Admin and not Global Super Admin.
 
 ### Global Super Admin
 

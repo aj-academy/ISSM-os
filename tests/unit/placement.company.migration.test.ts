@@ -56,12 +56,14 @@ describe("placement company migration", () => {
     );
   });
 
-  it("does not create a second student master or Placement staff roles", () => {
+  it("does not create a second student master or invent PLACEMENT_HEAD", () => {
     expect(migration).not.toMatch(/insert into public\.roles/i);
     expect(migration).not.toMatch(/create table public\.placement_students/i);
     expect(migration).not.toMatch(/create table public\.students\b/i);
+    expect(migration).not.toContain("PLACEMENT_COORDINATOR");
     expect(roles).not.toContain("PLACEMENT_HEAD");
-    expect(roles).not.toContain("PLACEMENT_COORDINATOR");
+    expect(roles).not.toContain("PLACEMENT_ADMIN");
+    expect(roles).toContain("PLACEMENT_COORDINATOR");
   });
 
   it("leaves the /placements gateway files intact", () => {

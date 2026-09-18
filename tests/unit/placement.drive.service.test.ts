@@ -15,7 +15,7 @@ const nav = read("src/lib/navigation/academics-admin-links.ts");
 
 describe("placement drive service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {
-    expect(service).toContain("requireModuleAdmin");
+    expect(service).toContain("requirePlacementOperator");
     expect(service).toContain("assertCanManagePlacementDrives");
     expect(service).toContain("createAuthenticatedServerClient");
     expect(service).not.toContain("createServiceRoleClient");

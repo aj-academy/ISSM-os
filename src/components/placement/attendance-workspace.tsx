@@ -183,7 +183,7 @@ export function AttendanceWorkspace({
             <p className="text-sm text-muted-foreground">
               {search || filter !== "ALL"
                 ? "No records match this filter."
-                : "No REGISTERED students are on this drive yet."}
+                : "No registered students found for this drive yet."}
             </p>
           ) : null}
 

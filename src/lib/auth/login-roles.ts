@@ -1,6 +1,5 @@
 import type { OsModule } from "@/lib/modules/catalog";
 import type { AdmissionsStaffRole } from "@/types/admissions";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 
 /** Requested role submitted by the login UI — never an authorization decision. */
 export type LoginRoleCode =
@@ -8,6 +7,7 @@ export type LoginRoleCode =
   | "FACULTY_COORDINATOR"
   | "FACULTY"
   | "STUDENT"
+  | "PLACEMENT_COORDINATOR"
   | AdmissionsStaffRole;
 
 export type LoginRoleOption = {
@@ -22,15 +22,20 @@ export const ACADEMICS_LOGIN_ROLES: LoginRoleOption[] = [
   { code: "STUDENT", label: "Student" },
 ];
 
-/** Admin = MODULE_ADMIN. Operational staff roles from admissions catalogue. */
+/** Admin = MODULE_ADMIN. Operational staff role display clarified as Officer. */
 export const ADMISSIONS_LOGIN_ROLES: LoginRoleOption[] = [
   { code: "MODULE_ADMIN", label: "Admin" },
-  { code: "ADMISSIONS_ADMIN", label: ADMISSIONS_STAFF_ROLE_LABELS.ADMISSIONS_ADMIN },
+  { code: "ADMISSIONS_ADMIN", label: "Admissions Officer" },
 ];
 
-/** Admin = MODULE_ADMIN. Student is the only Placement operational platform role today. */
+/**
+ * Placement Head display → MODULE_ADMIN authorization.
+ * Placement Coordinator → PLACEMENT_COORDINATOR.
+ * Student → STUDENT.
+ */
 export const PLACEMENTS_LOGIN_ROLES: LoginRoleOption[] = [
-  { code: "MODULE_ADMIN", label: "Admin" },
+  { code: "MODULE_ADMIN", label: "Placement Head" },
+  { code: "PLACEMENT_COORDINATOR", label: "Placement Coordinator" },
   { code: "STUDENT", label: "Student" },
 ];
 
@@ -75,6 +80,7 @@ export function workspaceForModuleRole(module: OsModule, role: LoginRoleCode): s
 
   if (module === "PLACEMENTS") {
     if (role === "MODULE_ADMIN") return "/placements/admin";
+    if (role === "PLACEMENT_COORDINATOR") return "/placements/coordinator";
     if (role === "STUDENT") return "/placements/my-drives";
     return "/placements/dashboard";
   }

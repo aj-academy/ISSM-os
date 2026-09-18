@@ -8,7 +8,8 @@ export type ModuleLoginRole =
   | "FACULTY_COORDINATOR"
   | "FACULTY"
   | "STUDENT"
-  | "ADMISSIONS_ADMIN";
+  | "ADMISSIONS_ADMIN"
+  | "PLACEMENT_COORDINATOR";
 
 /**
  * Module login with explicit requested role. Defaults must not silently elevate.

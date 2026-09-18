@@ -14,6 +14,8 @@ describe("placement drive attendance authorization", () => {
   it("allows only super admin to mark attendance", () => {
     expect(canManagePlacementAttendance(["SUPER_ADMIN"])).toBe(true);
     expect(() => assertCanManagePlacementAttendance(["SUPER_ADMIN"])).not.toThrow();
+    expect(canManagePlacementAttendance(["MODULE_ADMIN"])).toBe(true);
+    expect(canManagePlacementAttendance(["PLACEMENT_COORDINATOR"])).toBe(true);
     expect(canManagePlacementAttendance(["STUDENT"])).toBe(false);
     expect(canManagePlacementAttendance(["FACULTY"])).toBe(false);
     expect(canManagePlacementAttendance(["FACULTY_COORDINATOR"])).toBe(false);
