@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { PlacementStaffSummaryCards } from "@/components/placement/placement-role-summaries";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   PLACEMENTS_COMPANIES,
@@ -7,6 +8,7 @@ import {
   PLACEMENTS_DRIVES,
 } from "@/lib/placement/paths";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { getPlacementStaffSummary } from "@/server/services/placement/dashboard-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,7 @@ export default async function PlacementsAdminPage() {
     "SUPER_ADMIN",
     "GLOBAL_SUPER_ADMIN",
   ]);
+  const summary = await getPlacementStaffSummary();
 
   return (
     <DashboardShell
@@ -28,9 +31,10 @@ export default async function PlacementsAdminPage() {
     >
       <div className="space-y-6">
         <p className="text-sm text-[var(--issm-muted)]">
-          Manage Placement employers and drives. From each drive, open Eligibility, Registrations,
-          and Drive Attendance.
+          Placement Head manages companies and drives. Eligibility, registrations, and attendance
+          open from each drive.
         </p>
+        <PlacementStaffSummaryCards summary={summary} variant="head" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader>

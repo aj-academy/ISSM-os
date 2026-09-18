@@ -20,5 +20,6 @@ export function placementStaffRoleLabel(session: SessionUser): "Placement Head" 
   ) {
     return "Placement Coordinator";
   }
-  return "Placement Head";
+  // Operator-guarded pages should not reach here; prefer the lower-privilege staff label.
+  return "Placement Coordinator";
 }
