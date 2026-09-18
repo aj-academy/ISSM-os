@@ -610,3 +610,248 @@ export function assessmentResultAuditSnapshot(row: {
     correction_reason: row.correction_reason ?? null,
   };
 }
+
+export const PLACEMENT_SELECTION_STAGE_TYPES = [
+  "SHORTLIST",
+  "GROUP_DISCUSSION",
+  "TECHNICAL_ROUND",
+  "HR_ROUND",
+  "MANAGERIAL_ROUND",
+  "CASE_DISCUSSION",
+  "PRESENTATION",
+  "OTHER",
+] as const;
+export type PlacementSelectionStageType = (typeof PLACEMENT_SELECTION_STAGE_TYPES)[number];
+
+export const PLACEMENT_SELECTION_STAGE_TYPE_LABELS: Record<PlacementSelectionStageType, string> = {
+  SHORTLIST: "Shortlist",
+  GROUP_DISCUSSION: "Group discussion",
+  TECHNICAL_ROUND: "Technical round",
+  HR_ROUND: "HR round",
+  MANAGERIAL_ROUND: "Managerial round",
+  CASE_DISCUSSION: "Case discussion",
+  PRESENTATION: "Presentation",
+  OTHER: "Other",
+};
+
+export const PLACEMENT_SELECTION_STAGE_MODES = ["ONLINE", "OFFLINE", "HYBRID"] as const;
+export type PlacementSelectionStageMode = (typeof PLACEMENT_SELECTION_STAGE_MODES)[number];
+
+export const PLACEMENT_SELECTION_STAGE_MODE_LABELS: Record<PlacementSelectionStageMode, string> = {
+  ONLINE: "Online",
+  OFFLINE: "Offline",
+  HYBRID: "Hybrid",
+};
+
+export const PLACEMENT_SELECTION_STAGE_STATUSES = [
+  "DRAFT",
+  "OPEN",
+  "RESULTS_DRAFT",
+  "RESULTS_PUBLISHED",
+  "CLOSED",
+  "CANCELLED",
+] as const;
+export type PlacementSelectionStageStatus = (typeof PLACEMENT_SELECTION_STAGE_STATUSES)[number];
+
+export const PLACEMENT_SELECTION_STAGE_STATUS_LABELS: Record<
+  PlacementSelectionStageStatus,
+  string
+> = {
+  DRAFT: "Draft",
+  OPEN: "Open",
+  RESULTS_DRAFT: "Results draft",
+  RESULTS_PUBLISHED: "Results published",
+  CLOSED: "Closed",
+  CANCELLED: "Cancelled",
+};
+
+export const PLACEMENT_SELECTION_CANDIDATE_SOURCES = [
+  "REGISTERED",
+  "PRESENT",
+  "ASSESSMENT_QUALIFIED",
+  "PREVIOUS_STAGE",
+  "COMPANY_SHORTLIST",
+] as const;
+export type PlacementSelectionCandidateSource =
+  (typeof PLACEMENT_SELECTION_CANDIDATE_SOURCES)[number];
+
+export const PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS: Record<
+  PlacementSelectionCandidateSource,
+  string
+> = {
+  REGISTERED: "Registered students",
+  PRESENT: "Present students",
+  ASSESSMENT_QUALIFIED: "Phase 6 qualified",
+  PREVIOUS_STAGE: "Previous stage progressed",
+  COMPANY_SHORTLIST: "Company shortlist",
+};
+
+export const PLACEMENT_SELECTION_DECISIONS = [
+  "PENDING",
+  "PROGRESSED",
+  "NOT_PROGRESSED",
+  "ON_HOLD",
+  "ABSENT",
+  "WITHDRAWN",
+] as const;
+export type PlacementSelectionDecisionValue = (typeof PLACEMENT_SELECTION_DECISIONS)[number];
+
+export const PLACEMENT_SELECTION_DECISION_LABELS: Record<PlacementSelectionDecisionValue, string> = {
+  PENDING: "Pending",
+  PROGRESSED: "Progressed",
+  NOT_PROGRESSED: "Not progressed",
+  ON_HOLD: "On hold",
+  ABSENT: "Absent",
+  WITHDRAWN: "Withdrawn",
+};
+
+export function selectionDecisionLabelForStage(
+  stageType: PlacementSelectionStageType,
+  decision: PlacementSelectionDecisionValue,
+) {
+  if (stageType === "SHORTLIST") {
+    if (decision === "PROGRESSED") return "Shortlisted";
+    if (decision === "NOT_PROGRESSED") return "Not shortlisted";
+  }
+  if (stageType === "GROUP_DISCUSSION") {
+    if (decision === "PROGRESSED") return "Qualified";
+    if (decision === "NOT_PROGRESSED") return "Not qualified";
+  }
+  return PLACEMENT_SELECTION_DECISION_LABELS[decision];
+}
+
+export const PLACEMENT_SELECTION_AUDIT_ACTIONS = [
+  "PLACEMENT_SELECTION_STAGE_CREATED",
+  "PLACEMENT_SELECTION_STAGE_UPDATED",
+  "PLACEMENT_SELECTION_STAGE_OPENED",
+  "PLACEMENT_SELECTION_STAGE_RESULTS_DRAFT",
+  "PLACEMENT_SELECTION_STAGE_RESULTS_PUBLISHED",
+  "PLACEMENT_SELECTION_STAGE_CLOSED",
+  "PLACEMENT_SELECTION_STAGE_CANCELLED",
+  "PLACEMENT_SELECTION_CANDIDATES_GENERATED",
+  "PLACEMENT_SELECTION_DECISION_UPSERTED",
+] as const;
+export type PlacementSelectionAuditAction = (typeof PLACEMENT_SELECTION_AUDIT_ACTIONS)[number];
+
+export type PlacementSelectionStage = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  stage_type: PlacementSelectionStageType;
+  display_name: string;
+  sequence_no: number;
+  scheduled_at: string | null;
+  stage_mode: PlacementSelectionStageMode | null;
+  venue: string | null;
+  instructions: string | null;
+  status: PlacementSelectionStageStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type PlacementSelectionStageListItem = Pick<
+  PlacementSelectionStage,
+  | "id"
+  | "drive_id"
+  | "stage_type"
+  | "display_name"
+  | "sequence_no"
+  | "scheduled_at"
+  | "stage_mode"
+  | "venue"
+  | "status"
+  | "created_at"
+  | "updated_at"
+>;
+
+export type PlacementSelectionCandidate = {
+  id: string;
+  institution_id: string;
+  stage_id: string;
+  drive_id: string;
+  student_id: string;
+  source: PlacementSelectionCandidateSource;
+  source_ref_id: string | null;
+  gd_group_code: string | null;
+  created_at: string;
+  created_by: string | null;
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+};
+
+export type PlacementSelectionDecision = {
+  id: string;
+  institution_id: string;
+  stage_id: string;
+  candidate_id: string;
+  student_id: string;
+  decision: PlacementSelectionDecisionValue;
+  remarks: string | null;
+  entered_by: string | null;
+  entered_at: string;
+  updated_by: string | null;
+  updated_at: string;
+  correction_reason: string | null;
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+};
+
+export type PlacementStudentSelectionItem = {
+  stage_id: string;
+  drive_id: string;
+  display_name: string;
+  stage_type: PlacementSelectionStageType;
+  sequence_no: number;
+  scheduled_at: string | null;
+  stage_mode: PlacementSelectionStageMode | null;
+  venue: string | null;
+  status: PlacementSelectionStageStatus;
+  decision: PlacementSelectionDecisionValue | null;
+  drive_code: string;
+  drive_title: string;
+  company_name: string;
+};
+
+export function selectionStageAuditSnapshot(row: {
+  stage_id: string;
+  drive_id: string;
+  stage_type: string;
+  display_name: string;
+  sequence_no: number;
+  status: string;
+  scheduled_at?: string | null;
+}) {
+  return {
+    stage_id: row.stage_id,
+    drive_id: row.drive_id,
+    stage_type: row.stage_type,
+    display_name: row.display_name,
+    sequence_no: row.sequence_no,
+    status: row.status,
+    scheduled_at: row.scheduled_at ?? null,
+  };
+}
+
+export function selectionDecisionAuditSnapshot(row: {
+  decision_id: string;
+  stage_id: string;
+  student_id: string;
+  candidate_id: string;
+  decision: string;
+  correction_reason?: string | null;
+}) {
+  return {
+    decision_id: row.decision_id,
+    stage_id: row.stage_id,
+    student_id: row.student_id,
+    candidate_id: row.candidate_id,
+    decision: row.decision,
+    correction_reason: row.correction_reason ?? null,
+  };
+}

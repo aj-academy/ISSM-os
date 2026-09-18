@@ -176,3 +176,65 @@ export function assertCanViewOwnPlacementAssessments(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a student can view their own placement assessments.");
   }
 }
+
+export function canManagePlacementSelectionStages(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementSelectionStages(roles: RoleCode[]) {
+  if (!canManagePlacementSelectionStages(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage selection stages.",
+    );
+  }
+}
+
+export function canManagePlacementSelectionDecisions(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementSelectionDecisions(roles: RoleCode[]) {
+  if (!canManagePlacementSelectionDecisions(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can enter selection decisions.",
+    );
+  }
+}
+
+export function canPublishPlacementSelectionResults(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "PLACEMENTS")
+  );
+}
+
+export function assertCanPublishPlacementSelectionResults(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canPublishPlacementSelectionResults(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can publish selection stage results.",
+    );
+  }
+}
+
+export function canViewOwnPlacementSelectionStatus(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementSelectionStatus(roles: RoleCode[]) {
+  if (!canViewOwnPlacementSelectionStatus(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a student can view their own placement selection status.",
+    );
+  }
+}
