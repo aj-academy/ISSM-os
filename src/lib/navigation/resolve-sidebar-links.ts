@@ -25,12 +25,23 @@ function isAdminRoleLabel(roleLabel: string) {
   );
 }
 
+function canManageAdmissionsSetupNav(roleLabel: string) {
+  return (
+    isAdminRoleLabel(roleLabel) ||
+    roleLabel === "Admissions Admin" ||
+    roleLabel === "Admissions Manager"
+  );
+}
+
 export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLink[] {
   if (roleLabel === "Global Super Admin") {
     return globalSuperAdminNavLinks;
   }
   if (module === "ADMISSIONS") {
-    return getAdmissionsNavLinks(isAdminRoleLabel(roleLabel));
+    return getAdmissionsNavLinks(
+      isAdminRoleLabel(roleLabel),
+      canManageAdmissionsSetupNav(roleLabel),
+    );
   }
   if (module === "PLACEMENTS") {
     if (isAdminRoleLabel(roleLabel)) return placementsAdminNavLinks;

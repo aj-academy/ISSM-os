@@ -3,7 +3,9 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
+  assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
+  canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
@@ -23,11 +25,14 @@ export type AdmissionsAccessContext = {
   membership: AdmissionsStaffMembership | null;
   admissionsRole: AdmissionsStaffRole | "SUPER_ADMIN" | "MODULE_ADMIN" | "GLOBAL_SUPER_ADMIN";
   canManageTeam: boolean;
+  canManageSetup: boolean;
 };
 
 export {
+  assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   canAccessAdmissionsStaff,
+  canManageAdmissionsSetup,
   canManageAdmissionsTeam,
 } from "@/lib/admissions/access";
 
@@ -46,6 +51,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
         ? "GLOBAL_SUPER_ADMIN"
         : "MODULE_ADMIN",
       canManageTeam,
+      canManageSetup: true,
     };
   }
 
@@ -78,6 +84,12 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     membership: data as AdmissionsStaffMembership,
     admissionsRole: data.role_code,
     canManageTeam: false,
+    canManageSetup: canManageAdmissionsSetup(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -102,6 +114,26 @@ export async function requireAdmissionsSuperAdmin(): Promise<AdmissionsAccessCon
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionsTeam(ctx.canManageTeam);
   return ctx;
+}
+
+export async function requireAdmissionsSetupManager(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsSetup(ctx.canManageSetup);
+  return ctx;
+}
+
+export async function guardAdmissionsSetupRoute() {
+  try {
+    return await requireAdmissionsSetupManager();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN.ADMISSIONS);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath("ADMISSIONS"));
+    }
+    redirect("/unauthorized");
+  }
 }
 
 export async function guardAdmissionsStaffRoute() {
