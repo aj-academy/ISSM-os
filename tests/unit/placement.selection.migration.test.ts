@@ -67,4 +67,29 @@ describe("placement selection stage migration", () => {
     expect(migration).not.toContain("FINAL_SELECTED");
     expect(migration).not.toContain("enqueueNotification");
   });
+
+  it("uses established is_student() for student RLS like Phase 6 assessments", () => {
+    const selection = read(migrationPath);
+    const assessments = read("supabase/migrations/20260918140000_placement_assessments.sql");
+    const isStudentHelper = read("supabase/migrations/20260916140000_placement_registrations.sql");
+
+    expect(isStudentHelper).toMatch(/create or replace function public\.is_student\s*\(/);
+    expect(assessments).toContain("public.is_student()");
+    expect(assessments).not.toContain("current_app_user_has_role");
+
+    expect(selection).toContain("public.is_student()");
+    expect(selection).not.toContain("current_app_user_has_role");
+    expect(selection).toContain("placement_selection_stages_select_own_student");
+    expect(selection).toContain("placement_selection_candidates_select_own_student");
+    expect(selection).toContain("placement_selection_decisions_select_own_published_student");
+
+    const studentPolicyBlocks = selection.match(
+      /create policy placement_selection_\w+_select_own(?:_published)?_student[\s\S]*?using \([\s\S]*?\);/g,
+    );
+    expect(studentPolicyBlocks?.length).toBe(3);
+    for (const block of studentPolicyBlocks ?? []) {
+      expect(block).toContain("public.is_student()");
+      expect(block).not.toContain("current_app_user_has_role");
+    }
+  });
 });

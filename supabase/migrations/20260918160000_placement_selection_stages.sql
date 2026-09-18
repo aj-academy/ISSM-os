@@ -206,7 +206,7 @@ create policy placement_selection_stages_select_own_student
   for select
   to authenticated
   using (
-    public.current_app_user_has_role('STUDENT')
+    public.is_student()
     and institution_id = public.current_app_user_institution_id()
     and exists (
       select 1
@@ -233,7 +233,7 @@ create policy placement_selection_candidates_select_own_student
   for select
   to authenticated
   using (
-    public.current_app_user_has_role('STUDENT')
+    public.is_student()
     and institution_id = public.current_app_user_institution_id()
     and exists (
       select 1
@@ -258,7 +258,7 @@ create policy placement_selection_decisions_select_own_published_student
   for select
   to authenticated
   using (
-    public.current_app_user_has_role('STUDENT')
+    public.is_student()
     and institution_id = public.current_app_user_institution_id()
     and exists (
       select 1
