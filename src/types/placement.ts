@@ -383,3 +383,230 @@ export function attendanceAuditSnapshot(row: {
     remarks: row.remarks ?? null,
   };
 }
+
+export const PLACEMENT_ASSESSMENT_TYPES = [
+  "APTITUDE",
+  "TECHNICAL",
+  "CODING",
+  "COMMUNICATION",
+  "GROUP_DISCUSSION",
+  "COMPANY_TEST",
+  "OTHER",
+] as const;
+export type PlacementAssessmentType = (typeof PLACEMENT_ASSESSMENT_TYPES)[number];
+
+export const PLACEMENT_ASSESSMENT_TYPE_LABELS: Record<PlacementAssessmentType, string> = {
+  APTITUDE: "Aptitude",
+  TECHNICAL: "Technical",
+  CODING: "Coding",
+  COMMUNICATION: "Communication",
+  GROUP_DISCUSSION: "Group discussion",
+  COMPANY_TEST: "Company test",
+  OTHER: "Other",
+};
+
+export const PLACEMENT_ASSESSMENT_MODES = ["ONLINE", "OFFLINE", "HYBRID"] as const;
+export type PlacementAssessmentMode = (typeof PLACEMENT_ASSESSMENT_MODES)[number];
+
+export const PLACEMENT_ASSESSMENT_MODE_LABELS: Record<PlacementAssessmentMode, string> = {
+  ONLINE: "Online",
+  OFFLINE: "Offline",
+  HYBRID: "Hybrid",
+};
+
+export const PLACEMENT_ASSESSMENT_SCORING_MODES = ["NUMERIC", "OUTCOME_ONLY"] as const;
+export type PlacementAssessmentScoringMode = (typeof PLACEMENT_ASSESSMENT_SCORING_MODES)[number];
+
+export const PLACEMENT_ASSESSMENT_SCORING_MODE_LABELS: Record<
+  PlacementAssessmentScoringMode,
+  string
+> = {
+  NUMERIC: "Numeric",
+  OUTCOME_ONLY: "Outcome only",
+};
+
+export const PLACEMENT_ASSESSMENT_STATUSES = [
+  "DRAFT",
+  "SCHEDULED",
+  "COMPLETED",
+  "RESULTS_DRAFT",
+  "RESULTS_PUBLISHED",
+  "CANCELLED",
+] as const;
+export type PlacementAssessmentStatus = (typeof PLACEMENT_ASSESSMENT_STATUSES)[number];
+
+export const PLACEMENT_ASSESSMENT_STATUS_LABELS: Record<PlacementAssessmentStatus, string> = {
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  COMPLETED: "Completed",
+  RESULTS_DRAFT: "Results draft",
+  RESULTS_PUBLISHED: "Results published",
+  CANCELLED: "Cancelled",
+};
+
+export const PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCES = ["REGISTERED", "PRESENT"] as const;
+export type PlacementAssessmentParticipantSource =
+  (typeof PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCES)[number];
+
+export const PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCE_LABELS: Record<
+  PlacementAssessmentParticipantSource,
+  string
+> = {
+  REGISTERED: "Registered students",
+  PRESENT: "Present students",
+};
+
+export const PLACEMENT_ASSESSMENT_OUTCOMES = [
+  "QUALIFIED",
+  "NOT_QUALIFIED",
+  "ABSENT",
+  "RESULT_PENDING",
+] as const;
+export type PlacementAssessmentOutcome = (typeof PLACEMENT_ASSESSMENT_OUTCOMES)[number];
+
+export const PLACEMENT_ASSESSMENT_OUTCOME_LABELS: Record<PlacementAssessmentOutcome, string> = {
+  QUALIFIED: "Qualified",
+  NOT_QUALIFIED: "Not qualified",
+  ABSENT: "Absent",
+  RESULT_PENDING: "Result pending",
+};
+
+export const PLACEMENT_ASSESSMENT_AUDIT_ACTIONS = [
+  "PLACEMENT_ASSESSMENT_CREATED",
+  "PLACEMENT_ASSESSMENT_UPDATED",
+  "PLACEMENT_ASSESSMENT_SCHEDULED",
+  "PLACEMENT_ASSESSMENT_COMPLETED",
+  "PLACEMENT_ASSESSMENT_RESULTS_DRAFT",
+  "PLACEMENT_ASSESSMENT_RESULTS_PUBLISHED",
+  "PLACEMENT_ASSESSMENT_CANCELLED",
+  "PLACEMENT_ASSESSMENT_PARTICIPANTS_GENERATED",
+  "PLACEMENT_ASSESSMENT_RESULT_UPSERTED",
+] as const;
+export type PlacementAssessmentAuditAction = (typeof PLACEMENT_ASSESSMENT_AUDIT_ACTIONS)[number];
+
+export type PlacementAssessment = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  name: string;
+  assessment_type: PlacementAssessmentType;
+  assessment_mode: PlacementAssessmentMode;
+  scoring_mode: PlacementAssessmentScoringMode;
+  scheduled_at: string | null;
+  max_marks: number | string | null;
+  qualifying_marks: number | string | null;
+  instructions: string | null;
+  status: PlacementAssessmentStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type PlacementAssessmentListItem = Pick<
+  PlacementAssessment,
+  | "id"
+  | "drive_id"
+  | "name"
+  | "assessment_type"
+  | "assessment_mode"
+  | "scoring_mode"
+  | "scheduled_at"
+  | "max_marks"
+  | "qualifying_marks"
+  | "status"
+  | "created_at"
+  | "updated_at"
+>;
+
+export type PlacementAssessmentParticipant = {
+  id: string;
+  institution_id: string;
+  assessment_id: string;
+  drive_id: string;
+  student_id: string;
+  source: PlacementAssessmentParticipantSource;
+  created_at: string;
+  created_by: string | null;
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+};
+
+export type PlacementAssessmentResult = {
+  id: string;
+  institution_id: string;
+  assessment_id: string;
+  participant_id: string;
+  student_id: string;
+  score: number | string | null;
+  outcome: PlacementAssessmentOutcome;
+  entered_by: string | null;
+  entered_at: string;
+  updated_by: string | null;
+  updated_at: string;
+  correction_reason: string | null;
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+};
+
+export type PlacementStudentAssessmentItem = {
+  assessment_id: string;
+  drive_id: string;
+  name: string;
+  assessment_type: PlacementAssessmentType;
+  assessment_mode: PlacementAssessmentMode;
+  scoring_mode: PlacementAssessmentScoringMode;
+  scheduled_at: string | null;
+  status: PlacementAssessmentStatus;
+  score: number | string | null;
+  outcome: PlacementAssessmentOutcome | null;
+  drive_code: string;
+  drive_title: string;
+  company_name: string;
+};
+
+export function assessmentAuditSnapshot(row: {
+  assessment_id: string;
+  drive_id: string;
+  name: string;
+  assessment_type: string;
+  assessment_mode: string;
+  scoring_mode: string;
+  status: string;
+  scheduled_at?: string | null;
+}) {
+  return {
+    assessment_id: row.assessment_id,
+    drive_id: row.drive_id,
+    name: row.name,
+    assessment_type: row.assessment_type,
+    assessment_mode: row.assessment_mode,
+    scoring_mode: row.scoring_mode,
+    status: row.status,
+    scheduled_at: row.scheduled_at ?? null,
+  };
+}
+
+export function assessmentResultAuditSnapshot(row: {
+  result_id: string;
+  assessment_id: string;
+  student_id: string;
+  participant_id: string;
+  score?: number | string | null;
+  outcome: string;
+  correction_reason?: string | null;
+}) {
+  return {
+    result_id: row.result_id,
+    assessment_id: row.assessment_id,
+    student_id: row.student_id,
+    participant_id: row.participant_id,
+    score: row.score ?? null,
+    outcome: row.outcome,
+    correction_reason: row.correction_reason ?? null,
+  };
+}

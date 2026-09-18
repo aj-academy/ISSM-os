@@ -9,6 +9,7 @@ import {
 import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DRIVES,
+  PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
 } from "@/lib/placement/paths";
 import type {
@@ -79,8 +80,7 @@ export function PlacementStaffSummaryCards({
           </Link>
         </div>
         <p className="text-xs text-[var(--issm-muted)]">
-          Eligibility, registrations, and attendance open from each drive. No Phase 6+ menus in this
-          release.
+          Eligibility, registrations, attendance, and assessments open from each drive.
         </p>
       </CardContent>
     </Card>
@@ -114,6 +114,12 @@ export function PlacementStudentSummaryCards({
             className="inline-block text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
           >
             Open My drives →
+          </Link>
+          <Link
+            href={PLACEMENTS_MY_ASSESSMENTS}
+            className="ml-4 inline-block text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
+          >
+            Open My assessments →
           </Link>
         </CardContent>
       </Card>

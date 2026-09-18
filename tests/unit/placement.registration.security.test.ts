@@ -36,7 +36,9 @@ describe("placement registration security contracts", () => {
     expect(service).not.toContain("p_student_id");
     expect(service).not.toContain("p_institution_id");
     expect(actions).toContain("respondToPlacementDriveAction");
-    const respondAction = actions.slice(actions.indexOf("respondToPlacementDriveAction"));
+    const respondStart = actions.indexOf("respondToPlacementDriveAction");
+    const respondEnd = actions.indexOf("export async function", respondStart + 1);
+    const respondAction = actions.slice(respondStart, respondEnd === -1 ? undefined : respondEnd);
     expect(respondAction).not.toContain("studentId");
     expect(respondAction).not.toContain("institutionId");
     expect(respondAction).toContain("driveId");

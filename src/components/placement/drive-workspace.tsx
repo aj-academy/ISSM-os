@@ -408,6 +408,9 @@ function DriveActions({
       <Button size="sm" variant="outline" asChild>
         <Link href={`${basePath}/${id}/attendance`}>Attendance</Link>
       </Button>
+      <Button size="sm" variant="outline" asChild>
+        <Link href={`${basePath}/${id}/assessments`}>Assessments</Link>
+      </Button>
       {status === "DRAFT" ? (
         <TransitionButton
           id={id}

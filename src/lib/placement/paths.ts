@@ -4,6 +4,7 @@ export const ACADEMICS_PLACEMENT_DRIVES = "/academics/admin/placement/drives";
 export const PLACEMENTS_COMPANIES = "/placements/companies";
 export const PLACEMENTS_DRIVES = "/placements/drives";
 export const PLACEMENTS_MY_DRIVES = "/placements/my-drives";
+export const PLACEMENTS_MY_ASSESSMENTS = "/placements/my-assessments";
 export const PLACEMENTS_DASHBOARD = "/placements/dashboard";
 
 export function placementCompaniesPaths() {
@@ -14,7 +15,10 @@ export function placementDrivesPaths() {
   return [ACADEMICS_PLACEMENT_DRIVES, PLACEMENTS_DRIVES];
 }
 
-export function placementDriveChildPaths(driveId: string, child: "eligibility" | "registrations" | "attendance") {
+export function placementDriveChildPaths(
+  driveId: string,
+  child: "eligibility" | "registrations" | "attendance" | "assessments",
+) {
   return [
     `${ACADEMICS_PLACEMENT_DRIVES}/${driveId}/${child}`,
     `${PLACEMENTS_DRIVES}/${driveId}/${child}`,
