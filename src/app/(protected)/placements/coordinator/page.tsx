@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { PlacementStaffSummaryCards } from "@/components/placement/placement-role-summaries";
 import {
   Card,
   CardContent,
@@ -13,11 +14,13 @@ import {
   PLACEMENTS_DRIVES,
 } from "@/lib/placement/paths";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { getPlacementStaffSummary } from "@/server/services/placement/dashboard-summary";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlacementsCoordinatorPage() {
   const session = await guardModuleRoleRoute("PLACEMENTS", ["PLACEMENT_COORDINATOR"]);
+  const summary = await getPlacementStaffSummary();
 
   return (
     <DashboardShell
@@ -30,9 +33,10 @@ export default async function PlacementsCoordinatorPage() {
     >
       <div className="space-y-6">
         <p className="text-sm text-[var(--issm-muted)]">
-          Use companies and drives for day-to-day Placement operations. Module administration remains
-          with Placement Head.
+          Day-to-day Placement operations on companies and drives. Prefer open and in-progress
+          drives for registrations and attendance.
         </p>
+        <PlacementStaffSummaryCards summary={summary} variant="coordinator" />
         <div className="grid gap-4 sm:grid-cols-2">
           <Card>
             <CardHeader>

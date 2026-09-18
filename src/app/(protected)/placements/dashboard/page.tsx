@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import {
+  PlacementStaffSummaryCards,
+  PlacementStudentSummaryCards,
+} from "@/components/placement/placement-role-summaries";
+import {
   Card,
   CardContent,
   CardDescription,
@@ -14,9 +18,15 @@ import {
 } from "@/lib/placement/paths";
 import { guardModuleRoute } from "@/server/authz/guard-route";
 import {
+  getPlacementStaffSummary,
+  getPlacementStudentSummary,
+} from "@/server/services/placement/dashboard-summary";
+import {
   hasModuleAdminFor,
   isGlobalSuperAdminRole,
 } from "@/types/roles";
+
+export const dynamic = "force-dynamic";
 
 export default async function PlacementsDashboardPage() {
   const session = await guardModuleRoute("PLACEMENTS");
@@ -37,6 +47,9 @@ export default async function PlacementsDashboardPage() {
         ? "Student"
         : "Placements";
 
+  const staffSummary = canManageOps ? await getPlacementStaffSummary() : null;
+  const studentSummary = isStudent ? await getPlacementStudentSummary() : null;
+
   return (
     <DashboardShell
       title="Placements"
@@ -44,12 +57,31 @@ export default async function PlacementsDashboardPage() {
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
       module="PLACEMENTS"
-      pageSubtitle="Placement workspace"
+      pageSubtitle={
+        isStudent
+          ? "Your Placement journey"
+          : isCoordinator
+            ? "Operational Placement workspace"
+            : "Placement workspace"
+      }
     >
       <div className="space-y-6">
         <p className="text-sm text-[var(--issm-muted)]">
-          Manage employer companies, placement drives, eligibility, registrations, and attendance.
+          {isStudent
+            ? "View eligible opportunities and respond on My drives. Management tools are not available to students."
+            : canManageOps
+              ? "Companies, drives, eligibility, registrations, and attendance use the shared Placement workspace. Open a drive for eligibility, registrations, and attendance."
+              : "Your account has Placements module access but no Placement business role."}
         </p>
+
+        {staffSummary ? (
+          <PlacementStaffSummaryCards
+            summary={staffSummary}
+            variant={isCoordinator && !isPlacementHead ? "coordinator" : "head"}
+          />
+        ) : null}
+
+        {studentSummary ? <PlacementStudentSummaryCards summary={studentSummary} /> : null}
 
         {canManageOps ? (
           <div className="grid gap-4 sm:grid-cols-2">
@@ -88,7 +120,7 @@ export default async function PlacementsDashboardPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">My drives</CardTitle>
-              <CardDescription>Respond to open eligible placement drives</CardDescription>
+              <CardDescription>Register or mark not interested</CardDescription>
             </CardHeader>
             <CardContent>
               <Link
@@ -103,8 +135,9 @@ export default async function PlacementsDashboardPage() {
 
         {!canManageOps && !isStudent ? (
           <p className="text-sm text-[var(--issm-muted)]">
-            Your account has Placements access. Ask an administrator if you need company or drive
-            management, or student registration.
+            Ask an administrator to assign Placement Head (module admin), Placement Coordinator, or
+            Student for this module. Module access alone does not grant management or student
+            actions.
           </p>
         ) : null}
 
