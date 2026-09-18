@@ -13,7 +13,7 @@ const page = read("src/app/(protected)/academics-admin/placement/companies/page.
 
 describe("placement company service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {
-    expect(service).toContain("requireModuleAdmin");
+    expect(service).toContain("requirePlacementOperator");
     expect(service).toContain("assertCanManagePlacementCompanies");
     expect(service).toContain("createAuthenticatedServerClient");
     expect(service).not.toContain("createServiceRoleClient");

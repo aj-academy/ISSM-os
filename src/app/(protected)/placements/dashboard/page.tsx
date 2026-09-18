@@ -13,12 +13,29 @@ import {
   PLACEMENTS_MY_DRIVES,
 } from "@/lib/placement/paths";
 import { guardModuleRoute } from "@/server/authz/guard-route";
+import {
+  hasModuleAdminFor,
+  isGlobalSuperAdminRole,
+} from "@/types/roles";
 
 export default async function PlacementsDashboardPage() {
   const session = await guardModuleRoute("PLACEMENTS");
-  const isSuperAdmin = session.roles.includes("SUPER_ADMIN");
+  const isPlacementHead =
+    isGlobalSuperAdminRole(session.roles) || hasModuleAdminFor(session.moduleRoles, "PLACEMENTS");
+  const isCoordinator =
+    session.roles.includes("PLACEMENT_COORDINATOR") ||
+    session.moduleRoles.some(
+      (row) => row.module.toUpperCase() === "PLACEMENTS" && row.role === "PLACEMENT_COORDINATOR",
+    );
   const isStudent = session.roles.includes("STUDENT");
-  const roleLabel = isSuperAdmin ? "Super Admin" : isStudent ? "Student" : "Placements";
+  const canManageOps = isPlacementHead || isCoordinator;
+  const roleLabel = isPlacementHead
+    ? "Placement Head"
+    : isCoordinator
+      ? "Placement Coordinator"
+      : isStudent
+        ? "Student"
+        : "Placements";
 
   return (
     <DashboardShell
@@ -34,7 +51,7 @@ export default async function PlacementsDashboardPage() {
           Manage employer companies, placement drives, eligibility, registrations, and attendance.
         </p>
 
-        {isSuperAdmin ? (
+        {canManageOps ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <Card>
               <CardHeader>
@@ -84,7 +101,7 @@ export default async function PlacementsDashboardPage() {
           </Card>
         ) : null}
 
-        {!isSuperAdmin && !isStudent ? (
+        {!canManageOps && !isStudent ? (
           <p className="text-sm text-[var(--issm-muted)]">
             Your account has Placements access. Ask an administrator if you need company or drive
             management, or student registration.

@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseEligibilityResultQuery } from "@/lib/placement/eligibility-query";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
+import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
   getPlacementEligibilityWorkspace,
@@ -20,7 +21,12 @@ export default async function PlacementsEligibilityPage({
   params: Promise<{ driveId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardModuleRoleRoute("PLACEMENTS", ["SUPER_ADMIN"]);
+  const session = await guardModuleRoleRoute("PLACEMENTS", [
+    "SUPER_ADMIN",
+    "MODULE_ADMIN",
+    "GLOBAL_SUPER_ADMIN",
+    "PLACEMENT_COORDINATOR",
+  ]);
   const { driveId } = await params;
   const queryParams = await searchParams;
   const query = parseEligibilityResultQuery({
@@ -84,7 +90,7 @@ export default async function PlacementsEligibilityPage({
   return (
     <DashboardShell
       title="Drive eligibility"
-      roleLabel="Admin"
+      roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"

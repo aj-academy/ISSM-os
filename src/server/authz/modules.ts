@@ -100,6 +100,26 @@ export async function requireAcademicRole(required: RoleCode[]): Promise<Session
   return requireModuleRole("ACADEMICS", required);
 }
 
+/** Placement Head (MODULE_ADMIN / GSA) or Placement Coordinator for operational work. */
+export async function requirePlacementOperator(): Promise<SessionUser> {
+  const session = await requireModule("PLACEMENTS");
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return session;
+  }
+  if (hasModuleAdminFor(session.moduleRoles, "PLACEMENTS")) {
+    return session;
+  }
+  if (
+    session.roles.includes("PLACEMENT_COORDINATOR") ||
+    session.moduleRoles.some(
+      (row) => row.module.toUpperCase() === "PLACEMENTS" && row.role === "PLACEMENT_COORDINATOR",
+    )
+  ) {
+    return session;
+  }
+  throw new AppError("FORBIDDEN", "You do not have access.");
+}
+
 export async function grantModuleAccess(input: {
   institutionId: string;
   userId: string;

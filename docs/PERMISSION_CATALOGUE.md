@@ -25,6 +25,8 @@ Permissions are seeded in `supabase/migrations/20260917180000_phase08f_global_su
 
 - `admissions.dashboard.view` / `admissions.team.manage`
 - `placements.dashboard.view` / `placements.companies.manage` / `placements.drives.manage`
+- `placements.eligibility.manage` / `placements.registrations.view` / `placements.attendance.manage`
+- Granted to `MODULE_ADMIN` and `PLACEMENT_COORDINATOR` (Phase 8H). Not granted to Student.
 
 ## Enforcement today
 

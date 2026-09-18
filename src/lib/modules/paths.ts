@@ -21,6 +21,7 @@ const ACADEMIC_ROLE_HOME: Record<RoleCode, string> = {
   MODULE_ADMIN: "/academics/admin",
   SUPER_ADMIN: "/academics/admin",
   FACULTY_COORDINATOR: "/academics/coordinator",
+  PLACEMENT_COORDINATOR: "/placements/coordinator",
   FACULTY: "/academics/faculty",
   STUDENT: "/academics/student",
 };

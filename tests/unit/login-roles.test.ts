@@ -23,18 +23,34 @@ describe("LOGIN-ROLE catalogues", () => {
     ]);
   });
 
-  it("LOGIN-ROLE-02 admissions exposes Admin plus real ADMISSIONS_ADMIN staff role", () => {
+  it("LOGIN-ROLE-02 admissions exposes Admin plus Admissions Officer display", () => {
     expect(ADMISSIONS_LOGIN_ROLES.map((r) => r.code)).toEqual(["MODULE_ADMIN", "ADMISSIONS_ADMIN"]);
+    expect(ADMISSIONS_LOGIN_ROLES.map((r) => r.label)).toEqual(["Admin", "Admissions Officer"]);
     expect(isLoginRoleForModule("ADMISSIONS", "COUNSELLOR")).toBe(false);
   });
 
-  it("LOGIN-ROLE-03 placements exposes Admin and Student only", () => {
-    expect(PLACEMENTS_LOGIN_ROLES.map((r) => r.code)).toEqual(["MODULE_ADMIN", "STUDENT"]);
+  it("PLACEMENT-LOGIN-01/02/03/04 placement dropdown labels and MODULE_ADMIN mapping", () => {
+    expect(PLACEMENTS_LOGIN_ROLES.map((r) => r.label)).toEqual([
+      "Placement Head",
+      "Placement Coordinator",
+      "Student",
+    ]);
+    expect(PLACEMENTS_LOGIN_ROLES.map((r) => r.code)).toEqual([
+      "MODULE_ADMIN",
+      "PLACEMENT_COORDINATOR",
+      "STUDENT",
+    ]);
+    expect(workspaceForModuleRole("PLACEMENTS", "MODULE_ADMIN")).toBe("/placements/admin");
+    expect(workspaceForModuleRole("PLACEMENTS", "PLACEMENT_COORDINATOR")).toBe(
+      "/placements/coordinator",
+    );
+    expect(workspaceForModuleRole("PLACEMENTS", "STUDENT")).toBe("/placements/my-drives");
   });
 
   it("LOGIN-ROLE-16 rejects unknown browser role codes", () => {
     expect(isLoginRoleForModule("ACADEMICS", "GLOBAL_SUPER_ADMIN")).toBe(false);
     expect(isLoginRoleForModule("ACADEMICS", "SUPER_ADMIN")).toBe(false);
+    expect(isLoginRoleForModule("PLACEMENTS", "PLACEMENT_HEAD")).toBe(false);
   });
 
   it("maps authorized workspaces without trusting elevation", () => {
@@ -42,6 +58,5 @@ describe("LOGIN-ROLE catalogues", () => {
     expect(workspaceForModuleRole("ACADEMICS", "STUDENT")).toBe("/academics/student");
     expect(workspaceForModuleRole("ADMISSIONS", "MODULE_ADMIN")).toBe("/admissions/admin");
     expect(workspaceForModuleRole("PLACEMENTS", "MODULE_ADMIN")).toBe("/placements/admin");
-    expect(workspaceForModuleRole("PLACEMENTS", "STUDENT")).toBe("/placements/my-drives");
   });
 });

@@ -1,9 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-/** Load `.env.local` into process.env without logging values. Does not override existing env. */
-export function loadLocalEnv(cwd = process.cwd()) {
-  const file = path.resolve(cwd, ".env.local");
+function applyEnvFile(file: string) {
   if (!existsSync(file)) {
     return;
   }
@@ -26,6 +24,17 @@ export function loadLocalEnv(cwd = process.cwd()) {
       process.env[key] = value;
     }
   }
+}
+
+/**
+ * Load local env without logging values.
+ * Runtime: `.env.local`
+ * Review/test identities: `.env.identities.local` (gitignored)
+ * Does not override existing process.env.
+ */
+export function loadLocalEnv(cwd = process.cwd()) {
+  applyEnvFile(path.resolve(cwd, ".env.local"));
+  applyEnvFile(path.resolve(cwd, ".env.identities.local"));
 }
 
 loadLocalEnv();

@@ -2,7 +2,8 @@
 
 Development-only accounts for UI review and automated security tests.
 
-**Passwords are never stored in Git.** They live only in local `.env.local` (gitignored).
+**Passwords are never stored in Git.** Human-review credentials live only in
+gitignored `.env.identities.local`. Runtime Supabase keys stay in `.env.local`.
 
 ## Namespaces
 
@@ -13,18 +14,21 @@ Development-only accounts for UI review and automated security tests.
 
 ## UI review identities (`DEV_*`)
 
-| Email | Module | Role | Purpose |
+| Email | Module | Role | Display / purpose |
 |---|---|---|---|
 | `gsa-ui@issm.test` | Global | `GLOBAL_SUPER_ADMIN` | Owner platform console |
-| `academics-admin-ui@issm.test` | ACADEMICS | `MODULE_ADMIN` | Academic developer UI |
+| `academics-admin-ui@issm.test` | ACADEMICS | `MODULE_ADMIN` | Academic Admin UI |
 | `academics-coordinator-ui@issm.test` | ACADEMICS | `FACULTY_COORDINATOR` | Coordinator UI |
 | `academics-faculty-ui@issm.test` | ACADEMICS | `FACULTY` | Faculty UI |
 | `academics-student-ui@issm.test` | ACADEMICS | `STUDENT` | Student UI |
-| `admissions-admin-ui@issm.test` | ADMISSIONS | `MODULE_ADMIN` | Admissions developer UI |
-| `admissions-officer-ui@issm.test` | ADMISSIONS | `ADMISSIONS_ADMIN` (staff) | Operational Admissions role |
-| `placements-admin-ui@issm.test` | PLACEMENTS | `MODULE_ADMIN` | Placements developer UI |
+| `admissions-admin-ui@issm.test` | ADMISSIONS | `MODULE_ADMIN` | Admissions Admin UI |
+| `admissions-officer-ui@issm.test` | ADMISSIONS | `ADMISSIONS_ADMIN` | Admissions Officer (operational) |
+| `placements-admin-ui@issm.test` | PLACEMENTS | `MODULE_ADMIN` | Placement Head (display) |
+| `placements-coordinator-ui@issm.test` | PLACEMENTS | `PLACEMENT_COORDINATOR` | Placement Coordinator |
+| `placements-student-ui@issm.test` | PLACEMENTS | `STUDENT` | Placement Student |
 
-No Placement officer identity — no approved Placement officer role beyond Admin/Student.
+Env keys for Placement Head: `DEV_PLACEMENTS_HEAD_EMAIL` / `DEV_PLACEMENTS_HEAD_PASSWORD`
+(replaces obsolete `DEV_PLACEMENTS_ADMIN_*` naming).
 
 ## Security automation (`SECURITY_E2E_*`)
 
@@ -39,6 +43,9 @@ No Placement officer identity — no approved Placement officer role beyond Admi
 | `security-student-b@issm.test` | studentB | Isolation B |
 | `security-inactive-student@issm.test` | inactiveStudent | Inactive denial |
 
+Do not rotate or delete `SECURITY_E2E_*` when refreshing human-review `DEV_*` passwords
+unless tests require it.
+
 ## Provisioning
 
 ```bash
@@ -48,3 +55,4 @@ PROVISION_HANDOFF=1 npm run identities:provision
 ```
 
 Destructive reset requires `CONFIRM_DEV_IDENTITY_RESET=true` and targets the development Supabase project only.
+One-time password handoff prints only in the local terminal when `PROVISION_HANDOFF=1`.

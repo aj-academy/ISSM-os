@@ -22,18 +22,24 @@ test.describe("LOGIN-ROLE UI", () => {
     ]);
   });
 
-  test("LOGIN-ROLE-02 admissions login displays Admin and Admissions Admin", async ({ page }) => {
+  test("LOGIN-ROLE-02 admissions login displays Admin and Admissions Officer", async ({ page }) => {
     await page.goto("/admissions/login");
     const select = page.getByLabel("Sign in as");
     await expect(select).toBeVisible();
-    await expect(select.locator("option")).toHaveText(["Admin", "Admissions Admin"]);
+    await expect(select.locator("option")).toHaveText(["Admin", "Admissions Officer"]);
   });
 
-  test("LOGIN-ROLE-03 placements login displays Admin and Student", async ({ page }) => {
+  test("LOGIN-ROLE-03 placements login displays Placement Head/Coordinator/Student", async ({
+    page,
+  }) => {
     await page.goto("/placements/login");
     const select = page.getByLabel("Sign in as");
     await expect(select).toBeVisible();
-    await expect(select.locator("option")).toHaveText(["Admin", "Student"]);
+    await expect(select.locator("option")).toHaveText([
+      "Placement Head",
+      "Placement Coordinator",
+      "Student",
+    ]);
   });
 
   test("LOGIN-ROLE-04 / LOGIN-ROLE-05 global login has no role dropdown and is not on gateway", async ({
@@ -91,8 +97,8 @@ test.describe("LOGIN-ROLE live authorization", () => {
     ["DEV_ADMISSIONS_ADMIN_PASSWORD"],
   );
   const placementsAdmin = envCred(
-    ["DEV_PLACEMENTS_ADMIN_EMAIL"],
-    ["DEV_PLACEMENTS_ADMIN_PASSWORD"],
+    ["DEV_PLACEMENTS_HEAD_EMAIL", "DEV_PLACEMENTS_ADMIN_EMAIL"],
+    ["DEV_PLACEMENTS_HEAD_PASSWORD", "DEV_PLACEMENTS_ADMIN_PASSWORD"],
   );
   const gsa = envCred(
     ["DEV_GSA_EMAIL", "SECURITY_E2E_GSA_EMAIL"],
@@ -198,7 +204,7 @@ test.describe("LOGIN-ROLE live authorization", () => {
     await logoutToGateway(page);
   });
 
-  test("LOGIN-ROLE-13 Placement Admin selection succeeds", async ({ page }) => {
+  test("LOGIN-ROLE-13 Placement Head selection succeeds", async ({ page }) => {
     await moduleLogin(page, {
       path: "/placements/login",
       email: placementsAdmin.email,

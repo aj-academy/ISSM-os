@@ -58,10 +58,11 @@ describe("placement drive attendance migration", () => {
     );
   });
 
-  it("does not add Placement staff roles or notifications", () => {
+  it("does not invent PLACEMENT_HEAD or add notifications", () => {
     expect(migration).not.toMatch(/insert into public\.roles/i);
+    expect(migration).not.toContain("PLACEMENT_COORDINATOR");
     expect(roles).not.toContain("PLACEMENT_HEAD");
-    expect(roles).not.toContain("PLACEMENT_COORDINATOR");
+    expect(roles).not.toContain("PLACEMENT_ADMIN");
     expect(migration).not.toContain("enqueueNotification");
   });
 });

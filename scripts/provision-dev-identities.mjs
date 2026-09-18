@@ -1,23 +1,25 @@
 /**
- * Phase 8G — provision development + security automation identities (DEV project only).
+ * Phase 8H — provision development + security automation identities (DEV project only).
  *
  * Usage:
  *   npm run identities:provision
- *     Creates UI DEV_* and SECURITY_E2E_* identities, merges credentials into .env.local.
+ *     Creates UI DEV_* and SECURITY_E2E_* identities; writes credentials to
+ *     .env.identities.local (gitignored). Strips identity passwords from .env.local.
  *
  *   PROVISION_HANDOFF=1 npm run identities:provision
- *     Same, then prints a one-time LOCAL password handoff block for UI developer accounts.
+ *     Same, then prints a one-time LOCAL password handoff for Placement/Admissions review.
  *
  * Preferred flow after credential compromise:
  *   1) npm run identities:dry-run
  *   2) CONFIRM_DEV_IDENTITY_RESET=true DRY_RUN=0 npm run identities:reset
- *   3) npm run identities:provision
+ *   3) PROVISION_HANDOFF=1 npm run identities:provision
  *
  * Safety:
  *   - Refuses unless NEXT_PUBLIC_SUPABASE_URL host contains ulfpefapjpglqrqbmgxp
  *     OR ISSM_ALLOW_DEV_PROVISION=1 (API still targets that project ref only).
  *   - Never prints passwords except the ONE-TIME HANDOFF block when PROVISION_HANDOFF=1.
- *   - Does not commit .env.local. Does not truncate tables / delete TEST_* programmes.
+ *   - Does not commit .env.identities.local or .env.local.
+ *   - Does not truncate tables / delete TEST_* programmes.
  *
  * Requires: SUPABASE_ACCESS_TOKEN, NEXT_PUBLIC_SUPABASE_URL (from env or .env.local).
  */
@@ -28,9 +30,10 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
+const IDENTITIES_ENV_FILE = path.join(ROOT, ".env.identities.local");
 const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 
-/** Identity env keys removed from .env.local when writing Phase 8G credentials. */
+/** Identity env keys removed when writing Phase 8H credentials. */
 const OBSOLETE_IDENTITY_ENV_KEYS = [
   "E2E_ACADEMICS_ADMIN_EMAIL",
   "E2E_ACADEMICS_ADMIN_PASSWORD",
@@ -46,6 +49,8 @@ const OBSOLETE_IDENTITY_ENV_KEYS = [
   "E2E_FACULTY_PASSWORD",
   "E2E_STUDENT_EMAIL",
   "E2E_STUDENT_PASSWORD",
+  "DEV_PLACEMENTS_ADMIN_EMAIL",
+  "DEV_PLACEMENTS_ADMIN_PASSWORD",
 ];
 
 const UI_IDENTITIES = [
@@ -116,14 +121,32 @@ const UI_IDENTITIES = [
     envPassword: "DEV_ADMISSIONS_OFFICER_PASSWORD",
   },
   {
-    label: "uiPlacementsAdmin",
+    label: "uiPlacementsHead",
     email: "placements-admin-ui@issm.test",
-    name: "DEV UI Placements Admin",
+    name: "DEV UI Placement Head",
     kind: "module_admin",
     moduleCode: "PLACEMENTS",
     modules: ["PLACEMENTS"],
-    envEmail: "DEV_PLACEMENTS_ADMIN_EMAIL",
-    envPassword: "DEV_PLACEMENTS_ADMIN_PASSWORD",
+    envEmail: "DEV_PLACEMENTS_HEAD_EMAIL",
+    envPassword: "DEV_PLACEMENTS_HEAD_PASSWORD",
+  },
+  {
+    label: "uiPlacementsCoordinator",
+    email: "placements-coordinator-ui@issm.test",
+    name: "DEV UI Placement Coordinator",
+    kind: "placement_coordinator",
+    modules: ["PLACEMENTS"],
+    envEmail: "DEV_PLACEMENTS_COORDINATOR_EMAIL",
+    envPassword: "DEV_PLACEMENTS_COORDINATOR_PASSWORD",
+  },
+  {
+    label: "uiPlacementsStudent",
+    email: "placements-student-ui@issm.test",
+    name: "DEV UI Placement Student",
+    kind: "student",
+    modules: ["PLACEMENTS"],
+    envEmail: "DEV_PLACEMENTS_STUDENT_EMAIL",
+    envPassword: "DEV_PLACEMENTS_STUDENT_PASSWORD",
   },
 ];
 
@@ -244,16 +267,202 @@ function applyEnv(map) {
   }
 }
 
-function upsertEnv(map, updates, removeKeys) {
+function upsertEnv(map, updates, removeKeys, targetFile = ENV_FILE) {
   const next = { ...map, ...updates };
   for (const key of removeKeys) delete next[key];
+
+  if (targetFile === IDENTITIES_ENV_FILE) {
+    writeIdentitiesEnvFile(next);
+    return;
+  }
+
   writeFileSync(
-    ENV_FILE,
+    targetFile,
     `${Object.keys(next)
       .map((key) => `${key}=${next[key]}`)
       .join("\n")}\n`,
     "utf8",
   );
+}
+
+/** Ordered module sections for .env.identities.local (human-readable). */
+function writeIdentitiesEnvFile(values) {
+  const line = (key) => (values[key] !== undefined ? `${key}=${values[key]}` : null);
+  const block = (keys) => keys.map(line).filter(Boolean);
+
+  const known = new Set([
+    "DEV_GSA_EMAIL",
+    "DEV_GSA_PASSWORD",
+    "DEV_ACADEMICS_ADMIN_EMAIL",
+    "DEV_ACADEMICS_ADMIN_PASSWORD",
+    "DEV_ACADEMICS_COORDINATOR_EMAIL",
+    "DEV_ACADEMICS_COORDINATOR_PASSWORD",
+    "DEV_ACADEMICS_FACULTY_EMAIL",
+    "DEV_ACADEMICS_FACULTY_PASSWORD",
+    "DEV_ACADEMICS_STUDENT_EMAIL",
+    "DEV_ACADEMICS_STUDENT_PASSWORD",
+    "DEV_ADMISSIONS_ADMIN_EMAIL",
+    "DEV_ADMISSIONS_ADMIN_PASSWORD",
+    "DEV_ADMISSIONS_OFFICER_EMAIL",
+    "DEV_ADMISSIONS_OFFICER_PASSWORD",
+    "DEV_PLACEMENTS_HEAD_EMAIL",
+    "DEV_PLACEMENTS_HEAD_PASSWORD",
+    "DEV_PLACEMENTS_COORDINATOR_EMAIL",
+    "DEV_PLACEMENTS_COORDINATOR_PASSWORD",
+    "DEV_PLACEMENTS_STUDENT_EMAIL",
+    "DEV_PLACEMENTS_STUDENT_PASSWORD",
+    "SECURITY_E2E_GSA_EMAIL",
+    "SECURITY_E2E_GSA_PASSWORD",
+    "SECURITY_E2E_COORDINATOR_A_EMAIL",
+    "SECURITY_E2E_COORDINATOR_A_PASSWORD",
+    "SECURITY_E2E_COORDINATOR_B_EMAIL",
+    "SECURITY_E2E_COORDINATOR_B_PASSWORD",
+    "SECURITY_E2E_FACULTY_A_EMAIL",
+    "SECURITY_E2E_FACULTY_A_PASSWORD",
+    "SECURITY_E2E_FACULTY_B_EMAIL",
+    "SECURITY_E2E_FACULTY_B_PASSWORD",
+    "SECURITY_E2E_STUDENT_A_EMAIL",
+    "SECURITY_E2E_STUDENT_A_PASSWORD",
+    "SECURITY_E2E_STUDENT_B_EMAIL",
+    "SECURITY_E2E_STUDENT_B_PASSWORD",
+    "SECURITY_E2E_INACTIVE_STUDENT_EMAIL",
+    "SECURITY_E2E_INACTIVE_STUDENT_PASSWORD",
+    "E2E_SUPER_ADMIN_EMAIL",
+    "E2E_SUPER_ADMIN_PASSWORD",
+    "E2E_GLOBAL_SUPER_ADMIN_EMAIL",
+    "E2E_GLOBAL_SUPER_ADMIN_PASSWORD",
+    "E2E_COORDINATOR_A_EMAIL",
+    "E2E_COORDINATOR_A_PASSWORD",
+    "E2E_COORDINATOR_B_EMAIL",
+    "E2E_COORDINATOR_B_PASSWORD",
+    "E2E_FACULTY_A_EMAIL",
+    "E2E_FACULTY_A_PASSWORD",
+    "E2E_FACULTY_B_EMAIL",
+    "E2E_FACULTY_B_PASSWORD",
+    "E2E_STUDENT_A_EMAIL",
+    "E2E_STUDENT_A_PASSWORD",
+    "E2E_STUDENT_B_EMAIL",
+    "E2E_STUDENT_B_PASSWORD",
+    "E2E_INACTIVE_STUDENT_EMAIL",
+    "E2E_INACTIVE_STUDENT_PASSWORD",
+  ]);
+
+  const other = Object.keys(values)
+    .filter((k) => !known.has(k))
+    .sort()
+    .map((k) => `${k}=${values[k]}`);
+
+  const sections = [
+    "# =============================================================================",
+    "# ISSM — local development / review identities (gitignored)",
+    "# Do NOT commit this file. Do NOT put these values in source, docs, or Vercel.",
+    "# =============================================================================",
+    "",
+    "# -----------------------------------------------------------------------------",
+    "# GLOBAL SUPER ADMIN (owner / platform — not a product module)",
+    "# -----------------------------------------------------------------------------",
+    ...block(["DEV_GSA_EMAIL", "DEV_GSA_PASSWORD"]),
+    "",
+    "# -----------------------------------------------------------------------------",
+    "# ACADEMICS — human review (DEV_*)",
+    "# -----------------------------------------------------------------------------",
+    ...block([
+      "DEV_ACADEMICS_ADMIN_EMAIL",
+      "DEV_ACADEMICS_ADMIN_PASSWORD",
+      "DEV_ACADEMICS_COORDINATOR_EMAIL",
+      "DEV_ACADEMICS_COORDINATOR_PASSWORD",
+      "DEV_ACADEMICS_FACULTY_EMAIL",
+      "DEV_ACADEMICS_FACULTY_PASSWORD",
+      "DEV_ACADEMICS_STUDENT_EMAIL",
+      "DEV_ACADEMICS_STUDENT_PASSWORD",
+    ]),
+    "",
+    "# -----------------------------------------------------------------------------",
+    "# ADMISSIONS — human review (DEV_*)",
+    "# -----------------------------------------------------------------------------",
+    ...block([
+      "DEV_ADMISSIONS_ADMIN_EMAIL",
+      "DEV_ADMISSIONS_ADMIN_PASSWORD",
+      "DEV_ADMISSIONS_OFFICER_EMAIL",
+      "DEV_ADMISSIONS_OFFICER_PASSWORD",
+    ]),
+    "",
+    "# -----------------------------------------------------------------------------",
+    "# PLACEMENTS — human review (DEV_*)",
+    "# Placement Head display → MODULE_ADMIN",
+    "# -----------------------------------------------------------------------------",
+    ...block([
+      "DEV_PLACEMENTS_HEAD_EMAIL",
+      "DEV_PLACEMENTS_HEAD_PASSWORD",
+      "DEV_PLACEMENTS_COORDINATOR_EMAIL",
+      "DEV_PLACEMENTS_COORDINATOR_PASSWORD",
+      "DEV_PLACEMENTS_STUDENT_EMAIL",
+      "DEV_PLACEMENTS_STUDENT_PASSWORD",
+    ]),
+    "",
+    "# -----------------------------------------------------------------------------",
+    "# SECURITY AUTOMATION (SECURITY_E2E_*) — not for human review handoff",
+    "# -----------------------------------------------------------------------------",
+    ...block([
+      "SECURITY_E2E_GSA_EMAIL",
+      "SECURITY_E2E_GSA_PASSWORD",
+      "SECURITY_E2E_COORDINATOR_A_EMAIL",
+      "SECURITY_E2E_COORDINATOR_A_PASSWORD",
+      "SECURITY_E2E_COORDINATOR_B_EMAIL",
+      "SECURITY_E2E_COORDINATOR_B_PASSWORD",
+      "SECURITY_E2E_FACULTY_A_EMAIL",
+      "SECURITY_E2E_FACULTY_A_PASSWORD",
+      "SECURITY_E2E_FACULTY_B_EMAIL",
+      "SECURITY_E2E_FACULTY_B_PASSWORD",
+      "SECURITY_E2E_STUDENT_A_EMAIL",
+      "SECURITY_E2E_STUDENT_A_PASSWORD",
+      "SECURITY_E2E_STUDENT_B_EMAIL",
+      "SECURITY_E2E_STUDENT_B_PASSWORD",
+      "SECURITY_E2E_INACTIVE_STUDENT_EMAIL",
+      "SECURITY_E2E_INACTIVE_STUDENT_PASSWORD",
+    ]),
+    "",
+    "# -----------------------------------------------------------------------------",
+    "# Legacy E2E_* aliases (automation only)",
+    "# -----------------------------------------------------------------------------",
+    ...block([
+      "E2E_SUPER_ADMIN_EMAIL",
+      "E2E_SUPER_ADMIN_PASSWORD",
+      "E2E_GLOBAL_SUPER_ADMIN_EMAIL",
+      "E2E_GLOBAL_SUPER_ADMIN_PASSWORD",
+      "E2E_COORDINATOR_A_EMAIL",
+      "E2E_COORDINATOR_A_PASSWORD",
+      "E2E_COORDINATOR_B_EMAIL",
+      "E2E_COORDINATOR_B_PASSWORD",
+      "E2E_FACULTY_A_EMAIL",
+      "E2E_FACULTY_A_PASSWORD",
+      "E2E_FACULTY_B_EMAIL",
+      "E2E_FACULTY_B_PASSWORD",
+      "E2E_STUDENT_A_EMAIL",
+      "E2E_STUDENT_A_PASSWORD",
+      "E2E_STUDENT_B_EMAIL",
+      "E2E_STUDENT_B_PASSWORD",
+      "E2E_INACTIVE_STUDENT_EMAIL",
+      "E2E_INACTIVE_STUDENT_PASSWORD",
+    ]),
+  ];
+
+  if (other.length) {
+    sections.push("", "# -----------------------------------------------------------------------------", "# Other", "# -----------------------------------------------------------------------------", ...other);
+  }
+
+  writeFileSync(IDENTITIES_ENV_FILE, `${sections.join("\n")}\n`, "utf8");
+}
+
+function loadIdentitiesEnvFile() {
+  const map = {};
+  if (!existsSync(IDENTITIES_ENV_FILE)) return map;
+  for (const line of readFileSync(IDENTITIES_ENV_FILE, "utf8").split(/\r?\n/)) {
+    if (!line || line.trim().startsWith("#") || !line.includes("=")) continue;
+    const i = line.indexOf("=");
+    map[line.slice(0, i).trim()] = line.slice(i + 1);
+  }
+  return map;
 }
 
 function redact(text) {
@@ -380,6 +589,7 @@ declare
   role_gsa uuid;
   role_mod uuid;
   role_coord uuid;
+  role_place_coord uuid;
   role_fac uuid;
   role_stu uuid;
   year_id uuid;
@@ -426,6 +636,7 @@ begin
   end if;
   select id into role_mod from public.roles where code = 'MODULE_ADMIN';
   select id into role_coord from public.roles where code = 'FACULTY_COORDINATOR';
+  select id into role_place_coord from public.roles where code = 'PLACEMENT_COORDINATOR';
   select id into role_fac from public.roles where code = 'FACULTY';
   select id into role_stu from public.roles where code = 'STUDENT';
   select id into mod_academics from public.modules where code = 'ACADEMICS';
@@ -479,6 +690,16 @@ begin
     end if;
   end if;
 
+  -- Placement Coordinator (UI)
+  if role_place_coord is not null and mod_placements is not null then
+    select id into uid from auth.users where lower(email) = 'placements-coordinator-ui@issm.test';
+    if uid is not null then
+      insert into public.user_module_roles (institution_id, user_id, module_id, role_id, status, assigned_by)
+      select inst, uid, mod_placements, role_place_coord, 'ACTIVE', gsa_id
+      on conflict (user_id, module_id, role_id) do update set status = 'ACTIVE', updated_at = now();
+    end if;
+  end if;
+
   -- Coordinators / faculty / students (roles)
   select id into ui_coord from auth.users where lower(email) = 'academics-coordinator-ui@issm.test';
   select id into coord_a from auth.users where lower(email) = 'security-coordinator-a@issm.test';
@@ -523,6 +744,12 @@ begin
   end if;
 
   select id into uid from auth.users where lower(email) = 'academics-student-ui@issm.test';
+  if uid is not null and role_stu is not null then
+    insert into public.user_roles (user_id, role_id, status, assigned_by)
+    select uid, role_stu, 'ACTIVE', gsa_id
+    where not exists (select 1 from public.user_roles where user_id = uid and role_id = role_stu);
+  end if;
+  select id into uid from auth.users where lower(email) = 'placements-student-ui@issm.test';
   if uid is not null and role_stu is not null then
     insert into public.user_roles (user_id, role_id, status, assigned_by)
     select uid, role_stu, 'ACTIVE', gsa_id
@@ -731,25 +958,29 @@ function printHandoff(uiWithPasswords) {
   const byLabel = Object.fromEntries(uiWithPasswords.map((i) => [i.label, i]));
   const lines = [
     "=== ONE-TIME PASSWORD HANDOFF (LOCAL ONLY) ===",
-    "ACADEMICS DEVELOPER",
-    `Email: ${byLabel.uiAcademicsAdmin.email}`,
-    `Password: ${byLabel.uiAcademicsAdmin.password}`,
-    `Coordinator: ${byLabel.uiAcademicsCoordinator.email} / ${byLabel.uiAcademicsCoordinator.password}`,
-    `Faculty: ${byLabel.uiAcademicsFaculty.email} / ${byLabel.uiAcademicsFaculty.password}`,
-    `Student: ${byLabel.uiAcademicsStudent.email} / ${byLabel.uiAcademicsStudent.password}`,
+    "PLACEMENTS — MANAGER / DEVELOPER REVIEW",
     "",
-    "ADMISSIONS DEVELOPER",
+    "Placement Head",
+    `Email: ${byLabel.uiPlacementsHead.email}`,
+    `Password: ${byLabel.uiPlacementsHead.password}`,
+    "",
+    "Placement Coordinator",
+    `Email: ${byLabel.uiPlacementsCoordinator.email}`,
+    `Password: ${byLabel.uiPlacementsCoordinator.password}`,
+    "",
+    "Placement Student",
+    `Email: ${byLabel.uiPlacementsStudent.email}`,
+    `Password: ${byLabel.uiPlacementsStudent.password}`,
+    "",
+    "ADMISSIONS — DEVELOPER REVIEW",
+    "",
+    "Admissions Admin",
     `Email: ${byLabel.uiAdmissionsAdmin.email}`,
     `Password: ${byLabel.uiAdmissionsAdmin.password}`,
-    `Officer: ${byLabel.uiAdmissionsOfficer.email} / ${byLabel.uiAdmissionsOfficer.password}`,
     "",
-    "PLACEMENTS DEVELOPER",
-    `Email: ${byLabel.uiPlacementsAdmin.email}`,
-    `Password: ${byLabel.uiPlacementsAdmin.password}`,
-    "",
-    "GLOBAL SUPER ADMIN (OWNER)",
-    `Email: ${byLabel.uiGsa.email}`,
-    `Password: ${byLabel.uiGsa.password}`,
+    "Admissions Officer",
+    `Email: ${byLabel.uiAdmissionsOfficer.email}`,
+    `Password: ${byLabel.uiAdmissionsOfficer.password}`,
     "=== END HANDOFF ===",
   ];
   console.log(lines.join("\n"));
@@ -772,9 +1003,7 @@ async function main() {
     return pw;
   }
 
-  const envUpdates = {
-    NEXT_PUBLIC_APP_URL: envMap.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
-  };
+  const envUpdates = {};
 
   const allSpecs = [...UI_IDENTITIES, ...SECURITY_IDENTITIES];
   const withPasswords = allSpecs.map((identity) => {
@@ -786,15 +1015,34 @@ async function main() {
     return { ...identity, password };
   });
 
-  await applySql(pat, `phase08g_dev_identities_${Date.now()}`, buildSql(withPasswords));
-  upsertEnv(envMap, envUpdates, OBSOLETE_IDENTITY_ENV_KEYS);
+  await applySql(pat, `phase08h_dev_identities_${Date.now()}`, buildSql(withPasswords));
+
+  const identitiesMap = loadIdentitiesEnvFile();
+  upsertEnv(identitiesMap, envUpdates, OBSOLETE_IDENTITY_ENV_KEYS, IDENTITIES_ENV_FILE);
+
+  // Keep runtime .env.local free of human-review passwords; strip obsolete identity keys only.
+  const runtimeMap = loadEnvFile();
+  const runtimeClean = { ...runtimeMap };
+  for (const key of [
+    ...OBSOLETE_IDENTITY_ENV_KEYS,
+    ...Object.keys(envUpdates).filter((k) => k.startsWith("DEV_") || k.startsWith("SECURITY_E2E_") || k.startsWith("E2E_")),
+  ]) {
+    delete runtimeClean[key];
+  }
+  writeFileSync(
+    ENV_FILE,
+    `${Object.keys(runtimeClean)
+      .map((key) => `${key}=${runtimeClean[key]}`)
+      .join("\n")}\n`,
+    "utf8",
+  );
 
   console.log("provision_status=OK");
-  console.log("phase=8G");
+  console.log("phase=8H");
   console.log("ui_identities=" + UI_IDENTITIES.map((i) => i.label).join(","));
   console.log("security_identities=" + SECURITY_IDENTITIES.map((i) => i.label).join(","));
   console.log("passwords=[REDACTED]");
-  console.log("wrote_env_local=YES");
+  console.log("wrote_env_identities_local=YES");
   console.log("obsolete_e2e_keys_removed=" + OBSOLETE_IDENTITY_ENV_KEYS.join(","));
 
   if (process.env.PROVISION_HANDOFF === "1") {

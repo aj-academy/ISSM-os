@@ -15,7 +15,8 @@ import {
   assertCanViewOwnPlacementAttendance,
   assertCanViewPlacementAttendance,
 } from "@/server/authz/placement";
-import { requireRole, requireModuleAdmin } from "@/server/authz/require-user";
+import { requirePlacementOperator } from "@/server/authz/modules";
+import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   type PlacementAttendanceListItem,
@@ -113,7 +114,7 @@ async function loadStudentProfile(supabase: Authed, userId: string) {
 
 export async function markPlacementDriveAttendance(input: unknown) {
   requireConfigured();
-  const session = await requireModuleAdmin("PLACEMENTS");
+  const session = await requirePlacementOperator();
   assertCanManagePlacementAttendance(session.roles);
   const parsed = attendanceMarkSchema.safeParse(input);
   if (!parsed.success) {
@@ -137,7 +138,7 @@ export async function markPlacementDriveAttendance(input: unknown) {
 
 export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
   requireConfigured();
-  const session = await requireModuleAdmin("PLACEMENTS");
+  const session = await requirePlacementOperator();
   assertCanViewPlacementAttendance(session.roles);
   const supabase = await createAuthenticatedServerClient();
   const from = attendanceListOffset(query);
@@ -231,7 +232,7 @@ export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
 
 export async function listPlacementDriveAttendanceRoster(query: AttendanceRosterQuery) {
   requireConfigured();
-  const session = await requireModuleAdmin("PLACEMENTS");
+  const session = await requirePlacementOperator();
   assertCanViewPlacementAttendance(session.roles);
   assertUuid(query.driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();

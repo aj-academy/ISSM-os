@@ -6,6 +6,7 @@ import {
 import {
   getAdmissionsNavLinks,
   placementsAdminNavLinks,
+  placementsCoordinatorNavLinks,
   placementsNavLinks,
   placementsStudentNavLinks,
 } from "@/lib/navigation/module-links";
@@ -19,6 +20,7 @@ function isAdminRoleLabel(roleLabel: string) {
     roleLabel === "Admin" ||
     roleLabel === "Super Admin" ||
     roleLabel === "Module Admin" ||
+    roleLabel === "Placement Head" ||
     roleLabel === "Global Super Admin"
   );
 }
@@ -32,6 +34,7 @@ export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLin
   }
   if (module === "PLACEMENTS") {
     if (isAdminRoleLabel(roleLabel)) return placementsAdminNavLinks;
+    if (roleLabel === "Placement Coordinator") return placementsCoordinatorNavLinks;
     if (roleLabel === "Student") return placementsStudentNavLinks;
     return placementsNavLinks;
   }

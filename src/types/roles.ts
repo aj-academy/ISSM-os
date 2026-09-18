@@ -5,6 +5,7 @@ export const ROLE_CODES = [
   "FACULTY_COORDINATOR",
   "FACULTY",
   "STUDENT",
+  "PLACEMENT_COORDINATOR",
 ] as const;
 
 export type RoleCode = (typeof ROLE_CODES)[number];
@@ -19,6 +20,7 @@ export const ROLE_HOME: Record<RoleCode, string> = {
   FACULTY_COORDINATOR: "/academics/coordinator",
   FACULTY: "/academics/faculty",
   STUDENT: "/academics/student",
+  PLACEMENT_COORDINATOR: "/placements/coordinator",
 };
 
 export const ROLE_PRIORITY: RoleCode[] = [
@@ -26,6 +28,7 @@ export const ROLE_PRIORITY: RoleCode[] = [
   "SUPER_ADMIN",
   "MODULE_ADMIN",
   "FACULTY_COORDINATOR",
+  "PLACEMENT_COORDINATOR",
   "FACULTY",
   "STUDENT",
 ];

@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
 import { PLACEMENTS_COMPANIES } from "@/lib/placement/paths";
+import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { listPlacementCompanies } from "@/server/services/placement/companies";
 
@@ -14,7 +15,12 @@ export default async function PlacementsCompaniesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardModuleRoleRoute("PLACEMENTS", ["SUPER_ADMIN"]);
+  const session = await guardModuleRoleRoute("PLACEMENTS", [
+    "SUPER_ADMIN",
+    "MODULE_ADMIN",
+    "GLOBAL_SUPER_ADMIN",
+    "PLACEMENT_COORDINATOR",
+  ]);
   const params = await searchParams;
   const query = parseListQuery({
     page: params.page,
@@ -40,7 +46,7 @@ export default async function PlacementsCompaniesPage({
   return (
     <DashboardShell
       title="Companies"
-      roleLabel="Admin"
+      roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-companies"
       module="PLACEMENTS"

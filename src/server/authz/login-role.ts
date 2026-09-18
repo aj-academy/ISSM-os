@@ -12,6 +12,15 @@ function isAdmissionsStaffRole(code: string): code is AdmissionsStaffRole {
   return (ADMISSIONS_STAFF_ROLES as readonly string[]).includes(code);
 }
 
+function hasPlacementCoordinator(session: SessionUser): boolean {
+  return (
+    session.roles.includes("PLACEMENT_COORDINATOR") ||
+    session.moduleRoles.some(
+      (row) => row.module.toUpperCase() === "PLACEMENTS" && row.role === "PLACEMENT_COORDINATOR",
+    )
+  );
+}
+
 /**
  * Verify the browser-requested role against the authenticated user's real grants.
  * Never elevates. Returns false when the requested role is not held for the module.
@@ -27,7 +36,7 @@ export async function userHasRequestedModuleRole(
 
   const role = requestedRole as LoginRoleCode;
 
-  // Global Super Admin may enter any module admin workspace when selecting Admin.
+  // Global Super Admin may enter any module admin workspace when selecting Admin / Placement Head.
   if (isGlobalSuperAdminRole(session.roles) && role === "MODULE_ADMIN") {
     return true;
   }
@@ -42,8 +51,13 @@ export async function userHasRequestedModuleRole(
     }
   }
 
-  if (moduleCode === "PLACEMENTS" && role === "STUDENT") {
-    return session.roles.includes("STUDENT");
+  if (moduleCode === "PLACEMENTS") {
+    if (role === "PLACEMENT_COORDINATOR") {
+      return hasPlacementCoordinator(session);
+    }
+    if (role === "STUDENT") {
+      return session.roles.includes("STUDENT");
+    }
   }
 
   if (moduleCode === "ADMISSIONS" && isAdmissionsStaffRole(role)) {

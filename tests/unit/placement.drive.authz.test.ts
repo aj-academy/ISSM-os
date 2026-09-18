@@ -13,6 +13,11 @@ describe("placement drive authorization", () => {
     expect(() => assertCanManagePlacementDrives(["SUPER_ADMIN"])).not.toThrow();
   });
 
+  it("allows Placement Head and Placement Coordinator", () => {
+    expect(canManagePlacementDrives(["MODULE_ADMIN"])).toBe(true);
+    expect(canManagePlacementDrives(["PLACEMENT_COORDINATOR"])).toBe(true);
+  });
+
   it("denies students", () => {
     expect(canManagePlacementDrives(["STUDENT"])).toBe(false);
     expect(() => assertCanManagePlacementDrives(["STUDENT"])).toThrow(AppError);
