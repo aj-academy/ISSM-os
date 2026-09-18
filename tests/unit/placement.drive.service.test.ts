@@ -10,7 +10,7 @@ const service = read("src/server/services/placement/drives.ts");
 const actions = read("src/server/actions/placement.ts");
 const workspace = read("src/components/placement/drive-workspace.tsx");
 const form = read("src/components/placement/drive-form.tsx");
-const page = read("src/app/(protected)/academics-admin/placement/drives/page.tsx");
+const page = read("src/app/(protected)/academics/admin/placement/drives/page.tsx");
 const nav = read("src/lib/navigation/academics-admin-links.ts");
 
 describe("placement drive service contracts", () => {

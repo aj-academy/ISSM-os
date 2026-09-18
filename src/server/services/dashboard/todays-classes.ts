@@ -2,10 +2,10 @@ import "server-only";
 
 import { resolvePublishedWeek } from "@/server/services/timetable/resolve";
 import { institutionCivilToday } from "@/server/services/timetable/timezone";
-import type { TodaysClassesMetric } from "@/types/dashboard";
+import type { TodaysClassSummary, TodaysClassesMetric } from "@/types/dashboard";
 
 export function emptyTodaysClasses(): TodaysClassesMetric {
-  return { timezoneConfigured: false, count: null };
+  return { timezoneConfigured: false, count: null, classes: [] };
 }
 
 export async function loadTodaysClassesMetric(institutionId: string): Promise<TodaysClassesMetric> {
@@ -13,7 +13,21 @@ export async function loadTodaysClassesMetric(institutionId: string): Promise<To
   if (!today) {
     return emptyTodaysClasses();
   }
-  const week = await resolvePublishedWeek(today);
-  const count = week.filter((row) => row.date === today && row.status !== "CANCELLED").length;
-  return { timezoneConfigured: true, count };
+  try {
+    const week = await resolvePublishedWeek(today);
+    const todays = week
+      .filter((row) => row.date === today && row.status !== "CANCELLED")
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const classes: TodaysClassSummary[] = todays.slice(0, 8).map((row) => ({
+      startTime: row.startTime,
+      endTime: row.endTime,
+      subjectName: row.subjectName,
+      sectionName: row.sectionName,
+      facultyName: row.facultyName,
+    }));
+    return { timezoneConfigured: true, count: todays.length, classes };
+  } catch {
+    // Keep dashboard usable if timetable resolution fails.
+    return { timezoneConfigured: true, count: null, classes: [] };
+  }
 }

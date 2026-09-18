@@ -9,7 +9,7 @@ function read(file: string) {
 const service = read("src/server/services/placement/companies.ts");
 const actions = read("src/server/actions/placement.ts");
 const workspace = read("src/components/placement/company-workspace.tsx");
-const page = read("src/app/(protected)/academics-admin/placement/companies/page.tsx");
+const page = read("src/app/(protected)/academics/admin/placement/companies/page.tsx");
 
 describe("placement company service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {

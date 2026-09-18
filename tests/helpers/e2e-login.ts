@@ -52,10 +52,13 @@ export async function globalSuperAdminLogin(page: Page, email: string, password:
 export async function logoutToGateway(page: Page) {
   const signOut = page.getByRole("button", { name: "Sign out" });
   if (await signOut.isVisible().catch(() => false)) {
-    await signOut.click();
-    await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible({
-      timeout: 30_000,
-    });
+    await Promise.all([
+      page.waitForURL((url) => {
+        const path = url.pathname;
+        return path === "/" || path === "/academics/login" || path.endsWith("/login");
+      }, { timeout: 30_000 }),
+      signOut.click({ force: true }),
+    ]);
   }
 }
 

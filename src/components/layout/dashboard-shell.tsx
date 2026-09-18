@@ -35,19 +35,27 @@ export async function DashboardShell({
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, module);
   const showNotifications = module === "ACADEMICS" && roleLabel !== "Global Super Admin";
+  const academicAdminChrome =
+    module === "ACADEMICS" &&
+    (roleLabel === "Admin" || roleLabel === "Super Admin" || roleLabel === "Module Admin");
 
   return (
     <IssmAppShell
       module={module}
       productLabel={productLabel}
       pageTitle={title}
-      pageSubtitle={pageSubtitle ?? roleLabel}
+      pageSubtitle={pageSubtitle ?? (academicAdminChrome ? undefined : roleLabel)}
       userName={userName}
       roleLabel={roleLabel}
       sidebarLinks={sidebarLinks}
       sidebarCurrent={sidebarCurrent}
       modules={modules}
-      headerExtras={showNotifications ? <NotificationBell roleLabel={roleLabel} /> : null}
+      chrome={academicAdminChrome ? "academic-admin" : "default"}
+      headerExtras={
+        showNotifications ? (
+          <NotificationBell roleLabel={roleLabel} iconOnly={academicAdminChrome} />
+        ) : null
+      }
     >
       {children}
     </IssmAppShell>
