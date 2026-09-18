@@ -16,9 +16,15 @@ describe("admissions validation", () => {
       userId: USER,
       roleCode: "COUNSELLOR",
     });
+    expect(
+      admissionsRoleAssignSchema.parse({ userId: USER, roleCode: "PANEL_MEMBER" }).roleCode,
+    ).toBe("PANEL_MEMBER");
     expect(admissionsRoleAssignSchema.safeParse({ userId: USER, roleCode: "SUPER_ADMIN" }).success).toBe(
       false,
     );
+    expect(
+      admissionsRoleAssignSchema.safeParse({ userId: USER, roleCode: "FINANCE_OFFICER" }).success,
+    ).toBe(false);
     expect(admissionsRoleAssignSchema.safeParse({ userId: "not-a-uuid", roleCode: "COUNSELLOR" }).success).toBe(
       false,
     );

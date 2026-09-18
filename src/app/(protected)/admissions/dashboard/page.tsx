@@ -55,8 +55,7 @@ export default async function AdmissionsDashboardPage() {
           <CardHeader>
             <CardTitle>Admissions foundation</CardTitle>
             <CardDescription>
-              Staff access is ready. Leads, applications, documents, payments, and selection are not
-              in this phase.
+              Staff access is ready. Lead management, applications, documents and selection workflows will be introduced through the upcoming Admissions phases.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
