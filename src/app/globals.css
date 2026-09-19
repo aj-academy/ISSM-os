@@ -103,6 +103,11 @@ body {
   border-bottom: 1px solid var(--issm-line);
 }
 
+.issm-brand-logo-only {
+  justify-content: flex-start;
+  padding-bottom: 12px;
+}
+
 .issm-nav-btn {
   width: 100%;
   border: 0;
@@ -178,7 +183,7 @@ body {
 
 .issm-page-head h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 1.25rem; /* ~20px — denser Academic Admin pages */
   font-weight: 700;
   color: #17233a;
 }

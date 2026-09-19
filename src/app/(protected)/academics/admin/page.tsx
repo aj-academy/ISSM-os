@@ -29,9 +29,9 @@ export default async function AcademicAdminDashboardPage() {
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
-      pageSubtitle="Admin"
+      suppressPageTitle
     >
-      <div className="space-y-6">
+      <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
         {configured && data && data.activeStudents === 0 && data.activeFaculty === 0 ? (
@@ -42,8 +42,8 @@ export default async function AcademicAdminDashboardPage() {
         ) : null}
         {data ? (
           <>
-            <section className="space-y-3">
-              <SectionHeader title="Academic structure" />
+            <section className="space-y-2.5">
+              <SectionHeader title="Academic Structure" />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 <MetricCard
                   compact
@@ -78,8 +78,33 @@ export default async function AcademicAdminDashboardPage() {
               </div>
             </section>
 
+            <section className="space-y-2.5">
+              <SectionHeader title="People & Academic Operations" />
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <MetricCard
+                  compact
+                  label="Students"
+                  value={data.activeStudents}
+                  href="/academics/admin/students"
+                />
+                <MetricCard
+                  compact
+                  label="Faculty"
+                  value={data.activeFaculty}
+                  href="/academics/admin/faculty"
+                />
+                <MetricCard compact label="Active Enrolments" value={data.activeEnrolments} />
+                <MetricCard
+                  compact
+                  label="Pending Mappings"
+                  value={data.pendingImportMappings}
+                  href="/academics/admin/pending-mappings"
+                />
+              </div>
+            </section>
+
             <section className="grid gap-4 lg:grid-cols-2">
-              <Card className="h-full">
+              <Card className="h-full shadow-none">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Latest Records</CardTitle>
                 </CardHeader>

@@ -1,0 +1,46 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
+  const proxy = read("src/proxy.ts");
+  const middleware = read("src/server/db/middleware-client.ts");
+  const callback = read("src/app/auth/callback/route.ts");
+  const authActions = read("src/server/auth/actions.ts");
+  const browserClient = read("src/lib/supabase/browser-client.ts");
+
+  it("LOGIN-SESSION-05 proxy redirects preserve refreshed session cookies", () => {
+    expect(middleware).toContain("redirectWithSessionCookies");
+    expect(middleware).toContain("cookiesToSet");
+    expect(middleware).toContain("applySessionCookies");
+    expect(proxy).toContain("redirectWithSessionCookies");
+    expect(proxy).toContain("cookiesToSet");
+    // Must not create bare redirects that drop Set-Cookie from refreshSession.
+    expect(proxy).not.toMatch(/return NextResponse\.redirect\(/);
+  });
+
+  it("LOGIN-SESSION-05 auth callback writes exchange cookies onto the redirect response", () => {
+    expect(callback).toContain("exchangeCodeForSession");
+    expect(callback).toContain("response.cookies.set");
+    expect(callback).toContain("cookiesToSet");
+    expect(callback).not.toContain("createAuthenticatedServerClient");
+  });
+
+  it("LOGIN-SESSION custom app session timeout is not present", () => {
+    expect(authActions).not.toMatch(/setTimeout\s*\(/);
+    expect(authActions).not.toMatch(/inactivity/i);
+    expect(authActions).not.toMatch(/sessionTimeout/i);
+    expect(browserClient).not.toMatch(/maxAge\s*:/);
+    expect(middleware).not.toMatch(/maxAge\s*:\s*\d+/);
+    expect(proxy).not.toMatch(/maxAge\s*:\s*\d+/);
+  });
+
+  it("LOGIN-SESSION-06 explicit signOut remains the logout path", () => {
+    expect(authActions).toContain("export async function logoutAction");
+    expect(authActions).toContain("signOut");
+  });
+});
