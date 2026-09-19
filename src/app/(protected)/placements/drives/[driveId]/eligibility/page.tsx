@@ -1,4 +1,5 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { EligibilityWorkspace } from "@/components/placement/eligibility-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -11,6 +12,7 @@ import {
   listEligibilityMasterOptions,
   listPlacementEligibilityResults,
 } from "@/server/services/placement/eligibility";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
 
@@ -67,13 +69,15 @@ export default async function PlacementsEligibilityPage({
   let total = 0;
   let labels: Record<string, string> = {};
   let loadError: string | undefined;
+  let timeZone: string | null = null;
 
   if (configured) {
     try {
-      const [workspace, masterOptions, list] = await Promise.all([
+      const [workspace, masterOptions, list, tz] = await Promise.all([
         getPlacementEligibilityWorkspace(driveId),
         listEligibilityMasterOptions(),
         listPlacementEligibilityResults(driveId, query),
+        getInstitutionTimezone(session.user.institution_id).catch(() => null),
       ]);
       drive = workspace.drive as unknown as Record<string, unknown>;
       rule = workspace.rule;
@@ -82,6 +86,7 @@ export default async function PlacementsEligibilityPage({
       results = list.items;
       total = list.total;
       labels = list.labels;
+      timeZone = tz;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Eligibility could not be loaded.";
     }
@@ -96,11 +101,14 @@ export default async function PlacementsEligibilityPage({
       module="PLACEMENTS"
       pageSubtitle="Eligibility rules"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Configure drive eligibility from Student and Academic enrolment data.
-        </p>
-        {drive ? (
+      {drive ? (
+        <DriveWorkspaceChrome
+          drive={drive}
+          driveId={driveId}
+          activeTab="eligibility"
+          timeZone={timeZone}
+          basePath={PLACEMENTS_DRIVES}
+        >
           <EligibilityWorkspace
             drive={drive}
             rule={rule}
@@ -117,12 +125,12 @@ export default async function PlacementsEligibilityPage({
             loadError={loadError}
             basePath={PLACEMENTS_DRIVES}
           />
-        ) : (
-          <p className="text-sm text-[var(--issm-muted)]">
-            {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
-          </p>
-        )}
-      </div>
+        </DriveWorkspaceChrome>
+      ) : (
+        <p className="text-sm text-[var(--issm-muted)]">
+          {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
+        </p>
+      )}
     </DashboardShell>
   );
 }

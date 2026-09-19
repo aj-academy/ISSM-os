@@ -80,26 +80,6 @@ export function RegistrationWorkspace({
 
   return (
     <div className="space-y-6">
-      <p>
-        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
-          Back to drives
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/eligibility`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Eligibility
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/attendance`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Attendance
-        </Link>
-      </p>
-
       {loadError ? (
         <Card>
           <CardHeader>
@@ -119,7 +99,7 @@ export function RegistrationWorkspace({
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           Student responses are recorded through the Placement registration RPC. This screen is
-          read-only for Super Admin.
+          read-only for Placement Head and Placement Coordinator.
         </CardContent>
       </Card>
 

@@ -147,7 +147,8 @@ export function DriveForm({
         error={errors?.driveEndAt}
       />
       <div className="sm:col-span-2 rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-        Internal notes are Super Admin only. Opening a drive does not invite students in this phase.
+        Internal notes are visible to Placement operators. Opening a drive does not invite students
+        in this phase.
       </div>
       <div className="sm:col-span-2">
         <Field name="internalNotes" label="Internal notes (optional)" error={errors?.internalNotes}>

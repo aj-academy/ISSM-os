@@ -82,7 +82,7 @@ export function PlacementStaffSummaryCards({
         </div>
         <p className="text-xs text-[var(--issm-muted)]">
           Eligibility, registrations, attendance, assessments, and selection stages open from each
-          drive.
+          drive workspace.
         </p>
       </CardContent>
     </Card>

@@ -136,12 +136,6 @@ export function EligibilityWorkspace({
 
   return (
     <div className="space-y-6">
-      <p>
-        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
-          Back to drives
-        </Link>
-      </p>
-
       {loadError ? (
         <Card>
           <CardHeader>
