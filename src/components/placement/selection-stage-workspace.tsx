@@ -18,6 +18,15 @@ import {
   PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
 import { PlacementSelectionStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementTable,
+  PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
+  PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
+  PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
+} from "@/components/placement/placement-table";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import {
   ALLOWED_SELECTION_STAGE_TRANSITIONS,
@@ -573,59 +582,57 @@ export function SelectionStageWorkspace({
                     }
                   />
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[520px] border-collapse text-sm">
-                      <thead>
-                        <tr className="border-b text-left text-[var(--issm-muted)]">
-                          <th className="px-2 py-2 font-medium">Name</th>
-                          <th className="px-2 py-2 font-medium">Register no.</th>
-                          <th className="px-2 py-2 font-medium">Source</th>
-                          <th className="px-2 py-2 font-medium">GD group</th>
-                          <th className="px-2 py-2 font-medium">Decision</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {candidates.map((row) => {
-                          const decision = decisionsByStudent.get(row.student_id);
-                          const isActive = selectedStudentId === row.student_id;
-                          return (
-                            <tr
-                              key={row.id}
-                              className={cn(
-                                "border-b border-[var(--issm-line)]",
-                                isActive ? "bg-[var(--issm-brand)]/5" : undefined,
-                              )}
-                            >
-                              <td className="px-2 py-2">
-                                <button
-                                  type="button"
-                                  className="font-medium text-[var(--issm-brand-dark)] hover:underline"
-                                  onClick={() => setSelectedStudentId(row.student_id)}
-                                >
-                                  {row.student_profiles?.full_name ?? "—"}
-                                </button>
-                              </td>
-                              <td className="px-2 py-2">
-                                {row.student_profiles?.register_number ?? "—"}
-                              </td>
-                              <td className="px-2 py-2">
-                                {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[row.source]}
-                              </td>
-                              <td className="px-2 py-2">{formatGdGroup(row.gd_group_code)}</td>
-                              <td className="px-2 py-2">
-                                {decision
-                                  ? selectionDecisionLabelForStage(
-                                      selected.stage_type,
-                                      decision.decision,
-                                    )
-                                  : "—"}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <PlacementTable minWidth={520}>
+                    <thead>
+                      <tr className={PLACEMENT_TR_HEAD}>
+                        <th className={PLACEMENT_TH}>Name</th>
+                        <th className={PLACEMENT_TH}>Register no.</th>
+                        <th className={PLACEMENT_TH}>Source</th>
+                        <th className={PLACEMENT_TH}>GD group</th>
+                        <th className={PLACEMENT_TH_LAST}>Decision</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {candidates.map((row) => {
+                        const decision = decisionsByStudent.get(row.student_id);
+                        const isActive = selectedStudentId === row.student_id;
+                        return (
+                          <tr
+                            key={row.id}
+                            className={cn(
+                              PLACEMENT_TR_BODY,
+                              isActive ? "bg-[var(--issm-brand)]/5" : undefined,
+                            )}
+                          >
+                            <td className={PLACEMENT_TD}>
+                              <button
+                                type="button"
+                                className="font-medium text-[var(--issm-brand-dark)] hover:underline"
+                                onClick={() => setSelectedStudentId(row.student_id)}
+                              >
+                                {row.student_profiles?.full_name ?? "—"}
+                              </button>
+                            </td>
+                            <td className={PLACEMENT_TD}>
+                              {row.student_profiles?.register_number ?? "—"}
+                            </td>
+                            <td className={PLACEMENT_TD}>
+                              {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[row.source]}
+                            </td>
+                            <td className={PLACEMENT_TD}>{formatGdGroup(row.gd_group_code)}</td>
+                            <td className={PLACEMENT_TD_LAST}>
+                              {decision
+                                ? selectionDecisionLabelForStage(
+                                    selected.stage_type,
+                                    decision.decision,
+                                  )
+                                : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </PlacementTable>
                 )}
 
                 <p className="text-xs text-[var(--issm-muted)]">

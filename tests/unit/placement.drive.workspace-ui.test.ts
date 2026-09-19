@@ -42,14 +42,14 @@ describe("placement drive workspace foundation (UI-1)", () => {
 
   it("gives Assessments and Selection Stages separate Link targets in the drive list actions", () => {
     const workspace = read("src/components/placement/drive-workspace.tsx");
-    expect(workspace).toContain("Manage Drive");
+    expect(workspace).toContain(">Manage</Link>");
     expect(workspace).toContain("${basePath}/${id}");
     expect(workspace).toContain('href={`${basePath}/${id}`}');
     expect(workspace).not.toMatch(
       /asChild>\s*<Link[^>]+assessments[\s\S]*?<Link[^>]+selection-stages/,
     );
     expect(workspace).not.toContain('/eligibility">Eligibility');
-    expect(workspace).toContain("Open Drive");
+    expect(workspace).toContain('label="Open"');
     expect(workspace).toContain("Confirm cancel");
   });
 

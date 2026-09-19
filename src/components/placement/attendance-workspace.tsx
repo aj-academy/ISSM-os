@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PlacementAttendanceStatusBadge } from "@/components/placement/placement-status-badge";
 import {
@@ -10,6 +9,17 @@ import {
   PlacementSectionHeading,
   PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
+import {
+  PlacementTable,
+  PlacementTablePagination,
+  PLACEMENT_FILTER_SELECT,
+  PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
+  PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
+  PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
+} from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -164,12 +174,12 @@ export function AttendanceWorkspace({
             <Input
               name="search"
               defaultValue={search}
-              placeholder="Search register number or name"
+              placeholder="Search student name or register number"
             />
             <select
               name="filter"
               defaultValue={filter}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className={PLACEMENT_FILTER_SELECT}
             >
               <option value="ALL">All roster</option>
               <option value="PRESENT">Present</option>
@@ -202,58 +212,50 @@ export function AttendanceWorkspace({
           ) : null}
 
           {rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
-                <thead>
-                  <tr className="border-b text-left text-muted-foreground">
-                    <th className="px-2 py-2 font-medium">Register no.</th>
-                    <th className="px-2 py-2 font-medium">Student</th>
-                    <th className="px-2 py-2 font-medium">Attendance</th>
-                    <th className="px-2 py-2 font-medium">Marked at</th>
-                    <th className="px-2 py-2 font-medium">Action</th>
+            <PlacementTable minWidth={720}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Register no.</th>
+                  <th className={PLACEMENT_TH}>Student</th>
+                  <th className={PLACEMENT_TH}>Attendance</th>
+                  <th className={PLACEMENT_TH}>Marked at</th>
+                  <th className={PLACEMENT_TH_LAST}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
+                    <td className={PLACEMENT_TD}>{row.register_number || "—"}</td>
+                    <td className={PLACEMENT_TD}>{row.full_name || "—"}</td>
+                    <td className={PLACEMENT_TD}>
+                      <PlacementAttendanceStatusBadge status={row.attendance_status} />
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {row.marked_at ? new Date(row.marked_at).toLocaleString() : "—"}
+                    </td>
+                    <td className={PLACEMENT_TD_LAST}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!canMark}
+                        onClick={() => setSelectedStudentId(row.student_id)}
+                      >
+                        {row.attendance_status ? "Correct" : "Mark"}
+                      </Button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.registration_id} className="border-b">
-                      <td className="px-2 py-2">{row.register_number || "—"}</td>
-                      <td className="px-2 py-2">{row.full_name || "—"}</td>
-                      <td className="px-2 py-2">
-                        <PlacementAttendanceStatusBadge status={row.attendance_status} />
-                      </td>
-                      <td className="px-2 py-2">
-                        {row.marked_at ? new Date(row.marked_at).toLocaleString() : "—"}
-                      </td>
-                      <td className="px-2 py-2">
-                        <Button
-                          size="sm"
-                          variant={row.attendance_status ? "secondary" : "default"}
-                          disabled={!canMark}
-                          onClick={() => setSelectedStudentId(row.student_id)}
-                        >
-                          {row.attendance_status ? "Correct" : "Mark"}
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </PlacementTable>
           ) : null}
 
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <p>
-              {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
-            </p>
-            <div className="flex gap-2">
-              <Button asChild size="sm" variant="outline" disabled={page <= 1}>
-                <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline" disabled={page >= pageCount}>
-                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-              </Button>
-            </div>
-          </div>
+          <PlacementTablePagination
+            total={total}
+            page={page}
+            pageCount={pageCount}
+            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+            nextHref={hrefFor({ page: page + 1 })}
+          />
         </CardContent>
       </Card>
 

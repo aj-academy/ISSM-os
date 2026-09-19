@@ -11,6 +11,15 @@ import {
   PlacementFeedback,
   PlacementSectionHeading,
 } from "@/components/placement/placement-ui";
+import {
+  PlacementTable,
+  PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
+  PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
+  PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
+} from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -162,72 +171,68 @@ export function AssessmentWorkspace({
           ) : null}
 
           {assessments.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-sm">
-                <thead>
-                  <tr className="border-b text-left text-muted-foreground">
-                    <th className="px-2 py-2 font-medium">Name</th>
-                    <th className="px-2 py-2 font-medium">Type</th>
-                    <th className="px-2 py-2 font-medium">Mode</th>
-                    <th className="px-2 py-2 font-medium">Scoring</th>
-                    <th className="px-2 py-2 font-medium">Marks</th>
-                    <th className="px-2 py-2 font-medium">Status</th>
-                    <th className="px-2 py-2 font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assessments.map((row) => {
-                    const maxMarks = formatMarks(row.max_marks);
-                    const qualifying = formatMarks(row.qualifying_marks);
-                    const marksLabel =
-                      maxMarks != null || qualifying != null
-                        ? [
-                            maxMarks != null ? `Max ${maxMarks}` : null,
-                            qualifying != null ? `Qualify ${qualifying}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : "—";
-                    return (
-                      <tr
-                        key={row.id}
-                        className={
-                          selected?.id === row.id
-                            ? "border-b bg-[var(--issm-brand)]/5"
-                            : "border-b"
-                        }
-                      >
-                        <td className="px-2 py-2 font-medium text-[var(--issm-navy)]">
-                          {row.name}
-                        </td>
-                        <td className="px-2 py-2">
-                          {PLACEMENT_ASSESSMENT_TYPE_LABELS[row.assessment_type]}
-                        </td>
-                        <td className="px-2 py-2">
-                          {PLACEMENT_ASSESSMENT_MODE_LABELS[row.assessment_mode]}
-                        </td>
-                        <td className="px-2 py-2">
-                          {PLACEMENT_ASSESSMENT_SCORING_MODE_LABELS[row.scoring_mode]}
-                        </td>
-                        <td className="px-2 py-2 text-[var(--issm-muted)]">{marksLabel}</td>
-                        <td className="px-2 py-2">
-                          <PlacementAssessmentStatusBadge status={row.status} />
-                        </td>
-                        <td className="px-2 py-2">
-                          <Button size="sm" variant="default" asChild>
-                            <Link
-                              href={`${basePath}/${driveId}/assessments?assessmentId=${row.id}`}
-                            >
-                              Manage
-                            </Link>
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <PlacementTable minWidth={780}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Name</th>
+                  <th className={PLACEMENT_TH}>Type</th>
+                  <th className={PLACEMENT_TH}>Mode</th>
+                  <th className={PLACEMENT_TH}>Scoring</th>
+                  <th className={PLACEMENT_TH}>Marks</th>
+                  <th className={PLACEMENT_TH}>Status</th>
+                  <th className={PLACEMENT_TH_LAST}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assessments.map((row) => {
+                  const maxMarks = formatMarks(row.max_marks);
+                  const qualifying = formatMarks(row.qualifying_marks);
+                  const marksLabel =
+                    maxMarks != null || qualifying != null
+                      ? [
+                          maxMarks != null ? `Max ${maxMarks}` : null,
+                          qualifying != null ? `Qualify ${qualifying}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "—";
+                  return (
+                    <tr
+                      key={row.id}
+                      className={
+                        selected?.id === row.id
+                          ? `${PLACEMENT_TR_BODY} bg-[var(--issm-brand)]/5`
+                          : PLACEMENT_TR_BODY
+                      }
+                    >
+                      <td className={PLACEMENT_TD}>{row.name}</td>
+                      <td className={PLACEMENT_TD}>
+                        {PLACEMENT_ASSESSMENT_TYPE_LABELS[row.assessment_type]}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {PLACEMENT_ASSESSMENT_MODE_LABELS[row.assessment_mode]}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {PLACEMENT_ASSESSMENT_SCORING_MODE_LABELS[row.scoring_mode]}
+                      </td>
+                      <td className={PLACEMENT_TD}>{marksLabel}</td>
+                      <td className={PLACEMENT_TD}>
+                        <PlacementAssessmentStatusBadge status={row.status} />
+                      </td>
+                      <td className={PLACEMENT_TD_LAST}>
+                        <Button size="sm" variant="outline" asChild>
+                          <Link
+                            href={`${basePath}/${driveId}/assessments?assessmentId=${row.id}`}
+                          >
+                            Manage
+                          </Link>
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </PlacementTable>
           ) : null}
 
           {showCreate ? (
@@ -476,62 +481,60 @@ function SelectedAssessmentPanel({
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
-                <thead>
-                  <tr className="border-b text-left text-muted-foreground">
-                    <th className="px-2 py-2 font-medium">Register no.</th>
-                    <th className="px-2 py-2 font-medium">Student</th>
-                    <th className="px-2 py-2 font-medium">Source</th>
-                    <th className="px-2 py-2 font-medium">Score</th>
-                    <th className="px-2 py-2 font-medium">Outcome</th>
-                    <th className="px-2 py-2 font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {participants.map((row) => {
-                    const result = resultsByStudent.get(row.student_id) ?? null;
-                    return (
-                      <tr key={row.id} className="border-b">
-                        <td className="px-2 py-2">
-                          {row.student_profiles?.register_number || "—"}
-                        </td>
-                        <td className="px-2 py-2">
-                          {row.student_profiles?.full_name || "—"}
-                        </td>
-                        <td className="px-2 py-2">
-                          {PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCE_LABELS[row.source]}
-                        </td>
-                        <td className="px-2 py-2">
-                          {result
-                            ? result.score != null
-                              ? String(result.score)
-                              : "—"
-                            : "Not entered"}
-                        </td>
-                        <td className="px-2 py-2">
-                          {result ? (
-                            <PlacementAssessmentOutcomeBadge outcome={result.outcome} />
-                          ) : (
-                            <span className="text-[var(--issm-muted)]">—</span>
-                          )}
-                        </td>
-                        <td className="px-2 py-2">
-                          <Button
-                            size="sm"
-                            variant={result ? "secondary" : "outline"}
-                            disabled={!canEnter}
-                            onClick={() => onSelectStudent(row.student_id)}
-                          >
-                            {result ? "Correct" : "Enter"}
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <PlacementTable minWidth={720}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Register no.</th>
+                  <th className={PLACEMENT_TH}>Student</th>
+                  <th className={PLACEMENT_TH}>Source</th>
+                  <th className={PLACEMENT_TH}>Score</th>
+                  <th className={PLACEMENT_TH}>Outcome</th>
+                  <th className={PLACEMENT_TH_LAST}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {participants.map((row) => {
+                  const result = resultsByStudent.get(row.student_id) ?? null;
+                  return (
+                    <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                      <td className={PLACEMENT_TD}>
+                        {row.student_profiles?.register_number || "—"}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {row.student_profiles?.full_name || "—"}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCE_LABELS[row.source]}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {result
+                          ? result.score != null
+                            ? String(result.score)
+                            : "—"
+                          : "Not entered"}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {result ? (
+                          <PlacementAssessmentOutcomeBadge outcome={result.outcome} />
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className={PLACEMENT_TD_LAST}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!canEnter}
+                          onClick={() => onSelectStudent(row.student_id)}
+                        >
+                          {result ? "Correct" : "Enter"}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </PlacementTable>
           )}
         </CardContent>
       </Card>

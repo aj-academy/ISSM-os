@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   PlacementEmptyState,
@@ -8,6 +7,17 @@ import {
   PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
 import { PlacementRegistrationStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementTable,
+  PlacementTablePagination,
+  PLACEMENT_FILTER_SELECT,
+  PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
+  PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
+  PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
+} from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -116,7 +126,7 @@ export function RegistrationWorkspace({
         </CardHeader>
         <CardContent className="space-y-4">
           <form
-            className="grid gap-3 sm:grid-cols-[1fr_200px_auto]"
+            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
@@ -132,12 +142,12 @@ export function RegistrationWorkspace({
             <Input
               name="search"
               defaultValue={search}
-              placeholder="Search register number or name"
+              placeholder="Search student name or register number"
             />
             <select
               name="filter"
               defaultValue={filter}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className={PLACEMENT_FILTER_SELECT}
             >
               <option value="ALL">All responses</option>
               <option value="REGISTERED">Registered</option>
@@ -164,49 +174,41 @@ export function RegistrationWorkspace({
           ) : null}
 
           {rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] border-collapse text-sm">
-                <thead>
-                  <tr className="border-b text-left text-[var(--issm-muted)]">
-                    <th className="px-2 py-2 font-medium">Register no.</th>
-                    <th className="px-2 py-2 font-medium">Student</th>
-                    <th className="px-2 py-2 font-medium">Response</th>
-                    <th className="px-2 py-2 font-medium">Responded at</th>
+            <PlacementTable minWidth={680}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Register no.</th>
+                  <th className={PLACEMENT_TH}>Student</th>
+                  <th className={PLACEMENT_TH}>Response</th>
+                  <th className={PLACEMENT_TH_LAST}>Responded at</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                    <td className={PLACEMENT_TD}>
+                      {row.student_profiles?.register_number || "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>{row.student_profiles?.full_name || "—"}</td>
+                    <td className={PLACEMENT_TD}>
+                      <PlacementRegistrationStatusBadge status={row.status} />
+                    </td>
+                    <td className={PLACEMENT_TD_LAST}>
+                      {row.responded_at ? new Date(row.responded_at).toLocaleString() : "—"}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.id} className="border-b">
-                      <td className="px-2 py-2">
-                        {row.student_profiles?.register_number || "—"}
-                      </td>
-                      <td className="px-2 py-2">{row.student_profiles?.full_name || "—"}</td>
-                      <td className="px-2 py-2">
-                        <PlacementRegistrationStatusBadge status={row.status} />
-                      </td>
-                      <td className="px-2 py-2">
-                        {row.responded_at ? new Date(row.responded_at).toLocaleString() : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </PlacementTable>
           ) : null}
 
-          <div className="flex items-center justify-between text-sm text-[var(--issm-muted)]">
-            <p>
-              {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
-            </p>
-            <div className="flex gap-2">
-              <Button asChild size="sm" variant="outline" disabled={page <= 1}>
-                <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline" disabled={page >= pageCount}>
-                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-              </Button>
-            </div>
-          </div>
+          <PlacementTablePagination
+            total={total}
+            page={page}
+            pageCount={pageCount}
+            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+            nextHref={hrefFor({ page: page + 1 })}
+          />
         </CardContent>
       </Card>
     </div>
