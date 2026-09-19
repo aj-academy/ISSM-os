@@ -31,8 +31,8 @@ export default async function PlacementsAdminPage() {
     >
       <div className="space-y-6">
         <p className="text-sm text-[var(--issm-muted)]">
-          Placement Head manages companies and drives. Eligibility, registrations, and attendance
-          open from each drive.
+          Placement Head manages companies and drives. Eligibility, registrations, attendance,
+          assessments, and selection stages open from each drive workspace.
         </p>
         <PlacementStaffSummaryCards summary={summary} variant="head" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

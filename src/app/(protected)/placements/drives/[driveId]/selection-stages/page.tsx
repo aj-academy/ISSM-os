@@ -1,4 +1,5 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { SelectionStageWorkspace } from "@/components/placement/selection-stage-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -95,11 +96,14 @@ export default async function PlacementsSelectionStagesPage({
       module="PLACEMENTS"
       pageSubtitle="Shortlisting & selection pipeline"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Configure company-specific stages, candidate pools, decisions, and published outcomes.
-        </p>
-        {drive ? (
+      {drive ? (
+        <DriveWorkspaceChrome
+          drive={drive}
+          driveId={driveId}
+          activeTab="selection-stages"
+          timeZone={timeZone}
+          basePath={PLACEMENTS_DRIVES}
+        >
           <SelectionStageWorkspace
             drive={drive}
             stages={stages}
@@ -112,12 +116,12 @@ export default async function PlacementsSelectionStagesPage({
             timeZone={timeZone}
             basePath={PLACEMENTS_DRIVES}
           />
-        ) : (
-          <p className="text-sm text-[var(--issm-muted)]">
-            {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
-          </p>
-        )}
-      </div>
+        </DriveWorkspaceChrome>
+      ) : (
+        <p className="text-sm text-[var(--issm-muted)]">
+          {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
+        </p>
+      )}
     </DashboardShell>
   );
 }

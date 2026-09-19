@@ -120,26 +120,6 @@ export function AssessmentWorkspace({
 
   return (
     <div className="space-y-6">
-      <p>
-        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
-          Back to drives
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/attendance`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Attendance
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/registrations`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Registrations
-        </Link>
-      </p>
-
       {loadError ? (
         <Card>
           <CardHeader>

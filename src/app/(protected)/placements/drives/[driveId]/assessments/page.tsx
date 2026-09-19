@@ -1,5 +1,6 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AssessmentWorkspace } from "@/components/placement/assessment-workspace";
+import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
@@ -12,9 +13,7 @@ import {
 } from "@/server/services/placement/assessments";
 import { getPlacementDrive } from "@/server/services/placement/drives";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
-import {
-  canPublishPlacementAssessmentResults,
-} from "@/server/authz/placement";
+import { canPublishPlacementAssessmentResults } from "@/server/authz/placement";
 import type {
   PlacementAssessmentListItem,
   PlacementAssessmentParticipant,
@@ -100,11 +99,14 @@ export default async function PlacementsAssessmentsPage({
       module="PLACEMENTS"
       pageSubtitle="Assessment & results"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Manage assessment rounds, participants, and published results for this drive.
-        </p>
-        {drive ? (
+      {drive ? (
+        <DriveWorkspaceChrome
+          drive={drive}
+          driveId={driveId}
+          activeTab="assessments"
+          timeZone={timeZone}
+          basePath={PLACEMENTS_DRIVES}
+        >
           <AssessmentWorkspace
             drive={drive}
             assessments={assessments}
@@ -117,12 +119,12 @@ export default async function PlacementsAssessmentsPage({
             timeZone={timeZone}
             basePath={PLACEMENTS_DRIVES}
           />
-        ) : (
-          <p className="text-sm text-[var(--issm-muted)]">
-            {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
-          </p>
-        )}
-      </div>
+        </DriveWorkspaceChrome>
+      ) : (
+        <p className="text-sm text-[var(--issm-muted)]">
+          {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
+        </p>
+      )}
     </DashboardShell>
   );
 }

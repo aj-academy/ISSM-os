@@ -155,10 +155,6 @@ export function SelectionStageWorkspace({
           </CardDescription>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          <Link href={basePath} className="underline">
-            Back to drives
-          </Link>
-          {" · "}
           Configurable shortlist / GD / round tracking. Interview scheduling is Phase 8.
         </CardContent>
       </Card>

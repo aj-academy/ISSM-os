@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DriveForm } from "@/components/placement/drive-form";
+import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,6 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
+import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 import {
   cancelPlacementDriveAction,
   closePlacementDriveRegistrationAction,
@@ -33,7 +35,6 @@ import {
   type PlacementEmploymentType,
   type PlacementWorkMode,
 } from "@/types/placement";
-import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type Row = Record<string, unknown>;
 
@@ -124,7 +125,8 @@ export function DriveWorkspace({
           <div>
             <CardTitle>Drives</CardTitle>
             <CardDescription>
-              Institution-scoped Placement drives. Opening a drive does not invite students yet.
+              Institution-scoped Placement drives. Open a drive workspace for eligibility,
+              registrations, attendance, assessments, and selection stages.
             </CardDescription>
           </div>
           {configured ? (
@@ -231,7 +233,7 @@ export function DriveWorkspace({
                           {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
                         </td>
                         <td className="py-3 pr-3">
-                          {PLACEMENT_DRIVE_STATUS_LABELS[driveStatus] ?? driveStatus}
+                          <PlacementDriveStatusBadge status={driveStatus} />
                         </td>
                         <td className="py-3">
                           <DriveActions
@@ -240,10 +242,6 @@ export function DriveWorkspace({
                             onEdit={() => {
                               setCurrent(row);
                               setMode("edit");
-                            }}
-                            onView={() => {
-                              setCurrent(row);
-                              setMode("view");
                             }}
                           />
                         </td>
@@ -378,41 +376,24 @@ function DriveActions({
   row,
   basePath,
   onEdit,
-  onView,
 }: {
   row: Row;
   basePath: string;
   onEdit: () => void;
-  onView: () => void;
 }) {
   const status = String(row.status) as PlacementDriveStatus;
   const id = String(row.id);
 
   return (
     <div className="flex flex-wrap gap-2">
+      <Button size="sm" asChild>
+        <Link href={`${basePath}/${id}`}>Manage Drive</Link>
+      </Button>
       {status === "DRAFT" ? (
         <Button size="sm" variant="outline" onClick={onEdit}>
           Edit
         </Button>
-      ) : (
-        <Button size="sm" variant="outline" onClick={onView}>
-          View
-        </Button>
-      )}
-      <Button size="sm" variant="outline" asChild>
-        <Link href={`${basePath}/${id}/eligibility`}>Eligibility</Link>
-      </Button>
-      <Button size="sm" variant="outline" asChild>
-        <Link href={`${basePath}/${id}/registrations`}>Registrations</Link>
-      </Button>
-      <Button size="sm" variant="outline" asChild>
-        <Link href={`${basePath}/${id}/attendance`}>Attendance</Link>
-      </Button>
-      <Button size="sm" variant="outline" asChild>
-        <Link href={`${basePath}/${id}/assessments`}>Assessments</Link>
-        {" · "}
-        <Link href={`${basePath}/${id}/selection-stages`}>Selection stages</Link>
-      </Button>
+      ) : null}
       {status === "DRAFT" ? (
         <TransitionButton
           id={id}
@@ -420,6 +401,7 @@ function DriveActions({
           label="Open Drive"
           confirmMessage="Open this drive for registration? Students are not invited in this phase. A current eligibility snapshot is required."
           action={openPlacementDriveAction}
+          variant="outline"
         />
       ) : null}
       {status === "OPEN" ? (
@@ -429,6 +411,7 @@ function DriveActions({
           label="Close Registration"
           confirmMessage="Close registration for this drive?"
           action={closePlacementDriveRegistrationAction}
+          variant="outline"
         />
       ) : null}
       {status === "REGISTRATION_CLOSED" ? (
@@ -438,6 +421,7 @@ function DriveActions({
           label="Start Drive"
           confirmMessage="Mark this drive as in progress?"
           action={startPlacementDriveAction}
+          variant="outline"
         />
       ) : null}
       {status === "IN_PROGRESS" ? (
@@ -447,6 +431,7 @@ function DriveActions({
           label="Complete Drive"
           confirmMessage="Mark this drive as completed?"
           action={completePlacementDriveAction}
+          variant="outline"
         />
       ) : null}
       {status !== "COMPLETED" && status !== "CANCELLED" ? (
@@ -462,12 +447,14 @@ function TransitionButton({
   label,
   confirmMessage,
   action,
+  variant = "ghost",
 }: {
   id: string;
   expectedStatus: PlacementDriveStatus;
   label: string;
   confirmMessage: string;
   action: (formData: FormData) => Promise<PlacementActionResult>;
+  variant?: "ghost" | "outline" | "default";
 }) {
   const [result, formAction, pending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
@@ -485,7 +472,7 @@ function TransitionButton({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <Button size="sm" variant="ghost" type="submit" disabled={pending}>
+      <Button size="sm" variant={variant} type="submit" disabled={pending}>
         {pending ? "Working..." : label}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
@@ -509,8 +496,14 @@ function CancelButton({
 
   if (!open) {
     return (
-      <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(true)}>
-        Cancel
+      <Button
+        size="sm"
+        variant="outline"
+        type="button"
+        onClick={() => setOpen(true)}
+        className="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
+      >
+        Cancel drive
       </Button>
     );
   }
@@ -528,7 +521,12 @@ function CancelButton({
         className="w-56 rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
       <div className="flex gap-2">
-        <Button size="sm" type="submit" disabled={pending}>
+        <Button
+          size="sm"
+          type="submit"
+          disabled={pending}
+          className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
+        >
           {pending ? "Working..." : "Confirm cancel"}
         </Button>
         <Button size="sm" variant="outline" type="button" onClick={() => setOpen(false)}>

@@ -71,7 +71,8 @@ export default async function PlacementsDrivesPage({
     >
       <div className="space-y-2">
         <p className="text-sm text-[var(--issm-muted)]">
-          Open a drive to manage eligibility, registrations, and attendance.
+          Open a drive workspace for eligibility, registrations, attendance, assessments, and
+          selection stages.
         </p>
         <DriveWorkspace
           rows={rows}
