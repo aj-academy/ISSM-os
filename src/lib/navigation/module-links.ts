@@ -9,13 +9,16 @@ import {
   PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 
-export function getAdmissionsNavLinks(canManageTeam: boolean): NavLink[] {
+export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = canManageTeam): NavLink[] {
   const links: NavLink[] = [
     { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
   ];
   if (canManageTeam) {
     links.unshift({ href: "/admissions/admin", label: "Admin", key: "admin", icon: "◈" });
     links.push({ href: "/admissions/team", label: "Team Access", key: "team", icon: "◎" });
+  }
+  if (canManageSetup) {
+    links.push({ href: "/admissions/settings", label: "Admissions Setup", key: "settings", icon: "▣" });
   }
   return links;
 }

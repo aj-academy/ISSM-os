@@ -91,3 +91,211 @@ export function admissionsMembershipAuditSnapshot(row: {
 export function isAdmissionsStaffRole(value: string): value is AdmissionsStaffRole {
   return (ADMISSIONS_STAFF_ROLES as readonly string[]).includes(value);
 }
+
+export const ADMISSIONS_SETUP_MANAGER_ROLES = ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER"] as const;
+export type AdmissionsSetupManagerRole = (typeof ADMISSIONS_SETUP_MANAGER_ROLES)[number];
+
+export function isAdmissionsSetupManagerRole(
+  value: string | null | undefined,
+): value is AdmissionsSetupManagerRole {
+  return (
+    !!value &&
+    (ADMISSIONS_SETUP_MANAGER_ROLES as readonly string[]).includes(value)
+  );
+}
+
+export const ADMISSION_CYCLE_STATUSES = ["DRAFT", "ACTIVE", "CLOSED", "ARCHIVED"] as const;
+export type AdmissionCycleStatus = (typeof ADMISSION_CYCLE_STATUSES)[number];
+
+export const ADMISSION_CYCLE_STATUS_LABELS: Record<AdmissionCycleStatus, string> = {
+  DRAFT: "Draft",
+  ACTIVE: "Active",
+  CLOSED: "Closed",
+  ARCHIVED: "Archived",
+};
+
+export const ADMISSION_INTAKE_STATUSES = ["DRAFT", "ACTIVE", "CLOSED", "ARCHIVED"] as const;
+export type AdmissionIntakeStatus = (typeof ADMISSION_INTAKE_STATUSES)[number];
+
+export const ADMISSION_INTAKE_STATUS_LABELS: Record<AdmissionIntakeStatus, string> = {
+  DRAFT: "Draft",
+  ACTIVE: "Active",
+  CLOSED: "Closed",
+  ARCHIVED: "Archived",
+};
+
+export const ADMISSION_PROGRAM_OFFERING_STATUSES = [
+  "DRAFT",
+  "OPEN",
+  "PAUSED",
+  "CLOSED",
+  "ARCHIVED",
+] as const;
+export type AdmissionProgramOfferingStatus =
+  (typeof ADMISSION_PROGRAM_OFFERING_STATUSES)[number];
+
+export const ADMISSION_PROGRAM_OFFERING_STATUS_LABELS: Record<
+  AdmissionProgramOfferingStatus,
+  string
+> = {
+  DRAFT: "Draft",
+  OPEN: "Open",
+  PAUSED: "Paused",
+  CLOSED: "Closed",
+  ARCHIVED: "Archived",
+};
+
+export type AdmissionCycle = {
+  id: string;
+  institution_id: string;
+  code: string;
+  name: string;
+  academic_year_label: string;
+  starts_on: string;
+  ends_on: string;
+  status: AdmissionCycleStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionIntake = {
+  id: string;
+  institution_id: string;
+  admission_cycle_id: string;
+  code: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  status: AdmissionIntakeStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionProgramOffering = {
+  id: string;
+  institution_id: string;
+  admission_intake_id: string;
+  programme_id: string;
+  application_opens_at: string;
+  application_closes_at: string;
+  seat_capacity: number;
+  waitlist_capacity: number;
+  status: AdmissionProgramOfferingStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionProgramOfferingListItem = AdmissionProgramOffering & {
+  programme_code: string;
+  programme_name: string;
+};
+
+export type CanonicalProgrammeOption = {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+};
+
+export type AdmissionMastersListQuery = {
+  page: number;
+  pageSize: number;
+  search: string;
+  status: string;
+};
+
+export const ADMISSION_CYCLE_TRANSITIONS: Record<
+  AdmissionCycleStatus,
+  AdmissionCycleStatus[]
+> = {
+  DRAFT: ["ACTIVE", "ARCHIVED"],
+  ACTIVE: ["CLOSED"],
+  CLOSED: ["ARCHIVED"],
+  ARCHIVED: [],
+};
+
+export const ADMISSION_INTAKE_TRANSITIONS: Record<
+  AdmissionIntakeStatus,
+  AdmissionIntakeStatus[]
+> = {
+  DRAFT: ["ACTIVE", "ARCHIVED"],
+  ACTIVE: ["CLOSED"],
+  CLOSED: ["ARCHIVED"],
+  ARCHIVED: [],
+};
+
+export const ADMISSION_PROGRAM_OFFERING_TRANSITIONS: Record<
+  AdmissionProgramOfferingStatus,
+  AdmissionProgramOfferingStatus[]
+> = {
+  DRAFT: ["OPEN", "ARCHIVED"],
+  OPEN: ["PAUSED", "CLOSED"],
+  PAUSED: ["OPEN", "CLOSED"],
+  CLOSED: ["ARCHIVED"],
+  ARCHIVED: [],
+};
+
+export function normalizeAdmissionsCode(value: string) {
+  return value.trim().replace(/\s+/g, "-").toUpperCase();
+}
+
+export function admissionCycleAuditSnapshot(row: Pick<
+  AdmissionCycle,
+  "id" | "code" | "name" | "academic_year_label" | "starts_on" | "ends_on" | "status"
+>) {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    academic_year_label: row.academic_year_label,
+    starts_on: row.starts_on,
+    ends_on: row.ends_on,
+    status: row.status,
+  };
+}
+
+export function admissionIntakeAuditSnapshot(row: Pick<
+  AdmissionIntake,
+  "id" | "admission_cycle_id" | "code" | "name" | "starts_on" | "ends_on" | "status"
+>) {
+  return {
+    id: row.id,
+    admission_cycle_id: row.admission_cycle_id,
+    code: row.code,
+    name: row.name,
+    starts_on: row.starts_on,
+    ends_on: row.ends_on,
+    status: row.status,
+  };
+}
+
+export function admissionProgramOfferingAuditSnapshot(
+  row: Pick<
+    AdmissionProgramOffering,
+    | "id"
+    | "admission_intake_id"
+    | "programme_id"
+    | "application_opens_at"
+    | "application_closes_at"
+    | "seat_capacity"
+    | "waitlist_capacity"
+    | "status"
+  >,
+) {
+  return {
+    id: row.id,
+    admission_intake_id: row.admission_intake_id,
+    programme_id: row.programme_id,
+    application_opens_at: row.application_opens_at,
+    application_closes_at: row.application_closes_at,
+    seat_capacity: row.seat_capacity,
+    waitlist_capacity: row.waitlist_capacity,
+    status: row.status,
+  };
+}

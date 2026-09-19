@@ -1,13 +1,28 @@
 import { z } from "zod";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
+  ADMISSION_CYCLE_STATUSES,
+  ADMISSION_INTAKE_STATUSES,
+  ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
   ADMISSIONS_STAFF_ROLES,
+  normalizeAdmissionsCode,
   type AdmissionsListQuery,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
 
 const MAX_SEARCH = 80;
+const MAX_CODE = 40;
+const MAX_NAME = 120;
+const MAX_YEAR_LABEL = 40;
+
+function requiredTrimmed(max: number, label: string) {
+  return z
+    .string()
+    .trim()
+    .min(1, `${label} is required.`)
+    .max(max, `${label} is too long.`);
+}
 
 export const admissionsRoleAssignSchema = z
   .object({
@@ -87,3 +102,142 @@ export function zodFieldErrors(error: z.ZodError) {
   }
   return fieldErrors;
 }
+
+export const admissionsMastersListQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    status: z.unknown().optional(),
+    cycleId: z.unknown().optional(),
+    intakeId: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const status = typeof input.status === "string" && input.status.length > 0 ? input.status : "ALL";
+    const cycleId =
+      typeof input.cycleId === "string" && z.string().uuid().safeParse(input.cycleId).success
+        ? input.cycleId
+        : "";
+    const intakeId =
+      typeof input.intakeId === "string" && z.string().uuid().safeParse(input.intakeId).success
+        ? input.intakeId
+        : "";
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      status,
+      cycleId,
+      intakeId,
+    };
+  });
+
+export const admissionCycleInputSchema = z
+  .object({
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    academicYearLabel: requiredTrimmed(MAX_YEAR_LABEL, "Academic year"),
+    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
+    endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date is required."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.startsOn > value.endsOn) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endsOn"],
+        message: "End date must be on or after the start date.",
+      });
+    }
+  });
+
+export const admissionCycleUpdateSchema = admissionCycleInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid cycle.") }).strict(),
+);
+
+export const admissionCycleStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid cycle."),
+    status: z.enum(ADMISSION_CYCLE_STATUSES),
+  })
+  .strict();
+
+export const admissionIntakeInputSchema = z
+  .object({
+    admissionCycleId: z.string().uuid("Select a valid cycle."),
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
+    endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date is required."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.startsOn > value.endsOn) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endsOn"],
+        message: "End date must be on or after the start date.",
+      });
+    }
+  });
+
+export const admissionIntakeUpdateSchema = admissionIntakeInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid intake.") }).strict(),
+);
+
+export const admissionIntakeStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid intake."),
+    status: z.enum(ADMISSION_INTAKE_STATUSES),
+  })
+  .strict();
+
+export const admissionProgramOfferingInputSchema = z
+  .object({
+    admissionIntakeId: z.string().uuid("Select a valid intake."),
+    programmeId: z.string().uuid("Select a valid programme."),
+    applicationOpensAt: z.string().min(1, "Opening time is required."),
+    applicationClosesAt: z.string().min(1, "Closing time is required."),
+    seatCapacity: z.coerce.number().int().positive("Seat capacity must be a positive integer."),
+    waitlistCapacity: z.coerce.number().int().min(0, "Waitlist capacity cannot be negative."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const opens = Date.parse(value.applicationOpensAt);
+    const closes = Date.parse(value.applicationClosesAt);
+    if (!Number.isFinite(opens)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["applicationOpensAt"],
+        message: "Opening time is invalid.",
+      });
+    }
+    if (!Number.isFinite(closes)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["applicationClosesAt"],
+        message: "Closing time is invalid.",
+      });
+    }
+    if (Number.isFinite(opens) && Number.isFinite(closes) && opens >= closes) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["applicationClosesAt"],
+        message: "Application close time must be after the open time.",
+      });
+    }
+  });
+
+export const admissionProgramOfferingUpdateSchema = admissionProgramOfferingInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid programme offering.") }).strict(),
+);
+
+export const admissionProgramOfferingStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid programme offering."),
+    status: z.enum(ADMISSION_PROGRAM_OFFERING_STATUSES),
+  })
+  .strict();

@@ -20,6 +20,28 @@ export function canManageAdmissionsTeam(
   return false;
 }
 
+export function canManageAdmissionsSetup(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
+}
+
+export function assertCanManageAdmissionsSetup(canManageSetup: boolean) {
+  if (!canManageSetup) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Global Super Admin, Admissions Admin, or Admissions Manager can manage Admissions Setup.",
+    );
+  }
+}
+
 export function canAccessAdmissionsStaff(input: {
   hasAdmissionsModule: boolean;
   isSuperAdmin: boolean;
