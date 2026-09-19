@@ -1,10 +1,16 @@
 import { cn } from "@/lib/utils";
 import {
+  PLACEMENT_ASSESSMENT_OUTCOME_LABELS,
   PLACEMENT_ASSESSMENT_STATUS_LABELS,
+  PLACEMENT_ATTENDANCE_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUS_LABELS,
+  PLACEMENT_REGISTRATION_STATUS_LABELS,
   PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
+  type PlacementAssessmentOutcome,
   type PlacementAssessmentStatus,
+  type PlacementAttendanceStatus,
   type PlacementDriveStatus,
+  type PlacementRegistrationStatus,
   type PlacementSelectionStageStatus,
 } from "@/types/placement";
 
@@ -59,6 +65,43 @@ function selectionTone(status: string): Tone {
       return "success";
     case "CANCELLED":
       return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+function attendanceTone(status: string): Tone {
+  switch (status) {
+    case "PRESENT":
+      return "success";
+    case "ABSENT":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+function assessmentOutcomeTone(outcome: string): Tone {
+  switch (outcome) {
+    case "QUALIFIED":
+      return "success";
+    case "NOT_QUALIFIED":
+      return "warning";
+    case "ABSENT":
+      return "danger";
+    case "RESULT_PENDING":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
+
+function registrationTone(status: string): Tone {
+  switch (status) {
+    case "REGISTERED":
+      return "success";
+    case "NOT_INTERESTED":
+      return "warning";
     default:
       return "neutral";
   }
@@ -125,5 +168,57 @@ export function PlacementSelectionStatusBadge({
     status.replaceAll("_", " ");
   return (
     <PlacementStatusBadge label={label} tone={selectionTone(status)} className={className} />
+  );
+}
+
+export function PlacementAttendanceStatusBadge({
+  status,
+  className,
+}: {
+  status: string | null | undefined;
+  className?: string;
+}) {
+  if (!status) {
+    return <PlacementStatusBadge label="Not marked" tone="neutral" className={className} />;
+  }
+  const label =
+    PLACEMENT_ATTENDANCE_STATUS_LABELS[status as PlacementAttendanceStatus] ??
+    status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge label={label} tone={attendanceTone(status)} className={className} />
+  );
+}
+
+export function PlacementAssessmentOutcomeBadge({
+  outcome,
+  className,
+}: {
+  outcome: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_ASSESSMENT_OUTCOME_LABELS[outcome as PlacementAssessmentOutcome] ??
+    outcome.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={assessmentOutcomeTone(outcome)}
+      className={className}
+    />
+  );
+}
+
+export function PlacementRegistrationStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_REGISTRATION_STATUS_LABELS[status as PlacementRegistrationStatus] ??
+    status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge label={label} tone={registrationTone(status)} className={className} />
   );
 }
