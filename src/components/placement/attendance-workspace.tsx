@@ -1,7 +1,11 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  PlacementModal,
+  PlacementModalFooter,
+} from "@/components/placement/placement-modal";
 import { PlacementAttendanceStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementEmptyState,
@@ -84,12 +88,8 @@ export function AttendanceWorkspace({
   const canMark = status === "IN_PROGRESS";
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const selected = rows.find((row) => row.student_id === selectedStudentId) ?? null;
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      markPlacementDriveAttendanceAction(formData),
-    null,
-  );
 
   const pageStats = useMemo(() => {
     let present = 0;
@@ -111,8 +111,6 @@ export function AttendanceWorkspace({
     params.set("filter", next.filter ?? filter);
     return `${basePath}/${driveId}/attendance?${params.toString()}`;
   }
-
-  const isCorrecting = Boolean(selected?.attendance_status);
 
   return (
     <div className="space-y-6">
@@ -158,6 +156,7 @@ export function AttendanceWorkspace({
           />
         </CardHeader>
         <CardContent className="space-y-4">
+          {notice ? <PlacementFeedback ok message={notice} /> : null}
           <form
             className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {
@@ -240,7 +239,10 @@ export function AttendanceWorkspace({
                         variant="outline"
                         className={PLACEMENT_ROW_ACTION}
                         disabled={!canMark}
-                        onClick={() => setSelectedStudentId(row.student_id)}
+                        onClick={() => {
+                          setNotice(null);
+                          setSelectedStudentId(row.student_id);
+                        }}
                       >
                         {row.attendance_status ? "Correct" : "Mark"}
                       </Button>
@@ -262,87 +264,102 @@ export function AttendanceWorkspace({
       </Card>
 
       {selected && canMark ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {isCorrecting ? "Correct attendance" : "Mark attendance"}
-            </CardTitle>
-            <CardDescription>
-              {selected.register_number} · {selected.full_name}
-              {selected.attendance_status
-                ? ` · current: ${PLACEMENT_ATTENDANCE_STATUS_LABELS[selected.attendance_status]}`
-                : ""}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form action={formAction} className="space-y-4">
-              <input type="hidden" name="driveId" value={driveId} />
-              <input type="hidden" name="studentId" value={selected.student_id} />
-              <label className="block space-y-1 text-sm">
-                <span className="text-muted-foreground">Remarks (optional)</span>
-                <Input name="remarks" defaultValue={selected.remarks ?? ""} maxLength={2000} />
-              </label>
-              {isCorrecting ? (
-                <div className="space-y-2">
-                  <label className="block space-y-1 text-sm">
-                    <span className="text-muted-foreground">Correction reason (required)</span>
-                    <Input
-                      name="reason"
-                      required
-                      minLength={1}
-                      maxLength={500}
-                      placeholder="Why is this attendance being changed?"
-                    />
-                  </label>
-                  <p className="text-xs text-[var(--issm-muted)]">
-                    A correction reason is required whenever you change an already marked
-                    attendance status.
-                  </p>
-                </div>
-              ) : null}
-              {result ? (
-                <PlacementFeedback ok={result.ok} message={result.message} />
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="submit"
-                  name="status"
-                  value="PRESENT"
-                  disabled={pending}
-                  variant="default"
-                >
-                  {pending
-                    ? "Saving…"
-                    : isCorrecting
-                      ? "Correct to Present"
-                      : "Mark Present"}
-                </Button>
-                <Button
-                  type="submit"
-                  name="status"
-                  value="ABSENT"
-                  disabled={pending}
-                  variant="outline"
-                  className="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
-                >
-                  {pending
-                    ? "Saving…"
-                    : isCorrecting
-                      ? "Correct to Absent"
-                      : "Mark Absent"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setSelectedStudentId(null)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+        <AttendanceMarkModal
+          driveId={driveId}
+          row={selected}
+          onClose={() => setSelectedStudentId(null)}
+          onSuccess={(message) => {
+            setNotice(message);
+            setSelectedStudentId(null);
+          }}
+        />
       ) : null}
     </div>
+  );
+}
+
+function AttendanceMarkModal({
+  driveId,
+  row,
+  onClose,
+  onSuccess,
+}: {
+  driveId: string;
+  row: RosterRow;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const isCorrecting = Boolean(row.attendance_status);
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) =>
+      markPlacementDriveAttendanceAction(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
+  return (
+    <PlacementModal
+      title={isCorrecting ? "Correct attendance" : "Mark attendance"}
+      description={`${row.register_number} · ${row.full_name}${
+        row.attendance_status
+          ? ` · current: ${PLACEMENT_ATTENDANCE_STATUS_LABELS[row.attendance_status]}`
+          : ""
+      }`}
+      size="sm"
+      onClose={onClose}
+    >
+      <form action={formAction} className="space-y-4">
+        <input type="hidden" name="driveId" value={driveId} />
+        <input type="hidden" name="studentId" value={row.student_id} />
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">Remarks (optional)</span>
+          <Input name="remarks" defaultValue={row.remarks ?? ""} maxLength={2000} />
+        </label>
+        {isCorrecting ? (
+          <div className="space-y-2">
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium">Correction reason (required)</span>
+              <Input
+                name="reason"
+                required
+                minLength={1}
+                maxLength={500}
+                placeholder="Why is this attendance being changed?"
+              />
+            </label>
+            <p className="text-xs text-[var(--issm-muted)]">
+              A correction reason is required whenever you change an already marked attendance
+              status.
+            </p>
+          </div>
+        ) : null}
+        {result && !result.ok ? (
+          <PlacementFeedback ok={false} message={result.message} />
+        ) : null}
+        <PlacementModalFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            name="status"
+            value="ABSENT"
+            disabled={pending}
+            variant="outline"
+            className="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
+          >
+            {pending ? "Saving…" : isCorrecting ? "Correct to Absent" : "Mark Absent"}
+          </Button>
+          <Button type="submit" name="status" value="PRESENT" disabled={pending}>
+            {pending ? "Saving…" : isCorrecting ? "Correct to Present" : "Mark Present"}
+          </Button>
+        </PlacementModalFooter>
+      </form>
+    </PlacementModal>
   );
 }

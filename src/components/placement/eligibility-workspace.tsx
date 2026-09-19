@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { EligibilityRuleForm } from "@/components/placement/eligibility-form";
+import { PlacementConfirmActionButton } from "@/components/placement/placement-modal";
 import {
   PlacementEmptyState,
   PlacementFeedback,
@@ -128,11 +129,6 @@ export function EligibilityWorkspace({
   const [saveResult, saveAction, savePending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       savePlacementEligibilityRuleAction(formData),
-    null,
-  );
-  const [generateResult, generateAction, generatePending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      generatePlacementEligibilitySnapshotAction(formData),
     null,
   );
 
@@ -307,23 +303,16 @@ export function EligibilityWorkspace({
           </div>
 
           {canGenerate ? (
-            <form
-              action={generateAction}
-              onSubmit={(event) => {
-                if (
-                  !window.confirm(
-                    `Generate eligibility for ${String(drive.drive_code)} using rule version ${rule?.rule_version}? Historical snapshots are preserved.`,
-                  )
-                ) {
-                  event.preventDefault();
-                }
-              }}
-            >
-              <input type="hidden" name="driveId" value={driveId} />
-              <Button type="submit" disabled={generatePending}>
-                {generatePending ? "Generating..." : "Generate Eligibility"}
-              </Button>
-            </form>
+            <PlacementConfirmActionButton
+              label="Generate Eligibility"
+              title="Generate eligibility snapshot"
+              message={`Generate eligibility for ${String(drive.drive_code)} using rule version ${rule?.rule_version}? Evaluation runs in the database and historical snapshots are preserved.`}
+              fields={{ driveId }}
+              action={generatePlacementEligibilitySnapshotAction}
+              submitLabel="Generate"
+              pendingLabel="Generating…"
+              triggerVariant="default"
+            />
           ) : (
             <p className="text-[var(--issm-muted)]">
               {readOnly
@@ -333,10 +322,6 @@ export function EligibilityWorkspace({
                   : "Save eligibility rules before generating a snapshot."}
             </p>
           )}
-
-          {generateResult ? (
-            <PlacementFeedback ok={generateResult.ok} message={generateResult.message} />
-          ) : null}
 
           {emptyEvaluation ? (
             <PlacementEmptyState

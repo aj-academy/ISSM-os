@@ -1,8 +1,14 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CompanyForm } from "@/components/placement/company-form";
+import {
+  PlacementConfirmActionButton,
+  PlacementModal,
+  PlacementModalFooter,
+} from "@/components/placement/placement-modal";
+import { PlacementFeedback } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
   PlacementTablePagination,
@@ -62,13 +68,8 @@ export function CompanyWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"list" | "create" | "edit">("list");
-  const [editing, setEditing] = useState<Row | null>(null);
-  const action = mode === "edit" ? updatePlacementCompanyAction : createPlacementCompanyAction;
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementCompanyActionResult | null, formData: FormData) => action(formData),
-    null,
-  );
+  const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; row: Row } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
@@ -113,8 +114,8 @@ export function CompanyWorkspace({
           {configured ? (
             <Button
               onClick={() => {
-                setEditing(null);
-                setMode("create");
+                setNotice(null);
+                setModal({ mode: "create" });
               }}
             >
               Add company
@@ -122,6 +123,7 @@ export function CompanyWorkspace({
           ) : null}
         </CardHeader>
         <CardContent className="space-y-4">
+          {notice ? <PlacementFeedback ok message={notice} /> : null}
           <form
             className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {
@@ -208,8 +210,8 @@ export function CompanyWorkspace({
                           variant="outline"
                           className={PLACEMENT_ROW_ACTION}
                           onClick={() => {
-                            setEditing(row);
-                            setMode("edit");
+                            setNotice(null);
+                            setModal({ mode: "edit", row });
                           }}
                         >
                           Edit
@@ -233,29 +235,87 @@ export function CompanyWorkspace({
         </CardContent>
       </Card>
 
-      {mode !== "list" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{mode === "edit" ? "Edit company" : "Create company"}</CardTitle>
-            <CardDescription>
-              Duplicate codes and names are blocked by the database. Companies are deactivated, not
-              deleted.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form action={formAction} className="space-y-4">
-              {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
-              <CompanyForm defaults={companyDefaults(editing)} result={result} pending={pending} />
-            </form>
-          </CardContent>
-        </Card>
+      {modal ? (
+        <CompanyFormModal
+          mode={modal.mode}
+          row={modal.mode === "edit" ? modal.row : null}
+          onClose={() => setModal(null)}
+          onSuccess={(message) => {
+            setNotice(message);
+            setModal(null);
+          }}
+        />
       ) : null}
     </div>
   );
 }
 
+function CompanyFormModal({
+  mode,
+  row,
+  onClose,
+  onSuccess,
+}: {
+  mode: "create" | "edit";
+  row: Row | null;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const action = mode === "edit" ? updatePlacementCompanyAction : createPlacementCompanyAction;
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementCompanyActionResult | null, formData: FormData) => action(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
+  return (
+    <PlacementModal
+      title={mode === "edit" ? "Edit company" : "Create company"}
+      description="Duplicate codes and names are blocked by the database. Companies are deactivated, not deleted."
+      size="lg"
+      onClose={onClose}
+    >
+      <form action={formAction} className="space-y-4">
+        {row?.id ? <input type="hidden" name="id" value={String(row.id)} /> : null}
+        <CompanyForm defaults={companyDefaults(row)} result={result} />
+        <PlacementModalFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving..." : mode === "edit" ? "Save changes" : "Create company"}
+          </Button>
+        </PlacementModalFooter>
+      </form>
+    </PlacementModal>
+  );
+}
+
 function StatusButton({ id, current }: { id: string; current: string }) {
-  const nextStatus = current === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+  if (current === "ACTIVE") {
+    return (
+      <PlacementConfirmActionButton
+        label="Deactivate"
+        title="Deactivate company"
+        message="Deactivate this company? History will be kept and the company can be reactivated later."
+        fields={{ id, status: "INACTIVE" }}
+        action={setPlacementCompanyStatusAction}
+        submitLabel="Deactivate"
+        destructive
+        triggerVariant="ghost"
+        triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
+      />
+    );
+  }
+  return <ActivateButton id={id} />;
+}
+
+function ActivateButton({ id }: { id: string }) {
   const [result, formAction, pending] = useActionState(
     async (_prev: PlacementCompanyActionResult | null, formData: FormData) =>
       setPlacementCompanyStatusAction(formData),
@@ -263,19 +323,9 @@ function StatusButton({ id, current }: { id: string; current: string }) {
   );
 
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (
-          nextStatus === "INACTIVE" &&
-          !window.confirm("Deactivate this company? History will be kept.")
-        ) {
-          event.preventDefault();
-        }
-      }}
-    >
+    <form action={formAction}>
       <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="status" value={nextStatus} />
+      <input type="hidden" name="status" value="ACTIVE" />
       <Button
         size="sm"
         variant="ghost"
@@ -283,7 +333,7 @@ function StatusButton({ id, current }: { id: string; current: string }) {
         className={PLACEMENT_ROW_ACTION}
         disabled={pending}
       >
-        {pending ? "Working..." : nextStatus === "INACTIVE" ? "Deactivate" : "Activate"}
+        {pending ? "Working..." : "Activate"}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
     </form>

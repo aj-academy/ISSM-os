@@ -1,7 +1,6 @@
 "use client";
 
 import { Field, SelectField, TextField } from "@/components/academic/fields";
-import { Button } from "@/components/ui/button";
 import type { PlacementActionResult } from "@/server/actions/placement";
 import {
   PLACEMENT_EMPLOYMENT_TYPE_LABELS,
@@ -14,14 +13,10 @@ export function DriveForm({
   companies,
   defaults,
   result,
-  pending,
-  readOnly = false,
 }: {
   companies: Array<{ id: string; label: string }>;
   defaults?: Record<string, string>;
   result: PlacementActionResult | null;
-  pending: boolean;
-  readOnly?: boolean;
 }) {
   const errors = result && !result.ok ? result.fieldErrors : undefined;
 
@@ -161,18 +156,11 @@ export function DriveForm({
           />
         </Field>
       </div>
-      {result ? (
-        <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
+      {result && !result.ok ? (
+        <p role="alert" className="sm:col-span-2 text-sm text-destructive">
           {result.message}
         </p>
       ) : null}
-      {readOnly ? null : (
-        <div className="sm:col-span-2">
-          <Button type="submit" disabled={pending || companies.length === 0}>
-            {pending ? "Saving..." : "Save draft"}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

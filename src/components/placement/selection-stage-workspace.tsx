@@ -1,9 +1,13 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  PlacementModal,
+  PlacementModalFooter,
+} from "@/components/placement/placement-modal";
 import {
   Card,
   CardContent,
@@ -146,14 +150,18 @@ export function SelectionStageWorkspace({
     sortedStages.find((row) => row.id === selectedStageId) ?? sortedStages[0] ?? null;
 
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [generateSource, setGenerateSource] = useState<
-    Exclude<PlacementSelectionCandidateSource, "COMPANY_SHORTLIST">
-  >("REGISTERED");
+  const [createNotice, setCreateNotice] = useState<string | null>(null);
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [poolNotice, setPoolNotice] = useState<string | null>(null);
+  const [decisionModal, setDecisionModal] = useState<
+    { kind: "candidate"; studentId: string } | { kind: "manual" } | null
+  >(null);
   const [nextStatusChoice, setNextStatusChoice] = useState<string>("");
 
   const selectedCandidate =
-    candidates.find((row) => row.student_id === selectedStudentId) ?? null;
+    decisionModal?.kind === "candidate"
+      ? candidates.find((row) => row.student_id === decisionModal.studentId) ?? null
+      : null;
   const existingDecision = selectedCandidate
     ? decisions.find((row) => row.student_id === selectedCandidate.student_id) ?? null
     : null;
@@ -166,24 +174,9 @@ export function SelectionStageWorkspace({
     return map;
   }, [decisions]);
 
-  const [createResult, createAction, createPending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      createPlacementSelectionStageAction(formData),
-    null,
-  );
   const [transitionResult, transitionAction, transitionPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       transitionPlacementSelectionStageAction(formData),
-    null,
-  );
-  const [generateResult, generateAction, generatePending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      generatePlacementSelectionCandidatesAction(formData),
-    null,
-  );
-  const [decisionResult, decisionAction, decisionPending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      upsertPlacementSelectionDecisionAction(formData),
     null,
   );
   const [importResult, importAction, importPending] = useActionState(
@@ -232,108 +225,22 @@ export function SelectionStageWorkspace({
               title="Selection pipeline"
               description="Stages for this drive, ordered by sequence. Open a stage to manage candidates and decisions."
             />
-            {!showCreateForm ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!configured}
-                onClick={() => setShowCreateForm(true)}
-              >
-                Create stage
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!configured}
+              onClick={() => {
+                setCreateNotice(null);
+                setShowCreateForm(true);
+              }}
+            >
+              Create stage
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {showCreateForm ? (
-            <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-4">
-              <PlacementSectionHeading
-                title="Create stage"
-                description="New stages start as Draft. Add them in the order students will move through."
-              />
-              <form action={createAction} className="mt-4 grid gap-3">
-                <input type="hidden" name="driveId" value={driveId} />
-                <label className="grid gap-1 text-sm">
-                  Display name
-                  <Input name="displayName" required minLength={2} maxLength={160} />
-                  <FieldError result={createResult} name="displayName" />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Stage type
-                  <select
-                    name="stageType"
-                    className="rounded-md border border-input bg-background px-3 py-2"
-                    defaultValue="SHORTLIST"
-                  >
-                    {PLACEMENT_SELECTION_STAGE_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[type]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Sequence
-                  <Input
-                    name="sequenceNo"
-                    type="number"
-                    min={1}
-                    required
-                    defaultValue={String(
-                      (sortedStages[sortedStages.length - 1]?.sequence_no ?? 0) + 1,
-                    )}
-                  />
-                  <FieldError result={createResult} name="sequenceNo" />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Mode (optional)
-                  <select
-                    name="stageMode"
-                    className="rounded-md border border-input bg-background px-3 py-2"
-                    defaultValue=""
-                  >
-                    <option value="">—</option>
-                    {PLACEMENT_SELECTION_STAGE_MODES.map((mode) => (
-                      <option key={mode} value={mode}>
-                        {PLACEMENT_SELECTION_STAGE_MODE_LABELS[mode]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Scheduled at (optional)
-                  <Input name="scheduledAt" type="datetime-local" />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Venue (optional)
-                  <Input name="venue" maxLength={240} />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Instructions
-                  <textarea
-                    name="instructions"
-                    className="min-h-20 rounded-md border border-input bg-background px-3 py-2"
-                  />
-                </label>
-                {createResult ? (
-                  <PlacementFeedback ok={createResult.ok} message={createResult.message} />
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  <Button type="submit" disabled={!configured || createPending}>
-                    {createPending ? "Creating…" : "Create stage"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowCreateForm(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </div>
-          ) : null}
+          {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
 
           {configured && sortedStages.length === 0 && !loadError ? (
             <PlacementEmptyState
@@ -514,270 +421,123 @@ export function SelectionStageWorkspace({
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <PlacementSectionHeading
                   title="Candidate pool"
-                  description="Generate candidates from a source, then record decisions for this stage."
+                  description="Generate candidates from a source, then record decisions per candidate."
                 />
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <form action={generateAction} className="grid gap-3">
-                  <input type="hidden" name="driveId" value={driveId} />
-                  <input type="hidden" name="stageId" value={selected.id} />
-                  <label className="grid gap-1 text-sm">
-                    Source
-                    <select
-                      name="source"
-                      className="rounded-md border border-input bg-background px-3 py-2"
-                      value={generateSource}
-                      disabled={!canGenerate}
-                      onChange={(event) =>
-                        setGenerateSource(
-                          event.target.value as Exclude<
-                            PlacementSelectionCandidateSource,
-                            "COMPANY_SHORTLIST"
-                          >,
-                        )
-                      }
-                    >
-                      {PLACEMENT_SELECTION_CANDIDATE_SOURCES.filter(
-                        (source) => source !== "COMPANY_SHORTLIST",
-                      ).map((source) => (
-                        <option key={source} value={source}>
-                          {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[source]}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-xs text-[var(--issm-muted)]">
-                      {CANDIDATE_SOURCE_HELP[generateSource]}
-                    </span>
-                  </label>
-                  <label className="grid gap-1 text-sm">
-                    Assessment id (Phase 6 qualified only)
-                    <Input
-                      name="sourceRefId"
-                      placeholder="Assessment UUID"
-                      disabled={!canGenerate}
-                    />
-                    <span className="text-xs text-[var(--issm-muted)]">
-                      Required when source is Phase 6 qualified. Leave blank for other sources.
-                    </span>
-                  </label>
-                  <Button type="submit" disabled={!canGenerate || generatePending}>
-                    {generatePending ? "Generating…" : "Generate candidates"}
-                  </Button>
-                </form>
-
-                {generateResult ? (
-                  <PlacementFeedback ok={generateResult.ok} message={generateResult.message} />
-                ) : null}
-
-                {candidates.length === 0 ? (
-                  <PlacementEmptyState
-                    title="No candidates yet"
-                    description={
-                      canGenerate
-                        ? "Generate a pool from registered, present, Phase 6 qualified, or previous-stage progressed students."
-                        : "Open this stage (or move to Results draft) before generating candidates."
-                    }
-                  />
-                ) : (
-                  <PlacementTable minWidth={520}>
-                    <thead>
-                      <tr className={PLACEMENT_TR_HEAD}>
-                        <th className={PLACEMENT_TH}>Name</th>
-                        <th className={PLACEMENT_TH}>Register no.</th>
-                        <th className={PLACEMENT_TH}>Source</th>
-                        <th className={PLACEMENT_TH}>GD group</th>
-                        <th className={PLACEMENT_TH_LAST}>Decision</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {candidates.map((row) => {
-                        const decision = decisionsByStudent.get(row.student_id);
-                        const isActive = selectedStudentId === row.student_id;
-                        return (
-                          <tr
-                            key={row.id}
-                            className={cn(
-                              PLACEMENT_TR_BODY,
-                              isActive ? "bg-[var(--issm-brand)]/5" : undefined,
-                            )}
-                          >
-                            <td className={PLACEMENT_TD}>
-                              <button
-                                type="button"
-                                className="font-medium text-[var(--issm-brand-dark)] hover:underline"
-                                onClick={() => setSelectedStudentId(row.student_id)}
-                              >
-                                {row.student_profiles?.full_name ?? "—"}
-                              </button>
-                            </td>
-                            <td className={PLACEMENT_TD}>
-                              {row.student_profiles?.register_number ?? "—"}
-                            </td>
-                            <td className={PLACEMENT_TD}>
-                              {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[row.source]}
-                            </td>
-                            <td className={PLACEMENT_TD}>{formatGdGroup(row.gd_group_code)}</td>
-                            <td className={PLACEMENT_TD_LAST}>
-                              {decision
-                                ? selectionDecisionLabelForStage(
-                                    selected.stage_type,
-                                    decision.decision,
-                                  )
-                                : "—"}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </PlacementTable>
-                )}
-
-                <p className="text-xs text-[var(--issm-muted)]">
-                  Students marked Progressed (or Qualified for GD) can feed the next stage when
-                  you generate candidates with source &quot;Previous stage progressed&quot;.
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <PlacementSectionHeading
-                  title="Decision entry"
-                  description="Update one candidate at a time. Labels adapt to the stage type; stored values stay the same."
-                />
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {!canDecide ? (
-                  <PlacementEmptyState
-                    title="Decisions locked"
-                    description="Decisions can be entered only while the stage is Open or Results draft."
-                  />
-                ) : (
-                  <form action={decisionAction} className="grid gap-3">
-                    <input type="hidden" name="driveId" value={driveId} />
-                    <input type="hidden" name="stageId" value={selected.id} />
-                    {candidates.length > 0 ? (
-                      <label className="grid gap-1 text-sm">
-                        Candidate
-                        <select
-                          name="studentId"
-                          className="rounded-md border border-input bg-background px-3 py-2"
-                          required
-                          value={selectedCandidate?.student_id ?? ""}
-                          onChange={(event) =>
-                            setSelectedStudentId(event.target.value || null)
-                          }
-                        >
-                          <option value="" disabled>
-                            Select a candidate
-                          </option>
-                          {candidates.map((row) => (
-                            <option key={row.id} value={row.student_id}>
-                              {row.student_profiles?.full_name ?? "Unknown"} ·{" "}
-                              {row.student_profiles?.register_number ?? row.student_id}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : (
-                      <>
-                        <PlacementEmptyState
-                          title="No candidates in pool yet"
-                          description="Generate candidates first, or enter a student id below when creating from company shortlist."
-                        />
-                        <label className="grid gap-1 text-sm">
-                          Student id
-                          <Input
-                            name="studentId"
-                            required
-                            value={selectedStudentId ?? ""}
-                            onChange={(event) =>
-                              setSelectedStudentId(event.target.value || null)
-                            }
-                            placeholder="Student UUID"
-                          />
-                        </label>
-                      </>
-                    )}
-                    <label className="grid gap-1 text-sm">
-                      Decision
-                      <select
-                        name="decision"
-                        className="rounded-md border border-input bg-background px-3 py-2"
-                        defaultValue={existingDecision?.decision ?? "PENDING"}
-                        key={`${selectedCandidate?.student_id ?? selectedStudentId ?? "none"}-${existingDecision?.decision ?? "PENDING"}`}
-                      >
-                        {PLACEMENT_SELECTION_DECISIONS.map((decision) => (
-                          <option key={decision} value={decision}>
-                            {selectionDecisionLabelForStage(selected.stage_type, decision)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {selected.stage_type === "GROUP_DISCUSSION" ? (
-                      <label className="grid gap-1 text-sm">
-                        GD group / batch
-                        <Input
-                          name="gdGroupCode"
-                          maxLength={40}
-                          key={selectedCandidate?.student_id ?? "none"}
-                          defaultValue={selectedCandidate?.gd_group_code ?? ""}
-                          placeholder="e.g. A"
-                        />
-                      </label>
-                    ) : (
-                      <input type="hidden" name="gdGroupCode" value="" />
-                    )}
-                    <label className="grid gap-1 text-sm">
-                      Remarks (staff)
-                      <Input name="remarks" maxLength={1000} />
-                    </label>
-                    <label className="grid gap-1 text-sm">
-                      Correction reason
-                      <Input name="reason" maxLength={500} />
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" name="ensureCompanyShortlist" value="true" />
-                      Allow create from company shortlist
-                    </label>
+                <div className="flex flex-wrap gap-2">
+                  {canDecide && candidates.length === 0 ? (
                     <Button
-                      type="submit"
-                      disabled={
-                        decisionPending ||
-                        (candidates.length > 0 ? !selectedCandidate : !selectedStudentId)
-                      }
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setPoolNotice(null);
+                        setDecisionModal({ kind: "manual" });
+                      }}
                     >
-                      {decisionPending ? "Saving…" : "Save decision"}
+                      Record decision
                     </Button>
-                    {decisionResult ? (
-                      <PlacementFeedback
-                        ok={decisionResult.ok}
-                        message={decisionResult.message}
-                      />
-                    ) : null}
-                    {existingDecision ? (
-                      <p className="text-xs text-[var(--issm-muted)]">
-                        Current:{" "}
-                        {selectionDecisionLabelForStage(
-                          selected.stage_type,
-                          existingDecision.decision,
-                        )}{" "}
-                        ({PLACEMENT_SELECTION_DECISION_LABELS[existingDecision.decision]})
-                        {existingDecision.correction_reason
-                          ? ` · corrected: ${existingDecision.correction_reason}`
-                          : ""}
-                      </p>
-                    ) : null}
-                  </form>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canGenerate}
+                    onClick={() => {
+                      setPoolNotice(null);
+                      setGenerateOpen(true);
+                    }}
+                  >
+                    Generate candidates
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {poolNotice ? <PlacementFeedback ok message={poolNotice} /> : null}
+
+              {candidates.length === 0 ? (
+                <PlacementEmptyState
+                  title="No candidates yet"
+                  description={
+                    canGenerate
+                      ? "Generate a pool from registered, present, Phase 6 qualified, or previous-stage progressed students."
+                      : "Open this stage (or move to Results draft) before generating candidates."
+                  }
+                />
+              ) : (
+                <PlacementTable minWidth={640}>
+                  <thead>
+                    <tr className={PLACEMENT_TR_HEAD}>
+                      <th className={PLACEMENT_TH}>Name</th>
+                      <th className={PLACEMENT_TH}>Register no.</th>
+                      <th className={PLACEMENT_TH}>Source</th>
+                      <th className={PLACEMENT_TH}>GD group</th>
+                      <th className={PLACEMENT_TH}>Decision</th>
+                      <th className={PLACEMENT_TH_LAST}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {candidates.map((row) => {
+                      const decision = decisionsByStudent.get(row.student_id);
+                      return (
+                        <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                          <td className={PLACEMENT_TD}>
+                            {row.student_profiles?.full_name ?? "—"}
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            {row.student_profiles?.register_number ?? "—"}
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[row.source]}
+                          </td>
+                          <td className={PLACEMENT_TD}>{formatGdGroup(row.gd_group_code)}</td>
+                          <td className={PLACEMENT_TD}>
+                            {decision
+                              ? selectionDecisionLabelForStage(
+                                  selected.stage_type,
+                                  decision.decision,
+                                )
+                              : "—"}
+                          </td>
+                          <td className={PLACEMENT_TD_LAST}>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className={PLACEMENT_ROW_ACTION}
+                              disabled={!canDecide}
+                              onClick={() => {
+                                setPoolNotice(null);
+                                setDecisionModal({
+                                  kind: "candidate",
+                                  studentId: row.student_id,
+                                });
+                              }}
+                            >
+                              {decision ? "Edit decision" : "Set decision"}
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </PlacementTable>
+              )}
+
+              {!canDecide ? (
+                <p className="text-xs text-[var(--issm-muted)]">
+                  Decisions can be entered only while the stage is Open or Results draft.
+                </p>
+              ) : null}
+              <p className="text-xs text-[var(--issm-muted)]">
+                Students marked Progressed (or Qualified for GD) can feed the next stage when
+                you generate candidates with source &quot;Previous stage progressed&quot;.
+              </p>
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>
@@ -852,6 +612,370 @@ export function SelectionStageWorkspace({
           description="Create a stage, then open Manage Stage to work on candidates and decisions."
         />
       ) : null}
+
+      {showCreateForm ? (
+        <CreateStageModal
+          driveId={driveId}
+          configured={configured}
+          nextSequence={(sortedStages[sortedStages.length - 1]?.sequence_no ?? 0) + 1}
+          onClose={() => setShowCreateForm(false)}
+          onSuccess={(message) => {
+            setCreateNotice(message);
+            setShowCreateForm(false);
+          }}
+        />
+      ) : null}
+
+      {selected && generateOpen ? (
+        <GenerateCandidatesModal
+          driveId={driveId}
+          stageId={selected.id}
+          onClose={() => setGenerateOpen(false)}
+          onSuccess={(message) => {
+            setPoolNotice(message);
+            setGenerateOpen(false);
+          }}
+        />
+      ) : null}
+
+      {selected && decisionModal ? (
+        <DecisionModal
+          driveId={driveId}
+          stage={selected}
+          candidate={selectedCandidate}
+          existingDecision={existingDecision}
+          manual={decisionModal.kind === "manual"}
+          onClose={() => setDecisionModal(null)}
+          onSuccess={(message) => {
+            setPoolNotice(message);
+            setDecisionModal(null);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function CreateStageModal({
+  driveId,
+  configured,
+  nextSequence,
+  onClose,
+  onSuccess,
+}: {
+  driveId: string;
+  configured: boolean;
+  nextSequence: number;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) =>
+      createPlacementSelectionStageAction(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
+  return (
+    <PlacementModal
+      title="Create stage"
+      description="New stages start as Draft. Add them in the order students will move through."
+      size="md"
+      onClose={onClose}
+    >
+      <form action={formAction} className="grid gap-3">
+        <input type="hidden" name="driveId" value={driveId} />
+        <label className="grid gap-1 text-sm">
+          Display name
+          <Input name="displayName" required minLength={2} maxLength={160} />
+          <FieldError result={result} name="displayName" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Stage type
+          <select
+            name="stageType"
+            className="rounded-md border border-input bg-background px-3 py-2"
+            defaultValue="SHORTLIST"
+          >
+            {PLACEMENT_SELECTION_STAGE_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[type]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">
+          Sequence
+          <Input
+            name="sequenceNo"
+            type="number"
+            min={1}
+            required
+            defaultValue={String(nextSequence)}
+          />
+          <FieldError result={result} name="sequenceNo" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Mode (optional)
+          <select
+            name="stageMode"
+            className="rounded-md border border-input bg-background px-3 py-2"
+            defaultValue=""
+          >
+            <option value="">—</option>
+            {PLACEMENT_SELECTION_STAGE_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {PLACEMENT_SELECTION_STAGE_MODE_LABELS[mode]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">
+          Scheduled at (optional)
+          <Input name="scheduledAt" type="datetime-local" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Venue (optional)
+          <Input name="venue" maxLength={240} />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Instructions
+          <textarea
+            name="instructions"
+            className="min-h-20 rounded-md border border-input bg-background px-3 py-2"
+          />
+        </label>
+        {result && !result.ok ? (
+          <PlacementFeedback ok={false} message={result.message} />
+        ) : null}
+        <PlacementModalFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!configured || pending}>
+            {pending ? "Creating…" : "Create stage"}
+          </Button>
+        </PlacementModalFooter>
+      </form>
+    </PlacementModal>
+  );
+}
+
+function GenerateCandidatesModal({
+  driveId,
+  stageId,
+  onClose,
+  onSuccess,
+}: {
+  driveId: string;
+  stageId: string;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const [source, setSource] = useState<
+    Exclude<PlacementSelectionCandidateSource, "COMPANY_SHORTLIST">
+  >("REGISTERED");
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) =>
+      generatePlacementSelectionCandidatesAction(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
+  return (
+    <PlacementModal
+      title="Generate candidates"
+      description="Pull the candidate pool for this stage from an existing source. Generation adds candidates; it does not remove anyone."
+      size="md"
+      onClose={onClose}
+    >
+      <form action={formAction} className="grid gap-3">
+        <input type="hidden" name="driveId" value={driveId} />
+        <input type="hidden" name="stageId" value={stageId} />
+        <label className="grid gap-1 text-sm">
+          Source
+          <select
+            name="source"
+            className="rounded-md border border-input bg-background px-3 py-2"
+            value={source}
+            onChange={(event) =>
+              setSource(
+                event.target.value as Exclude<
+                  PlacementSelectionCandidateSource,
+                  "COMPANY_SHORTLIST"
+                >,
+              )
+            }
+          >
+            {PLACEMENT_SELECTION_CANDIDATE_SOURCES.filter(
+              (item) => item !== "COMPANY_SHORTLIST",
+            ).map((item) => (
+              <option key={item} value={item}>
+                {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[item]}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-[var(--issm-muted)]">
+            {CANDIDATE_SOURCE_HELP[source]}
+          </span>
+        </label>
+        <label className="grid gap-1 text-sm">
+          Assessment id (Phase 6 qualified only)
+          <Input name="sourceRefId" placeholder="Assessment UUID" />
+          <span className="text-xs text-[var(--issm-muted)]">
+            Required when source is Phase 6 qualified. Leave blank for other sources.
+          </span>
+          <FieldError result={result} name="sourceRefId" />
+        </label>
+        {result && !result.ok ? (
+          <PlacementFeedback ok={false} message={result.message} />
+        ) : null}
+        <PlacementModalFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Generating…" : "Generate candidates"}
+          </Button>
+        </PlacementModalFooter>
+      </form>
+    </PlacementModal>
+  );
+}
+
+function DecisionModal({
+  driveId,
+  stage,
+  candidate,
+  existingDecision,
+  manual,
+  onClose,
+  onSuccess,
+}: {
+  driveId: string;
+  stage: PlacementSelectionStageListItem;
+  candidate: PlacementSelectionCandidate | null;
+  existingDecision: PlacementSelectionDecision | null;
+  manual: boolean;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) =>
+      upsertPlacementSelectionDecisionAction(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
+  return (
+    <PlacementModal
+      title={existingDecision ? "Edit decision" : "Set decision"}
+      description={
+        manual
+          ? "Record a decision for a student outside the generated pool (company shortlist)."
+          : `${candidate?.student_profiles?.full_name ?? "Candidate"} · ${
+              candidate?.student_profiles?.register_number ?? "—"
+            }`
+      }
+      size="md"
+      onClose={onClose}
+    >
+      <form action={formAction} className="grid gap-3">
+        <input type="hidden" name="driveId" value={driveId} />
+        <input type="hidden" name="stageId" value={stage.id} />
+        {manual ? (
+          <label className="grid gap-1 text-sm">
+            Student id
+            <Input name="studentId" required placeholder="Student UUID" />
+            <FieldError result={result} name="studentId" />
+          </label>
+        ) : (
+          <input type="hidden" name="studentId" value={candidate?.student_id ?? ""} />
+        )}
+        <label className="grid gap-1 text-sm">
+          Decision
+          <select
+            name="decision"
+            className="rounded-md border border-input bg-background px-3 py-2"
+            defaultValue={existingDecision?.decision ?? "PENDING"}
+          >
+            {PLACEMENT_SELECTION_DECISIONS.map((decision) => (
+              <option key={decision} value={decision}>
+                {selectionDecisionLabelForStage(stage.stage_type, decision)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {stage.stage_type === "GROUP_DISCUSSION" ? (
+          <label className="grid gap-1 text-sm">
+            GD group / batch
+            <Input
+              name="gdGroupCode"
+              maxLength={40}
+              defaultValue={candidate?.gd_group_code ?? ""}
+              placeholder="e.g. A"
+            />
+          </label>
+        ) : (
+          <input type="hidden" name="gdGroupCode" value="" />
+        )}
+        <label className="grid gap-1 text-sm">
+          Remarks (staff)
+          <Input name="remarks" maxLength={1000} defaultValue={existingDecision?.remarks ?? ""} />
+        </label>
+        {existingDecision ? (
+          <label className="grid gap-1 text-sm">
+            Correction reason
+            <Input name="reason" maxLength={500} />
+            <span className="text-xs text-[var(--issm-muted)]">
+              Required when changing an already recorded decision.
+            </span>
+            <FieldError result={result} name="reason" />
+          </label>
+        ) : null}
+        {manual ? (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="ensureCompanyShortlist" value="true" />
+            Allow create from company shortlist
+          </label>
+        ) : null}
+        {existingDecision ? (
+          <p className="text-xs text-[var(--issm-muted)]">
+            Current:{" "}
+            {selectionDecisionLabelForStage(stage.stage_type, existingDecision.decision)} (
+            {PLACEMENT_SELECTION_DECISION_LABELS[existingDecision.decision]})
+            {existingDecision.correction_reason
+              ? ` · corrected: ${existingDecision.correction_reason}`
+              : ""}
+          </p>
+        ) : null}
+        {result && !result.ok ? (
+          <PlacementFeedback ok={false} message={result.message} />
+        ) : null}
+        <PlacementModalFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save decision"}
+          </Button>
+        </PlacementModalFooter>
+      </form>
+    </PlacementModal>
   );
 }
