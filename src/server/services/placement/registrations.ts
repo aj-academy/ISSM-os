@@ -176,7 +176,7 @@ export async function listStudentEligibleOpenDrives() {
   const { data: openDrives, error: driveError } = await supabase
     .from("placement_drives")
     .select(
-      "id, drive_code, title, registration_opens_at, registration_deadline, placement_companies(company_name)",
+      "id, drive_code, title, registration_opens_at, registration_deadline, placement_companies!placement_drives_company_id_fkey(company_name)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "OPEN")
@@ -267,7 +267,7 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
   let request = supabase
     .from("placement_registrations")
     .select(
-      "id, drive_id, student_id, status, responded_at, eligibility_generation_id, student_profiles(register_number, full_name), placement_drives(drive_code, title, placement_companies(company_name))",
+      "id, drive_id, student_id, status, responded_at, eligibility_generation_id, student_profiles(register_number, full_name), placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name))",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)

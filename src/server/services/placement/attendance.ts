@@ -145,7 +145,7 @@ export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
   let request = supabase
     .from("placement_drive_attendance")
     .select(
-      "id, drive_id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, student_profiles(register_number, full_name), placement_drives(drive_code, title, placement_companies(company_name)), placement_registrations(status)",
+      "id, drive_id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, student_profiles(register_number, full_name), placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name)), placement_registrations(status)",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)

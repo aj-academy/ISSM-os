@@ -629,7 +629,9 @@ export async function listStudentOwnPlacementSelectionStatus() {
   const { data: drives, error: driveError } = driveIds.length
     ? await supabase
         .from("placement_drives")
-        .select("id, drive_code, title, placement_companies(company_name)")
+        .select(
+          "id, drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name)",
+        )
         .eq("institution_id", session.user.institution_id)
         .in("id", driveIds)
     : { data: [], error: null };
