@@ -9,6 +9,8 @@ import {
   PlacementTable,
   PlacementTablePagination,
   PLACEMENT_FILTER_SELECT,
+  PLACEMENT_ROW_ACTION,
+  PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -16,6 +18,7 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -388,12 +391,12 @@ function DriveActions({
   const id = String(row.id);
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" asChild>
+    <div className={PLACEMENT_ROW_ACTIONS_CELL}>
+      <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
         <Link href={`${basePath}/${id}`}>Manage</Link>
       </Button>
       {status === "DRAFT" ? (
-        <Button size="sm" variant="outline" onClick={onEdit}>
+        <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} onClick={onEdit}>
           Edit
         </Button>
       ) : null}
@@ -475,7 +478,13 @@ function TransitionButton({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <Button size="sm" variant={variant} type="submit" disabled={pending}>
+      <Button
+        size="sm"
+        variant={variant}
+        type="submit"
+        className={PLACEMENT_ROW_ACTION}
+        disabled={pending}
+      >
         {pending ? "Working..." : label}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
@@ -504,7 +513,10 @@ function CancelButton({
         variant="ghost"
         type="button"
         onClick={() => setOpen(true)}
-        className="text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
+        className={cn(
+          PLACEMENT_ROW_ACTION,
+          "text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10",
+        )}
       >
         Cancel
       </Button>
@@ -523,16 +535,25 @@ function CancelButton({
         placeholder="Cancellation reason"
         className="w-56 rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         <Button
           size="sm"
           type="submit"
           disabled={pending}
-          className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
+          className={cn(
+            PLACEMENT_ROW_ACTION,
+            "bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90",
+          )}
         >
           {pending ? "Working..." : "Confirm cancel"}
         </Button>
-        <Button size="sm" variant="outline" type="button" onClick={() => setOpen(false)}>
+        <Button
+          size="sm"
+          variant="outline"
+          type="button"
+          className={PLACEMENT_ROW_ACTION}
+          onClick={() => setOpen(false)}
+        >
           Back
         </Button>
       </div>

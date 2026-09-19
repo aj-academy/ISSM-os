@@ -40,4 +40,22 @@ describe("placement table visual standard", () => {
       expect(src, file).not.toContain("@/components/people");
     }
   });
+
+  it("applies the compact row-action standard to table row buttons", () => {
+    const helper = read("src/components/placement/placement-table.tsx");
+    expect(helper).toContain("PLACEMENT_ROW_ACTION");
+    expect(helper).toContain("h-8 px-2.5 text-xs font-semibold");
+    expect(helper).toContain("PLACEMENT_ROW_ACTIONS_CELL");
+
+    const rowActionFiles = [
+      "src/components/placement/company-workspace.tsx",
+      "src/components/placement/drive-workspace.tsx",
+      "src/components/placement/attendance-workspace.tsx",
+      "src/components/placement/assessment-workspace.tsx",
+      "src/components/placement/selection-stage-workspace.tsx",
+    ] as const;
+    for (const file of rowActionFiles) {
+      expect(read(file), file).toContain("PLACEMENT_ROW_ACTION");
+    }
+  });
 });

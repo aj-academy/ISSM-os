@@ -20,6 +20,7 @@ import {
 import { PlacementSelectionStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
+  PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -377,12 +378,13 @@ export function SelectionStageWorkspace({
                           {candidates.length === 1 ? "" : "s"}
                         </p>
                       ) : null}
-                      <Link
-                        href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}
-                        className="text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
-                      >
-                        Manage Stage
-                      </Link>
+                      <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
+                        <Link
+                          href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}
+                        >
+                          Manage Stage
+                        </Link>
+                      </Button>
                     </div>
                     {index < sortedStages.length - 1 ? (
                       <div

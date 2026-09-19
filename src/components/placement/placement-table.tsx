@@ -17,6 +17,15 @@ export const PLACEMENT_TD_LAST = "py-3";
 export const PLACEMENT_TR_HEAD = "border-b border-border text-muted-foreground";
 export const PLACEMENT_TR_BODY = "border-b border-border/70";
 
+/**
+ * Compact table row action: ~32px height, 12px medium text, 10px horizontal
+ * padding. Applied via className on the shared Button (twMerge overrides size).
+ */
+export const PLACEMENT_ROW_ACTION = "h-8 px-2.5 text-xs font-semibold";
+
+/** Action cell wrapper: consistent 6px gaps, vertical centering, clean wrap. */
+export const PLACEMENT_ROW_ACTIONS_CELL = "flex flex-wrap items-center gap-1.5";
+
 export function PlacementTable({
   children,
   minWidth,
@@ -53,10 +62,22 @@ export function PlacementTablePagination({
         {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
       </p>
       <div className="flex gap-2">
-        <Button asChild size="sm" variant="outline" disabled={page <= 1}>
+        <Button
+          asChild
+          size="sm"
+          variant="outline"
+          className={PLACEMENT_ROW_ACTION}
+          disabled={page <= 1}
+        >
           <Link href={prevHref}>Previous</Link>
         </Button>
-        <Button asChild size="sm" variant="outline" disabled={page >= pageCount}>
+        <Button
+          asChild
+          size="sm"
+          variant="outline"
+          className={PLACEMENT_ROW_ACTION}
+          disabled={page >= pageCount}
+        >
           <Link href={nextHref}>Next</Link>
         </Button>
       </div>

@@ -13,6 +13,7 @@ import {
   PlacementTable,
   PlacementTablePagination,
   PLACEMENT_FILTER_SELECT,
+  PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -237,6 +238,7 @@ export function AttendanceWorkspace({
                       <Button
                         size="sm"
                         variant="outline"
+                        className={PLACEMENT_ROW_ACTION}
                         disabled={!canMark}
                         onClick={() => setSelectedStudentId(row.student_id)}
                       >

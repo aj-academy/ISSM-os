@@ -7,6 +7,8 @@ import {
   PlacementTable,
   PlacementTablePagination,
   PLACEMENT_FILTER_SELECT,
+  PLACEMENT_ROW_ACTION,
+  PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -200,10 +202,11 @@ export function CompanyWorkspace({
                         String(row.status)}
                     </td>
                     <td className={PLACEMENT_TD_LAST}>
-                      <div className="flex flex-wrap gap-2">
+                      <div className={PLACEMENT_ROW_ACTIONS_CELL}>
                         <Button
                           size="sm"
                           variant="outline"
+                          className={PLACEMENT_ROW_ACTION}
                           onClick={() => {
                             setEditing(row);
                             setMode("edit");
@@ -273,7 +276,13 @@ function StatusButton({ id, current }: { id: string; current: string }) {
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={nextStatus} />
-      <Button size="sm" variant="ghost" type="submit" disabled={pending}>
+      <Button
+        size="sm"
+        variant="ghost"
+        type="submit"
+        className={PLACEMENT_ROW_ACTION}
+        disabled={pending}
+      >
         {pending ? "Working..." : nextStatus === "INACTIVE" ? "Deactivate" : "Activate"}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}

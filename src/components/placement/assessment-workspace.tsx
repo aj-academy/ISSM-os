@@ -13,6 +13,7 @@ import {
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
+  PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -220,7 +221,7 @@ export function AssessmentWorkspace({
                         <PlacementAssessmentStatusBadge status={row.status} />
                       </td>
                       <td className={PLACEMENT_TD_LAST}>
-                        <Button size="sm" variant="outline" asChild>
+                        <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
                           <Link
                             href={`${basePath}/${driveId}/assessments?assessmentId=${row.id}`}
                           >
@@ -524,6 +525,7 @@ function SelectedAssessmentPanel({
                         <Button
                           size="sm"
                           variant="outline"
+                          className={PLACEMENT_ROW_ACTION}
                           disabled={!canEnter}
                           onClick={() => onSelectStudent(row.student_id)}
                         >
