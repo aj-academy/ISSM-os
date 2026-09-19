@@ -65,8 +65,8 @@ describe("placement drive workspace foundation (UI-1)", () => {
     expect(overviewPage).not.toContain("STUDENT");
     expect(chrome).toContain('aria-label="Drive workspace"');
     expect(chrome).toContain("aria-current");
-    expect(chrome).toContain("Back to Drives");
-    expect(overview).toContain("Operational progress");
+    expect(chrome).toContain("Back to drives");
+    expect(overview).toContain("Operations");
     expect(overview).not.toMatch(/Interview/i);
   });
 

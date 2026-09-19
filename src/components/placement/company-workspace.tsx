@@ -95,11 +95,8 @@ export function CompanyWorkspace({
       <Card>
         <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle>Companies</CardTitle>
-            <CardDescription>
-              Institution-scoped Placement employers. Search and pagination run on the server.
-              Contact details stay in the create/edit form, not this table.
-            </CardDescription>
+            <CardTitle className="text-lg">Employer list</CardTitle>
+            <CardDescription>Search and filter employers for this institution.</CardDescription>
           </div>
           {configured ? (
             <Button

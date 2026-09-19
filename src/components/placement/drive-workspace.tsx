@@ -121,13 +121,9 @@ export function DriveWorkspace({
       ) : null}
 
       <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle>Drives</CardTitle>
-            <CardDescription>
-              Institution-scoped Placement drives. Open a drive workspace for eligibility,
-              registrations, attendance, assessments, and selection stages.
-            </CardDescription>
+            <CardTitle className="text-lg">Drive list</CardTitle>
           </div>
           {configured ? (
             <Button
@@ -137,7 +133,7 @@ export function DriveWorkspace({
               }}
               disabled={companies.length === 0}
             >
-              Add drive
+              Create drive
             </Button>
           ) : null}
         </CardHeader>

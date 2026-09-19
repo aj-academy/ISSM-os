@@ -30,14 +30,12 @@ export const placementsNavLinks: NavLink[] = [
 ];
 
 export const placementsAdminNavLinks: NavLink[] = [
-  { href: "/placements/admin", label: "Placement Head", key: "admin", icon: "◈" },
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },
 ];
 
 export const placementsCoordinatorNavLinks: NavLink[] = [
-  { href: "/placements/coordinator", label: "Coordinator", key: "coordinator", icon: "◎" },
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },

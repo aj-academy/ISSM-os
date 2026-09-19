@@ -67,28 +67,21 @@ export default async function PlacementsDrivesPage({
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"
-      pageSubtitle="Placement drives"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Open a drive workspace for eligibility, registrations, attendance, assessments, and
-          selection stages.
-        </p>
-        <DriveWorkspace
-          rows={rows}
-          total={total}
-          page={query.page}
-          pageSize={query.pageSize}
-          search={query.search}
-          status={query.status}
-          companyId={query.companyId ?? ""}
-          companies={companies}
-          configured={configured}
-          loadError={loadError}
-          timeZone={timeZone}
-          basePath={PLACEMENTS_DRIVES}
-        />
-      </div>
+      <DriveWorkspace
+        rows={rows}
+        total={total}
+        page={query.page}
+        pageSize={query.pageSize}
+        search={query.search}
+        status={query.status}
+        companyId={query.companyId ?? ""}
+        companies={companies}
+        configured={configured}
+        loadError={loadError}
+        timeZone={timeZone}
+        basePath={PLACEMENTS_DRIVES}
+      />
     </DashboardShell>
   );
 }
