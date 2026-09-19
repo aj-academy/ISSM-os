@@ -1,8 +1,15 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PlacementAttendanceStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementEmptyState,
+  PlacementFeedback,
+  PlacementSectionHeading,
+  PlacementSummaryStats,
+} from "@/components/placement/placement-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -36,15 +43,6 @@ type RosterRow = {
   marked_by_user_id: string | null;
   remarks: string | null;
 };
-
-function companyLabel(drive: Record<string, unknown>) {
-  const nested = drive.placement_companies;
-  const rec = (Array.isArray(nested) ? nested[0] : nested) as Record<string, unknown> | undefined;
-  if (rec && rec.company_code && rec.company_name) {
-    return `${String(rec.company_code)} — ${String(rec.company_name)}`;
-  }
-  return "—";
-}
 
 export function AttendanceWorkspace({
   drive,
@@ -82,6 +80,18 @@ export function AttendanceWorkspace({
     null,
   );
 
+  const pageStats = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let unmarked = 0;
+    for (const row of rows) {
+      if (row.attendance_status === "PRESENT") present += 1;
+      else if (row.attendance_status === "ABSENT") absent += 1;
+      else unmarked += 1;
+    }
+    return { present, absent, unmarked };
+  }, [rows]);
+
   function hrefFor(next: { page?: number; search?: string; filter?: string }) {
     const params = new URLSearchParams();
     params.set("page", String(next.page ?? page));
@@ -91,28 +101,10 @@ export function AttendanceWorkspace({
     return `${basePath}/${driveId}/attendance?${params.toString()}`;
   }
 
+  const isCorrecting = Boolean(selected?.attendance_status);
+
   return (
     <div className="space-y-6">
-      <p>
-        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
-          Back to drives
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/registrations`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Registrations
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/eligibility`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Eligibility
-        </Link>
-      </p>
-
       {loadError ? (
         <Card>
           <CardHeader>
@@ -122,27 +114,37 @@ export function AttendanceWorkspace({
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{String(drive.title ?? "Drive")}</CardTitle>
-          <CardDescription>
-            {String(drive.drive_code ?? "")} · {companyLabel(drive)} ·{" "}
-            {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          {canMark
-            ? "Mark PRESENT or ABSENT for REGISTERED students only. Corrections require a reason."
-            : "Attendance can be marked only while this drive is In progress."}
-        </CardContent>
-      </Card>
+      {!canMark ? (
+        <div
+          className="rounded-md border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--issm-navy)]"
+          role="status"
+        >
+          <p className="font-medium">Attendance marking is unavailable</p>
+          <p className="mt-1 text-[var(--issm-muted)]">
+            This drive is currently{" "}
+            <span className="font-medium text-[var(--issm-navy)]">
+              {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}
+            </span>
+            . Mark Present or Absent only while the drive status is In progress.
+          </p>
+        </div>
+      ) : null}
+
+      <PlacementSummaryStats
+        items={[
+          { label: "Present (this page)", value: pageStats.present },
+          { label: "Absent (this page)", value: pageStats.absent },
+          { label: "Unmarked (this page)", value: pageStats.unmarked },
+          { label: "Total", value: total },
+        ]}
+      />
 
       <Card>
         <CardHeader>
-          <CardTitle>Attendance roster</CardTitle>
-          <CardDescription>
-            Built from REGISTERED students. NOT_INTERESTED students are excluded.
-          </CardDescription>
+          <PlacementSectionHeading
+            title="Attendance roster"
+            description="Built from REGISTERED students. NOT_INTERESTED students are excluded."
+          />
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -180,11 +182,23 @@ export function AttendanceWorkspace({
           </form>
 
           {configured && rows.length === 0 && !loadError ? (
-            <p className="text-sm text-muted-foreground">
-              {search || filter !== "ALL"
-                ? "No records match this filter."
-                : "No registered students found for this drive yet."}
-            </p>
+            <PlacementEmptyState
+              title={
+                search || filter !== "ALL"
+                  ? "No records match this filter"
+                  : "No registered students yet"
+              }
+              description={
+                search || filter !== "ALL"
+                  ? "Try clearing search or switching the attendance filter."
+                  : "Attendance roster appears after students register for this drive."
+              }
+              actionHint={
+                canMark
+                  ? "Mark Present or Absent once students appear on this roster."
+                  : undefined
+              }
+            />
           ) : null}
 
           {rows.length > 0 ? (
@@ -205,9 +219,7 @@ export function AttendanceWorkspace({
                       <td className="px-2 py-2">{row.register_number || "—"}</td>
                       <td className="px-2 py-2">{row.full_name || "—"}</td>
                       <td className="px-2 py-2">
-                        {row.attendance_status
-                          ? PLACEMENT_ATTENDANCE_STATUS_LABELS[row.attendance_status]
-                          : "Not marked"}
+                        <PlacementAttendanceStatusBadge status={row.attendance_status} />
                       </td>
                       <td className="px-2 py-2">
                         {row.marked_at ? new Date(row.marked_at).toLocaleString() : "—"}
@@ -215,7 +227,7 @@ export function AttendanceWorkspace({
                       <td className="px-2 py-2">
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant={row.attendance_status ? "secondary" : "default"}
                           disabled={!canMark}
                           onClick={() => setSelectedStudentId(row.student_id)}
                         >
@@ -249,7 +261,7 @@ export function AttendanceWorkspace({
         <Card>
           <CardHeader>
             <CardTitle>
-              {selected.attendance_status ? "Correct attendance" : "Mark attendance"}
+              {isCorrecting ? "Correct attendance" : "Mark attendance"}
             </CardTitle>
             <CardDescription>
               {selected.register_number} · {selected.full_name}
@@ -262,45 +274,64 @@ export function AttendanceWorkspace({
             <form action={formAction} className="space-y-4">
               <input type="hidden" name="driveId" value={driveId} />
               <input type="hidden" name="studentId" value={selected.student_id} />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-sm">
-                  <span className="text-muted-foreground">Status</span>
-                  <select
-                    name="status"
-                    required
-                    defaultValue={
-                      selected.attendance_status === "PRESENT"
-                        ? "ABSENT"
-                        : selected.attendance_status === "ABSENT"
-                          ? "PRESENT"
-                          : "PRESENT"
-                    }
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="PRESENT">Present</option>
-                    <option value="ABSENT">Absent</option>
-                  </select>
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span className="text-muted-foreground">Remarks (optional)</span>
-                  <Input name="remarks" defaultValue={selected.remarks ?? ""} maxLength={2000} />
-                </label>
-              </div>
-              {selected.attendance_status ? (
-                <label className="block space-y-1 text-sm">
-                  <span className="text-muted-foreground">Correction reason (required)</span>
-                  <Input name="reason" required minLength={1} maxLength={500} />
-                </label>
+              <label className="block space-y-1 text-sm">
+                <span className="text-muted-foreground">Remarks (optional)</span>
+                <Input name="remarks" defaultValue={selected.remarks ?? ""} maxLength={2000} />
+              </label>
+              {isCorrecting ? (
+                <div className="space-y-2">
+                  <label className="block space-y-1 text-sm">
+                    <span className="text-muted-foreground">Correction reason (required)</span>
+                    <Input
+                      name="reason"
+                      required
+                      minLength={1}
+                      maxLength={500}
+                      placeholder="Why is this attendance being changed?"
+                    />
+                  </label>
+                  <p className="text-xs text-[var(--issm-muted)]">
+                    A correction reason is required whenever you change an already marked
+                    attendance status.
+                  </p>
+                </div>
               ) : null}
-              {result && !result.ok ? (
-                <p className="text-sm text-[var(--issm-danger)]">{result.message}</p>
+              {result ? (
+                <PlacementFeedback ok={result.ok} message={result.message} />
               ) : null}
-              {result?.ok ? <p className="text-sm text-[var(--issm-green)]">{result.message}</p> : null}
-              <div className="flex gap-2">
-                <Button type="submit" disabled={pending}>
-                  {pending ? "Saving…" : "Save attendance"}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  name="status"
+                  value="PRESENT"
+                  disabled={pending}
+                  variant="default"
+                >
+                  {pending
+                    ? "Saving…"
+                    : isCorrecting
+                      ? "Correct to Present"
+                      : "Mark Present"}
                 </Button>
-                <Button type="button" variant="secondary" onClick={() => setSelectedStudentId(null)}>
+                <Button
+                  type="submit"
+                  name="status"
+                  value="ABSENT"
+                  disabled={pending}
+                  variant="outline"
+                  className="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
+                >
+                  {pending
+                    ? "Saving…"
+                    : isCorrecting
+                      ? "Correct to Absent"
+                      : "Mark Absent"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setSelectedStudentId(null)}
+                >
                   Cancel
                 </Button>
               </div>

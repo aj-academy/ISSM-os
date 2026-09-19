@@ -2,6 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  PlacementEmptyState,
+  PlacementSectionHeading,
+  PlacementSummaryStats,
+} from "@/components/placement/placement-ui";
+import { PlacementRegistrationStatusBadge } from "@/components/placement/placement-status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,12 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  PLACEMENT_DRIVE_STATUS_LABELS,
-  PLACEMENT_REGISTRATION_STATUS_LABELS,
-  type PlacementDriveStatus,
-  type PlacementRegistrationStatus,
-} from "@/types/placement";
+import type { PlacementRegistrationStatus } from "@/types/placement";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type RegistrationRow = {
@@ -31,15 +32,6 @@ type RegistrationRow = {
     full_name: string;
   } | null;
 };
-
-function companyLabel(drive: Record<string, unknown>) {
-  const nested = drive.placement_companies;
-  const rec = (Array.isArray(nested) ? nested[0] : nested) as Record<string, unknown> | undefined;
-  if (rec && rec.company_code && rec.company_name) {
-    return `${String(rec.company_code)} — ${String(rec.company_name)}`;
-  }
-  return "—";
-}
 
 export function RegistrationWorkspace({
   drive,
@@ -66,8 +58,10 @@ export function RegistrationWorkspace({
 }) {
   const router = useRouter();
   const driveId = String(drive.id);
-  const status = String(drive.status) as PlacementDriveStatus;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
+  const registeredOnPage = rows.filter((row) => row.status === "REGISTERED").length;
+  const notInterestedOnPage = rows.filter((row) => row.status === "NOT_INTERESTED").length;
 
   function hrefFor(next: { page?: number; search?: string; filter?: string }) {
     const params = new URLSearchParams();
@@ -78,28 +72,23 @@ export function RegistrationWorkspace({
     return `${basePath}/${driveId}/registrations?${params.toString()}`;
   }
 
+  const summaryItems = [
+    {
+      label: "Total responses",
+      value: total,
+    },
+    {
+      label: "Registered (on this page)",
+      value: registeredOnPage,
+    },
+    {
+      label: "Not interested (on this page)",
+      value: notInterestedOnPage,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <p>
-        <Link href={basePath} className="text-sm text-primary underline-offset-4 hover:underline">
-          Back to drives
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/eligibility`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Eligibility
-        </Link>
-        {" · "}
-        <Link
-          href={`${basePath}/${driveId}/attendance`}
-          className="text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Attendance
-        </Link>
-      </p>
-
       {loadError ? (
         <Card>
           <CardHeader>
@@ -109,24 +98,21 @@ export function RegistrationWorkspace({
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{String(drive.title ?? "Drive")}</CardTitle>
-          <CardDescription>
-            {String(drive.drive_code ?? "")} · {companyLabel(drive)} ·{" "}
-            {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Student responses are recorded through the Placement registration RPC. This screen is
-          read-only for Super Admin.
-        </CardContent>
-      </Card>
+      <div className="space-y-3">
+        <p className="text-sm text-[var(--issm-muted)]">
+          Monitoring is read-only for Placement operators (Placement Head and Placement
+          Coordinator). Student responses are recorded through the Placement registration RPC —
+          this screen does not change responses.
+        </p>
+        <PlacementSummaryStats items={summaryItems} />
+      </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Registrations</CardTitle>
-          <CardDescription>Registered and not interested responses for this drive.</CardDescription>
+          <PlacementSectionHeading
+            title="Registrations"
+            description="Registered and not interested responses for this drive. Page counts below are for the current page only."
+          />
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -163,18 +149,25 @@ export function RegistrationWorkspace({
           </form>
 
           {configured && rows.length === 0 && !loadError ? (
-            <p className="text-sm text-muted-foreground">
-              {search || filter !== "ALL"
-                ? "No records match this filter."
-                : "No student responses have been recorded for this drive yet."}
-            </p>
+            <PlacementEmptyState
+              title={
+                search || filter !== "ALL"
+                  ? "No matching responses"
+                  : "No student responses yet"
+              }
+              description={
+                search || filter !== "ALL"
+                  ? "No records match this filter. Clear search or switch the response filter."
+                  : "No student responses have been recorded for this drive yet."
+              }
+            />
           ) : null}
 
           {rows.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] border-collapse text-sm">
                 <thead>
-                  <tr className="border-b text-left text-muted-foreground">
+                  <tr className="border-b text-left text-[var(--issm-muted)]">
                     <th className="px-2 py-2 font-medium">Register no.</th>
                     <th className="px-2 py-2 font-medium">Student</th>
                     <th className="px-2 py-2 font-medium">Response</th>
@@ -189,7 +182,7 @@ export function RegistrationWorkspace({
                       </td>
                       <td className="px-2 py-2">{row.student_profiles?.full_name || "—"}</td>
                       <td className="px-2 py-2">
-                        {PLACEMENT_REGISTRATION_STATUS_LABELS[row.status] ?? row.status}
+                        <PlacementRegistrationStatusBadge status={row.status} />
                       </td>
                       <td className="px-2 py-2">
                         {row.responded_at ? new Date(row.responded_at).toLocaleString() : "—"}
@@ -201,7 +194,7 @@ export function RegistrationWorkspace({
             </div>
           ) : null}
 
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
+          <div className="flex items-center justify-between text-sm text-[var(--issm-muted)]">
             <p>
               {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
             </p>

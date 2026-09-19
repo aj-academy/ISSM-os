@@ -70,7 +70,7 @@ export default async function PlacementsDashboardPage() {
           {isStudent
             ? "View eligible opportunities and respond on My drives. Management tools are not available to students."
             : canManageOps
-              ? "Companies, drives, eligibility, registrations, and attendance use the shared Placement workspace. Open a drive for eligibility, registrations, and attendance."
+              ? "Companies, drives, eligibility, registrations, attendance, assessments, and selection stages use the shared Placement workspace. Open a drive for the full operational workspace."
               : "Your account has Placements module access but no Placement business role."}
         </p>
 
@@ -102,7 +102,7 @@ export default async function PlacementsDashboardPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Drives</CardTitle>
-                <CardDescription>Eligibility, registrations, attendance</CardDescription>
+                <CardDescription>Eligibility, registrations, attendance, assessments, selection</CardDescription>
               </CardHeader>
               <CardContent>
                 <Link

@@ -11,7 +11,10 @@ const actions = read("src/server/actions/placement.ts");
 const workspace = read("src/components/placement/eligibility-workspace.tsx");
 const form = read("src/components/placement/eligibility-form.tsx");
 const page = read("src/app/(protected)/academics/admin/placement/drives/[driveId]/eligibility/page.tsx");
-const driveWorkspace = read("src/components/placement/drive-workspace.tsx");
+const placementsEligibilityPage = read(
+  "src/app/(protected)/placements/drives/[driveId]/eligibility/page.tsx",
+);
+const driveNav = read("src/lib/placement/drive-workspace-nav.ts");
 const studentDashboard = read("src/app/(protected)/student/page.tsx");
 const facultyDashboard = read("src/app/(protected)/faculty/page.tsx");
 
@@ -45,9 +48,11 @@ describe("placement eligibility service contracts", () => {
 
   it("does not expose a client-submitted eligible flag or academic inventions", () => {
     expect(actions).not.toContain("eligible");
-    expect(form).not.toContain("cgpa");
-    expect(form).not.toContain("backlog");
-    expect(form).not.toContain("attendance");
+    expect(form).not.toMatch(/name=["']cgpa["']/i);
+    expect(form).not.toMatch(/name=["']backlog/i);
+    expect(form).not.toMatch(/name=["']attendance["']/i);
+    expect(form).toMatch(/CGPA|backlog/i);
+    expect(form).toContain("not available");
     expect(form).toContain("Leave all unchecked for no restriction");
     expect(workspace).not.toContain("Invite students");
     expect(workspace).toContain("Generate Eligibility");
@@ -65,10 +70,12 @@ describe("placement eligibility service contracts", () => {
     expect(workspace).toContain("Server-side pagination");
   });
 
-  it("integrates eligibility into the existing Super Admin drive area", () => {
+  it("integrates eligibility into the Placement drive workspace", () => {
     expect(page).toContain('sidebarCurrent="placement-drives"');
-    expect(driveWorkspace).toContain("/eligibility");
-    expect(driveWorkspace).toContain("Eligibility");
+    expect(placementsEligibilityPage).toContain("DriveWorkspaceChrome");
+    expect(placementsEligibilityPage).toContain('activeTab="eligibility"');
+    expect(driveNav).toContain("eligibility");
+    expect(driveNav).toContain("Eligibility");
     expect(studentDashboard).not.toContain("placement_eligibility_snapshots");
     expect(facultyDashboard).not.toContain("placement_eligibility_snapshots");
   });
