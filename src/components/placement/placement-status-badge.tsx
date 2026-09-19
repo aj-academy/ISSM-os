@@ -5,12 +5,14 @@ import {
   PLACEMENT_ATTENDANCE_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUS_LABELS,
   PLACEMENT_REGISTRATION_STATUS_LABELS,
+  PLACEMENT_SELECTION_DECISION_LABELS,
   PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
   type PlacementAssessmentOutcome,
   type PlacementAssessmentStatus,
   type PlacementAttendanceStatus,
   type PlacementDriveStatus,
   type PlacementRegistrationStatus,
+  type PlacementSelectionDecisionValue,
   type PlacementSelectionStageStatus,
 } from "@/types/placement";
 
@@ -220,5 +222,44 @@ export function PlacementRegistrationStatusBadge({
     status.replaceAll("_", " ");
   return (
     <PlacementStatusBadge label={label} tone={registrationTone(status)} className={className} />
+  );
+}
+
+function selectionDecisionTone(decision: string): Tone {
+  switch (decision) {
+    case "PROGRESSED":
+      return "success";
+    case "NOT_PROGRESSED":
+    case "WITHDRAWN":
+      return "warning";
+    case "ABSENT":
+      return "danger";
+    case "ON_HOLD":
+    case "PENDING":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
+
+export function PlacementSelectionDecisionBadge({
+  decision,
+  label,
+  className,
+}: {
+  decision: string;
+  label?: string;
+  className?: string;
+}) {
+  const resolved =
+    label ??
+    PLACEMENT_SELECTION_DECISION_LABELS[decision as PlacementSelectionDecisionValue] ??
+    decision.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={resolved}
+      tone={selectionDecisionTone(decision)}
+      className={className}
+    />
   );
 }

@@ -813,6 +813,7 @@ export type PlacementStudentSelectionItem = {
   venue: string | null;
   status: PlacementSelectionStageStatus;
   decision: PlacementSelectionDecisionValue | null;
+  gd_group_code: string | null;
   drive_code: string;
   drive_title: string;
   company_name: string;

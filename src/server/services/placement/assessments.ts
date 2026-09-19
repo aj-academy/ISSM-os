@@ -558,7 +558,7 @@ export async function listStudentOwnPlacementAssessments() {
   const { data: rows, error } = await supabase
     .from("placement_assessment_participants")
     .select(
-      "assessment_id, placement_assessments!inner(id, drive_id, name, assessment_type, assessment_mode, scoring_mode, scheduled_at, status, placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name))), placement_assessment_results(score, outcome)",
+      "assessment_id, placement_assessments!placement_assessment_participants_assessment_id_fkey!inner(id, drive_id, name, assessment_type, assessment_mode, scoring_mode, scheduled_at, status, placement_drives!placement_assessments_drive_id_fkey(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name))), placement_assessment_results!placement_assessment_results_participant_id_fkey(score, outcome)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("student_id", profile.id)

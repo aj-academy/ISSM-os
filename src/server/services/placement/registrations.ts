@@ -157,8 +157,10 @@ export type StudentEligibleDriveRow = {
   drive_code: string;
   title: string;
   company_name: string;
+  status: "OPEN";
   registration_opens_at: string | null;
   registration_deadline: string | null;
+  drive_start_at: string | null;
   rule_version: number;
   existing_response: PlacementRegistrationStatus | null;
 };
@@ -176,7 +178,7 @@ export async function listStudentEligibleOpenDrives() {
   const { data: openDrives, error: driveError } = await supabase
     .from("placement_drives")
     .select(
-      "id, drive_code, title, registration_opens_at, registration_deadline, placement_companies!placement_drives_company_id_fkey(company_name)",
+      "id, drive_code, title, status, registration_opens_at, registration_deadline, drive_start_at, placement_companies!placement_drives_company_id_fkey(company_name)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "OPEN")
@@ -247,8 +249,10 @@ export async function listStudentEligibleOpenDrives() {
       drive_code: String(drive.drive_code),
       title: String(drive.title),
       company_name: companyRec?.company_name ? String(companyRec.company_name) : "",
+      status: "OPEN",
       registration_opens_at: drive.registration_opens_at,
       registration_deadline: drive.registration_deadline,
+      drive_start_at: drive.drive_start_at == null ? null : String(drive.drive_start_at),
       rule_version: Number(snapshot.rule_version),
       existing_response: existing?.status
         ? (String(existing.status) as PlacementRegistrationStatus)

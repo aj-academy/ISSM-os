@@ -45,7 +45,8 @@ describe("placement selection security contracts", () => {
     );
     expect(migration).toContain("s.status = 'RESULTS_PUBLISHED'");
     expect(service).toContain('status === "RESULTS_PUBLISHED" || status === "CLOSED"');
-    expect(studentUi).toContain("Result Awaited");
+    expect(studentUi).toContain("Pending");
+    expect(studentUi).toContain('row.status === "RESULTS_PUBLISHED" || row.status === "CLOSED"');
   });
 
   it("does not accept browser-supplied actor fields for decisions", () => {

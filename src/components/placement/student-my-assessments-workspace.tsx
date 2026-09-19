@@ -1,15 +1,20 @@
 "use client";
 
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  PlacementAssessmentOutcomeBadge,
+  PlacementAssessmentStatusBadge,
+  PlacementStatusBadge,
+} from "@/components/placement/placement-status-badge";
 import {
-  PLACEMENT_ASSESSMENT_OUTCOME_LABELS,
-  PLACEMENT_ASSESSMENT_STATUS_LABELS,
+  StudentEmptyCopy,
+  StudentJourneyNav,
+  StudentMetaList,
+  StudentPageIntro,
+  StudentSurface,
+  formatStudentDateTime,
+  studentAssessmentOutcomeLabel,
+} from "@/components/placement/student-journey";
+import {
   PLACEMENT_ASSESSMENT_TYPE_LABELS,
   type PlacementStudentAssessmentItem,
 } from "@/types/placement";
@@ -25,90 +30,79 @@ export function StudentMyAssessmentsWorkspace({
 }) {
   return (
     <div className="space-y-4">
+      <div className="space-y-3">
+        <StudentPageIntro>
+          View your assessments and published results. Unpublished scores stay hidden until results
+          are released.
+        </StudentPageIntro>
+        <StudentJourneyNav current="my-assessments" />
+      </div>
+
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Connect Supabase before students can view published assessment results.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <StudentEmptyCopy
+          title="Database is not configured"
+          description="Connect Supabase before students can view published assessment results."
+        />
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load assessments</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <StudentSurface>
+          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Unable to load assessments</h2>
+          <p className="mt-1 text-sm text-[var(--issm-danger)]">{loadError}</p>
+        </StudentSurface>
       ) : null}
 
       {configured && !loadError && rows.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>No assessments yet</CardTitle>
-            <CardDescription>
-              Relevant drive assessments and published results for you will appear here.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <StudentEmptyCopy
+          title="You don't have any placement assessments yet."
+          description="Assessments for drives you participate in will appear here."
+        />
       ) : null}
 
       {rows.map((row) => {
         const published = row.status === "RESULTS_PUBLISHED";
+        const outcomeLabel = studentAssessmentOutcomeLabel(published, row.outcome);
         return (
-          <Card key={row.assessment_id}>
-            <CardHeader>
-              <CardTitle className="text-base">{row.name}</CardTitle>
-              <CardDescription>
-                {row.drive_code} — {row.drive_title}
-                {row.company_name ? ` · ${row.company_name}` : ""}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
-              <Detail
-                label="Type"
-                value={PLACEMENT_ASSESSMENT_TYPE_LABELS[row.assessment_type] ?? row.assessment_type}
-              />
-              <Detail
-                label="Status"
-                value={PLACEMENT_ASSESSMENT_STATUS_LABELS[row.status] ?? row.status}
-              />
-              <Detail
-                label="Outcome"
-                value={
-                  published
-                    ? row.outcome
-                      ? PLACEMENT_ASSESSMENT_OUTCOME_LABELS[row.outcome] ?? row.outcome
-                      : "—"
-                    : "Result Awaited"
-                }
-              />
-              <Detail
-                label="Score"
-                value={published ? (row.score == null ? "—" : String(row.score)) : "Result Awaited"}
-              />
-              <Detail
-                label="Scheduled"
-                value={
-                  row.scheduled_at ? new Date(row.scheduled_at).toLocaleString() : "—"
-                }
-              />
-            </CardContent>
-          </Card>
+          <StudentSurface key={row.assessment_id} className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                {row.company_name ? (
+                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+                    {row.company_name}
+                  </p>
+                ) : null}
+                <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">{row.name}</h2>
+                <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
+                  {[row.drive_title, row.drive_code].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <PlacementAssessmentStatusBadge status={row.status} />
+                {published && row.outcome && row.outcome !== "RESULT_PENDING" ? (
+                  <PlacementAssessmentOutcomeBadge outcome={row.outcome} />
+                ) : (
+                  <PlacementStatusBadge label={outcomeLabel} tone="info" />
+                )}
+              </div>
+            </div>
+
+            <StudentMetaList
+              items={[
+                {
+                  label: "Assessment",
+                  value: PLACEMENT_ASSESSMENT_TYPE_LABELS[row.assessment_type] ?? row.assessment_type,
+                },
+                { label: "Scheduled", value: formatStudentDateTime(row.scheduled_at) },
+                { label: "Outcome", value: outcomeLabel },
+                {
+                  label: "Score",
+                  value: published ? (row.score == null ? "—" : String(row.score)) : "Pending",
+                },
+              ]}
+            />
+          </StudentSurface>
         );
       })}
-    </div>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-muted-foreground">{label}</p>
-      <p>{value}</p>
     </div>
   );
 }

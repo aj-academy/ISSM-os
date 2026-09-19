@@ -28,14 +28,9 @@ export default async function PlacementsMyAssessmentsPage() {
       userName={session.user.full_name}
       sidebarCurrent="my-assessments"
       module="PLACEMENTS"
-      pageSubtitle="Published results"
+      pageSubtitle="Your assessments and published results"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          View published assessment outcomes for drives you participated in.
-        </p>
-        <StudentMyAssessmentsWorkspace rows={rows} configured={configured} loadError={loadError} />
-      </div>
+      <StudentMyAssessmentsWorkspace rows={rows} configured={configured} loadError={loadError} />
     </DashboardShell>
   );
 }

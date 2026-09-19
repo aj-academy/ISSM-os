@@ -587,7 +587,7 @@ export async function listStudentOwnPlacementSelectionStatus() {
   const { data: candidates, error: candidateError } = await supabase
     .from("placement_selection_candidates")
     .select(
-      "stage_id, drive_id, placement_selection_stages(id, display_name, stage_type, sequence_no, scheduled_at, stage_mode, venue, status, drive_id)",
+      "stage_id, drive_id, gd_group_code, placement_selection_stages!placement_selection_candidates_stage_id_fkey(id, display_name, stage_type, sequence_no, scheduled_at, stage_mode, venue, status, drive_id)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("student_id", profile.id);
@@ -687,6 +687,7 @@ export async function listStudentOwnPlacementSelectionStatus() {
       venue: stage.venue == null ? null : String(stage.venue),
       status,
       decision: published ? (decisionByStage.get(String(stage.id)) ?? null) : null,
+      gd_group_code: row.gd_group_code == null ? null : String(row.gd_group_code),
       drive_code: meta.drive_code,
       drive_title: meta.drive_title,
       company_name: meta.company_name,
