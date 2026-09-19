@@ -5,6 +5,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DriveForm } from "@/components/placement/drive-form";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementTable,
+  PlacementTablePagination,
+  PLACEMENT_FILTER_SELECT,
+  PLACEMENT_ROW_ACTION,
+  PLACEMENT_ROW_ACTIONS_CELL,
+  PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
+  PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
+  PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
+} from "@/components/placement/placement-table";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -121,13 +135,9 @@ export function DriveWorkspace({
       ) : null}
 
       <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle>Drives</CardTitle>
-            <CardDescription>
-              Institution-scoped Placement drives. Open a drive workspace for eligibility,
-              registrations, attendance, assessments, and selection stages.
-            </CardDescription>
+            <CardTitle className="text-lg">Drive list</CardTitle>
           </div>
           {configured ? (
             <Button
@@ -137,7 +147,7 @@ export function DriveWorkspace({
               }}
               disabled={companies.length === 0}
             >
-              Add drive
+              Create drive
             </Button>
           ) : null}
         </CardHeader>
@@ -162,11 +172,15 @@ export function DriveWorkspace({
               );
             }}
           >
-            <Input name="search" defaultValue={search} placeholder="Search code, title, or role" />
+            <Input
+              name="search"
+              defaultValue={search}
+              placeholder="Search drive title or company"
+            />
             <select
               name="status"
               defaultValue={status}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className={PLACEMENT_FILTER_SELECT}
             >
               <option value="ALL">All statuses</option>
               {PLACEMENT_DRIVE_STATUSES.map((item) => (
@@ -178,7 +192,7 @@ export function DriveWorkspace({
             <select
               name="companyId"
               defaultValue={companyId}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className={PLACEMENT_FILTER_SELECT}
             >
               <option value="">All companies</option>
               {companies.map((company) => (
@@ -203,69 +217,61 @@ export function DriveWorkspace({
           ) : null}
 
           {rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">Drive Code</th>
-                    <th className="py-2 pr-3 font-medium">Company</th>
-                    <th className="py-2 pr-3 font-medium">Drive Title</th>
-                    <th className="py-2 pr-3 font-medium">Job Role</th>
-                    <th className="py-2 pr-3 font-medium">Registration Deadline</th>
-                    <th className="py-2 pr-3 font-medium">Drive Date</th>
-                    <th className="py-2 pr-3 font-medium">Status</th>
-                    <th className="py-2 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => {
-                    const driveStatus = String(row.status) as PlacementDriveStatus;
-                    return (
-                      <tr key={String(row.id)} className="border-b border-border/70">
-                        <td className="py-3 pr-3">{String(row.drive_code)}</td>
-                        <td className="py-3 pr-3">{companyLabel(row)}</td>
-                        <td className="py-3 pr-3">{String(row.title)}</td>
-                        <td className="py-3 pr-3">{String(row.job_role)}</td>
-                        <td className="py-3 pr-3">
-                          {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
-                        </td>
-                        <td className="py-3 pr-3">
-                          {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
-                        </td>
-                        <td className="py-3 pr-3">
-                          <PlacementDriveStatusBadge status={driveStatus} />
-                        </td>
-                        <td className="py-3">
-                          <DriveActions
-                            row={row}
-                            basePath={basePath}
-                            onEdit={() => {
-                              setCurrent(row);
-                              setMode("edit");
-                            }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <PlacementTable minWidth={960}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Drive code</th>
+                  <th className={PLACEMENT_TH}>Company</th>
+                  <th className={PLACEMENT_TH}>Drive title</th>
+                  <th className={PLACEMENT_TH}>Job role</th>
+                  <th className={PLACEMENT_TH}>Registration deadline</th>
+                  <th className={PLACEMENT_TH}>Drive date</th>
+                  <th className={PLACEMENT_TH}>Status</th>
+                  <th className={PLACEMENT_TH_LAST}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const driveStatus = String(row.status) as PlacementDriveStatus;
+                  return (
+                    <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
+                      <td className={PLACEMENT_TD}>{String(row.drive_code)}</td>
+                      <td className={PLACEMENT_TD}>{companyLabel(row)}</td>
+                      <td className={PLACEMENT_TD}>{String(row.title)}</td>
+                      <td className={PLACEMENT_TD}>{String(row.job_role)}</td>
+                      <td className={PLACEMENT_TD}>
+                        {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        <PlacementDriveStatusBadge status={driveStatus} />
+                      </td>
+                      <td className={PLACEMENT_TD_LAST}>
+                        <DriveActions
+                          row={row}
+                          basePath={basePath}
+                          onEdit={() => {
+                            setCurrent(row);
+                            setMode("edit");
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </PlacementTable>
           ) : null}
 
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <p>
-              {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
-            </p>
-            <div className="flex gap-2">
-              <Button asChild size="sm" variant="outline" disabled={page <= 1}>
-                <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline" disabled={page >= pageCount}>
-                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-              </Button>
-            </div>
-          </div>
+          <PlacementTablePagination
+            total={total}
+            page={page}
+            pageCount={pageCount}
+            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+            nextHref={hrefFor({ page: page + 1 })}
+          />
         </CardContent>
       </Card>
 
@@ -385,12 +391,12 @@ function DriveActions({
   const id = String(row.id);
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" asChild>
-        <Link href={`${basePath}/${id}`}>Manage Drive</Link>
+    <div className={PLACEMENT_ROW_ACTIONS_CELL}>
+      <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
+        <Link href={`${basePath}/${id}`}>Manage</Link>
       </Button>
       {status === "DRAFT" ? (
-        <Button size="sm" variant="outline" onClick={onEdit}>
+        <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} onClick={onEdit}>
           Edit
         </Button>
       ) : null}
@@ -398,7 +404,7 @@ function DriveActions({
         <TransitionButton
           id={id}
           expectedStatus={status}
-          label="Open Drive"
+          label="Open"
           confirmMessage="Open this drive for registration? Students are not invited in this phase. A current eligibility snapshot is required."
           action={openPlacementDriveAction}
           variant="outline"
@@ -408,7 +414,7 @@ function DriveActions({
         <TransitionButton
           id={id}
           expectedStatus={status}
-          label="Close Registration"
+          label="Close registration"
           confirmMessage="Close registration for this drive?"
           action={closePlacementDriveRegistrationAction}
           variant="outline"
@@ -418,7 +424,7 @@ function DriveActions({
         <TransitionButton
           id={id}
           expectedStatus={status}
-          label="Start Drive"
+          label="Start"
           confirmMessage="Mark this drive as in progress?"
           action={startPlacementDriveAction}
           variant="outline"
@@ -428,7 +434,7 @@ function DriveActions({
         <TransitionButton
           id={id}
           expectedStatus={status}
-          label="Complete Drive"
+          label="Complete"
           confirmMessage="Mark this drive as completed?"
           action={completePlacementDriveAction}
           variant="outline"
@@ -472,7 +478,13 @@ function TransitionButton({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <Button size="sm" variant={variant} type="submit" disabled={pending}>
+      <Button
+        size="sm"
+        variant={variant}
+        type="submit"
+        className={PLACEMENT_ROW_ACTION}
+        disabled={pending}
+      >
         {pending ? "Working..." : label}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
@@ -498,12 +510,15 @@ function CancelButton({
     return (
       <Button
         size="sm"
-        variant="outline"
+        variant="ghost"
         type="button"
         onClick={() => setOpen(true)}
-        className="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
+        className={cn(
+          PLACEMENT_ROW_ACTION,
+          "text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10",
+        )}
       >
-        Cancel drive
+        Cancel
       </Button>
     );
   }
@@ -520,16 +535,25 @@ function CancelButton({
         placeholder="Cancellation reason"
         className="w-56 rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         <Button
           size="sm"
           type="submit"
           disabled={pending}
-          className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
+          className={cn(
+            PLACEMENT_ROW_ACTION,
+            "bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90",
+          )}
         >
           {pending ? "Working..." : "Confirm cancel"}
         </Button>
-        <Button size="sm" variant="outline" type="button" onClick={() => setOpen(false)}>
+        <Button
+          size="sm"
+          variant="outline"
+          type="button"
+          className={PLACEMENT_ROW_ACTION}
+          onClick={() => setOpen(false)}
+        >
           Back
         </Button>
       </div>

@@ -53,7 +53,7 @@ describe("admissions UI and routing", () => {
   it("does not regress Academics or Placements shells", () => {
     expect(placementsDash).toContain('guardModuleRoute("PLACEMENTS")');
     expect(placementsDash).toContain('module="PLACEMENTS"');
-    expect(placementsDash).toContain("Placement workspace");
+    expect(placementsDash).toContain('title="Dashboard"');
     expect(placementsLogin).toContain('module="PLACEMENTS"');
     expect(academicDash).toContain("requireAcademicAdmin");
     expect(resolveSidebarLinks("Super Admin", "ACADEMICS").some((link) => link.key === "dashboard")).toBe(

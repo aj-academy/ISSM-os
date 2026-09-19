@@ -43,12 +43,11 @@ export default async function PlacementsDriveOverviewPage({
 
   return (
     <DashboardShell
-      title="Drive workspace"
+      title="Drive"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"
-      pageSubtitle="Drive overview"
     >
       {!configured ? (
         <p className="text-sm text-[var(--issm-muted)]">Database is not configured.</p>

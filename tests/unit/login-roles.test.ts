@@ -40,9 +40,9 @@ describe("LOGIN-ROLE catalogues", () => {
       "PLACEMENT_COORDINATOR",
       "STUDENT",
     ]);
-    expect(workspaceForModuleRole("PLACEMENTS", "MODULE_ADMIN")).toBe("/placements/admin");
+    expect(workspaceForModuleRole("PLACEMENTS", "MODULE_ADMIN")).toBe("/placements/dashboard");
     expect(workspaceForModuleRole("PLACEMENTS", "PLACEMENT_COORDINATOR")).toBe(
-      "/placements/coordinator",
+      "/placements/dashboard",
     );
     expect(workspaceForModuleRole("PLACEMENTS", "STUDENT")).toBe("/placements/my-drives");
   });
@@ -57,6 +57,6 @@ describe("LOGIN-ROLE catalogues", () => {
     expect(workspaceForModuleRole("ACADEMICS", "MODULE_ADMIN")).toBe("/academics/admin");
     expect(workspaceForModuleRole("ACADEMICS", "STUDENT")).toBe("/academics/student");
     expect(workspaceForModuleRole("ADMISSIONS", "MODULE_ADMIN")).toBe("/admissions/admin");
-    expect(workspaceForModuleRole("PLACEMENTS", "MODULE_ADMIN")).toBe("/placements/admin");
+    expect(workspaceForModuleRole("PLACEMENTS", "MODULE_ADMIN")).toBe("/placements/dashboard");
   });
 });

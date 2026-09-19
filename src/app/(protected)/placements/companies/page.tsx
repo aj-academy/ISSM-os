@@ -50,24 +50,18 @@ export default async function PlacementsCompaniesPage({
       userName={session.user.full_name}
       sidebarCurrent="placement-companies"
       module="PLACEMENTS"
-      pageSubtitle="Placement employers"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Maintain Placement employer records for this institution.
-        </p>
-        <CompanyWorkspace
-          rows={rows}
-          total={total}
-          page={query.page}
-          pageSize={query.pageSize}
-          search={query.search}
-          status={query.status}
-          configured={configured}
-          loadError={loadError}
-          basePath={PLACEMENTS_COMPANIES}
-        />
-      </div>
+      <CompanyWorkspace
+        rows={rows}
+        total={total}
+        page={query.page}
+        pageSize={query.pageSize}
+        search={query.search}
+        status={query.status}
+        configured={configured}
+        loadError={loadError}
+        basePath={PLACEMENTS_COMPANIES}
+      />
     </DashboardShell>
   );
 }

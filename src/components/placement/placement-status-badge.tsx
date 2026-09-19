@@ -119,7 +119,7 @@ export function PlacementStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+        "inline-flex max-w-full items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-tight",
         TONE_CLASS[tone],
         className,
       )}

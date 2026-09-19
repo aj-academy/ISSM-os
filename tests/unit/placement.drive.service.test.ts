@@ -92,10 +92,10 @@ describe("placement drive service contracts", () => {
   });
 
   it("exposes explicit lifecycle actions instead of a status dropdown", () => {
-    expect(workspace).toContain("Open Drive");
-    expect(workspace).toContain("Close Registration");
-    expect(workspace).toContain("Start Drive");
-    expect(workspace).toContain("Complete Drive");
+    expect(workspace).toContain('label="Open"');
+    expect(workspace).toContain('label="Close registration"');
+    expect(workspace).toContain('label="Start"');
+    expect(workspace).toContain('label="Complete"');
     expect(workspace).toContain("Confirm cancel");
     expect(form).not.toContain('name="status"');
     expect(nav).toContain('label: "Drives"');

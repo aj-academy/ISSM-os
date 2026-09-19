@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
-import { Card, CardContent } from "@/components/ui/card";
 import { formatDriveDateTime } from "@/lib/placement/drive-lifecycle";
 import {
   driveWorkspaceTabs,
@@ -49,47 +48,38 @@ export function DriveWorkspaceChrome({
   const status = String(drive.status ?? "");
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
         <Link
           href={basePath}
-          className="text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
+          className="text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)] hover:underline"
         >
-          ← Back to Drives
+          ← Back to drives
         </Link>
       </div>
 
-      <Card>
-        <CardContent className="space-y-3 pt-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
-                {companyLabel(drive)}
-              </p>
-              <h2 className="truncate text-lg font-semibold text-[var(--issm-navy)]">
-                {code ? `${code} — ${title}` : title}
-              </h2>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--issm-muted)]">
-                <span>
-                  Registration deadline:{" "}
-                  {formatDriveDateTime(asOptionalString(drive.registration_deadline), timeZone)}
-                </span>
-                <span>
-                  Drive start:{" "}
-                  {formatDriveDateTime(asOptionalString(drive.drive_start_at), timeZone)}
-                </span>
-              </div>
-            </div>
-            <PlacementDriveStatusBadge status={status} />
+      <header className="flex flex-col gap-3 border-b border-[var(--issm-line)] pb-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="text-xs text-[var(--issm-muted)]">{companyLabel(drive)}</p>
+          <h2 className="truncate text-xl font-semibold text-[var(--issm-navy)]">
+            {code ? `${code} — ${title}` : title}
+          </h2>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--issm-muted)]">
+            <span>
+              Registration deadline:{" "}
+              {formatDriveDateTime(asOptionalString(drive.registration_deadline), timeZone)}
+            </span>
+            <span>
+              Drive start:{" "}
+              {formatDriveDateTime(asOptionalString(drive.drive_start_at), timeZone)}
+            </span>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        <PlacementDriveStatusBadge status={status} />
+      </header>
 
-      <nav
-        aria-label="Drive workspace"
-        className="-mx-1 overflow-x-auto px-1"
-      >
-        <ul className="flex min-w-max gap-1 border-b border-[var(--issm-line)] pb-px">
+      <nav aria-label="Drive workspace" className="-mx-1 overflow-x-auto px-1">
+        <ul className="flex min-w-max gap-1 border-b border-[var(--issm-line)]">
           {tabs.map((tab) => {
             const active = tab.key === activeTab;
             return (
@@ -98,10 +88,10 @@ export function DriveWorkspaceChrome({
                   href={tab.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-10 items-center rounded-t-md px-3 py-2 text-sm font-medium whitespace-nowrap",
+                    "inline-flex min-h-10 items-center px-3 py-2 text-sm font-medium whitespace-nowrap",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                     active
-                      ? "border border-b-0 border-[var(--issm-line)] bg-[var(--issm-surface,white)] text-[var(--issm-navy)]"
+                      ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
                       : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
                   )}
                 >

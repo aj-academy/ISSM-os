@@ -89,12 +89,11 @@ export default async function PlacementsSelectionStagesPage({
 
   return (
     <DashboardShell
-      title="Drive selection stages"
+      title="Selection Stages"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"
-      pageSubtitle="Shortlisting & selection pipeline"
     >
       {drive ? (
         <DriveWorkspaceChrome

@@ -94,12 +94,11 @@ export default async function PlacementsEligibilityPage({
 
   return (
     <DashboardShell
-      title="Drive eligibility"
+      title="Eligibility"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"
-      pageSubtitle="Eligibility rules"
     >
       {drive ? (
         <DriveWorkspaceChrome

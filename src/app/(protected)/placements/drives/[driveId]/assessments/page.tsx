@@ -92,12 +92,11 @@ export default async function PlacementsAssessmentsPage({
 
   return (
     <DashboardShell
-      title="Drive assessments"
+      title="Assessments"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
       module="PLACEMENTS"
-      pageSubtitle="Assessment & results"
     >
       {drive ? (
         <DriveWorkspaceChrome

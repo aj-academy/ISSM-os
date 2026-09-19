@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -47,31 +46,11 @@ function Detail({ label, value }: { label: string; value: string }) {
 }
 
 const OPS = [
-  {
-    key: "eligibility" as const,
-    title: "Eligibility",
-    description: "Rules and eligible student snapshot",
-  },
-  {
-    key: "registrations" as const,
-    title: "Registrations",
-    description: "Registered and not-interested responses",
-  },
-  {
-    key: "attendance" as const,
-    title: "Attendance",
-    description: "Present / absent marking for drive day",
-  },
-  {
-    key: "assessments" as const,
-    title: "Assessments",
-    description: "Assessment rounds, participants, and results",
-  },
-  {
-    key: "selection-stages" as const,
-    title: "Selection Stages",
-    description: "Shortlist, GD, and stage decisions",
-  },
+  { key: "eligibility" as const, title: "Eligibility" },
+  { key: "registrations" as const, title: "Registrations" },
+  { key: "attendance" as const, title: "Attendance" },
+  { key: "assessments" as const, title: "Assessments" },
+  { key: "selection-stages" as const, title: "Selection Stages" },
 ];
 
 export function DriveOverview({
@@ -96,12 +75,8 @@ export function DriveOverview({
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <CardTitle className="text-base">Drive details</CardTitle>
-            <CardDescription>Current drive information from Placement Drive Master.</CardDescription>
-          </div>
-          <PlacementDriveStatusBadge status={String(drive.status ?? "")} />
+        <CardHeader>
+          <CardTitle className="text-base">Drive details</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <Detail label="Company" value={companyLabel(drive)} />
@@ -148,31 +123,24 @@ export function DriveOverview({
         </CardContent>
       </Card>
 
-      <div>
-        <h3 className="mb-3 text-sm font-semibold text-[var(--issm-navy)]">Operational progress</h3>
-        <p className="mb-4 text-sm text-[var(--issm-muted)]">
-          Open each area from this drive workspace. Counts and detailed workflows stay on those
-          pages.
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="space-y-3">
+        <h3 className="text-base font-semibold text-[var(--issm-navy)]">Operations</h3>
+        <ul className="divide-y divide-[var(--issm-line)] border-y border-[var(--issm-line)]">
           {OPS.map((item) => (
-            <Card key={item.key}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">{item.title}</CardTitle>
-                <CardDescription>{item.description}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link
-                  href={driveWorkspaceHref(driveId, item.key, basePath)}
-                  className="text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
-                >
-                  Open {item.title} →
+            <li
+              key={item.key}
+              className="flex flex-wrap items-center justify-between gap-3 py-3"
+            >
+              <span className="text-sm font-medium text-[var(--issm-navy)]">{item.title}</span>
+              <Button asChild variant="outline" size="sm">
+                <Link href={driveWorkspaceHref(driveId, item.key, basePath)}>
+                  Open {item.title}
                 </Link>
-              </CardContent>
-            </Card>
+              </Button>
+            </li>
           ))}
-        </div>
-      </div>
+        </ul>
+      </section>
     </div>
   );
 }

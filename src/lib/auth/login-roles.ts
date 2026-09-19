@@ -79,8 +79,8 @@ export function workspaceForModuleRole(module: OsModule, role: LoginRoleCode): s
   }
 
   if (module === "PLACEMENTS") {
-    if (role === "MODULE_ADMIN") return "/placements/admin";
-    if (role === "PLACEMENT_COORDINATOR") return "/placements/coordinator";
+    if (role === "MODULE_ADMIN") return "/placements/dashboard";
+    if (role === "PLACEMENT_COORDINATOR") return "/placements/dashboard";
     if (role === "STUDENT") return "/placements/my-drives";
     return "/placements/dashboard";
   }

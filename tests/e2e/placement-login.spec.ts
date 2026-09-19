@@ -61,18 +61,18 @@ test.describe("PLACEMENT-LOGIN live", () => {
 
   test.skip(!configured, "Placement review identities are not configured");
 
-  test("PLACEMENT-LOGIN-05 Placement Head enters /placements/admin", async ({ page }) => {
+  test("PLACEMENT-LOGIN-05 Placement Head enters Placement dashboard", async ({ page }) => {
     await moduleLogin(page, {
       path: "/placements/login",
       email: head.email,
       password: head.password,
       role: "MODULE_ADMIN",
     });
-    await expect(page).toHaveURL(/\/placements\/admin/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/placements\/dashboard/, { timeout: 30_000 });
     await logoutToGateway(page);
   });
 
-  test("PLACEMENT-LOGIN-06 Placement Coordinator enters /placements/coordinator", async ({
+  test("PLACEMENT-LOGIN-06 Placement Coordinator enters Placement dashboard", async ({
     page,
   }) => {
     test.skip(!coordinator.email || !coordinator.password, "coordinator identity missing");
@@ -82,7 +82,7 @@ test.describe("PLACEMENT-LOGIN live", () => {
       password: coordinator.password,
       role: "PLACEMENT_COORDINATOR",
     });
-    await expect(page).toHaveURL(/\/placements\/coordinator/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/placements\/dashboard/, { timeout: 30_000 });
     await logoutToGateway(page);
   });
 
@@ -106,7 +106,7 @@ test.describe("PLACEMENT-LOGIN live", () => {
       password: coordinator.password,
       role: "PLACEMENT_COORDINATOR",
     });
-    await expect(page).toHaveURL(/\/placements\/coordinator/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/placements\/dashboard/, { timeout: 30_000 });
     await page.goto("/placements/admin");
     await expect(page.getByRole("heading", { name: /Access denied|unauthorized/i })).toBeVisible({
       timeout: 30_000,
@@ -149,7 +149,7 @@ test.describe("PLACEMENT-LOGIN live", () => {
       password: head.password,
       role: "MODULE_ADMIN",
     });
-    await expect(page).toHaveURL(/\/placements\/admin/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/placements\/dashboard/, { timeout: 30_000 });
     await page.goto("/super-admin/dashboard");
     await expect(page).toHaveURL(/\/(super-admin\/login|unauthorized|login)/);
   });

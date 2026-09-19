@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { EligibilityRuleForm } from "@/components/placement/eligibility-form";
 import {
@@ -11,6 +10,17 @@ import {
   PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
 import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementTable,
+  PlacementTablePagination,
+  PLACEMENT_FILTER_SELECT,
+  PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
+  PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
+  PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
+} from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -359,18 +369,22 @@ export function EligibilityWorkspace({
               );
             }}
           >
-            <Input name="search" defaultValue={search} placeholder="Register number or name" />
+            <Input
+              name="search"
+              defaultValue={search}
+              placeholder="Search student name or register number"
+            />
             <select
               name="filter"
               defaultValue={filter}
-              className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className={PLACEMENT_FILTER_SELECT}
             >
               <option value="ALL">All</option>
               <option value="ELIGIBLE">Eligible</option>
               <option value="NOT_ELIGIBLE">Not eligible</option>
             </select>
-            <Button type="submit" variant="outline">
-              Filter
+            <Button type="submit" variant="secondary">
+              Apply
             </Button>
           </form>
 
@@ -397,68 +411,58 @@ export function EligibilityWorkspace({
               description="Try a different search or eligibility filter."
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th className="py-2 pr-3">Register number</th>
-                    <th className="py-2 pr-3">Student name</th>
-                    <th className="py-2 pr-3">Programme</th>
-                    <th className="py-2 pr-3">Batch</th>
-                    <th className="py-2 pr-3">Semester</th>
-                    <th className="py-2 pr-3">Section</th>
-                    <th className="py-2 pr-3">Eligibility</th>
-                    <th className="py-2">Reason</th>
+            <PlacementTable minWidth={880}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Register no.</th>
+                  <th className={PLACEMENT_TH}>Name</th>
+                  <th className={PLACEMENT_TH}>Programme</th>
+                  <th className={PLACEMENT_TH}>Batch</th>
+                  <th className={PLACEMENT_TH}>Semester</th>
+                  <th className={PLACEMENT_TH}>Section</th>
+                  <th className={PLACEMENT_TH}>Eligibility</th>
+                  <th className={PLACEMENT_TH_LAST}>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((row) => (
+                  <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                    <td className={PLACEMENT_TD}>{row.register_number}</td>
+                    <td className={PLACEMENT_TD}>{row.full_name}</td>
+                    <td className={PLACEMENT_TD}>
+                      {row.programme_id ? (labels[row.programme_id] ?? "—") : "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {row.batch_id ? (labels[row.batch_id] ?? "—") : "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {row.semester_id ? (labels[row.semester_id] ?? "—") : "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {row.section_id ? (labels[row.section_id] ?? "—") : "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <PlacementStatusBadge
+                        label={row.eligible ? "Eligible" : "Not eligible"}
+                        tone={row.eligible ? "success" : "danger"}
+                      />
+                    </td>
+                    <td className={PLACEMENT_TD_LAST}>
+                      {formatEligibilityReasons(row.reason_codes)}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {results.map((row) => (
-                    <tr key={row.id} className="border-b align-top">
-                      <td className="py-2 pr-3">{row.register_number}</td>
-                      <td className="py-2 pr-3">{row.full_name}</td>
-                      <td className="py-2 pr-3">
-                        {row.programme_id ? (labels[row.programme_id] ?? "—") : "—"}
-                      </td>
-                      <td className="py-2 pr-3">
-                        {row.batch_id ? (labels[row.batch_id] ?? "—") : "—"}
-                      </td>
-                      <td className="py-2 pr-3">
-                        {row.semester_id ? (labels[row.semester_id] ?? "—") : "—"}
-                      </td>
-                      <td className="py-2 pr-3">
-                        {row.section_id ? (labels[row.section_id] ?? "—") : "—"}
-                      </td>
-                      <td className="py-2 pr-3">
-                        <PlacementStatusBadge
-                          label={row.eligible ? "Eligible" : "Not eligible"}
-                          tone={row.eligible ? "success" : "danger"}
-                        />
-                      </td>
-                      <td className="py-2">{formatEligibilityReasons(row.reason_codes)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </PlacementTable>
           )}
 
-          {pageCount > 1 ? (
-            <div className="flex items-center gap-3 text-sm">
-              {page > 1 ? (
-                <Link href={hrefFor({ page: page - 1 })} className="text-primary">
-                  Previous
-                </Link>
-              ) : null}
-              <span>
-                Page {page} of {pageCount}
-              </span>
-              {page < pageCount ? (
-                <Link href={hrefFor({ page: page + 1 })} className="text-primary">
-                  Next
-                </Link>
-              ) : null}
-            </div>
-          ) : null}
+          <PlacementTablePagination
+            total={total}
+            page={page}
+            pageCount={pageCount}
+            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+            nextHref={hrefFor({ page: page + 1 })}
+          />
         </CardContent>
       </Card>
     </div>
