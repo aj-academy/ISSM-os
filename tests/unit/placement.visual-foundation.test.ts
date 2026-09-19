@@ -46,6 +46,14 @@ describe("placement visual foundation contracts", () => {
     expect(coordinator).toContain("PLACEMENT_COORDINATOR");
   });
 
+  it("suppresses the shared topbar divider via a Placement-owned layout only", () => {
+    const layout = read("src/app/(protected)/placements/layout.tsx");
+    expect(layout).toContain(".issm-topbar{border-bottom:none}");
+    // Shared shell/globals stay untouched: divider still defined centrally.
+    const globals = read("src/app/globals.css");
+    expect(globals).toContain("border-bottom: 1px solid var(--issm-line)");
+  });
+
   it("preserves Drive Workspace and forbids Interview UI", () => {
     const chrome = read("src/components/placement/drive-workspace-chrome.tsx");
     const nav = read("src/lib/placement/drive-workspace-nav.ts");
