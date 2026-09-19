@@ -31,7 +31,7 @@ export default async function PlacementsMySelectionStatusPage() {
       userName={session.user.full_name}
       sidebarCurrent="my-selection-status"
       module="PLACEMENTS"
-      pageSubtitle="Published shortlist and stage outcomes"
+      pageSubtitle="Your selection-stage progress"
     >
       <StudentMySelectionStatusWorkspace
         rows={rows}

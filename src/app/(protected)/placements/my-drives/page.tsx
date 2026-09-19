@@ -30,13 +30,7 @@ export default async function PlacementsMyDrivesPage() {
       module="PLACEMENTS"
       pageSubtitle="Open eligible drives"
     >
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Register or mark not interested for open drives you are eligible for. You can respond once
-          per drive.
-        </p>
-        <StudentMyDrivesWorkspace rows={rows} configured={configured} loadError={loadError} />
-      </div>
+      <StudentMyDrivesWorkspace rows={rows} configured={configured} loadError={loadError} />
     </DashboardShell>
   );
 }

@@ -1,0 +1,76 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const dashboard = read("src/components/placement/student-placement-dashboard.tsx");
+const dashboardPage = read("src/app/(protected)/placements/dashboard/page.tsx");
+const drives = read("src/components/placement/student-my-drives-workspace.tsx");
+const assessments = read("src/components/placement/student-my-assessments-workspace.tsx");
+const selection = read("src/components/placement/student-my-selection-status-workspace.tsx");
+const journey = read("src/components/placement/student-journey.tsx");
+const studentFiles = [dashboard, dashboardPage, drives, assessments, selection, journey];
+
+describe("placement UI-4 student journey", () => {
+  it("connects dashboard, drives, assessments, and selection status", () => {
+    expect(dashboardPage).toContain("StudentPlacementDashboard");
+    expect(dashboard).toContain("PLACEMENTS_MY_DRIVES");
+    expect(dashboard).toContain("PLACEMENTS_MY_ASSESSMENTS");
+    expect(dashboard).toContain("PLACEMENTS_MY_SELECTION_STATUS");
+    expect(journey).toContain("StudentJourneyNav");
+    expect(drives).toContain('current="my-drives"');
+    expect(assessments).toContain('current="my-assessments"');
+    expect(selection).toContain('current="my-selection-status"');
+  });
+
+  it("uses student-friendly empty states", () => {
+    expect(dashboard + drives).toContain(
+      "No placement opportunities are available for you right now.",
+    );
+    expect(dashboard + assessments).toContain("You don't have any placement assessments yet.");
+    expect(dashboard + selection).toContain(
+      "Your selection-stage updates will appear here when published.",
+    );
+  });
+
+  it("keeps registration on the existing student RPC action with confirmation", () => {
+    expect(drives).toContain("respondToPlacementDriveAction");
+    expect(drives).toContain("REGISTERED");
+    expect(drives).toContain("NOT_INTERESTED");
+    expect(drives).toContain("StudentConfirmDialog");
+    expect(drives).toContain("Eligible");
+    expect(drives).toContain("Register");
+    expect(drives).toContain("Not interested");
+  });
+
+  it("hides unpublished assessment scores and maps outcomes to student labels", () => {
+    expect(assessments).toContain("RESULTS_PUBLISHED");
+    expect(assessments).toContain("studentAssessmentOutcomeLabel");
+    expect(assessments).toContain('row.score == null ? "—" : String(row.score)');
+    expect(assessments).not.toContain("Create assessment");
+    expect(assessments).not.toContain("bulkImport");
+  });
+
+  it("renders actual selection stages as a journey and shows GD group when present", () => {
+    expect(selection).toContain("groupByDrive");
+    expect(selection).toContain("GROUP_DISCUSSION");
+    expect(selection).toContain("gd_group_code");
+    expect(selection).toContain("display_name");
+    expect(selection).not.toContain("Interview");
+    expect(selection).not.toContain("Generate candidates");
+  });
+
+  it("does not expose staff controls or other-student data in student UI", () => {
+    for (const source of studentFiles) {
+      expect(source).not.toContain("Create company");
+      expect(source).not.toContain("Create drive");
+      expect(source).not.toContain("Mark Present");
+      expect(source).not.toContain("canPublish");
+      expect(source).not.toContain("register_number");
+      expect(source).not.toMatch(/Interview/i);
+    }
+  });
+});
