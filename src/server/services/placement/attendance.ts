@@ -243,7 +243,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
     let markedRequest = supabase
       .from("placement_drive_attendance")
       .select(
-        "id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, student_profiles(register_number, full_name), placement_registrations!inner(status)",
+        "id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, student_profiles!placement_drive_attendance_student_id_fkey(register_number, full_name), placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status)",
         { count: "exact" },
       )
       .eq("institution_id", session.user.institution_id)
@@ -292,7 +292,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
   let request = supabase
     .from("placement_registrations")
     .select(
-      "id, student_id, status, student_profiles(register_number, full_name), placement_drive_attendance(id, status, marked_at, marked_by_user_id, remarks)",
+      "id, student_id, status, student_profiles!placement_registrations_student_id_fkey(register_number, full_name), placement_drive_attendance!placement_drive_attendance_registration_id_fkey(id, status, marked_at, marked_by_user_id, remarks)",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
