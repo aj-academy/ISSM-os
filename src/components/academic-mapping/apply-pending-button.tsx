@@ -12,7 +12,7 @@ export function ApplyPendingButton({ rowId }: { rowId: string }) {
   return (
     <form action={formAction}>
       <input type="hidden" name="importJobRowId" value={rowId} />
-      <Button size="sm" type="submit" disabled={pending}>
+      <Button size="row" type="submit" disabled={pending}>
         {pending ? "Applying..." : "Apply pending mapping"}
       </Button>
       {result ? <p className={`mt-1 text-xs ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p> : null}

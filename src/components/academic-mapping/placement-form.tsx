@@ -62,7 +62,7 @@ export function EnrolmentForm({
         <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
       ) : null}
       <div className="sm:col-span-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="compact" disabled={pending}>
           {pending ? "Saving..." : mode === "progress" ? "Confirm progression" : "Assign enrolment"}
         </Button>
       </div>
@@ -115,7 +115,7 @@ export function AssignmentForm({
         <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
       ) : null}
       <div className="sm:col-span-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="compact" disabled={pending}>
           {pending ? "Saving..." : "Create assignment"}
         </Button>
       </div>

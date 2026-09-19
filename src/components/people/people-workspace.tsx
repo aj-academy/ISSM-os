@@ -3,16 +3,10 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   createFacultyAction,
   setFacultyStatusAction,
@@ -81,201 +75,191 @@ export function PeopleWorkspace({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 text-sm">
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              {title} management is ready in code. Connect a development Supabase
-              project and apply Phase 2–4 migrations before entering data. Accounts
-              will not be invited until the service-role key is available.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
+          <p className="font-semibold text-[var(--issm-ink)]">Database is not configured</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {title} management is ready in code. Connect a development Supabase project and apply
+            Phase 2–4 migrations before entering data.
+          </p>
+        </div>
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load records</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <div className="rounded-md border border-destructive/30 p-4">
+          <p className="font-semibold text-destructive">Unable to load records</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+        </div>
       ) : null}
 
-      <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>{title}</CardTitle>
-            <CardDescription>
-              Search and pagination run on the server. Academic placement is not
-              stored on these profiles.
-            </CardDescription>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
-              <Link href={`${base}/import`}>Import {title.toLowerCase()}</Link>
-            </Button>
-            {configured ? (
-              <Button
-                onClick={() => {
-                  setEditing(null);
-                  setMode("create");
-                }}
-              >
-                Add {kind === "students" ? "student" : "faculty"}
-              </Button>
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  status: String(form.get("status") ?? "ACTIVE"),
-                }),
-              );
-            }}
-          >
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder={
-                kind === "students"
-                  ? "Search register number, name, or email"
-                  : "Search employee ID, name, or email"
-              }
-            />
-            <select
-              name="status"
-              defaultValue={status}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="academic-section-title">{title}</h2>
+          <p className="text-sm text-muted-foreground">
+            Search and pagination run on the server. Academic placement is not stored on these
+            profiles.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="compact" variant="outline">
+            <Link href={`${base}/import`}>Import {title}</Link>
+          </Button>
+          {configured ? (
+            <Button
+              size="compact"
+              onClick={() => {
+                setEditing(null);
+                setMode("create");
+              }}
             >
-              {statuses.map((item) => (
-                <option key={item} value={item}>
-                  {kind === "students"
-                    ? STUDENT_STATUS_LABELS[item as StudentStatus]
-                    : item === "ACTIVE"
-                      ? "Active"
-                      : "Inactive"}
-                </option>
-              ))}
-              <option value="ALL">All</option>
-            </select>
-            <Button type="submit" variant="secondary">
-              Apply
+              Add {kind === "students" ? "Student" : "Faculty"}
             </Button>
-          </form>
-
-          {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
-            <p className="text-sm text-muted-foreground">No {title.toLowerCase()} have been added yet.</p>
           ) : null}
-          {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
-            <p className="text-sm text-muted-foreground">No records match this filter.</p>
-          ) : null}
+        </div>
+      </div>
 
-          {rows.length > 0 ? (
-            <div className="issm-table-wrap scrollbar-hidden">
-              <table>
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">{kind === "students" ? "Register no." : "Employee ID"}</th>
-                    <th className="py-2 pr-3 font-medium">Name</th>
-                    <th className="py-2 pr-3 font-medium">Official email</th>
-                    <th className="py-2 pr-3 font-medium">Status</th>
-                    <th className="py-2 font-medium">Actions</th>
+      <div className="space-y-3">
+        <form
+          className="academic-filter-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                page: 1,
+                search: String(form.get("search") ?? ""),
+                status: String(form.get("status") ?? "ACTIVE"),
+              }),
+            );
+          }}
+        >
+          <Input
+            name="search"
+            defaultValue={search}
+            className="h-9 text-sm"
+            placeholder={
+              kind === "students"
+                ? "Search register number, name, or email"
+                : "Search employee ID, name, or email"
+            }
+          />
+          <select
+            name="status"
+            defaultValue={status}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          >
+            {statuses.map((item) => (
+              <option key={item} value={item}>
+                {kind === "students"
+                  ? STUDENT_STATUS_LABELS[item as StudentStatus]
+                  : item === "ACTIVE"
+                    ? "Active"
+                    : "Inactive"}
+              </option>
+            ))}
+            <option value="ALL">All</option>
+          </select>
+          <Button type="submit" size="compact" variant="secondary">
+            Apply
+          </Button>
+        </form>
+
+        {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
+          <p className="py-6 text-sm text-muted-foreground">No {title.toLowerCase()} have been added yet.</p>
+        ) : null}
+        {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
+          <p className="py-6 text-sm text-muted-foreground">No records match this filter.</p>
+        ) : null}
+
+        {rows.length > 0 ? (
+          <div className="issm-table-wrap scrollbar-hidden">
+            <table>
+              <thead>
+                <tr>
+                  <th className="w-[140px]">
+                    {kind === "students" ? "Register no." : "Employee ID"}
+                  </th>
+                  <th>Name</th>
+                  <th>Official email</th>
+                  <th className="w-[110px]">Status</th>
+                  <th className="academic-col-actions w-[280px]">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={String(row.id)}>
+                    <td>{String(kind === "students" ? row.register_number : row.employee_id)}</td>
+                    <td>{String(row.full_name)}</td>
+                    <td className="max-w-[240px] truncate">{String(row.official_email)}</td>
+                    <td>{String(row.status)}</td>
+                    <td className="academic-col-actions">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        <Button asChild size="row" variant="outline">
+                          <Link href={`${base}/${row.id}`}>View</Link>
+                        </Button>
+                        {kind === "students" ? (
+                          <Button asChild size="row" variant="outline">
+                            <Link href={`${base}/${row.id}/academic`}>Academic</Link>
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="row"
+                          variant="outline"
+                          onClick={() => {
+                            setEditing(row);
+                            setMode("edit");
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <StatusButton
+                          kind={kind}
+                          id={String(row.id)}
+                          current={String(row.status)}
+                        />
+                      </div>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={String(row.id)} className="border-b border-border/70">
-                      <td className="py-3 pr-3">
-                        {String(kind === "students" ? row.register_number : row.employee_id)}
-                      </td>
-                      <td className="py-3 pr-3">{String(row.full_name)}</td>
-                      <td className="py-3 pr-3">{String(row.official_email)}</td>
-                      <td className="py-3 pr-3">{String(row.status)}</td>
-                      <td className="py-3">
-                        <div className="flex flex-wrap gap-2">
-                          <Button asChild size="sm" variant="outline">
-                            <Link href={`${base}/${row.id}`}>View</Link>
-                          </Button>
-                          {kind === "students" ? (
-                            <Button asChild size="sm" variant="outline">
-                              <Link href={`${base}/${row.id}/academic`}>Academic</Link>
-                            </Button>
-                          ) : null}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setEditing(row);
-                              setMode("edit");
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <StatusButton
-                            kind={kind}
-                            id={String(row.id)}
-                            current={String(row.status)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <p>
-              {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
-            </p>
-            <div className="flex gap-2">
-              <Button asChild size="sm" variant="outline" disabled={page <= 1}>
-                <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline" disabled={page >= pageCount}>
-                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-              </Button>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </CardContent>
-      </Card>
+        ) : null}
+
+        <AcademicPagination
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          previousHref={hrefFor({ page: Math.max(1, page - 1) })}
+          nextHref={hrefFor({ page: page + 1 })}
+        />
+      </div>
 
       {mode !== "list" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{mode === "edit" ? `Edit ${kind === "students" ? "student" : "faculty"}` : `Create ${kind === "students" ? "student" : "faculty"}`}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form action={formAction} className="space-y-4">
-              {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
-              {kind === "students" ? (
-                <StudentForm
-                  defaults={studentDefaults(editing)}
-                  result={result}
-                  pending={pending}
-                />
-              ) : (
-                <FacultyForm
-                  defaults={facultyDefaults(editing)}
-                  result={result}
-                  pending={pending}
-                />
-              )}
-            </form>
-          </CardContent>
-        </Card>
+        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
+          <h3 className="mb-3 text-base font-semibold text-[var(--issm-ink)]">
+            {mode === "edit"
+              ? `Edit ${kind === "students" ? "student" : "faculty"}`
+              : `Create ${kind === "students" ? "student" : "faculty"}`}
+          </h3>
+          <form action={formAction} className="space-y-4">
+            {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
+            {kind === "students" ? (
+              <StudentForm
+                defaults={studentDefaults(editing)}
+                result={result}
+                pending={pending}
+              />
+            ) : (
+              <FacultyForm
+                defaults={facultyDefaults(editing)}
+                result={result}
+                pending={pending}
+              />
+            )}
+          </form>
+        </div>
       ) : null}
     </div>
   );
@@ -305,10 +289,11 @@ function StatusButton({
           event.preventDefault();
         }
       }}
+      className="inline"
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={nextStatus} />
-      <Button size="sm" variant="ghost" type="submit" disabled={pending}>
+      <Button size="row" variant="ghost" type="submit" disabled={pending}>
         {pending ? "Working..." : nextStatus === "INACTIVE" ? "Deactivate" : "Activate"}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
