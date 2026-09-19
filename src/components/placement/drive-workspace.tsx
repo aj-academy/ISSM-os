@@ -1,9 +1,15 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DriveForm } from "@/components/placement/drive-form";
+import {
+  PlacementConfirmActionButton,
+  PlacementModal,
+  PlacementModalFooter,
+} from "@/components/placement/placement-modal";
+import { PlacementFeedback } from "@/components/placement/placement-ui";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
@@ -43,11 +49,7 @@ import {
 import {
   PLACEMENT_DRIVE_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUSES,
-  PLACEMENT_EMPLOYMENT_TYPE_LABELS,
-  PLACEMENT_WORK_MODE_LABELS,
   type PlacementDriveStatus,
-  type PlacementEmploymentType,
-  type PlacementWorkMode,
 } from "@/types/placement";
 
 type Row = Record<string, unknown>;
@@ -80,13 +82,8 @@ export function DriveWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"list" | "create" | "edit" | "view">("list");
-  const [current, setCurrent] = useState<Row | null>(null);
-  const action = mode === "edit" ? updateDraftPlacementDriveAction : createPlacementDriveAction;
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
-    null,
-  );
+  const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; row: Row } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
@@ -142,8 +139,8 @@ export function DriveWorkspace({
           {configured ? (
             <Button
               onClick={() => {
-                setCurrent(null);
-                setMode("create");
+                setNotice(null);
+                setModal({ mode: "create" });
               }}
               disabled={companies.length === 0}
             >
@@ -152,6 +149,7 @@ export function DriveWorkspace({
           ) : null}
         </CardHeader>
         <CardContent className="space-y-4">
+          {notice ? <PlacementFeedback ok message={notice} /> : null}
           {configured && companies.length === 0 && !loadError ? (
             <p className="text-sm text-muted-foreground">
               Add an active company before creating a drive.
@@ -253,8 +251,8 @@ export function DriveWorkspace({
                           row={row}
                           basePath={basePath}
                           onEdit={() => {
-                            setCurrent(row);
-                            setMode("edit");
+                            setNotice(null);
+                            setModal({ mode: "edit", row });
                           }}
                         />
                       </td>
@@ -275,106 +273,74 @@ export function DriveWorkspace({
         </CardContent>
       </Card>
 
-      {mode === "create" || mode === "edit" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{mode === "edit" ? "Edit draft drive" : "Create drive"}</CardTitle>
-            <CardDescription>
-              Only DRAFT drives can be edited. Fill registration and drive dates before opening.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form action={formAction} className="space-y-4">
-              {current?.id ? <input type="hidden" name="id" value={String(current.id)} /> : null}
-              <DriveForm
-                companies={companies}
-                defaults={driveDefaults(current, timeZone)}
-                result={result}
-                pending={pending}
-              />
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {mode === "view" && current ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Drive details</CardTitle>
-            <CardDescription>
-              {PLACEMENT_DRIVE_STATUS_LABELS[String(current.status) as PlacementDriveStatus] ??
-                String(current.status)}
-              . Material terms are locked after a drive leaves DRAFT.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-            <Detail label="Drive code" value={String(current.drive_code ?? "")} />
-            <Detail label="Company" value={companyLabel(current)} />
-            <Detail label="Title" value={String(current.title ?? "")} />
-            <Detail label="Job role" value={String(current.job_role ?? "")} />
-            <Detail
-              label="Employment type"
-              value={
-                PLACEMENT_EMPLOYMENT_TYPE_LABELS[String(current.employment_type) as PlacementEmploymentType] ??
-                String(current.employment_type ?? "—")
-              }
-            />
-            <Detail
-              label="Work mode"
-              value={
-                PLACEMENT_WORK_MODE_LABELS[String(current.work_mode) as PlacementWorkMode] ??
-                String(current.work_mode ?? "—")
-              }
-            />
-            <Detail label="CTC min" value={current.ctc_min == null ? "—" : String(current.ctc_min)} />
-            <Detail label="CTC max" value={current.ctc_max == null ? "—" : String(current.ctc_max)} />
-            <Detail label="Currency" value={String(current.ctc_currency ?? "INR")} />
-            <Detail label="Job location" value={String(current.job_location ?? "")} />
-            <Detail
-              label="Registration opens"
-              value={formatDriveDateTime(asOptionalString(current.registration_opens_at), timeZone)}
-            />
-            <Detail
-              label="Registration deadline"
-              value={formatDriveDateTime(asOptionalString(current.registration_deadline), timeZone)}
-            />
-            <Detail
-              label="Drive start"
-              value={formatDriveDateTime(asOptionalString(current.drive_start_at), timeZone)}
-            />
-            <Detail
-              label="Drive end"
-              value={formatDriveDateTime(asOptionalString(current.drive_end_at), timeZone)}
-            />
-            <div className="sm:col-span-2">
-              <p className="text-muted-foreground">Job description</p>
-              <p className="whitespace-pre-wrap">{asOptionalString(current.job_description) || "—"}</p>
-            </div>
-            <div className="sm:col-span-2">
-              <p className="text-muted-foreground">Internal notes</p>
-              <p className="whitespace-pre-wrap">{asOptionalString(current.internal_notes) || "—"}</p>
-            </div>
-            {String(current.status) === "CANCELLED" ? (
-              <div className="sm:col-span-2">
-                <p className="text-muted-foreground">Cancellation reason</p>
-                <p className="whitespace-pre-wrap">
-                  {asOptionalString(current.cancellation_reason) || "—"}
-                </p>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+      {modal ? (
+        <DriveFormModal
+          mode={modal.mode}
+          row={modal.mode === "edit" ? modal.row : null}
+          companies={companies}
+          timeZone={timeZone}
+          onClose={() => setModal(null)}
+          onSuccess={(message) => {
+            setNotice(message);
+            setModal(null);
+          }}
+        />
       ) : null}
     </div>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function DriveFormModal({
+  mode,
+  row,
+  companies,
+  timeZone,
+  onClose,
+  onSuccess,
+}: {
+  mode: "create" | "edit";
+  row: Row | null;
+  companies: Array<{ id: string; label: string }>;
+  timeZone: string | null;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const action = mode === "edit" ? updateDraftPlacementDriveAction : createPlacementDriveAction;
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
   return (
-    <div>
-      <p className="text-muted-foreground">{label}</p>
-      <p>{value}</p>
-    </div>
+    <PlacementModal
+      title={mode === "edit" ? "Edit draft drive" : "Create drive"}
+      description="Only DRAFT drives can be edited. Fill registration and drive dates before opening."
+      size="lg"
+      onClose={onClose}
+    >
+      <form action={formAction} className="space-y-4">
+        {row?.id ? <input type="hidden" name="id" value={String(row.id)} /> : null}
+        <DriveForm
+          companies={companies}
+          defaults={driveDefaults(row, timeZone)}
+          result={result}
+        />
+        <PlacementModalFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending || companies.length === 0}>
+            {pending ? "Saving..." : "Save draft"}
+          </Button>
+        </PlacementModalFooter>
+      </form>
+    </PlacementModal>
   );
 }
 
@@ -405,9 +371,9 @@ function DriveActions({
           id={id}
           expectedStatus={status}
           label="Open"
+          title="Open drive"
           confirmMessage="Open this drive for registration? Students are not invited in this phase. A current eligibility snapshot is required."
           action={openPlacementDriveAction}
-          variant="outline"
         />
       ) : null}
       {status === "OPEN" ? (
@@ -415,9 +381,9 @@ function DriveActions({
           id={id}
           expectedStatus={status}
           label="Close registration"
+          title="Close registration"
           confirmMessage="Close registration for this drive?"
           action={closePlacementDriveRegistrationAction}
-          variant="outline"
         />
       ) : null}
       {status === "REGISTRATION_CLOSED" ? (
@@ -425,9 +391,9 @@ function DriveActions({
           id={id}
           expectedStatus={status}
           label="Start"
+          title="Start drive"
           confirmMessage="Mark this drive as in progress?"
           action={startPlacementDriveAction}
-          variant="outline"
         />
       ) : null}
       {status === "IN_PROGRESS" ? (
@@ -435,9 +401,9 @@ function DriveActions({
           id={id}
           expectedStatus={status}
           label="Complete"
+          title="Complete drive"
           confirmMessage="Mark this drive as completed?"
           action={completePlacementDriveAction}
-          variant="outline"
         />
       ) : null}
       {status !== "COMPLETED" && status !== "CANCELLED" ? (
@@ -451,44 +417,28 @@ function TransitionButton({
   id,
   expectedStatus,
   label,
+  title,
   confirmMessage,
   action,
-  variant = "ghost",
 }: {
   id: string;
   expectedStatus: PlacementDriveStatus;
   label: string;
+  title: string;
   confirmMessage: string;
   action: (formData: FormData) => Promise<PlacementActionResult>;
-  variant?: "ghost" | "outline" | "default";
 }) {
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
-    null,
-  );
-
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (!window.confirm(confirmMessage)) {
-          event.preventDefault();
-        }
-      }}
-    >
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <Button
-        size="sm"
-        variant={variant}
-        type="submit"
-        className={PLACEMENT_ROW_ACTION}
-        disabled={pending}
-      >
-        {pending ? "Working..." : label}
-      </Button>
-      {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
-    </form>
+    <PlacementConfirmActionButton
+      label={label}
+      title={title}
+      message={confirmMessage}
+      fields={{ id, expectedStatus }}
+      action={action}
+      submitLabel={label}
+      triggerVariant="outline"
+      triggerClassName={PLACEMENT_ROW_ACTION}
+    />
   );
 }
 
@@ -499,66 +449,33 @@ function CancelButton({
   id: string;
   expectedStatus: PlacementDriveStatus;
 }) {
-  const [open, setOpen] = useState(false);
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      cancelPlacementDriveAction(formData),
-    null,
-  );
-
-  if (!open) {
-    return (
-      <Button
-        size="sm"
-        variant="ghost"
-        type="button"
-        onClick={() => setOpen(true)}
-        className={cn(
-          PLACEMENT_ROW_ACTION,
-          "text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10",
-        )}
-      >
-        Cancel
-      </Button>
-    );
-  }
-
   return (
-    <form action={formAction} className="space-y-2">
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <textarea
-        name="reason"
-        required
-        minLength={3}
-        rows={3}
-        placeholder="Cancellation reason"
-        className="w-56 rounded-md border border-input bg-background px-3 py-2 text-sm"
-      />
-      <div className="flex gap-1.5">
-        <Button
-          size="sm"
-          type="submit"
-          disabled={pending}
-          className={cn(
-            PLACEMENT_ROW_ACTION,
-            "bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90",
-          )}
-        >
-          {pending ? "Working..." : "Confirm cancel"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          type="button"
-          className={PLACEMENT_ROW_ACTION}
-          onClick={() => setOpen(false)}
-        >
-          Back
-        </Button>
-      </div>
-      {result && !result.ok ? <p className="text-xs text-destructive">{result.message}</p> : null}
-    </form>
+    <PlacementConfirmActionButton
+      label="Cancel"
+      title="Cancel drive"
+      message="Cancelling permanently stops this drive. Provide a reason for the record."
+      fields={{ id, expectedStatus }}
+      action={cancelPlacementDriveAction}
+      submitLabel="Confirm cancellation"
+      destructive
+      triggerVariant="ghost"
+      triggerClassName={cn(
+        PLACEMENT_ROW_ACTION,
+        "text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10",
+      )}
+    >
+      <label className="grid gap-1 text-sm">
+        <span className="font-medium">Cancellation reason</span>
+        <textarea
+          name="reason"
+          required
+          minLength={3}
+          rows={3}
+          placeholder="Why is this drive cancelled?"
+          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        />
+      </label>
+    </PlacementConfirmActionButton>
   );
 }
 

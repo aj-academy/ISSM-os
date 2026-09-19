@@ -1,7 +1,12 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  PlacementConfirmActionButton,
+  PlacementModal,
+  PlacementModalFooter,
+} from "@/components/placement/placement-modal";
 import {
   PlacementAssessmentOutcomeBadge,
   PlacementAssessmentStatusBadge,
@@ -109,6 +114,7 @@ export function AssessmentWorkspace({
   const selected =
     assessments.find((row) => row.id === selectedAssessmentId) ?? assessments[0] ?? null;
   const [showCreate, setShowCreate] = useState(false);
+  const [createNotice, setCreateNotice] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const selectedParticipant =
     participants.find((row) => row.student_id === selectedStudentId) ?? null;
@@ -123,12 +129,6 @@ export function AssessmentWorkspace({
     }
     return map;
   }, [results]);
-
-  const [createResult, createAction, createPending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      createPlacementAssessmentAction(formData),
-    null,
-  );
 
   return (
     <div className="space-y-6">
@@ -147,18 +147,20 @@ export function AssessmentWorkspace({
             title="Assessments"
             description="Drive-scoped assessment rounds and result workflow."
           />
-          {!showCreate ? (
-            <Button
-              type="button"
-              size="sm"
-              disabled={!configured}
-              onClick={() => setShowCreate(true)}
-            >
-              Create assessment
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            disabled={!configured}
+            onClick={() => {
+              setCreateNotice(null);
+              setShowCreate(true);
+            }}
+          >
+            Create assessment
+          </Button>
         </CardHeader>
         <CardContent className="space-y-4">
+          {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
           {!configured ? (
             <p className="text-sm text-muted-foreground">Database is not configured.</p>
           ) : null}
@@ -236,104 +238,20 @@ export function AssessmentWorkspace({
             </PlacementTable>
           ) : null}
 
-          {showCreate ? (
-            <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-4">
-              <PlacementSectionHeading
-                title="Create assessment"
-                description="New assessments start as Draft."
-              />
-              <form action={createAction} className="mt-4 grid gap-3 sm:grid-cols-2">
-                <input type="hidden" name="driveId" value={driveId} />
-                <div className="sm:col-span-2 space-y-1">
-                  <label className="text-sm font-medium">Name</label>
-                  <Input name="name" required minLength={2} maxLength={160} />
-                  <FieldError result={createResult} name="name" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium">Type</label>
-                  <select
-                    name="assessmentType"
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    defaultValue="APTITUDE"
-                  >
-                    {PLACEMENT_ASSESSMENT_TYPES.map((value) => (
-                      <option key={value} value={value}>
-                        {PLACEMENT_ASSESSMENT_TYPE_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium">Mode</label>
-                  <select
-                    name="assessmentMode"
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    defaultValue="OFFLINE"
-                  >
-                    {PLACEMENT_ASSESSMENT_MODES.map((value) => (
-                      <option key={value} value={value}>
-                        {PLACEMENT_ASSESSMENT_MODE_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium">Scoring</label>
-                  <select
-                    name="scoringMode"
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    defaultValue="NUMERIC"
-                  >
-                    {PLACEMENT_ASSESSMENT_SCORING_MODES.map((value) => (
-                      <option key={value} value={value}>
-                        {PLACEMENT_ASSESSMENT_SCORING_MODE_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium">Scheduled at</label>
-                  <Input name="scheduledAt" type="datetime-local" />
-                  <FieldError result={createResult} name="scheduledAt" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium">Max marks</label>
-                  <Input name="maxMarks" type="number" min={0} step="0.01" />
-                  <FieldError result={createResult} name="maxMarks" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-sm font-medium">Qualifying marks</label>
-                  <Input name="qualifyingMarks" type="number" min={0} step="0.01" />
-                  <FieldError result={createResult} name="qualifyingMarks" />
-                </div>
-                <div className="sm:col-span-2 space-y-1">
-                  <label className="text-sm font-medium">Instructions</label>
-                  <textarea
-                    name="instructions"
-                    rows={3}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                  <Button type="submit" disabled={createPending || !configured}>
-                    {createPending ? "Creating..." : "Create assessment"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setShowCreate(false)}
-                  >
-                    Cancel
-                  </Button>
-                  {createResult ? (
-                    <PlacementFeedback ok={createResult.ok} message={createResult.message} />
-                  ) : null}
-                </div>
-              </form>
-            </div>
-          ) : null}
         </CardContent>
       </Card>
+
+      {showCreate ? (
+        <CreateAssessmentModal
+          driveId={driveId}
+          configured={configured}
+          onClose={() => setShowCreate(false)}
+          onSuccess={(message) => {
+            setCreateNotice(message);
+            setShowCreate(false);
+          }}
+        />
+      ) : null}
 
       {selected ? (
         <SelectedAssessmentPanel
@@ -349,6 +267,128 @@ export function AssessmentWorkspace({
         />
       ) : null}
     </div>
+  );
+}
+
+function CreateAssessmentModal({
+  driveId,
+  configured,
+  onClose,
+  onSuccess,
+}: {
+  driveId: string;
+  configured: boolean;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) =>
+      createPlacementAssessmentAction(formData),
+    null,
+  );
+
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
+  return (
+    <PlacementModal
+      title="Create assessment"
+      description="New assessments start as Draft."
+      size="md"
+      onClose={onClose}
+    >
+      <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+        <input type="hidden" name="driveId" value={driveId} />
+        <div className="sm:col-span-2 space-y-1">
+          <label className="text-sm font-medium">Name</label>
+          <Input name="name" required minLength={2} maxLength={160} />
+          <FieldError result={result} name="name" />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Type</label>
+          <select
+            name="assessmentType"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            defaultValue="APTITUDE"
+          >
+            {PLACEMENT_ASSESSMENT_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {PLACEMENT_ASSESSMENT_TYPE_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Mode</label>
+          <select
+            name="assessmentMode"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            defaultValue="OFFLINE"
+          >
+            {PLACEMENT_ASSESSMENT_MODES.map((value) => (
+              <option key={value} value={value}>
+                {PLACEMENT_ASSESSMENT_MODE_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Scoring</label>
+          <select
+            name="scoringMode"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            defaultValue="NUMERIC"
+          >
+            {PLACEMENT_ASSESSMENT_SCORING_MODES.map((value) => (
+              <option key={value} value={value}>
+                {PLACEMENT_ASSESSMENT_SCORING_MODE_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Scheduled at</label>
+          <Input name="scheduledAt" type="datetime-local" />
+          <FieldError result={result} name="scheduledAt" />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Max marks</label>
+          <Input name="maxMarks" type="number" min={0} step="0.01" />
+          <FieldError result={result} name="maxMarks" />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Qualifying marks</label>
+          <Input name="qualifyingMarks" type="number" min={0} step="0.01" />
+          <FieldError result={result} name="qualifyingMarks" />
+        </div>
+        <div className="sm:col-span-2 space-y-1">
+          <label className="text-sm font-medium">Instructions</label>
+          <textarea
+            name="instructions"
+            rows={3}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          />
+        </div>
+        {result && !result.ok ? (
+          <div className="sm:col-span-2">
+            <PlacementFeedback ok={false} message={result.message} />
+          </div>
+        ) : null}
+        <div className="sm:col-span-2">
+          <PlacementModalFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending || !configured}>
+              {pending ? "Creating..." : "Create assessment"}
+            </Button>
+          </PlacementModalFooter>
+        </div>
+      </form>
+    </PlacementModal>
   );
 }
 
@@ -371,7 +411,7 @@ function SelectedAssessmentPanel({
   timeZone: string | null;
   selectedParticipant: PlacementAssessmentParticipant | null;
   existingResult: PlacementAssessmentResult | null;
-  onSelectStudent: (studentId: string) => void;
+  onSelectStudent: (studentId: string | null) => void;
 }) {
   const status = assessment.status;
   const nextStatuses = ALLOWED_ASSESSMENT_TRANSITIONS[status];
@@ -380,6 +420,7 @@ function SelectedAssessmentPanel({
   const canEnter = canEnterAssessmentResults(status);
   const canGenerate = canGenerateAssessmentParticipants(status);
   const primaryNext = setupTransitions.find((next) => next !== "CANCELLED") ?? null;
+  const [resultNotice, setResultNotice] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -466,6 +507,7 @@ function SelectedAssessmentPanel({
           />
         </CardHeader>
         <CardContent className="space-y-4">
+          {resultNotice ? <PlacementFeedback ok message={resultNotice} /> : null}
           <GenerateParticipantsForm
             driveId={driveId}
             assessmentId={assessment.id}
@@ -527,7 +569,10 @@ function SelectedAssessmentPanel({
                           variant="outline"
                           className={PLACEMENT_ROW_ACTION}
                           disabled={!canEnter}
-                          onClick={() => onSelectStudent(row.student_id)}
+                          onClick={() => {
+                            setResultNotice(null);
+                            onSelectStudent(row.student_id);
+                          }}
                         >
                           {result ? "Correct" : "Enter"}
                         </Button>
@@ -553,27 +598,32 @@ function SelectedAssessmentPanel({
             <p className="text-sm text-[var(--issm-muted)]">
               Results can be entered when the assessment is Completed or Results draft.
             </p>
-          ) : null}
-
-          {selectedParticipant && canEnter ? (
-            <ResultEntryForm
-              driveId={driveId}
-              assessmentId={assessment.id}
-              participant={selectedParticipant}
-              existing={existingResult}
-              scoringMode={assessment.scoring_mode}
-            />
-          ) : canEnter ? (
+          ) : (
             <p className="text-sm text-[var(--issm-muted)]">
-              Select a participant above to enter or correct a result.
+              Use Enter or Correct next to a participant above to record an individual result.
             </p>
-          ) : null}
+          )}
 
           {canEnter ? (
             <CsvImportForm driveId={driveId} assessmentId={assessment.id} />
           ) : null}
         </CardContent>
       </Card>
+
+      {selectedParticipant && canEnter ? (
+        <ResultEntryModal
+          driveId={driveId}
+          assessmentId={assessment.id}
+          participant={selectedParticipant}
+          existing={existingResult}
+          scoringMode={assessment.scoring_mode}
+          onClose={() => onSelectStudent(null)}
+          onSuccess={(message) => {
+            setResultNotice(message);
+            onSelectStudent(null);
+          }}
+        />
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -664,37 +714,23 @@ function TransitionAssessmentButton({
   confirmMessage: string;
   emphasized?: boolean;
 }) {
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      transitionPlacementAssessmentAction(formData),
-    null,
-  );
-
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (!window.confirm(confirmMessage)) {
-          event.preventDefault();
-        }
+    <PlacementConfirmActionButton
+      label={label}
+      title={label}
+      message={confirmMessage}
+      fields={{
+        driveId,
+        id: assessmentId,
+        expectedStatus,
+        nextStatus,
       }}
-    >
-      <input type="hidden" name="driveId" value={driveId} />
-      <input type="hidden" name="id" value={assessmentId} />
-      <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <input type="hidden" name="nextStatus" value={nextStatus} />
-      <Button
-        size="sm"
-        variant={emphasized || nextStatus === "RESULTS_PUBLISHED" ? "default" : "outline"}
-        type="submit"
-        disabled={pending}
-      >
-        {pending ? "Working..." : label}
-      </Button>
-      {result && !result.ok ? (
-        <p className="mt-1 text-xs text-destructive">{result.message}</p>
-      ) : null}
-    </form>
+      action={transitionPlacementAssessmentAction}
+      submitLabel={label}
+      triggerVariant={
+        emphasized || nextStatus === "RESULTS_PUBLISHED" ? "default" : "outline"
+      }
+    />
   );
 }
 
@@ -707,58 +743,35 @@ function CancelAssessmentButton({
   assessmentId: string;
   expectedStatus: PlacementAssessmentStatus;
 }) {
-  const [open, setOpen] = useState(false);
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      transitionPlacementAssessmentAction(formData),
-    null,
-  );
-
-  if (!open) {
-    return (
-      <Button
-        size="sm"
-        type="button"
-        variant="outline"
-        className="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
-        onClick={() => setOpen(true)}
-      >
-        Cancel assessment
-      </Button>
-    );
-  }
-
   return (
-    <form action={formAction} className="space-y-2">
-      <input type="hidden" name="driveId" value={driveId} />
-      <input type="hidden" name="id" value={assessmentId} />
-      <input type="hidden" name="expectedStatus" value={expectedStatus} />
-      <input type="hidden" name="nextStatus" value="CANCELLED" />
-      <textarea
-        name="reason"
-        required
-        minLength={3}
-        rows={3}
-        placeholder="Cancellation reason"
-        className="w-56 rounded-md border border-input bg-background px-3 py-2 text-sm"
-      />
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          type="submit"
-          disabled={pending}
-          className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
-        >
-          {pending ? "Working..." : "Confirm cancel"}
-        </Button>
-        <Button size="sm" variant="outline" type="button" onClick={() => setOpen(false)}>
-          Back
-        </Button>
-      </div>
-      {result && !result.ok ? (
-        <p className="text-xs text-destructive">{result.message}</p>
-      ) : null}
-    </form>
+    <PlacementConfirmActionButton
+      label="Cancel assessment"
+      title="Cancel assessment"
+      message="Cancelling permanently stops this assessment round. Provide a reason for the record."
+      fields={{
+        driveId,
+        id: assessmentId,
+        expectedStatus,
+        nextStatus: "CANCELLED",
+      }}
+      action={transitionPlacementAssessmentAction}
+      submitLabel="Confirm cancellation"
+      destructive
+      triggerVariant="outline"
+      triggerClassName="border-[var(--issm-danger)]/40 text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10"
+    >
+      <label className="grid gap-1 text-sm">
+        <span className="font-medium">Cancellation reason</span>
+        <textarea
+          name="reason"
+          required
+          minLength={3}
+          rows={3}
+          placeholder="Why is this assessment cancelled?"
+          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        />
+      </label>
+    </PlacementConfirmActionButton>
   );
 }
 
@@ -804,18 +817,22 @@ function GenerateParticipantsForm({
   );
 }
 
-function ResultEntryForm({
+function ResultEntryModal({
   driveId,
   assessmentId,
   participant,
   existing,
   scoringMode,
+  onClose,
+  onSuccess,
 }: {
   driveId: string;
   assessmentId: string;
   participant: PlacementAssessmentParticipant;
   existing: PlacementAssessmentResult | null;
   scoringMode: PlacementAssessmentListItem["scoring_mode"];
+  onClose: () => void;
+  onSuccess: (message: string) => void;
 }) {
   const [result, formAction, pending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
@@ -823,15 +840,22 @@ function ResultEntryForm({
     null,
   );
 
+  useEffect(() => {
+    if (result?.ok) {
+      onSuccess(result.message);
+    }
+  }, [result, onSuccess]);
+
   return (
-    <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-4">
-      <PlacementSectionHeading
-        title={existing ? "Correct result" : "Enter result"}
-        description={`${participant.student_profiles?.register_number || "Student"} · ${
-          participant.student_profiles?.full_name || "—"
-        }`}
-      />
-      <form action={formAction} className="mt-4 grid gap-3 sm:grid-cols-2">
+    <PlacementModal
+      title={existing ? "Correct result" : "Enter result"}
+      description={`${participant.student_profiles?.register_number || "Student"} · ${
+        participant.student_profiles?.full_name || "—"
+      }`}
+      size="md"
+      onClose={onClose}
+    >
+      <form action={formAction} className="grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="assessmentId" value={assessmentId} />
         <input type="hidden" name="studentId" value={participant.student_id} />
@@ -882,14 +906,23 @@ function ResultEntryForm({
             <FieldError result={result} name="reason" />
           </div>
         ) : null}
-        <div className="sm:col-span-2 space-y-2">
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving..." : "Save result"}
-          </Button>
-          {result ? <PlacementFeedback ok={result.ok} message={result.message} /> : null}
+        {result && !result.ok ? (
+          <div className="sm:col-span-2">
+            <PlacementFeedback ok={false} message={result.message} />
+          </div>
+        ) : null}
+        <div className="sm:col-span-2">
+          <PlacementModalFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving..." : "Save result"}
+            </Button>
+          </PlacementModalFooter>
         </div>
       </form>
-    </div>
+    </PlacementModal>
   );
 }
 
