@@ -1,14 +1,36 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+
+export type SessionCookie = {
+  name: string;
+  value: string;
+  options?: CookieOptions;
+};
+
+/** Apply refreshed auth cookies onto a response (e.g. redirects). */
+export function applySessionCookies(response: NextResponse, cookiesToSet: SessionCookie[]) {
+  for (const { name, value, options } of cookiesToSet) {
+    response.cookies.set(name, value, options);
+  }
+  return response;
+}
+
+export function redirectWithSessionCookies(
+  url: URL,
+  cookiesToSet: SessionCookie[],
+) {
+  return applySessionCookies(NextResponse.redirect(url), cookiesToSet);
+}
 
 export async function refreshSession(request: NextRequest) {
   const response = NextResponse.next({
     request,
   });
+  const cookiesToSet: SessionCookie[] = [];
 
   if (!isPublicSupabaseConfigured()) {
-    return { response, user: null };
+    return { response, user: null, cookiesToSet };
   }
 
   const env = getPublicEnv();
@@ -20,13 +42,13 @@ export async function refreshSession(request: NextRequest) {
         getAll() {
           return request.cookies.getAll();
         },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) => {
-            request.cookies.set(name, value);
-          });
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options);
-          });
+        setAll(nextCookies) {
+          cookiesToSet.length = 0;
+          for (const cookie of nextCookies) {
+            cookiesToSet.push(cookie);
+            request.cookies.set(cookie.name, cookie.value);
+            response.cookies.set(cookie.name, cookie.value, cookie.options);
+          }
         },
       },
     },
@@ -36,5 +58,5 @@ export async function refreshSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  return { response, user, supabase };
+  return { response, user, supabase, cookiesToSet };
 }

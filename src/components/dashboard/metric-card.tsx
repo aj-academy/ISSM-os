@@ -22,9 +22,9 @@ export function MetricCard({
         compact && "shadow-none",
       )}
     >
-      <CardHeader className={cn(compact ? "space-y-1 p-3 pb-3" : "pb-2")}>
-        <CardDescription className={compact ? "text-[11px]" : undefined}>{label}</CardDescription>
-        <CardTitle className={cn("tabular-nums", compact ? "text-xl" : "text-3xl")}>{value}</CardTitle>
+      <CardHeader className={cn(compact ? "space-y-1 p-4 pb-4" : "pb-2")}>
+        <CardDescription className={compact ? "text-sm" : undefined}>{label}</CardDescription>
+        <CardTitle className={cn("tabular-nums", compact ? "text-2xl" : "text-3xl")}>{value}</CardTitle>
       </CardHeader>
       {!compact && hint ? (
         <CardContent>
