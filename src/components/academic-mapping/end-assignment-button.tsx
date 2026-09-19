@@ -21,7 +21,7 @@ export function EndAssignmentButton({ id }: { id: string }) {
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="effectiveTo" value={today} />
-      <Button size="sm" variant="ghost" type="submit" disabled={pending}>
+      <Button size="row" variant="ghost" type="submit" disabled={pending}>
         {pending ? "Ending..." : "End"}
       </Button>
       {result && !result.ok ? <p className="text-xs text-destructive">{result.message}</p> : null}

@@ -1,0 +1,103 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Academics UI density standardization contracts", () => {
+  const css = read("src/app/globals.css");
+  const shell = read("src/components/layout/issm-app-shell.tsx");
+  const people = read("src/components/people/people-workspace.tsx");
+  const masters = read("src/components/academic/academic-workspace.tsx");
+  const pagination = read("src/components/academic/academic-pagination.tsx");
+  const button = read("src/components/ui/button.tsx");
+  const adminDash = read("src/app/(protected)/academics/admin/page.tsx");
+  const admissionsTeam = read("src/components/admissions/team-workspace.tsx");
+  const placementDrive = read("src/components/placement/drive-workspace.tsx");
+
+  it("ACADEMIC-UI-01 Students table uses compact Academics typography (14px body)", () => {
+    expect(css).toMatch(/\.issm-table-wrap td[\s\S]*font-size:\s*14px/);
+    expect(people).toContain("issm-table-wrap");
+  });
+
+  it("ACADEMIC-UI-02 Students actions use compact button sizing", () => {
+    expect(button).toContain('row: "h-8');
+    expect(button).toContain('compact: "h-9');
+    expect(people).toContain('size="row"');
+    expect(people).toContain('size="compact"');
+  });
+
+  it("ACADEMIC-UI-03 Table header background is white", () => {
+    expect(css).toMatch(/\.issm-table-wrap th[\s\S]*background:\s*#fff/);
+    expect(css).toMatch(/\.academic-table th[\s\S]*background:\s*#fff/);
+    expect(masters).not.toMatch(/bg-\[var\(--issm-canvas/);
+  });
+
+  it("ACADEMIC-UI-04 Table body has no tinted default backgrounds", () => {
+    expect(css).toMatch(/\.issm-table-wrap th,\s*\.issm-table-wrap td[\s\S]*background:\s*transparent/);
+  });
+
+  it("ACADEMIC-UI-05 Columns align correctly with actions right", () => {
+    expect(css).toContain("academic-col-actions");
+    expect(people).toContain('className="academic-col-actions');
+    expect(masters).toContain("academic-col-actions");
+  });
+
+  it("ACADEMIC-UI-06 Pagination uses arrow controls", () => {
+    expect(pagination).toContain("ChevronLeft");
+    expect(pagination).toContain("ChevronRight");
+    expect(pagination).toContain('aria-label="Previous page"');
+    expect(pagination).toContain('aria-label="Next page"');
+    expect(people).toContain("AcademicPagination");
+    expect(masters).toContain("AcademicPagination");
+    expect(people).not.toContain(">Previous<");
+    expect(masters).not.toContain(">Previous<");
+  });
+
+  it("ACADEMIC-UI-07/08 Pagination preserves page/search/filter via href builders", () => {
+    expect(people).toContain("params.set(\"search\"");
+    expect(people).toContain("params.set(\"status\"");
+    expect(people).toContain("params.set(\"page\"");
+    expect(masters).toContain("params.set(\"tab\"");
+    expect(masters).toContain("params.set(\"search\"");
+  });
+
+  it("ACADEMIC-UI-09 Academic Masters tables use same standard", () => {
+    expect(masters).toContain("academic-table");
+    expect(masters).toContain("academic-table-wrap");
+    expect(masters).toContain("AcademicPagination");
+  });
+
+  it("ACADEMIC-UI-10 Coordinator tables use same standard", () => {
+    const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
+    expect(enrolments).toContain("academic-table");
+    expect(enrolments).toContain("academic-table-wrap");
+  });
+
+  it("ACADEMIC-UI-13 Academics sidebar is narrower (scoped)", () => {
+    expect(shell).toContain("issm-shell-academics");
+    expect(shell).toContain('module === "ACADEMICS"');
+    expect(css).toContain(".issm-shell-academics");
+    expect(css).toMatch(/\.issm-shell-academics\s*\{[\s\S]*222px/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*258px/);
+  });
+
+  it("ACADEMIC-UI-14 Academic Admin dashboard content structure unchanged", () => {
+    expect(adminDash).toContain("Academic Structure");
+    expect(adminDash).toContain("People & Academic Operations");
+    expect(adminDash).toContain("Latest Records");
+    expect(adminDash).toContain("TodaysClassesPanel");
+    expect(adminDash).toContain("suppressPageTitle");
+  });
+
+  it("ACADEMIC-UI-15 Admissions/Placements pagination text unchanged", () => {
+    expect(admissionsTeam).toContain("Previous");
+    expect(admissionsTeam).toContain("Next");
+    expect(placementDrive).toContain("Previous");
+    expect(placementDrive).toContain("Next");
+    expect(admissionsTeam).not.toContain("AcademicPagination");
+    expect(placementDrive).not.toContain("issm-shell-academics");
+  });
+});

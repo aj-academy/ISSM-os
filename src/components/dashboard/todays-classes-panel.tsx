@@ -8,7 +8,7 @@ function formatTime(value: string) {
 export function TodaysClassesPanel({ metric }: { metric: TodaysClassesMetric }) {
   if (!metric.timezoneConfigured) {
     return (
-      <Card className="h-full">
+      <Card className="h-full shadow-none">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Today&apos;s Classes</CardTitle>
           <CardDescription>
@@ -20,19 +20,20 @@ export function TodaysClassesPanel({ metric }: { metric: TodaysClassesMetric }) 
   }
 
   const classes = metric.classes ?? [];
+  const empty = classes.length === 0;
 
   return (
-    <Card className="h-full">
+    <Card className="h-full shadow-none">
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Today&apos;s Classes</CardTitle>
-        <CardDescription>
-          {metric.count === 0
-            ? "No classes scheduled for today."
-            : `${metric.count} published class${metric.count === 1 ? "" : "es"} today`}
-        </CardDescription>
+        {!empty ? (
+          <CardDescription>
+            {metric.count} published class{metric.count === 1 ? "" : "es"} today
+          </CardDescription>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
-        {classes.length === 0 ? (
+        {empty ? (
           <p className="text-muted-foreground">No classes scheduled for today.</p>
         ) : (
           classes.map((row) => (

@@ -1,5 +1,4 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -29,57 +28,53 @@ export default async function PendingMappingsPage() {
       userName={session.user.full_name}
       sidebarCurrent="pending"
     >
-      <Card>
-        <CardHeader>
-          <CardTitle>Imported students with pending placement</CardTitle>
-          <CardDescription>
-            Phase 4 stored validated academic columns as pending mapping. Apply one row at a time
-            after reviewing the resolved masters. Applying twice does not create a second enrolment.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!configured ? (
-            <p className="text-sm text-muted-foreground">Database is not configured.</p>
-          ) : null}
-          {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
-          {configured && rows.length === 0 && !loadError ? (
-            <p className="text-sm text-muted-foreground">No pending academic mappings.</p>
-          ) : null}
-          {rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">Student</th>
-                    <th className="py-2 pr-3 font-medium">Resolved placement</th>
-                    <th className="py-2 font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => {
-                    const identity = row.normalized_payload?.identity;
-                    const mapping = row.normalized_payload?.pendingAcademicMapping;
-                    return (
-                      <tr key={row.id} className="border-b border-border/70">
-                        <td className="py-3 pr-3">
-                          {identity?.registerNumber} · {identity?.fullName ?? "—"}
-                        </td>
-                        <td className="py-3 pr-3">
-                          {mapping?.programmeCode} / {mapping?.batchName} / {mapping?.semesterName} /{" "}
-                          {mapping?.sectionName}
-                        </td>
-                        <td className="py-3">
-                          <ApplyPendingButton rowId={row.id} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
+      <div className="space-y-3 text-sm">
+        <div className="space-y-1">
+          <h2 className="academic-section-title">Imported students with pending placement</h2>
+          <p className="text-sm text-muted-foreground">
+            Apply one row at a time after reviewing the resolved masters. Applying twice does not
+            create a second enrolment.
+          </p>
+        </div>
+        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {loadError ? <p className="text-destructive">{loadError}</p> : null}
+        {configured && rows.length === 0 && !loadError ? (
+          <p className="py-6 text-muted-foreground">No pending academic mappings.</p>
+        ) : null}
+        {rows.length > 0 ? (
+          <div className="academic-table-wrap scrollbar-hidden">
+            <table className="academic-table min-w-[720px]">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Resolved placement</th>
+                  <th className="academic-col-actions w-[120px]">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const identity = row.normalized_payload?.identity;
+                  const mapping = row.normalized_payload?.pendingAcademicMapping;
+                  return (
+                    <tr key={row.id}>
+                      <td>
+                        {identity?.registerNumber} · {identity?.fullName ?? "—"}
+                      </td>
+                      <td className="max-w-[360px] truncate">
+                        {mapping?.programmeCode} / {mapping?.batchName} / {mapping?.semesterName} /{" "}
+                        {mapping?.sectionName}
+                      </td>
+                      <td className="academic-col-actions">
+                        <ApplyPendingButton rowId={row.id} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </div>
     </DashboardShell>
   );
 }

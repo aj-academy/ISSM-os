@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 import {
   isModuleLoginPath,
   isProtectedModulePath,
@@ -6,7 +6,7 @@ import {
   MODULE_DASHBOARD,
   moduleFromPathname,
 } from "@/lib/modules/paths";
-import { refreshSession } from "@/server/db/middleware-client";
+import { redirectWithSessionCookies, refreshSession } from "@/server/db/middleware-client";
 
 const AUTH_PATHS = new Set([
   "/login",
@@ -20,13 +20,14 @@ const AUTH_PATHS = new Set([
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const { response, user } = await refreshSession(request);
+  const { response, user, cookiesToSet } = await refreshSession(request);
 
   if (isProtectedModulePath(pathname) && !user) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = loginPathForNext(pathname);
     loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
-    return NextResponse.redirect(loginUrl);
+    // Preserve any cookie writes from the refresh attempt on the redirect.
+    return redirectWithSessionCookies(loginUrl, cookiesToSet);
   }
 
   if (user && isModuleLoginPath(pathname)) {
@@ -38,7 +39,9 @@ export async function proxy(request: NextRequest) {
       homeUrl.pathname = MODULE_DASHBOARD[moduleCode];
     }
     homeUrl.search = "";
-    return NextResponse.redirect(homeUrl);
+    // Critical: refreshed session cookies must ride the redirect, or the browser
+    // keeps an expired access token and appears logged out after a short time.
+    return redirectWithSessionCookies(homeUrl, cookiesToSet);
   }
 
   if (user && AUTH_PATHS.has(pathname) && pathname === "/forgot-password") {

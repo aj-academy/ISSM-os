@@ -3,16 +3,10 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { MasterForm } from "@/components/academic/master-forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   createAcademicYearAction,
   createBatchAction,
@@ -48,6 +42,36 @@ const TAB_LABELS: Record<AcademicTab, string> = {
   sections: "Sections",
   subjects: "Subjects",
   specializations: "Specializations",
+};
+
+const TAB_DESCRIPTIONS: Record<AcademicTab, string> = {
+  programmes: "Manage programmes offered by the institution.",
+  "academic-years": "Manage academic-year periods used by batches and enrolments.",
+  batches: "Manage student cohorts associated with programmes and academic years.",
+  semesters: "Manage semester structure for programmes/batches.",
+  sections: "Manage teaching sections within the academic structure.",
+  subjects: "Manage subjects used in timetable and faculty mappings.",
+  specializations: "Manage programme specializations where applicable.",
+};
+
+const EMPTY_MESSAGES: Record<AcademicTab, string> = {
+  programmes: "No programmes found.",
+  "academic-years": "No academic years found.",
+  batches: "No batches found.",
+  semesters: "No semesters found.",
+  sections: "No sections found.",
+  subjects: "No subjects found.",
+  specializations: "No specializations found.",
+};
+
+const ADD_LABELS: Record<AcademicTab, string> = {
+  programmes: "Add Programme",
+  "academic-years": "Add Academic Year",
+  batches: "Add Batch",
+  semesters: "Add Semester",
+  sections: "Add Section",
+  subjects: "Add Subject",
+  specializations: "Add Specialization",
 };
 
 const createActions = {
@@ -120,6 +144,7 @@ export function AcademicWorkspace({
   );
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const activeCount = status === "ACTIVE" ? total : null;
 
   function hrefFor(next: { page?: number; tab?: AcademicTab; search?: string; status?: string }) {
     const params = new URLSearchParams();
@@ -132,174 +157,176 @@ export function AcademicWorkspace({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-4 text-sm">
+      <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2">
         {ACADEMIC_TABS.map((item) => (
           <Link
             key={item}
             href={hrefFor({ tab: item, page: 1 })}
             className={
               item === tab
-                ? "rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-                : "rounded-md bg-secondary px-3 py-1.5 text-sm text-secondary-foreground"
+                ? "rounded-md bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground"
+                : "rounded-md px-2.5 py-1 text-sm text-secondary-foreground hover:bg-secondary"
             }
           >
             {TAB_LABELS[item]}
           </Link>
         ))}
-      </div>
+      </nav>
 
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Academic masters are ready in code. Connect a development Supabase
-              project and apply Phase 2 then Phase 3 migrations before entering data.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <div className="rounded-md border border-[var(--issm-line)] p-4">
+          <p className="font-medium text-[var(--issm-ink)]">Database is not configured</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Academic masters are ready in code. Connect a development Supabase project and apply
+            Phase 2 then Phase 3 migrations before entering data.
+          </p>
+        </div>
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load records</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <div className="rounded-md border border-destructive/30 p-4">
+          <p className="font-medium text-destructive">Unable to load records</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+        </div>
       ) : null}
 
-      <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>{TAB_LABELS[tab]}</CardTitle>
-            <CardDescription>
-              Search and pagination are applied on the server. Archive keeps history.
-            </CardDescription>
-          </div>
-          {configured ? (
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setMode("create");
-              }}
-            >
-              Add {TAB_LABELS[tab].slice(0, -1)}
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_160px_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  status: String(form.get("status") ?? "ACTIVE"),
-                }),
-              );
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="text-xl font-semibold text-[var(--issm-ink)]">{TAB_LABELS[tab]}</h2>
+          <p className="text-sm text-muted-foreground">{TAB_DESCRIPTIONS[tab]}</p>
+          <p className="text-sm text-muted-foreground">
+            Total: {total}
+            {activeCount != null ? ` · Active: ${activeCount}` : null}
+          </p>
+        </div>
+        {configured ? (
+          <Button
+            size="compact"
+            className="shrink-0"
+            onClick={() => {
+              setEditing(null);
+              setMode("create");
             }}
           >
-            <Input name="search" defaultValue={search} placeholder="Search code or name" />
-            <select
-              name="status"
-              defaultValue={status}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="ACTIVE">Active</option>
-              <option value="ARCHIVED">Archived</option>
-              <option value="ALL">All</option>
-            </select>
-            <Button type="submit" variant="secondary">
-              Apply
-            </Button>
-          </form>
+            {ADD_LABELS[tab]}
+          </Button>
+        ) : null}
+      </div>
 
-          {configured && rows.length === 0 && !loadError ? (
-            <p className="text-sm text-muted-foreground">No records match this filter.</p>
-          ) : null}
+      <div className="space-y-3">
+        <form
+          className="academic-filter-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                page: 1,
+                search: String(form.get("search") ?? ""),
+                status: String(form.get("status") ?? "ACTIVE"),
+              }),
+            );
+          }}
+        >
+          <Input
+            name="search"
+            defaultValue={search}
+            placeholder="Search code or name"
+            className="h-9 text-sm"
+          />
+          <select
+            name="status"
+            defaultValue={status}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          >
+            <option value="ACTIVE">Active</option>
+            <option value="ARCHIVED">Archived</option>
+            <option value="ALL">All</option>
+          </select>
+          <Button type="submit" variant="secondary" size="compact">
+            Apply
+          </Button>
+        </form>
 
-          {rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">Name</th>
-                    <th className="py-2 pr-3 font-medium">Code</th>
-                    <th className="py-2 pr-3 font-medium">Status</th>
-                    <th className="py-2 font-medium">Actions</th>
+        {configured && rows.length === 0 && !loadError ? (
+          <p className="py-6 text-sm text-muted-foreground">
+            {search || status !== "ACTIVE" ? "No records match this filter." : EMPTY_MESSAGES[tab]}
+          </p>
+        ) : null}
+
+        {rows.length > 0 ? (
+          <div className="academic-table-wrap scrollbar-hidden">
+            <table className="academic-table table-fixed">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="w-[140px]">Code</th>
+                  <th className="w-[110px]">Status</th>
+                  <th className="academic-col-actions w-[180px]">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={String(row.id)}>
+                    <td>{String(row.name ?? "—")}</td>
+                    <td>{String(row.code ?? "—")}</td>
+                    <td>{String(row.status)}</td>
+                    <td className="academic-col-actions">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        <Button
+                          size="row"
+                          variant="outline"
+                          onClick={() => {
+                            setEditing(row);
+                            setMode("edit");
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <StatusButton
+                          tab={tab}
+                          id={String(row.id)}
+                          nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
+                        />
+                      </div>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={String(row.id)} className="border-b border-border/70">
-                      <td className="py-3 pr-3">{String(row.name ?? "—")}</td>
-                      <td className="py-3 pr-3">{String(row.code ?? "—")}</td>
-                      <td className="py-3 pr-3">{String(row.status)}</td>
-                      <td className="py-3">
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setEditing(row);
-                              setMode("edit");
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <StatusButton
-                            tab={tab}
-                            id={String(row.id)}
-                            nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <p>
-              {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
-            </p>
-            <div className="flex gap-2">
-              <Button asChild size="sm" variant="outline" disabled={page <= 1}>
-                <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline" disabled={page >= pageCount}>
-                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-              </Button>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </CardContent>
-      </Card>
+        ) : null}
+
+        <AcademicPagination
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          previousHref={hrefFor({ page: Math.max(1, page - 1) })}
+          nextHref={hrefFor({ page: page + 1 })}
+        />
+      </div>
 
       {mode !== "list" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{mode === "edit" ? "Edit record" : "Create record"}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form action={formAction} className="space-y-4">
-              {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
-              <MasterForm
-                tab={tab}
-                options={options}
-                defaults={toDefaults(tab, editing)}
-                result={result}
-                pending={pending}
-              />
-            </form>
-          </CardContent>
-        </Card>
+        <div className="rounded-md border border-[var(--issm-line)] p-4">
+          <h3 className="mb-3 text-base font-semibold text-[var(--issm-ink)]">
+            {mode === "edit" ? "Edit record" : "Create record"}
+          </h3>
+          <form action={formAction} className="space-y-4">
+            {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
+            <MasterForm
+              tab={tab}
+              options={options}
+              defaults={toDefaults(tab, editing)}
+              result={result}
+              pending={pending}
+              onCancel={() => {
+                setMode("list");
+                setEditing(null);
+              }}
+            />
+          </form>
+        </div>
       ) : null}
     </div>
   );
@@ -331,7 +358,7 @@ function StatusButton({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="nextStatus" value={nextStatus} />
-      <Button size="sm" variant="ghost" type="submit" disabled={pending}>
+      <Button size="row" variant="ghost" type="submit" disabled={pending}>
         {pending ? "Working..." : label}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}

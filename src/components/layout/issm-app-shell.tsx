@@ -22,6 +22,7 @@ export function IssmAppShell({
   modules,
   headerExtras,
   chrome = "default",
+  suppressPageTitle = false,
   children,
 }: {
   module: OsModule;
@@ -36,20 +37,31 @@ export function IssmAppShell({
   headerExtras?: ReactNode;
   /** Academic Admin dashboard chrome: no topbar Modules/Sign out; Sign out in sidebar. */
   chrome?: "default" | "academic-admin";
+  /** Hide the main h1 block (e.g. Academic Admin dashboard). Bell/extras still render. */
+  suppressPageTitle?: boolean;
   children: ReactNode;
 }) {
   const moduleName = productLabel ?? MODULE_LABEL[module];
   const academicAdminChrome = chrome === "academic-admin";
+  const showTitleBlock = !suppressPageTitle;
+
+  const academicsShell = module === "ACADEMICS";
 
   return (
-    <div className="issm-shell scrollbar-hidden">
+    <div
+      className={
+        academicsShell ? "issm-shell issm-shell-academics scrollbar-hidden" : "issm-shell scrollbar-hidden"
+      }
+    >
       <aside className="issm-sidebar scrollbar-hidden">
-        <div className="issm-brand">
+        <div className={academicAdminChrome ? "issm-brand issm-brand-logo-only" : "issm-brand"}>
           <IssmLogo variant="sidebar" />
-          <div>
-            <b className="block text-[var(--issm-navy)]">{moduleName}</b>
-            <small className="text-[10px] text-[var(--issm-muted)]">ISSM College OS</small>
-          </div>
+          {academicAdminChrome ? null : (
+            <div>
+              <b className="block text-[var(--issm-navy)]">{moduleName}</b>
+              <small className="text-[10px] text-[var(--issm-muted)]">ISSM College OS</small>
+            </div>
+          )}
         </div>
         <div className="min-h-0 flex-1 overflow-auto scrollbar-hidden">
           <IssmSidebarNav links={sidebarLinks} current={sidebarCurrent} />
@@ -80,15 +92,27 @@ export function IssmAppShell({
           </header>
         )}
         <div className="issm-content scrollbar-hidden">
-          <div className="issm-page-head">
-            <div>
-              <h1>{pageTitle}</h1>
-              {pageSubtitle ? <p>{pageSubtitle}</p> : null}
+          {showTitleBlock || (academicAdminChrome && headerExtras) ? (
+            <div
+              className={
+                showTitleBlock
+                  ? "issm-page-head"
+                  : "mb-3 flex items-center justify-end"
+              }
+            >
+              {showTitleBlock ? (
+                <div>
+                  <h1>{pageTitle}</h1>
+                  {pageSubtitle ? <p>{pageSubtitle}</p> : null}
+                </div>
+              ) : (
+                <div />
+              )}
+              {academicAdminChrome && headerExtras ? (
+                <div className="flex items-center gap-2">{headerExtras}</div>
+              ) : null}
             </div>
-            {academicAdminChrome && headerExtras ? (
-              <div className="flex items-center gap-2">{headerExtras}</div>
-            ) : null}
-          </div>
+          ) : null}
           {children}
         </div>
       </div>

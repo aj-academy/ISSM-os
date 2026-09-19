@@ -83,6 +83,67 @@ body {
   color: var(--issm-ink);
 }
 
+/* Academics-only shell density — does not affect Admissions/Placements. */
+.issm-shell-academics {
+  grid-template-columns: 222px 1fr;
+}
+
+.issm-shell-academics .issm-sidebar {
+  padding: 12px 10px;
+}
+
+.issm-shell-academics .issm-side-user {
+  padding: 12px 6px;
+}
+
+.issm-shell-academics .issm-content {
+  font-size: 14px;
+}
+
+.issm-shell-academics .issm-page-head h1 {
+  font-size: 22px;
+}
+
+.issm-shell-academics .issm-page-head p {
+  font-size: 13px;
+}
+
+.issm-shell-academics .issm-content input,
+.issm-shell-academics .issm-content select,
+.issm-shell-academics .issm-content textarea {
+  font-size: 14px;
+}
+
+.issm-shell-academics .issm-content label {
+  font-size: 13px;
+}
+
+.academic-section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--issm-ink);
+}
+
+.academic-filter-row {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (min-width: 640px) {
+  .academic-filter-row {
+    grid-template-columns: 1fr minmax(140px, 180px) auto;
+  }
+}
+
+.academic-page-btn {
+  height: 32px !important;
+  width: 32px !important;
+  min-width: 32px;
+  padding: 0 !important;
+}
+
 .issm-sidebar {
   height: 100dvh;
   position: sticky;
@@ -101,6 +162,11 @@ body {
   align-items: center;
   padding: 6px 8px 15px;
   border-bottom: 1px solid var(--issm-line);
+}
+
+.issm-brand-logo-only {
+  justify-content: flex-start;
+  padding-bottom: 12px;
 }
 
 .issm-nav-btn {
@@ -178,7 +244,7 @@ body {
 
 .issm-page-head h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 1.25rem; /* ~20px — denser Academic Admin pages */
   font-weight: 700;
   color: #17233a;
 }
@@ -227,33 +293,60 @@ body {
 .issm-table-wrap {
   overflow: auto;
   border: 1px solid var(--issm-line);
-  border-radius: 13px;
+  border-radius: 10px;
   background: #fff;
 }
 
-.issm-table-wrap table {
+.issm-table-wrap table,
+.academic-table {
   width: 100%;
   border-collapse: collapse;
   min-width: 640px;
+  background: #fff;
 }
 
 .issm-table-wrap th,
-.issm-table-wrap td {
-  padding: 10px 11px;
-  border-bottom: 1px solid #edf0f4;
+.issm-table-wrap td,
+.academic-table th,
+.academic-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--issm-line);
   text-align: left;
   vertical-align: middle;
-  font-size: 10px;
+  font-size: 14px;
+  background: transparent;
 }
 
-.issm-table-wrap th {
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #697386;
-  background: #fbfcfe;
+.issm-table-wrap th,
+.academic-table th {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--issm-ink);
+  background: #fff;
   position: sticky;
   top: 0;
+  z-index: 1;
+}
+
+.issm-table-wrap tbody tr:hover td,
+.academic-table tbody tr:hover td {
+  background: rgba(246, 248, 251, 0.65);
+}
+
+.issm-table-wrap th.academic-col-actions,
+.issm-table-wrap td.academic-col-actions,
+.academic-table th.academic-col-actions,
+.academic-table td.academic-col-actions {
+  text-align: right;
+}
+
+.academic-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--issm-line);
+  border-radius: 10px;
+  background: #fff;
 }
 
 .notice {
