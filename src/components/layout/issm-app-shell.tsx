@@ -45,8 +45,14 @@ export function IssmAppShell({
   const academicAdminChrome = chrome === "academic-admin";
   const showTitleBlock = !suppressPageTitle;
 
+  const academicsShell = module === "ACADEMICS";
+
   return (
-    <div className="issm-shell scrollbar-hidden">
+    <div
+      className={
+        academicsShell ? "issm-shell issm-shell-academics scrollbar-hidden" : "issm-shell scrollbar-hidden"
+      }
+    >
       <aside className="issm-sidebar scrollbar-hidden">
         <div className={academicAdminChrome ? "issm-brand issm-brand-logo-only" : "issm-brand"}>
           <IssmLogo variant="sidebar" />

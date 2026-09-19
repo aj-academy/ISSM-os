@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { MasterForm } from "@/components/academic/master-forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -201,8 +202,8 @@ export function AcademicWorkspace({
         </div>
         {configured ? (
           <Button
-            size="sm"
-            className="h-9 shrink-0 px-3 text-sm"
+            size="compact"
+            className="shrink-0"
             onClick={() => {
               setEditing(null);
               setMode("create");
@@ -215,7 +216,7 @@ export function AcademicWorkspace({
 
       <div className="space-y-3">
         <form
-          className="grid gap-2 sm:grid-cols-[1fr_140px_auto]"
+          className="academic-filter-row"
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
@@ -243,7 +244,7 @@ export function AcademicWorkspace({
             <option value="ARCHIVED">Archived</option>
             <option value="ALL">All</option>
           </select>
-          <Button type="submit" variant="secondary" size="sm" className="h-9 px-3 text-sm">
+          <Button type="submit" variant="secondary" size="compact">
             Apply
           </Button>
         </form>
@@ -255,30 +256,27 @@ export function AcademicWorkspace({
         ) : null}
 
         {rows.length > 0 ? (
-          <div className="overflow-x-auto rounded-md border border-[var(--issm-line)]">
-            <table className="w-full min-w-[640px] table-fixed text-left text-sm">
+          <div className="academic-table-wrap scrollbar-hidden">
+            <table className="academic-table table-fixed">
               <thead>
-                <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-canvas,#f8f9fc)] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3 py-2 text-left font-semibold">Name</th>
-                  <th className="w-[140px] px-3 py-2 text-left font-semibold">Code</th>
-                  <th className="w-[110px] px-3 py-2 text-left font-semibold">Status</th>
-                  <th className="w-[180px] px-3 py-2 text-right font-semibold">Actions</th>
+                <tr>
+                  <th>Name</th>
+                  <th className="w-[140px]">Code</th>
+                  <th className="w-[110px]">Status</th>
+                  <th className="academic-col-actions w-[180px]">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={String(row.id)} className="border-b border-[var(--issm-line)] last:border-0">
-                    <td className="px-3 py-2.5 align-middle text-[var(--issm-ink)]">
-                      {String(row.name ?? "—")}
-                    </td>
-                    <td className="px-3 py-2.5 align-middle">{String(row.code ?? "—")}</td>
-                    <td className="px-3 py-2.5 align-middle">{String(row.status)}</td>
-                    <td className="px-3 py-2.5 align-middle">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <tr key={String(row.id)}>
+                    <td>{String(row.name ?? "—")}</td>
+                    <td>{String(row.code ?? "—")}</td>
+                    <td>{String(row.status)}</td>
+                    <td className="academic-col-actions">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                         <Button
-                          size="sm"
+                          size="row"
                           variant="outline"
-                          className="h-8 px-2.5 text-xs"
                           onClick={() => {
                             setEditing(row);
                             setMode("edit");
@@ -300,25 +298,13 @@ export function AcademicWorkspace({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <p>
-            {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
-          </p>
-          <div className="flex gap-2">
-            <Button asChild size="sm" variant="outline" className="h-8 px-2.5 text-xs" disabled={page <= 1}>
-              <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-            </Button>
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              className="h-8 px-2.5 text-xs"
-              disabled={page >= pageCount}
-            >
-              <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-            </Button>
-          </div>
-        </div>
+        <AcademicPagination
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          previousHref={hrefFor({ page: Math.max(1, page - 1) })}
+          nextHref={hrefFor({ page: page + 1 })}
+        />
       </div>
 
       {mode !== "list" ? (
@@ -372,7 +358,7 @@ function StatusButton({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="nextStatus" value={nextStatus} />
-      <Button size="sm" variant="ghost" type="submit" disabled={pending} className="h-8 px-2 text-xs">
+      <Button size="row" variant="ghost" type="submit" disabled={pending}>
         {pending ? "Working..." : label}
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}

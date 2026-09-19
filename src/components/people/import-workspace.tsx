@@ -55,7 +55,7 @@ export function ImportWorkspace({
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="outline" size="sm">
+      <Button asChild variant="outline" size="compact">
         <Link href={base}>Back to {type === "STUDENT" ? "students" : "faculty"}</Link>
       </Button>
 
@@ -99,7 +99,7 @@ export function ImportWorkspace({
               accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="block w-full text-sm"
             />
-            <Button type="submit" disabled={!configured || previewPending}>
+            <Button type="submit" size="compact" disabled={!configured || previewPending}>
               {previewPending ? "Validating..." : "Upload and preview"}
             </Button>
             {previewResult ? (
@@ -142,7 +142,7 @@ export function ImportWorkspace({
                 <form action={confirmAction}>
                   <input type="hidden" name="jobId" value={currentJob.id} />
                   <input type="hidden" name="type" value={type} />
-                  <Button type="submit" disabled={confirmPending || currentJob.valid_rows === 0 && currentJob.status === "PREVIEWED"}>
+                  <Button type="submit" size="compact" disabled={confirmPending || currentJob.valid_rows === 0 && currentJob.status === "PREVIEWED"}>
                     {confirmPending
                       ? "Importing..."
                       : currentJob.status === "IMPORTING"
@@ -155,7 +155,7 @@ export function ImportWorkspace({
                   This job is complete. Confirming again will not create duplicates.
                 </p>
               )}
-              <Button asChild variant="outline">
+              <Button asChild size="compact" variant="outline">
                 <a href={`/api/imports/${currentJob.id}/errors`}>Download error report</a>
               </Button>
             </div>
@@ -177,26 +177,26 @@ export function ImportWorkspace({
           {jobs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No import jobs yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
+            <div className="academic-table-wrap scrollbar-hidden">
+              <table className="academic-table min-w-[640px]">
                 <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">File</th>
-                    <th className="py-2 pr-3 font-medium">Status</th>
-                    <th className="py-2 pr-3 font-medium">Rows</th>
-                    <th className="py-2 font-medium">Open</th>
+                  <tr>
+                    <th>File</th>
+                    <th>Status</th>
+                    <th>Rows</th>
+                    <th className="academic-col-actions">Open</th>
                   </tr>
                 </thead>
                 <tbody>
                   {jobs.map((job) => (
-                    <tr key={job.id} className="border-b border-border/70">
-                      <td className="py-3 pr-3">{job.source_filename}</td>
-                      <td className="py-3 pr-3">{job.status}</td>
-                      <td className="py-3 pr-3">
+                    <tr key={job.id}>
+                      <td>{job.source_filename}</td>
+                      <td>{job.status}</td>
+                      <td>
                         {job.imported_rows}/{job.total_rows}
                       </td>
-                      <td className="py-3">
-                        <Button asChild size="sm" variant="outline">
+                      <td className="academic-col-actions">
+                        <Button asChild size="row" variant="outline">
                           <Link href={`${base}/import?jobId=${job.id}`}>View</Link>
                         </Button>
                       </td>
@@ -214,28 +214,28 @@ export function ImportWorkspace({
 
 function RowTable({ rows }: { rows: ImportJobRow[] }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-left text-sm">
+    <div className="academic-table-wrap scrollbar-hidden">
+      <table className="academic-table min-w-[640px]">
         <thead>
-          <tr className="border-b border-border text-muted-foreground">
-            <th className="py-2 pr-3 font-medium">Row</th>
-            <th className="py-2 pr-3 font-medium">Identity</th>
-            <th className="py-2 pr-3 font-medium">Status</th>
-            <th className="py-2 font-medium">Errors</th>
+          <tr>
+            <th>Row</th>
+            <th>Identity</th>
+            <th>Status</th>
+            <th>Errors</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id} className="border-b border-border/70 align-top">
-              <td className="py-3 pr-3">{row.row_number}</td>
-              <td className="py-3 pr-3">
+            <tr key={row.id}>
+              <td>{row.row_number}</td>
+              <td>
                 {row.normalized_payload.identity?.registerNumber ??
                   row.normalized_payload.identity?.employeeId ??
                   "—"}{" "}
                 · {row.normalized_payload.identity?.fullName ?? "—"}
               </td>
-              <td className="py-3 pr-3">{row.status}</td>
-              <td className="py-3 text-destructive">
+              <td>{row.status}</td>
+              <td className="text-destructive">
                 {(row.errors ?? []).join("; ") || "—"}
               </td>
             </tr>

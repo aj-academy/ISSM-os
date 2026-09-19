@@ -132,30 +132,30 @@ function CurrentPlacement({ row }: { row: Record<string, unknown> }) {
 
 function HistoryTable({ rows }: { rows: Record<string, unknown>[] }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-sm">
+    <div className="academic-table-wrap scrollbar-hidden">
+      <table className="academic-table min-w-[720px]">
         <thead>
-          <tr className="border-b border-border text-muted-foreground">
-            <th className="py-2 pr-3 font-medium">Programme</th>
-            <th className="py-2 pr-3 font-medium">Batch</th>
-            <th className="py-2 pr-3 font-medium">Semester</th>
-            <th className="py-2 pr-3 font-medium">Section</th>
-            <th className="py-2 pr-3 font-medium">Dates</th>
-            <th className="py-2 font-medium">Status</th>
+          <tr>
+            <th>Programme</th>
+            <th>Batch</th>
+            <th>Semester</th>
+            <th>Section</th>
+            <th>Dates</th>
+            <th>Status</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={String(row.id)} className="border-b border-border/70">
-              <td className="py-3 pr-3">{label(row.programmes)}</td>
-              <td className="py-3 pr-3">{label(row.batches)}</td>
-              <td className="py-3 pr-3">{label(row.semesters)}</td>
-              <td className="py-3 pr-3">{label(row.sections)}</td>
-              <td className="py-3 pr-3">
+            <tr key={String(row.id)}>
+              <td>{label(row.programmes)}</td>
+              <td>{label(row.batches)}</td>
+              <td>{label(row.semesters)}</td>
+              <td>{label(row.sections)}</td>
+              <td>
                 {String(row.effective_from)}
                 {row.effective_to ? ` → ${String(row.effective_to)}` : ""}
               </td>
-              <td className="py-3">{String(row.status)}</td>
+              <td>{String(row.status)}</td>
             </tr>
           ))}
         </tbody>
