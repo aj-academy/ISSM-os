@@ -103,4 +103,11 @@ describe("placement drive service contracts", () => {
     expect(workspace).toContain("ACADEMICS_PLACEMENT_DRIVES");
     expect(workspace).toContain("basePath");
   });
+
+  it("disambiguates the drive→company PostgREST embed via company_id FK", () => {
+    expect(service).toContain(
+      "placement_companies!placement_drives_company_id_fkey(company_code, company_name)",
+    );
+    expect(service).not.toContain("placement_companies(company_code, company_name)");
+  });
 });

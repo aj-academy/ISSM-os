@@ -85,7 +85,9 @@ function mapRpcError(
 async function loadDrive(supabase: Authed, institutionId: string, driveId: string) {
   const { data, error } = await supabase
     .from("placement_drives")
-    .select("*, placement_companies(company_code, company_name)")
+    .select(
+      "*, placement_companies!placement_drives_company_id_fkey(company_code, company_name)",
+    )
     .eq("id", driveId)
     .eq("institution_id", institutionId)
     .maybeSingle();
