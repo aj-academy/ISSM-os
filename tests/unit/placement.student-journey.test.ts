@@ -15,6 +15,20 @@ const journey = read("src/components/placement/student-journey.tsx");
 const studentFiles = [dashboard, dashboardPage, drives, assessments, selection, journey];
 
 describe("placement UI-4 student journey", () => {
+  it("uses the ISSM red, blue and white student palette", () => {
+    expect(journey).toContain("#E31E24");
+    expect(journey).toContain("#173B67");
+    expect(journey).toContain("#102A43");
+    expect(journey).toContain("#FFFFFF");
+    expect(journey).toContain("#F6F8FB");
+    expect(journey).toContain("#EAF2F8");
+    expect(journey).toContain("#FDEBEC");
+    expect(journey).toContain("#E5E7EB");
+    expect(journey).toContain("#64748B");
+    expect(dashboard).toContain("Your progress");
+    expect(dashboard).not.toMatch(/#22c55e|#8b5cf6|#facc15|#118347/i);
+  });
+
   it("connects dashboard, drives, assessments, and selection status", () => {
     expect(dashboardPage).toContain("StudentPlacementDashboard");
     expect(dashboard).toContain("PLACEMENTS_MY_DRIVES");

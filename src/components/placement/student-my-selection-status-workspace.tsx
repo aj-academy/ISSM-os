@@ -9,6 +9,7 @@ import {
   StudentEmptyCopy,
   StudentJourneyNav,
   StudentPageIntro,
+  StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
 } from "@/components/placement/student-journey";
@@ -60,7 +61,7 @@ export function StudentMySelectionStatusWorkspace({
   const groups = groupByDrive(rows);
 
   return (
-    <div className="space-y-4">
+    <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentPageIntro>
           Follow your published selection-stage progress for each drive. Unpublished outcomes stay
@@ -163,6 +164,6 @@ export function StudentMySelectionStatusWorkspace({
           </ol>
         </StudentSurface>
       ))}
-    </div>
+    </StudentPaletteScope>
   );
 }

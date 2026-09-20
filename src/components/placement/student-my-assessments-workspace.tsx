@@ -10,6 +10,7 @@ import {
   StudentJourneyNav,
   StudentMetaList,
   StudentPageIntro,
+  StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
   studentAssessmentOutcomeLabel,
@@ -29,7 +30,7 @@ export function StudentMyAssessmentsWorkspace({
   loadError?: string;
 }) {
   return (
-    <div className="space-y-4">
+    <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentPageIntro>
           View your assessments and published results. Unpublished scores stay hidden until results
@@ -103,6 +104,6 @@ export function StudentMyAssessmentsWorkspace({
           </StudentSurface>
         );
       })}
-    </div>
+    </StudentPaletteScope>
   );
 }
