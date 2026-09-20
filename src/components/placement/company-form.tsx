@@ -1,18 +1,15 @@
 "use client";
 
 import { Field, TextField } from "@/components/academic/fields";
-import { Button } from "@/components/ui/button";
 import type { PlacementCompanyActionResult } from "@/server/actions/placement";
 import { PLACEMENT_COMPANY_STATUS_LABELS, PLACEMENT_COMPANY_STATUSES } from "@/types/placement";
 
 export function CompanyForm({
   defaults,
   result,
-  pending,
 }: {
   defaults?: Record<string, string>;
   result: PlacementCompanyActionResult | null;
-  pending: boolean;
 }) {
   const errors = result && !result.ok ? result.fieldErrors : undefined;
 
@@ -90,16 +87,11 @@ export function CompanyForm({
           />
         </Field>
       </div>
-      {result ? (
-        <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
+      {result && !result.ok ? (
+        <p role="alert" className="sm:col-span-2 text-sm text-destructive">
           {result.message}
         </p>
       ) : null}
-      <div className="sm:col-span-2">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Saving..." : "Save company"}
-        </Button>
-      </div>
     </div>
   );
 }

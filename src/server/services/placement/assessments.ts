@@ -351,7 +351,7 @@ export async function listPlacementAssessmentParticipants(assessmentId: string) 
   const { data, error } = await supabase
     .from("placement_assessment_participants")
     .select(
-      "id, institution_id, assessment_id, drive_id, student_id, source, created_at, created_by, student_profiles(register_number, full_name)",
+      "id, institution_id, assessment_id, drive_id, student_id, source, created_at, created_by, student_profiles!placement_assessment_participants_student_id_fkey(register_number, full_name)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("assessment_id", assessmentId)
@@ -415,7 +415,7 @@ export async function listPlacementAssessmentResults(assessmentId: string) {
   const { data, error } = await supabase
     .from("placement_assessment_results")
     .select(
-      "id, institution_id, assessment_id, participant_id, student_id, score, outcome, entered_by, entered_at, updated_by, updated_at, correction_reason, student_profiles(register_number, full_name)",
+      "id, institution_id, assessment_id, participant_id, student_id, score, outcome, entered_by, entered_at, updated_by, updated_at, correction_reason, student_profiles!placement_assessment_results_student_id_fkey(register_number, full_name)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("assessment_id", assessmentId)

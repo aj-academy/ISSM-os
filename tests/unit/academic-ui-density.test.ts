@@ -16,6 +16,7 @@ describe("Academics UI density standardization contracts", () => {
   const adminDash = read("src/app/(protected)/academics/admin/page.tsx");
   const admissionsTeam = read("src/components/admissions/team-workspace.tsx");
   const placementDrive = read("src/components/placement/drive-workspace.tsx");
+  const placementPagination = read("src/components/placement/placement-table.tsx");
 
   it("ACADEMIC-UI-01 Students table uses compact Academics typography (14px body)", () => {
     expect(css).toMatch(/\.issm-table-wrap td[\s\S]*font-size:\s*14px/);
@@ -95,8 +96,9 @@ describe("Academics UI density standardization contracts", () => {
   it("ACADEMIC-UI-15 Admissions/Placements pagination text unchanged", () => {
     expect(admissionsTeam).toContain("Previous");
     expect(admissionsTeam).toContain("Next");
-    expect(placementDrive).toContain("Previous");
-    expect(placementDrive).toContain("Next");
+    expect(placementPagination).toContain("Previous");
+    expect(placementPagination).toContain("Next");
+    expect(placementDrive).toContain("PlacementTablePagination");
     expect(admissionsTeam).not.toContain("AcademicPagination");
     expect(placementDrive).not.toContain("issm-shell-academics");
   });
