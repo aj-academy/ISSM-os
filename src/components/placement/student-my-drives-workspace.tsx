@@ -12,6 +12,7 @@ import {
   StudentJourneyNav,
   StudentMetaList,
   StudentPageIntro,
+  StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
 } from "@/components/placement/student-journey";
@@ -107,7 +108,7 @@ export function StudentMyDrivesWorkspace({
   loadError?: string;
 }) {
   return (
-    <div className="space-y-4">
+    <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentPageIntro>
           Register or mark not interested for open drives you are eligible for. You can respond once
@@ -180,6 +181,6 @@ export function StudentMyDrivesWorkspace({
           </StudentSurface>
         );
       })}
-    </div>
+    </StudentPaletteScope>
   );
 }

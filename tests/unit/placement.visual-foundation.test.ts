@@ -54,6 +54,23 @@ describe("placement visual foundation contracts", () => {
     expect(globals).toContain("border-bottom: 1px solid var(--issm-line)");
   });
 
+  it("staff dashboard uses the ISSM red/blue/white palette without AcademicPagination", () => {
+    const staff = read("src/components/placement/placement-role-summaries.tsx");
+    const dashboard = read("src/app/(protected)/placements/dashboard/page.tsx");
+    expect(staff).toContain("#E31E24");
+    expect(staff).toContain("#173B67");
+    expect(staff).toContain("#102A43");
+    expect(staff).toContain("#F6F8FB");
+    expect(staff).toContain("View drives");
+    expect(staff).toContain("View companies");
+    expect(staff).toContain("View active drives");
+    expect(staff).toContain("companyTotal");
+    expect(staff).not.toContain("AcademicPagination");
+    expect(staff).not.toMatch(/#22c55e|#8b5cf6|#eab308/i);
+    expect(dashboard).toContain("PlacementStaffSummaryCards");
+    expect(dashboard).not.toContain("globals.css");
+  });
+
   it("preserves Drive Workspace and forbids Interview UI", () => {
     const chrome = read("src/components/placement/drive-workspace-chrome.tsx");
     const nav = read("src/lib/placement/drive-workspace-nav.ts");

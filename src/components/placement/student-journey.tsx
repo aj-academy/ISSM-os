@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { PlacementEmptyState } from "@/components/placement/placement-ui";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,31 @@ import {
   PLACEMENT_ASSESSMENT_OUTCOME_LABELS,
   type PlacementAssessmentOutcome,
 } from "@/types/placement";
+
+/** ISSM/AJ student-journey palette. Scoped — does not change globals.css. */
+export const STUDENT_PALETTE = {
+  red: "#E31E24",
+  blue: "#173B67",
+  navy: "#102A43",
+  white: "#FFFFFF",
+  page: "#F6F8FB",
+  blueSoft: "#EAF2F8",
+  redSoft: "#FDEBEC",
+  border: "#E5E7EB",
+  muted: "#64748B",
+} as const;
+
+export const studentPaletteStyle = {
+  "--student-red": STUDENT_PALETTE.red,
+  "--student-blue": STUDENT_PALETTE.blue,
+  "--student-navy": STUDENT_PALETTE.navy,
+  "--student-white": STUDENT_PALETTE.white,
+  "--student-page": STUDENT_PALETTE.page,
+  "--student-blue-soft": STUDENT_PALETTE.blueSoft,
+  "--student-red-soft": STUDENT_PALETTE.redSoft,
+  "--student-border": STUDENT_PALETTE.border,
+  "--student-muted": STUDENT_PALETTE.muted,
+} as CSSProperties;
 
 export const STUDENT_JOURNEY_LINKS = [
   { href: PLACEMENTS_MY_DRIVES, label: "My drives", key: "my-drives" },
@@ -38,10 +63,10 @@ export function StudentJourneyNav({ current }: { current?: StudentJourneyKey }) 
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "inline-flex h-8 items-center rounded-md border px-3 text-[13px] font-semibold",
+              "inline-flex h-8 items-center rounded-full border px-3.5 text-[13px] font-semibold",
               active
-                ? "border-[var(--issm-brand)]/30 bg-[var(--issm-brand)]/10 text-[var(--issm-brand-dark)]"
-                : "border-[var(--issm-line)] bg-white text-[var(--issm-navy)] hover:bg-[var(--issm-bg)]",
+                ? "border-[var(--student-red)] bg-[var(--student-red-soft)] text-[var(--student-red)]"
+                : "border-[var(--student-border)] bg-[var(--student-white)] text-[var(--student-navy)] hover:bg-[var(--student-blue-soft)]",
             )}
           >
             {item.label}
@@ -53,7 +78,7 @@ export function StudentJourneyNav({ current }: { current?: StudentJourneyKey }) 
 }
 
 export function StudentPageIntro({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-[var(--issm-muted)]">{children}</p>;
+  return <p className="text-sm text-[var(--student-muted)]">{children}</p>;
 }
 
 export function formatStudentDateTime(value: string | null | undefined) {
@@ -79,10 +104,10 @@ export function StudentMetaList({
     <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {items.map((item) => (
         <div key={item.label} className="min-w-0">
-          <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--student-muted)]">
             {item.label}
           </dt>
-          <dd className="mt-0.5 break-words text-sm text-[var(--issm-navy)]">{item.value}</dd>
+          <dd className="mt-0.5 break-words text-sm text-[var(--student-navy)]">{item.value}</dd>
         </div>
       ))}
     </dl>
@@ -132,14 +157,14 @@ export function StudentConfirmDialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="w-[calc(100%-2rem)] max-w-[440px] rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-white p-0 shadow-[var(--issm-shadow)] backdrop:bg-black/30"
+      className="w-[calc(100%-2rem)] max-w-[440px] rounded-[20px] border border-[var(--student-border)] bg-[var(--student-white)] p-0 shadow-[0_8px_24px_rgba(16,42,67,0.08)] backdrop:bg-[var(--student-navy)]/30"
       onClose={onClose}
     >
       <div className="px-5 py-4">
-        <h2 id={titleId} className="text-lg font-semibold text-[var(--issm-navy)]">
+        <h2 id={titleId} className="text-lg font-semibold text-[var(--student-navy)]">
           {title}
         </h2>
-        <p id={descriptionId} className="mt-1 text-sm text-[var(--issm-muted)]">
+        <p id={descriptionId} className="mt-1 text-sm text-[var(--student-muted)]">
           {description}
         </p>
       </div>
@@ -165,7 +190,7 @@ export function StudentSurface({
   return (
     <section
       className={cn(
-        "rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-white px-4 py-4 sm:px-5",
+        "rounded-[20px] border border-[var(--student-border)] bg-[var(--student-white)] px-5 py-5 shadow-[0_8px_24px_rgba(16,42,67,0.04)]",
         className,
       )}
     >
@@ -182,4 +207,42 @@ export function StudentEmptyCopy({
   description: string;
 }) {
   return <PlacementEmptyState title={title} description={description} />;
+}
+
+export function StudentPaletteScope({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("text-[var(--student-navy)]", className)} style={studentPaletteStyle}>
+      {children}
+    </div>
+  );
+}
+
+export function StudentChip({
+  label,
+  tone = "neutral",
+}: {
+  label: string;
+  tone?: "neutral" | "blue" | "red";
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-tight",
+        tone === "blue" &&
+          "border-[var(--student-blue)]/15 bg-[var(--student-blue-soft)] text-[var(--student-blue)]",
+        tone === "red" &&
+          "border-[var(--student-red)]/20 bg-[var(--student-red-soft)] text-[var(--student-red)]",
+        tone === "neutral" &&
+          "border-[var(--student-border)] bg-[var(--student-white)] text-[var(--student-navy)]",
+      )}
+    >
+      {label}
+    </span>
+  );
 }
