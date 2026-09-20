@@ -1,12 +1,6 @@
-import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { PlacementStaffSummaryCards } from "@/components/placement/placement-role-summaries";
 import { StudentPlacementDashboard } from "@/components/placement/student-placement-dashboard";
-import { Button } from "@/components/ui/button";
-import {
-  PLACEMENTS_COMPANIES,
-  PLACEMENTS_DRIVES,
-} from "@/lib/placement/paths";
 import { guardModuleRoute } from "@/server/authz/guard-route";
 import {
   getPlacementStaffSummary,
@@ -59,20 +53,6 @@ export default async function PlacementsDashboardPage() {
         ) : null}
 
         {studentSummary ? <StudentPlacementDashboard summary={studentSummary} /> : null}
-
-        {canManageOps ? (
-          <section className="flex flex-wrap gap-3">
-            <Button asChild>
-              <Link href={PLACEMENTS_DRIVES}>View drives</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href={PLACEMENTS_COMPANIES}>View companies</Link>
-            </Button>
-            <Button asChild variant="secondary">
-              <Link href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}>View active drives</Link>
-            </Button>
-          </section>
-        ) : null}
 
         {!canManageOps && !isStudent ? (
           <p className="text-sm text-[var(--issm-muted)]">
