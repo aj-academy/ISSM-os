@@ -241,6 +241,38 @@ function mapAppointment(row: Record<string, unknown>): PlacementInterviewAppoint
   };
 }
 
+type StaffAppointmentIdentifier = {
+  appointment_id: string;
+  candidate_id: string;
+  student_id: string;
+  register_number: string;
+  full_name: string;
+};
+
+function mapStaffAppointmentIdentifier(row: Record<string, unknown>): StaffAppointmentIdentifier {
+  return {
+    appointment_id: String(row.appointment_id),
+    candidate_id: String(row.candidate_id),
+    student_id: String(row.student_id),
+    register_number: String(row.register_number ?? ""),
+    full_name: String(row.full_name ?? ""),
+  };
+}
+
+async function listStaffAppointmentIdentifiers(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  sessionId: string,
+) {
+  const { data, error } = await supabase.rpc("list_placement_interview_appointment_identifiers", {
+    p_session_id: sessionId,
+  });
+  if (error) {
+    mapInterviewRpcError(error);
+  }
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => mapStaffAppointmentIdentifier(row as Record<string, unknown>));
+}
+
 export async function listPlacementInterviewSessions(stageId: string) {
   const session = await requireInterviewManager();
   assertUuid(stageId, "Selection stage was not found.");
@@ -449,13 +481,13 @@ export async function listPlacementInterviewAppointments(sessionId: string) {
   const session = await requireInterviewManager();
   assertUuid(sessionId, "Interview session was not found.");
   const supabase = await createAuthenticatedServerClient();
-  // Explicit FK hints: appointments have both a simple session_id FK and a
-  // composite (session_id, institution_id) FK. Student identity uses the
-  // named student_id FK only — never the candidate composite.
+  // Explicit FK hint for session nest only. Human student identifiers come from
+  // list_placement_interview_appointment_identifiers (SECURITY DEFINER) — not a
+  // student_profiles PostgREST nest (Placement operators lack general profile SELECT).
   const { data, error } = await supabase
     .from("placement_interview_appointments")
     .select(
-      "id, institution_id, drive_id, stage_id, session_id, candidate_id, student_id, scheduled_start_at, scheduled_end_at, sequence_no, status, operational_notes, superseded_by_appointment_id, supersede_reason, overall_rating, technical_rating, communication_rating, problem_solving_rating, domain_rating, strengths, concerns, comments, recommendation, attendance_correction_reason, feedback_correction_reason, created_at, updated_at, created_by, updated_by, student_profiles!placement_interview_appointments_student_id_fkey(register_number, full_name), placement_interview_sessions!placement_interview_appointments_session_id_fkey(title, starts_at, ends_at, mode, status)",
+      "id, institution_id, drive_id, stage_id, session_id, candidate_id, student_id, scheduled_start_at, scheduled_end_at, sequence_no, status, operational_notes, superseded_by_appointment_id, supersede_reason, overall_rating, technical_rating, communication_rating, problem_solving_rating, domain_rating, strengths, concerns, comments, recommendation, attendance_correction_reason, feedback_correction_reason, created_at, updated_at, created_by, updated_by, placement_interview_sessions!placement_interview_appointments_session_id_fkey(title, starts_at, ends_at, mode, status)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("session_id", sessionId)
@@ -464,7 +496,22 @@ export async function listPlacementInterviewAppointments(sessionId: string) {
     logger.error("Placement interview appointment list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => mapAppointment(row as Record<string, unknown>));
+
+  const identifiers = await listStaffAppointmentIdentifiers(supabase, sessionId);
+  const byAppointmentId = new Map(identifiers.map((row) => [row.appointment_id, row]));
+
+  return (data ?? []).map((row) => {
+    const mapped = mapAppointment(row as Record<string, unknown>);
+    const identity = byAppointmentId.get(mapped.id);
+    if (!identity) return mapped;
+    return {
+      ...mapped,
+      student_profiles: {
+        register_number: identity.register_number,
+        full_name: identity.full_name,
+      },
+    };
+  });
 }
 
 export async function schedulePlacementInterviewAppointment(input: unknown) {

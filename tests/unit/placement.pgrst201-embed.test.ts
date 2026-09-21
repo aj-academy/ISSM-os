@@ -69,17 +69,21 @@ describe("placement PGRST201 student/registration embed disambiguation", () => {
     expect(assessmentMigration).toContain("placement_assessment_results_student_institution_fkey");
   });
 
-  it("hints Phase 8 appointment student and session FKs and keeps a single student_profiles FK", () => {
+  it("hints Phase 8 appointment session FK; student identifiers use narrow staff RPC (not nest)", () => {
     const interviews = read("src/server/services/placement/interviews.ts");
     const interviewMigration = read(
       "supabase/migrations/20260921120000_placement_interview_management.sql",
     );
+    const hotfix = read(
+      "supabase/migrations/20260921140000_placement_interview_staff_identifiers.sql",
+    );
 
     expect(interviews).toContain(
-      "student_profiles!placement_interview_appointments_student_id_fkey(register_number, full_name)",
-    );
-    expect(interviews).toContain(
       "placement_interview_sessions!placement_interview_appointments_session_id_fkey(title, starts_at, ends_at, mode, status)",
+    );
+    expect(interviews).toContain("list_placement_interview_appointment_identifiers");
+    expect(interviews).not.toContain(
+      "student_profiles!placement_interview_appointments_student_id_fkey",
     );
     expect(interviews).not.toMatch(
       /listPlacementInterviewAppointments[\s\S]*student_profiles\(register_number, full_name\)/,
@@ -93,9 +97,8 @@ describe("placement PGRST201 student/registration embed disambiguation", () => {
     expect(interviewMigration).toContain(
       "placement_interview_appointments_candidate_consistency_fkey",
     );
-    expect(interviewMigration).toContain(
-      "student_profiles!placement_interview_appointments_student_id_fkey",
-    );
+    expect(hotfix).toContain("list_placement_interview_appointment_identifiers");
+    expect(hotfix).toContain("join public.placement_selection_candidates c");
     const studentFkMatches = interviewMigration.match(
       /student_id uuid not null references public\.student_profiles \(id\)/g,
     );
