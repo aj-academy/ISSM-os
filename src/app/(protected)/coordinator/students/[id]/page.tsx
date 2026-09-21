@@ -1,3 +1,4 @@
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,9 @@ export default async function CoordinatorStudentAcademicPage({
       userName={session.user.full_name}
       sidebarCurrent="enrolments"
     >
+      <div className="mb-4">
+        <AcademicBackLink href="/academics/coordinator/enrolments" />
+      </div>
       {loadError ? (
         <Card>
           <CardHeader>

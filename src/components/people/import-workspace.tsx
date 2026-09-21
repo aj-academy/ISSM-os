@@ -1,8 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -17,6 +15,9 @@ import {
   type ImportActionResult,
 } from "@/server/actions/imports";
 import type { ImportJob, ImportJobRow, ImportJobType } from "@/types/people";
+import { useActionState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 export function ImportWorkspace({
   type,
@@ -55,9 +56,7 @@ export function ImportWorkspace({
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="outline" size="compact">
-        <Link href={base}>Back to {type === "STUDENT" ? "students" : "faculty"}</Link>
-      </Button>
+      <AcademicBackLink href={base} />
 
       {!configured ? (
         <Card>

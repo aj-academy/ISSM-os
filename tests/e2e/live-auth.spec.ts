@@ -76,7 +76,7 @@ test.describe("authenticated development dashboards", () => {
     await expect(pageHeading(page, "Admin Dashboard")).toBeVisible({ timeout: 30_000 });
 
     await page.goto("/academics/admin/academic");
-    await expect(pageHeading(page, "Academic Masters")).toBeVisible({ timeout: 30_000 });
+    await expect(pageHeading(page, "Academic Setup")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/admin/students");
     await expect(pageHeading(page, "Students")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/admin/faculty");

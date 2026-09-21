@@ -48,7 +48,7 @@ test.describe("Academics strict compact UI visual contracts", () => {
       expect(headerBg).toMatch(/rgb\(255,\s*255,\s*255\)|#fff/i);
     }
 
-    await expect(page.getByRole("link", { name: "Import Students" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bulk Upload" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Student" })).toBeVisible();
     await expect(page.locator(".academic-pagination")).toBeVisible();
     await expect(page.getByLabel("Previous page")).toBeVisible();
@@ -61,7 +61,7 @@ test.describe("Academics strict compact UI visual contracts", () => {
     });
     await expect(page.locator("h2.academic-section-title")).toHaveCount(0);
     await expect(page.getByText("Academic placement is not stored on these profiles")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Import Faculty" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bulk Upload" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Faculty" })).toBeVisible();
 
     const facultyTable = page.locator(".issm-table-wrap table").first();

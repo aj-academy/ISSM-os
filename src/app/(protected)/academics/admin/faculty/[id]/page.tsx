@@ -1,6 +1,5 @@
-import Link from "next/link";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -36,9 +35,7 @@ export default async function FacultyProfileAdminPage({
       sidebarCurrent="faculty"
     >
       <div className="space-y-4">
-        <Button asChild variant="outline" size="sm">
-          <Link href="/academics/admin/faculty">Back to faculty</Link>
-        </Button>
+        <AcademicBackLink href="/academics/admin/faculty" />
         {!configured ? (
           <Card>
             <CardHeader>

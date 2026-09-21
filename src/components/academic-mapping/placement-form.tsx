@@ -72,6 +72,8 @@ export function EnrolmentForm({
 
 export function AssignmentForm({
   options,
+  formId,
+  hideSubmit = false,
 }: {
   options: {
     faculty: Option[];
@@ -81,14 +83,22 @@ export function AssignmentForm({
     sections: Array<Option & { batchId: string; semesterId: string }>;
     subjects: Option[];
   };
+  formId?: string;
+  hideSubmit?: boolean;
 }) {
   const [result, formAction, pending] = useActionState(
-    async (_prev: MappingActionResult | null, formData: FormData) => createAssignmentAction(formData),
+    async (_prev: MappingActionResult | null, formData: FormData) => {
+      const next = await createAssignmentAction(formData);
+      if (typeof window !== "undefined" && next.ok) {
+        window.dispatchEvent(new CustomEvent("issm:mapping-assignment-saved", { detail: next }));
+      }
+      return next;
+    },
     null,
   );
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+    <form id={formId} action={formAction} className="grid gap-3 sm:grid-cols-2">
       <Select name="facultyProfileId" label="Faculty" options={options.faculty} />
       <Select name="subjectId" label="Subject" options={options.subjects} />
       <Select name="programmeId" label="Programme" options={options.programmes} />
@@ -101,24 +111,26 @@ export function AssignmentForm({
           name="effectiveFrom"
           type="date"
           defaultValue={today}
-          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
         />
       </Field>
       <Field name="changeReason" label="Reason (optional)">
         <input
           id="changeReason"
           name="changeReason"
-          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
         />
       </Field>
       {result ? (
         <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
       ) : null}
-      <div className="sm:col-span-2">
-        <Button type="submit" size="compact" disabled={pending}>
-          {pending ? "Saving..." : "Create assignment"}
-        </Button>
-      </div>
+      {!hideSubmit ? (
+        <div className="sm:col-span-2">
+          <Button type="submit" size="compact" disabled={pending}>
+            {pending ? "Saving..." : "Create assignment"}
+          </Button>
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -140,7 +152,7 @@ function Select({
         id={name}
         name={name}
         defaultValue=""
-        className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+        className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
       >
         <option value="">{allowEmpty ? "None" : "Select…"}</option>
         {options.map((option) => (

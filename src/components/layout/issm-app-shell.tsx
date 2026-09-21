@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
+import { AcademicsSidebarScrollRegion } from "@/components/layout/academics-sidebar-scroll";
 import { ModuleSwitcher } from "@/components/layout/module-switcher";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import type { OsModule } from "@/lib/modules/catalog";
@@ -63,9 +64,15 @@ export function IssmAppShell({
             </div>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-auto scrollbar-hidden">
-          <IssmSidebarNav links={sidebarLinks} current={sidebarCurrent} />
-        </div>
+        {academicsShell ? (
+          <AcademicsSidebarScrollRegion>
+            <IssmSidebarNav links={sidebarLinks} current={sidebarCurrent} />
+          </AcademicsSidebarScrollRegion>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto scrollbar-hidden">
+            <IssmSidebarNav links={sidebarLinks} current={sidebarCurrent} />
+          </div>
+        )}
         <div className="issm-side-user">
           <b className="text-[11px]">{userName}</b>
           <small className="mb-2 block text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>

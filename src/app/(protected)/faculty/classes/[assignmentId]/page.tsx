@@ -1,6 +1,5 @@
-import Link from "next/link";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { Button } from "@/components/ui/button";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -37,9 +36,7 @@ export default async function FacultyClassStudentsPage({
       sidebarCurrent="classes"
     >
       <div className="space-y-3">
-        <Button asChild variant="outline" size="compact">
-          <Link href="/academics/faculty/classes">Back to my classes</Link>
-        </Button>
+        <AcademicBackLink href="/academics/faculty/classes" />
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && students.length === 0 && !loadError ? (

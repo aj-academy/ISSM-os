@@ -1,7 +1,6 @@
-import Link from "next/link";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -45,9 +44,7 @@ export default async function StudentAcademicPage({
       sidebarCurrent="students"
     >
       <div className="space-y-6">
-        <Button asChild variant="outline" size="compact">
-          <Link href={`/academics/admin/students/${id}`}>Back to profile</Link>
-        </Button>
+        <AcademicBackLink href={`/academics/admin/students/${id}`} />
         {!configured ? (
           <Card>
             <CardHeader>
