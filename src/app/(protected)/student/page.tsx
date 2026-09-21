@@ -5,7 +5,7 @@ import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -30,20 +30,23 @@ export default async function StudentDashboardPage() {
       roleLabel="Student"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
+      suppressPageTitle
     >
-      <div className="mx-auto max-w-xl space-y-6">
+      <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
         {data ? (
           <>
             <Card>
-              <CardHeader>
-                <CardTitle>Welcome, {data.studentName}</CardTitle>
-                <CardDescription>
-                  {data.registerNumber ? `Register number ${data.registerNumber}` : "Your student identity"}
-                </CardDescription>
+              <CardHeader className="space-y-1 p-4 pb-2">
+                <CardTitle className="text-lg">Welcome, {data.studentName}</CardTitle>
               </CardHeader>
-              <CardContent className="text-sm">
+              <CardContent className="grid gap-3 p-4 pt-0 sm:grid-cols-2">
+                <p>
+                  <span className="text-muted-foreground">Register number</span>
+                  <br />
+                  {data.registerNumber ?? "—"}
+                </p>
                 <p>
                   <span className="text-muted-foreground">Academic status</span>
                   <br />
@@ -54,24 +57,43 @@ export default async function StudentDashboardPage() {
             <AcademicPlacementCard
               placement={data.currentAcademicPlacement}
               emptyTitle="Your academic placement has not been assigned yet."
-              emptyDescription="Only an ACTIVE enrolment becomes current placement. Older import rows are not used."
+              emptyDescription="Contact your coordinator if you expect an active enrolment."
             />
             {data.currentAcademicPlacement ? (
-              <section className="space-y-3">
+              <section className="space-y-2.5">
                 <SectionHeader title="Academic structure" />
-                <div className="grid gap-3">
-                  <MetricCard label="Current Programme" value={data.currentAcademicPlacement.programmeName} />
-                  <MetricCard label="Current Semester" value={data.currentAcademicPlacement.semesterName} />
-                  <MetricCard label="Current Section" value={data.currentAcademicPlacement.sectionName} />
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <MetricCard
+                    compact
+                    label="Current Programme"
+                    value={data.currentAcademicPlacement.programmeName}
+                  />
+                  <MetricCard
+                    compact
+                    label="Current Semester"
+                    value={data.currentAcademicPlacement.semesterName}
+                  />
+                  <MetricCard
+                    compact
+                    label="Current Section"
+                    value={data.currentAcademicPlacement.sectionName}
+                  />
                 </div>
               </section>
             ) : null}
-            <MetricCard
-              label="Academic history"
-              value={data.previousEnrolmentCount}
-              hint="Previous CLOSED enrolments"
-            />
-            <TodaysClassesCard metric={data.todaysClasses} href="/academics/student/timetable" label="Open timetable" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MetricCard
+                compact
+                label="Academic history"
+                value={data.previousEnrolmentCount}
+                hint="Previous closed enrolments"
+              />
+              <TodaysClassesCard
+                metric={data.todaysClasses}
+                href="/academics/student/timetable"
+                label="Open timetable"
+              />
+            </div>
             <QuickAction href="/academics/student/profile" label="Open my profile" />
           </>
         ) : null}

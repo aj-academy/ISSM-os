@@ -38,9 +38,15 @@ export async function DashboardShell({
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, module);
   const showNotifications = module === "ACADEMICS" && roleLabel !== "Global Super Admin";
+  /** Same Academics ops chrome for all Academics roles (visual only — authz unchanged). */
   const academicAdminChrome =
     module === "ACADEMICS" &&
-    (roleLabel === "Admin" || roleLabel === "Super Admin" || roleLabel === "Module Admin");
+    (roleLabel === "Admin" ||
+      roleLabel === "Super Admin" ||
+      roleLabel === "Module Admin" ||
+      roleLabel === "Faculty Coordinator" ||
+      roleLabel === "Faculty" ||
+      roleLabel === "Student");
 
   return (
     <IssmAppShell

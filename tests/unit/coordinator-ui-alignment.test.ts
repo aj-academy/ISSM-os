@@ -1,0 +1,107 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { coordinatorNavLinks } from "@/components/layout/app-nav-links";
+import { academicsAdminNavLinks } from "@/lib/navigation/academics-admin-links";
+import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Faculty Coordinator UI alignment with Academic Admin", () => {
+  const shell = read("src/components/layout/dashboard-shell.tsx");
+  const appShell = read("src/components/layout/issm-app-shell.tsx");
+  const css = read("src/app/globals.css");
+  const coordDash = read("src/app/(protected)/coordinator/page.tsx");
+  const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
+  const mappings = read("src/app/(protected)/coordinator/mappings/page.tsx");
+  const adminStudents = read("src/app/(protected)/academics/admin/students/page.tsx");
+  const people = read("src/components/people/people-workspace.tsx");
+
+  it("COORD-UI-01 Coordinator uses same Academics shell as Admin", () => {
+    expect(shell).toContain('roleLabel === "Faculty Coordinator"');
+    expect(shell).toContain('chrome={academicAdminChrome ? "academic-admin" : "default"}');
+    expect(appShell).toContain("issm-shell-academics");
+    expect(coordDash).toContain('roleLabel="Faculty Coordinator"');
+    expect(coordDash).toContain("DashboardShell");
+    expect(adminStudents).toContain("DashboardShell");
+  });
+
+  it("COORD-UI-02 Sidebar width = 222px", () => {
+    expect(css).toMatch(/\.issm-shell-academics\s*\{[\s\S]*222px/);
+  });
+
+  it("COORD-UI-03 Every Coordinator nav item has icon", () => {
+    expect(coordinatorNavLinks.length).toBeGreaterThan(0);
+    for (const link of coordinatorNavLinks) {
+      expect(link.icon, `${link.key} missing icon`).toBeTruthy();
+      expect(link.icon).not.toBe("•");
+    }
+    const resolved = resolveSidebarLinks("Faculty Coordinator", "ACADEMICS");
+    expect(resolved.every((link) => Boolean(link.icon))).toBe(true);
+  });
+
+  it("COORD-UI-04 Active nav style matches Admin", () => {
+    expect(css).toContain(".issm-nav-btn-active");
+    expect(css).toContain("var(--issm-brand-soft)");
+    expect(appShell).toContain("IssmSidebarNav");
+    expect(resolveSidebarLinks("Admin", "ACADEMICS")).toEqual(academicsAdminNavLinks);
+  });
+
+  it("COORD-UI-05 Main-content padding matches Admin", () => {
+    expect(css).toMatch(/\.issm-shell-academics \.issm-content\s*\{[\s\S]*padding:\s*14px 16px/);
+  });
+
+  it("COORD-UI-06 Page-title typography matches Admin", () => {
+    expect(css).toMatch(/--academic-title-size:\s*20px/);
+    expect(css).toMatch(/\.issm-shell-academics \.issm-page-head h1\s*\{[\s\S]*var\(--academic-title-size\)/);
+    expect(coordDash).toContain("suppressPageTitle");
+  });
+
+  it("COORD-UI-07 Coordinator table body = 13px", () => {
+    expect(css).toMatch(/--academic-table-size:\s*13px/);
+    expect(enrolments).toContain("academic-table");
+    expect(mappings).toContain("academic-table");
+  });
+
+  it("COORD-UI-08 Coordinator table header = 12px", () => {
+    expect(css).toMatch(/--academic-table-header-size:\s*12px/);
+  });
+
+  it("COORD-UI-09 Coordinator buttons match compact Admin dimensions", () => {
+    expect(mappings).toContain('size="compact"');
+    expect(enrolments).toContain('size="row"');
+    expect(read("src/components/ui/button.tsx")).toContain('compact: "h-8');
+    expect(read("src/components/ui/button.tsx")).toContain('row: "h-7');
+  });
+
+  it("COORD-UI-10 Pagination uses AcademicPagination where applicable", () => {
+    expect(mappings).toContain("AcademicPagination");
+    expect(mappings).not.toContain(">Previous<");
+    expect(mappings).not.toContain(">Next<");
+  });
+
+  it("COORD-UI-11 No duplicate Coordinator page headings", () => {
+    expect(enrolments).not.toContain("academic-section-title");
+    expect(mappings).not.toContain("Assignments in your scope");
+    expect(coordDash).toContain("suppressPageTitle");
+  });
+
+  it("COORD-UI-12 Admin UI unchanged", () => {
+    expect(adminStudents).toContain('title="Students"');
+    expect(people).toContain('size="compact"');
+    expect(people).toContain("issm-table-wrap");
+    expect(people).not.toContain("Search and pagination run on the server");
+    expect(css).toMatch(/\.issm-shell-academics\s*\{[\s\S]*222px/);
+  });
+
+  it("COORD-UI-13 Coordinator authorization unchanged", () => {
+    expect(coordDash).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
+    expect(enrolments).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
+    expect(mappings).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
+    expect(coordDash).not.toContain("MODULE_ADMIN");
+    expect(coordDash).not.toContain("GLOBAL_SUPER_ADMIN");
+    expect(coordDash).toContain('roleLabel="Faculty Coordinator"');
+  });
+});

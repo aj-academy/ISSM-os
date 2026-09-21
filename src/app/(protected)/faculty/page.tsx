@@ -30,54 +30,60 @@ export default async function FacultyDashboardPage() {
       roleLabel="Faculty"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
+      suppressPageTitle
     >
-      <div className="space-y-8">
+      <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
         {data && !data.hasAssignments ? (
           <>
             <EmptyDashboardState
               title="No active classes are currently assigned."
-              description="Student directories are not available until a Super Admin or Coordinator maps you to a class."
+              description="Student directories appear after you are mapped to a class."
             />
             <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
           </>
         ) : null}
         {data?.hasAssignments ? (
           <>
-            <section className="space-y-3">
-              <SectionHeader title="My academic work" description="Counts come from your ACTIVE faculty assignments only." />
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <MetricCard label="My Active Classes" value={data.activeClassCount} href="/academics/faculty/classes" />
-                <MetricCard label="My Subjects" value={data.subjectCount} hint="Distinct assigned subjects" />
-                <MetricCard label="My Sections" value={data.sectionCount} hint="Distinct mapped sections" />
+            <section className="space-y-2.5">
+              <SectionHeader title="My academic work" />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <MetricCard
-                  label="My Mapped Students"
-                  value={data.mappedStudentCount}
-                  hint="Unique ACTIVE students across your classes"
+                  compact
+                  label="My Active Classes"
+                  value={data.activeClassCount}
+                  href="/academics/faculty/classes"
                 />
+                <MetricCard compact label="My Subjects" value={data.subjectCount} />
+                <MetricCard compact label="My Sections" value={data.sectionCount} />
+                <MetricCard compact label="My Mapped Students" value={data.mappedStudentCount} />
               </div>
             </section>
-            <section className="space-y-3">
+            <section className="space-y-2.5">
               <SectionHeader title="My classes" />
               <div className="grid gap-3 md:grid-cols-2">
                 {data.classes.map((row) => (
                   <Card key={row.assignmentId}>
-                    <CardHeader>
+                    <CardHeader className="space-y-1 p-4 pb-2">
                       <CardTitle className="text-base">{row.subjectName}</CardTitle>
                       <CardDescription>
                         {row.programmeName} · {row.batchName} · {row.semesterName} · {row.sectionName}
                       </CardDescription>
                     </CardHeader>
-                    <CardContent>
-                      <QuickAction href={`/academics/faculty/classes/${row.assignmentId}`} label="Open class" variant="outline" />
+                    <CardContent className="p-4 pt-0">
+                      <QuickAction
+                        href={`/academics/faculty/classes/${row.assignmentId}`}
+                        label="Open class"
+                        variant="outline"
+                      />
                     </CardContent>
                   </Card>
                 ))}
               </div>
             </section>
-            <section className="space-y-3">
-              <SectionHeader title="Recently assigned classes" />
+            <section className="space-y-2.5">
+              <SectionHeader title="Quick actions" />
               <div className="flex flex-wrap gap-2">
                 <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
                 <QuickAction href="/academics/faculty/classes" label="View My Classes" />

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -18,7 +17,8 @@ export default async function FacultyClassStudentsPage({
   const { assignmentId } = await params;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
-  let students: Array<{ student_profiles?: { register_number?: string; full_name?: string } | null }> = [];
+  let students: Array<{ student_profiles?: { register_number?: string; full_name?: string } | null }> =
+    [];
 
   if (configured) {
     try {
@@ -36,31 +36,35 @@ export default async function FacultyClassStudentsPage({
       userName={session.user.full_name}
       sidebarCurrent="classes"
     >
-      <div className="space-y-4">
-        <Button asChild variant="outline" size="sm">
+      <div className="space-y-3">
+        <Button asChild variant="outline" size="compact">
           <Link href="/academics/faculty/classes">Back to my classes</Link>
         </Button>
-        <Card>
-          <CardHeader>
-            <CardTitle>Students in this assignment</CardTitle>
-            <CardDescription>
-              Only students with an ACTIVE enrolment matching this class are shown.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
-            {configured && students.length === 0 && !loadError ? (
-              <p className="text-sm text-muted-foreground">No students are enrolled in this class yet.</p>
-            ) : null}
-            <ul className="space-y-2 text-sm">
-              {students.map((row, index) => (
-                <li key={index} className="rounded-md border border-border p-3">
-                  {row.student_profiles?.register_number} · {row.student_profiles?.full_name}
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
+        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {loadError ? <p className="text-destructive">{loadError}</p> : null}
+        {configured && students.length === 0 && !loadError ? (
+          <p className="py-6 text-muted-foreground">No students are enrolled in this class yet.</p>
+        ) : null}
+        {students.length > 0 ? (
+          <div className="academic-table-wrap scrollbar-hidden">
+            <table className="academic-table min-w-[480px]">
+              <thead>
+                <tr>
+                  <th>Register no.</th>
+                  <th>Name</th>
+                </tr>
+              </thead>
+              <tbody>
+                {students.map((row, index) => (
+                  <tr key={index}>
+                    <td>{row.student_profiles?.register_number ?? "—"}</td>
+                    <td>{row.student_profiles?.full_name ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </div>
     </DashboardShell>
   );
