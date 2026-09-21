@@ -44,16 +44,6 @@ const TAB_LABELS: Record<AcademicTab, string> = {
   specializations: "Specializations",
 };
 
-const TAB_DESCRIPTIONS: Record<AcademicTab, string> = {
-  programmes: "Manage programmes offered by the institution.",
-  "academic-years": "Manage academic-year periods used by batches and enrolments.",
-  batches: "Manage student cohorts associated with programmes and academic years.",
-  semesters: "Manage semester structure for programmes/batches.",
-  sections: "Manage teaching sections within the academic structure.",
-  subjects: "Manage subjects used in timetable and faculty mappings.",
-  specializations: "Manage programme specializations where applicable.",
-};
-
 const EMPTY_MESSAGES: Record<AcademicTab, string> = {
   programmes: "No programmes found.",
   "academic-years": "No academic years found.",
@@ -157,7 +147,7 @@ export function AcademicWorkspace({
   }
 
   return (
-    <div className="space-y-4 text-sm">
+    <div className="space-y-3">
       <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2">
         {ACADEMIC_TABS.map((item) => (
           <Link
@@ -165,8 +155,8 @@ export function AcademicWorkspace({
             href={hrefFor({ tab: item, page: 1 })}
             className={
               item === tab
-                ? "rounded-md bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground"
-                : "rounded-md px-2.5 py-1 text-sm text-secondary-foreground hover:bg-secondary"
+                ? "rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground"
+                : "rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
             }
           >
             {TAB_LABELS[item]}
@@ -177,9 +167,8 @@ export function AcademicWorkspace({
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] p-4">
           <p className="font-medium text-[var(--issm-ink)]">Database is not configured</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Academic masters are ready in code. Connect a development Supabase project and apply
-            Phase 2 then Phase 3 migrations before entering data.
+          <p className="mt-1 text-muted-foreground">
+            Connect a development Supabase project before entering academic masters.
           </p>
         </div>
       ) : null}
@@ -187,19 +176,15 @@ export function AcademicWorkspace({
       {configured && loadError ? (
         <div className="rounded-md border border-destructive/30 p-4">
           <p className="font-medium text-destructive">Unable to load records</p>
-          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+          <p className="mt-1 text-muted-foreground">{loadError}</p>
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <h2 className="text-xl font-semibold text-[var(--issm-ink)]">{TAB_LABELS[tab]}</h2>
-          <p className="text-sm text-muted-foreground">{TAB_DESCRIPTIONS[tab]}</p>
-          <p className="text-sm text-muted-foreground">
-            Total: {total}
-            {activeCount != null ? ` · Active: ${activeCount}` : null}
-          </p>
-        </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-muted-foreground">
+          Total: {total}
+          {activeCount != null ? ` · Active: ${activeCount}` : null}
+        </p>
         {configured ? (
           <Button
             size="compact"
@@ -233,12 +218,12 @@ export function AcademicWorkspace({
             name="search"
             defaultValue={search}
             placeholder="Search code or name"
-            className="h-9 text-sm"
+            className="h-[34px] text-[13px]"
           />
           <select
             name="status"
             defaultValue={status}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
           >
             <option value="ACTIVE">Active</option>
             <option value="ARCHIVED">Archived</option>

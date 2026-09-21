@@ -72,18 +72,11 @@ export default async function FacultyMappingsPage({
         ) : null}
 
         <div className="space-y-3">
-          <div className="space-y-1">
-            <h2 className="academic-section-title">Active and historical assignments</h2>
-            <p className="text-sm text-muted-foreground">
-              Server-side filters. Ending an assignment keeps the history row.
-            </p>
-          </div>
-
           <form className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_auto]">
             <select
               name="status"
               defaultValue={query.status}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
             >
               <option value="ACTIVE">Active</option>
               <option value="ENDED">Ended</option>
@@ -92,7 +85,7 @@ export default async function FacultyMappingsPage({
             <select
               name="programmeId"
               defaultValue={query.programmeId ?? ""}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
             >
               <option value="">All programmes</option>
               {options.programmes.map((item) => (
@@ -104,7 +97,7 @@ export default async function FacultyMappingsPage({
             <select
               name="facultyProfileId"
               defaultValue={query.facultyProfileId ?? ""}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
             >
               <option value="">All faculty</option>
               {options.faculty.map((item) => (
@@ -168,10 +161,7 @@ export default async function FacultyMappingsPage({
         </div>
 
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <h3 className="mb-1 text-base font-semibold">Create mapping</h3>
-          <p className="mb-3 text-sm text-muted-foreground">
-            Archived masters cannot be selected. Inactive faculty cannot receive new assignments.
-          </p>
+          <h3 className="mb-3 text-base font-semibold">Create mapping</h3>
           <AssignmentForm options={options} />
         </div>
       </div>

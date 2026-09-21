@@ -28,14 +28,7 @@ export default async function PendingMappingsPage() {
       userName={session.user.full_name}
       sidebarCurrent="pending"
     >
-      <div className="space-y-3 text-sm">
-        <div className="space-y-1">
-          <h2 className="academic-section-title">Imported students with pending placement</h2>
-          <p className="text-sm text-muted-foreground">
-            Apply one row at a time after reviewing the resolved masters. Applying twice does not
-            create a second enrolment.
-          </p>
-        </div>
+      <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && rows.length === 0 && !loadError ? (

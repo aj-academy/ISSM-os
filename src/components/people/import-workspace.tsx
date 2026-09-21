@@ -64,9 +64,7 @@ export function ImportWorkspace({
           <CardHeader>
             <CardTitle>Database is not configured</CardTitle>
             <CardDescription>
-              Import preview and confirm stay ready in code. No accounts will be
-              created until a development Supabase project and service-role key
-              are connected. Custom invitation email is deferred to Phase 8.
+              Connect a development Supabase project before importing.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -86,8 +84,6 @@ export function ImportWorkspace({
           <CardTitle>Upload {type === "STUDENT" ? "student" : "faculty"} file</CardTitle>
           <CardDescription>
             CSV or XLSX, 2 MB maximum. Invalid rows are never imported silently.
-            Academic columns on student files are validated against masters and
-            stored as pending mapping for Phase 5.
           </CardDescription>
         </CardHeader>
         <CardContent>

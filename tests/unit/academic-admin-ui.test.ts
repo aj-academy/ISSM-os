@@ -32,12 +32,12 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
     expect(matches.length).toBe(1);
   });
 
-  it("masters use canonical admin routes and subsection copy", () => {
+  it("masters use canonical admin routes and subsection labels", () => {
     expect(workspace).toContain("/academics/admin/academic?");
     expect(workspace).not.toContain("/academics-admin/");
     expect(workspace).not.toContain("/academics/super-admin/");
-    expect(workspace).toContain("Manage programmes offered by the institution.");
     expect(workspace).toContain("No programmes found.");
     expect(workspace).toContain("Add Programme");
+    expect(workspace).not.toContain("Manage programmes offered by the institution.");
   });
 });

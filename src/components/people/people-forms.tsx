@@ -49,7 +49,7 @@ export function StudentForm({
           id="status"
           name="status"
           defaultValue={defaults?.status ?? "ACTIVE"}
-          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
         >
           {STUDENT_STATUSES.map((status) => (
             <option key={status} value={status}>
@@ -58,16 +58,13 @@ export function StudentForm({
           ))}
         </select>
       </Field>
-      <div className="sm:col-span-2 rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-        Academic mapping will be assigned in the Academic Enrolment phase.
-      </div>
       {result ? (
         <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
           {result.message}
         </p>
       ) : null}
       <div className="sm:col-span-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="compact" disabled={pending}>
           {pending ? "Saving..." : "Save student"}
         </Button>
       </div>
@@ -132,7 +129,7 @@ export function FacultyForm({
           id="status"
           name="status"
           defaultValue={defaults?.status ?? "ACTIVE"}
-          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
         >
           {FACULTY_STATUSES.map((status) => (
             <option key={status} value={status}>
@@ -141,16 +138,13 @@ export function FacultyForm({
           ))}
         </select>
       </Field>
-      <div className="sm:col-span-2 rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-        Class mapping not assigned yet.
-      </div>
       {result ? (
         <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
           {result.message}
         </p>
       ) : null}
       <div className="sm:col-span-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="compact" disabled={pending}>
           {pending ? "Saving..." : "Save faculty"}
         </Button>
       </div>

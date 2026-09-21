@@ -24,7 +24,7 @@ export function AcademicPagination({
   return (
     <div
       className={cn(
-        "academic-pagination flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--issm-muted)]",
+        "academic-pagination flex flex-wrap items-center justify-between gap-3 text-[13px] text-[var(--issm-muted)]",
         className,
       )}
     >

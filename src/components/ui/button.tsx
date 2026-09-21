@@ -17,11 +17,11 @@ const buttonVariants = cva(
       size: {
         default: "h-10 px-4 py-2",
         sm: "h-9 rounded-md px-3",
-        /** Academics primary page actions (~34px). Additive — other modules keep default/sm. */
-        compact: "h-9 rounded-[10px] px-3.5 text-sm font-semibold",
-        /** Academics row actions (~30–32px). */
-        row: "h-8 rounded-md px-2.5 text-[13px] font-semibold",
-        icon: "h-8 w-8 rounded-md p-0",
+        /** Academics primary page actions (~32px). Additive — other modules keep default/sm. */
+        compact: "h-8 rounded-[10px] px-3 text-[13px] font-semibold",
+        /** Academics row actions (~28px). */
+        row: "h-7 rounded-md px-2 text-[12px] font-semibold",
+        icon: "h-7 w-7 rounded-md p-0",
         lg: "h-11 rounded-md px-8",
       },
     },

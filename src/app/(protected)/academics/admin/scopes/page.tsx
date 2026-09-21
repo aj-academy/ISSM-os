@@ -1,6 +1,6 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field } from "@/components/academic/fields";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -40,10 +40,6 @@ export default async function CoordinatorScopesPage() {
         <Card>
           <CardHeader>
             <CardTitle>Assigned scopes</CardTitle>
-            <CardDescription>
-              Programme-only scope covers all descendants. Section scope is that section only.
-              Contradictory hierarchies are rejected.
-            </CardDescription>
           </CardHeader>
           <CardContent>
             {!configured ? <p className="text-sm text-muted-foreground">Database is not configured.</p> : null}
