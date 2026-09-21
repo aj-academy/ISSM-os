@@ -238,3 +238,26 @@ export function assertCanViewOwnPlacementSelectionStatus(roles: RoleCode[]) {
     );
   }
 }
+
+export function canManagePlacementInterviews(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementInterviews(roles: RoleCode[]) {
+  if (!canManagePlacementInterviews(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement interviews.",
+    );
+  }
+}
+
+export function canViewOwnPlacementInterviewSchedule(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementInterviewSchedule(roles: RoleCode[]) {
+  if (!canViewOwnPlacementInterviewSchedule(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can view their own interview schedule.");
+  }
+}

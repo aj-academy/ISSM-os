@@ -12,6 +12,10 @@ import {
   PLACEMENT_COMPANY_STATUSES,
   PLACEMENT_DRIVE_STATUSES,
   PLACEMENT_EMPLOYMENT_TYPES,
+  PLACEMENT_INTERVIEW_MODES,
+  PLACEMENT_INTERVIEW_PANELIST_TYPES,
+  PLACEMENT_INTERVIEW_RECOMMENDATIONS,
+  PLACEMENT_INTERVIEW_SESSION_STATUSES,
   PLACEMENT_REGISTRATION_STATUSES,
   PLACEMENT_SELECTION_CANDIDATE_SOURCES,
   PLACEMENT_SELECTION_DECISIONS,
@@ -118,6 +122,29 @@ const optionalInstant = z
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return true;
     return !Number.isNaN(Date.parse(value));
   }, "Enter a valid date and time.");
+
+const requiredInstant = z
+  .string()
+  .transform((value) => value.trim())
+  .refine((value) => value.length > 0, "Enter a valid date and time.")
+  .refine((value) => {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return true;
+    return !Number.isNaN(Date.parse(value));
+  }, "Enter a valid date and time.");
+
+const optionalRating = z
+  .union([z.string(), z.number(), z.null(), z.undefined()])
+  .optional()
+  .transform((value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "string" && value.trim().length === 0) return null;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return parsed;
+  })
+  .refine(
+    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= 5),
+    "Rating must be a whole number from 1 to 5.",
+  );
 
 const optionalMoney = z
   .union([z.string(), z.number(), z.null(), z.undefined()])
@@ -514,6 +541,149 @@ export const selectionDecisionImportRowSchema = z
       });
     }
   });
+
+const interviewSessionWindowFields = {
+  title: optionalTrimmed(160),
+  startsAt: requiredInstant,
+  endsAt: requiredInstant,
+  mode: z.enum(PLACEMENT_INTERVIEW_MODES),
+  venue: optionalTrimmed(240),
+  meetingUrl: optionalTrimmed(500),
+  joiningInstructions: optionalTrimmed(4000),
+} as const;
+
+function refineInterviewWindow(
+  data: { startsAt: string; endsAt: string },
+  ctx: z.RefinementCtx,
+) {
+  const start = Date.parse(data.startsAt);
+  const end = Date.parse(data.endsAt);
+  if (!Number.isNaN(start) && !Number.isNaN(end) && end <= start) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["endsAt"],
+      message: "End time must be after start time.",
+    });
+  }
+}
+
+export const interviewSessionInputSchema = z
+  .object({
+    stageId: z.string().uuid("Select a valid selection stage."),
+    ...interviewSessionWindowFields,
+  })
+  .superRefine(refineInterviewWindow);
+
+export const interviewSessionUpdateSchema = z
+  .object({
+    id: z.string().uuid("Select a valid interview session."),
+    ...interviewSessionWindowFields,
+  })
+  .superRefine(refineInterviewWindow);
+
+export const interviewSessionTransitionSchema = z.object({
+  id: z.string().uuid("Select a valid interview session."),
+  expectedStatus: z.enum(PLACEMENT_INTERVIEW_SESSION_STATUSES),
+  nextStatus: z.enum(PLACEMENT_INTERVIEW_SESSION_STATUSES),
+  reason: optionalTrimmed(500),
+});
+
+export const interviewSessionCancelSchema = interviewSessionTransitionSchema.extend({
+  nextStatus: z.literal("CANCELLED"),
+  reason: trimmed(3, 500),
+});
+
+export const interviewPanelistUpsertSchema = z.object({
+  sessionId: z.string().uuid("Select a valid interview session."),
+  fullName: trimmed(2, 120),
+  interviewerType: z.enum(PLACEMENT_INTERVIEW_PANELIST_TYPES),
+  designation: optionalTrimmed(120),
+  organization: optionalTrimmed(160),
+  email: optionalEmail,
+  phone: optionalTrimmed(32),
+  sortOrder: z
+    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .optional()
+    .transform((value) => {
+      if (value === null || value === undefined || value === "") return 1;
+      const parsed = typeof value === "number" ? value : Number(value);
+      return parsed;
+    })
+    .refine((value) => Number.isInteger(value) && value >= 1, "Sort order must be a positive whole number."),
+});
+
+export const interviewAppointmentScheduleSchema = z
+  .object({
+    sessionId: z.string().uuid("Select a valid interview session."),
+    studentId: z.string().uuid("Select a valid student."),
+    scheduledStartAt: optionalInstant,
+    scheduledEndAt: optionalInstant,
+    sequenceNo: z
+      .union([z.string(), z.number(), z.null(), z.undefined()])
+      .optional()
+      .transform((value) => {
+        if (value === null || value === undefined) return null;
+        if (typeof value === "string" && value.trim().length === 0) return null;
+        const parsed = typeof value === "number" ? value : Number(value);
+        return parsed;
+      })
+      .refine(
+        (value) => value === null || (Number.isInteger(value) && value >= 1),
+        "Sequence must be a positive whole number.",
+      ),
+    operationalNotes: optionalTrimmed(2000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.scheduledStartAt && data.scheduledEndAt) {
+      const start = Date.parse(data.scheduledStartAt);
+      const end = Date.parse(data.scheduledEndAt);
+      if (!Number.isNaN(start) && !Number.isNaN(end) && end <= start) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["scheduledEndAt"],
+          message: "End time must be after start time.",
+        });
+      }
+    }
+  });
+
+export const interviewAppointmentRescheduleSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+  sessionId: z.string().uuid("Select a valid interview session."),
+  reason: trimmed(3, 500),
+  scheduledStartAt: optionalInstant,
+  scheduledEndAt: optionalInstant,
+});
+
+export const interviewAppointmentCancelSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+  reason: trimmed(3, 500),
+});
+
+export const interviewAttendanceMarkSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+  status: z.enum(["COMPLETED", "NO_SHOW"]),
+});
+
+export const interviewAttendanceCorrectSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+  status: z.enum(["COMPLETED", "NO_SHOW"]),
+  reason: trimmed(3, 500),
+});
+
+export const interviewFeedbackUpsertSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+  overallRating: optionalRating,
+  technicalRating: optionalRating,
+  communicationRating: optionalRating,
+  problemSolvingRating: optionalRating,
+  domainRating: optionalRating,
+  strengths: optionalTrimmed(2000),
+  concerns: optionalTrimmed(2000),
+  comments: optionalTrimmed(4000),
+  recommendation: z.enum(PLACEMENT_INTERVIEW_RECOMMENDATIONS).default("NONE"),
+  reason: optionalTrimmed(500),
+});
 
 export function zodFieldErrors(error: z.ZodError) {
   const fieldErrors: Record<string, string> = {};
