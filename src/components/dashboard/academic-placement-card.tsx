@@ -13,8 +13,8 @@ export function AcademicPlacementCard({
   if (!placement) {
     return (
       <Card>
-        <CardHeader>
-          <CardTitle>{emptyTitle}</CardTitle>
+        <CardHeader className="space-y-1 p-4">
+          <CardTitle className="text-base">{emptyTitle}</CardTitle>
           <CardDescription>{emptyDescription}</CardDescription>
         </CardHeader>
       </Card>
@@ -23,11 +23,10 @@ export function AcademicPlacementCard({
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Current academic placement</CardTitle>
-        <CardDescription>Taken from your ACTIVE enrolment only.</CardDescription>
+      <CardHeader className="space-y-1 p-4 pb-2">
+        <CardTitle className="text-base">Current academic placement</CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
+      <CardContent className="grid gap-2 p-4 pt-0 sm:grid-cols-2">
         <p>
           <span className="text-muted-foreground">Programme</span>
           <br />

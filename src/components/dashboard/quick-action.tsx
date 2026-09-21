@@ -11,7 +11,7 @@ export function QuickAction({
   variant?: "default" | "outline";
 }) {
   return (
-    <Button asChild variant={variant}>
+    <Button asChild size="compact" variant={variant}>
       <Link href={href}>{label}</Link>
     </Button>
   );

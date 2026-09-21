@@ -31,58 +31,60 @@ export default async function CoordinatorDashboardPage() {
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
+      suppressPageTitle
     >
-      <div className="space-y-8">
+      <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
         {data && !data.hasScope ? (
           <EmptyDashboardState
             title="No academic scope has been assigned to your account."
-            description="Institution-wide student and faculty statistics are not available. Ask a Super Admin to assign coordinator scope."
+            description="Ask an administrator to assign coordinator scope before using enrolments and mappings."
           />
         ) : null}
         {data?.hasScope ? (
           <>
             <ScopeSummary scopes={data.scopes} />
-            <section className="space-y-3">
-              <SectionHeader
-                title="Work in my scope"
-                description="Every count is limited by user_role_scopes. Other programmes are not included."
-              />
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <section className="space-y-2.5">
+              <SectionHeader title="Work in my scope" />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <MetricCard
+                  compact
                   label="Students in My Scope"
                   value={data.studentsInScope}
                   hint="ACTIVE enrolments inside assigned scope"
                   href="/academics/coordinator/enrolments"
                 />
                 <MetricCard
+                  compact
                   label="Active Faculty Assignments in My Scope"
                   value={data.assignmentsInScope}
                   href="/academics/coordinator/mappings"
                 />
                 <MetricCard
+                  compact
                   label="Faculty Teaching in My Scope"
                   value={data.facultyTeachingInScope}
                   hint="Distinct faculty from ACTIVE assignments"
                 />
-                <MetricCard label="Sections in My Scope" value={data.sectionsInScope} />
+                <MetricCard compact label="Sections in My Scope" value={data.sectionsInScope} />
                 <MetricCard
+                  compact
                   label="Subjects Currently Assigned in My Scope"
                   value={data.subjectsAssignedInScope}
                 />
               </div>
             </section>
-            <section className="space-y-3">
+            <section className="space-y-2.5">
               <SectionHeader title="Recent mapping activity" />
               {data.recentAssignments.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No recent mappings in your scope.</p>
+                <p className="text-muted-foreground">No recent mappings in your scope.</p>
               ) : (
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-base">Latest mappings</CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-2 text-sm">
+                  <CardContent className="space-y-2">
                     {data.recentAssignments.map((item) => (
                       <p key={`${item.at}-${item.label}`}>{item.label}</p>
                     ))}
@@ -91,14 +93,12 @@ export default async function CoordinatorDashboardPage() {
               )}
             </section>
             <TodaysClassesCard metric={data.todaysClasses} href="/academics/coordinator/timetable" label="Open timetable" />
-            <section className="space-y-3">
+            <section className="space-y-2.5">
               <SectionHeader title="Quick actions" />
               <div className="flex flex-wrap gap-2">
-                <QuickAction href="/academics/coordinator/enrolments" label="View Students in Scope" />
+                <QuickAction href="/academics/coordinator/enrolments" label="View Enrolments" />
                 <QuickAction href="/academics/coordinator/mappings" label="Faculty-Class Mappings" variant="outline" />
                 <QuickAction href="/academics/coordinator/mappings" label="Create Mapping" variant="outline" />
-                <QuickAction href="/academics/coordinator/mappings" label="End Mapping" variant="outline" />
-                <QuickAction href="/academics/coordinator/enrolments" label="View Enrolments" variant="outline" />
               </div>
             </section>
           </>
