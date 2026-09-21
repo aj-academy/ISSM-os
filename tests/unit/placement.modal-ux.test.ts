@@ -155,7 +155,20 @@ describe("placement modal/popup UX standard", () => {
     for (const file of STUDENT_FILES) {
       const src = read(file);
       expect(src, file).not.toContain("placement-modal");
-      expect(src, file).not.toMatch(/interview/i);
+      expect(src, file).not.toContain("PlacementModal");
+    }
+    const selection = read(
+      "src/components/placement/student-my-selection-status-workspace.tsx",
+    );
+    expect(selection).toMatch(/interview/i);
+    expect(selection).toContain("StageInterviewSection");
+    expect(selection).not.toContain("Reschedule");
+    expect(selection).not.toContain("useActionState");
+    for (const file of [
+      "src/components/placement/student-my-drives-workspace.tsx",
+      "src/components/placement/student-my-assessments-workspace.tsx",
+    ] as const) {
+      expect(read(file), file).not.toMatch(/interview/i);
     }
     for (const file of WORKSPACE_FILES) {
       expect(read(file), file).not.toMatch(/interview/i);
