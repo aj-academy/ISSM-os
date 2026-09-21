@@ -26,7 +26,7 @@ describe("placement drive workspace foundation (UI-1)", () => {
     );
   });
 
-  it("exposes the six P1–P7 workspace tabs and no Interview tab", () => {
+  it("exposes the seven P1–P8 workspace tabs including Interviews", () => {
     const keys = DRIVE_WORKSPACE_TABS.map((tab) => tab.key);
     expect(keys).toEqual([
       "overview",
@@ -35,9 +35,10 @@ describe("placement drive workspace foundation (UI-1)", () => {
       "attendance",
       "assessments",
       "selection-stages",
+      "interviews",
     ]);
-    expect(keys).not.toContain("interviews");
-    expect(driveWorkspaceTabs("abc").some((tab) => /interview/i.test(tab.label))).toBe(false);
+    expect(driveWorkspaceTabs("abc").some((tab) => tab.key === "interviews")).toBe(true);
+    expect(driveWorkspaceHref("abc", "interviews")).toBe("/placements/drives/abc/interviews");
   });
 
   it("gives Assessments and Selection Stages separate Link targets in the drive list actions", () => {
@@ -70,13 +71,14 @@ describe("placement drive workspace foundation (UI-1)", () => {
     expect(overview).not.toMatch(/Interview/i);
   });
 
-  it("applies drive workspace chrome to all P3–P7 child pages", () => {
+  it("applies drive workspace chrome to all P3–P8 child pages", () => {
     const children = [
       "eligibility",
       "registrations",
       "attendance",
       "assessments",
       "selection-stages",
+      "interviews",
     ] as const;
     for (const child of children) {
       const page = read(

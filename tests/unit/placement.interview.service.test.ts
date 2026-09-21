@@ -51,8 +51,9 @@ describe("placement interview service contracts", () => {
     expect(migration).not.toContain("upsert_placement_selection_decision");
   });
 
-  it("does not add an Interviews workspace tab in Step 1", () => {
+  it("adds the Interviews workspace tab for Phase 8 staff UI", () => {
     expect(nav).toContain("selection-stages");
-    expect(nav).not.toContain("interviews");
+    expect(nav).toContain('key: "interviews"');
+    expect(nav).toContain('label: "Interviews"');
   });
 });

@@ -151,7 +151,7 @@ describe("placement modal/popup UX standard", () => {
     expect(modal).toMatch(/if \(result\?\.ok\) \{\s*onClose\(\);/);
   });
 
-  it("students do not receive staff modals and no Interview UI exists", () => {
+  it("students do not receive staff modals; P1–P7 workspaces stay free of Interview UI", () => {
     for (const file of STUDENT_FILES) {
       const src = read(file);
       expect(src, file).not.toContain("placement-modal");
