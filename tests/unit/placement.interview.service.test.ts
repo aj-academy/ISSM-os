@@ -56,4 +56,11 @@ describe("placement interview service contracts", () => {
     expect(nav).toContain('key: "interviews"');
     expect(nav).toContain('label: "Interviews"');
   });
+
+  it("loads staff appointment human identifiers via narrow RPC not student_profiles nest", () => {
+    expect(service).toContain("list_placement_interview_appointment_identifiers");
+    expect(service).not.toContain(
+      "student_profiles!placement_interview_appointments_student_id_fkey",
+    );
+  });
 });
