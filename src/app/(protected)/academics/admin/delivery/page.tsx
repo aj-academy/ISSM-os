@@ -27,7 +27,7 @@ export default async function SuperAdminDeliveryPage() {
 
   return (
     <DashboardShell
-      title="Delivery monitoring"
+      title="Notification Delivery"
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="delivery"

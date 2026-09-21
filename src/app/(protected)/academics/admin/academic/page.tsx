@@ -62,7 +62,7 @@ export default async function AcademicMastersPage({
 
   return (
     <DashboardShell
-      title="Academic Masters"
+      title="Academic Setup"
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="academic"

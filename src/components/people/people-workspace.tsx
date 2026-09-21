@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
@@ -52,18 +53,20 @@ export function PeopleWorkspace({
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
-  const createAction = kind === "students" ? createStudentAction : createFacultyAction;
-  const updateAction = kind === "students" ? updateStudentAction : updateFacultyAction;
-  const action = mode === "edit" ? updateAction : createAction;
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PeopleActionResult | null, formData: FormData) => action(formData),
-    null,
-  );
-
+  const selectionScope = `${kind}|${page}|${search}|${status}`;
+  const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
+    scope: selectionScope,
+    ids: [],
+  });
+  const selected = selection.scope === selectionScope ? selection.ids : [];
+  const [confirmDelete, setConfirmDelete] = useState<Row | null>(null);
+  const [bulkPending, startBulk] = useTransition();
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const base = kind === "students" ? "/academics/admin/students" : "/academics/admin/faculty";
   const title = kind === "students" ? "Students" : "Faculty";
   const statuses = kind === "students" ? STUDENT_STATUSES : FACULTY_STATUSES;
+  const rowIds = useMemo(() => rows.map((row) => String(row.id)), [rows]);
+  const allSelected = rowIds.length > 0 && rowIds.every((id) => selected.includes(id));
 
   function hrefFor(next: { page?: number; search?: string; status?: string }) {
     const params = new URLSearchParams();
@@ -72,6 +75,37 @@ export function PeopleWorkspace({
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
     return `${base}?${params.toString()}`;
+  }
+
+  function setSelectedIds(ids: string[]) {
+    setSelection({ scope: selectionScope, ids });
+  }
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(checked ? rowIds : []);
+  }
+
+  function toggleOne(id: string, checked: boolean) {
+    setSelectedIds(checked ? [...new Set([...selected, id])] : selected.filter((item) => item !== id));
+  }
+
+  function runBulkStatus(nextStatus: "ACTIVE" | "INACTIVE") {
+    const statusAction = kind === "students" ? setStudentStatusAction : setFacultyStatusAction;
+    startBulk(async () => {
+      for (const id of selected) {
+        const formData = new FormData();
+        formData.set("id", id);
+        formData.set("status", nextStatus);
+        await statusAction(formData);
+      }
+      setSelectedIds([]);
+      router.refresh();
+    });
+  }
+
+  function closeForm() {
+    setMode("list");
+    setEditing(null);
   }
 
   return (
@@ -94,7 +128,7 @@ export function PeopleWorkspace({
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button asChild size="compact" variant="outline">
-          <Link href={`${base}/import`}>Import {title}</Link>
+          <Link href={`${base}/import`}>Bulk Upload</Link>
         </Button>
         {configured ? (
           <Button
@@ -108,6 +142,35 @@ export function PeopleWorkspace({
           </Button>
         ) : null}
       </div>
+
+      {selected.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2 text-[13px]">
+          <p className="font-semibold text-[var(--issm-ink)]">{selected.length} selected</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={bulkPending}
+              onClick={() => runBulkStatus("ACTIVE")}
+            >
+              Activate
+            </Button>
+            <Button
+              type="button"
+              size="compact"
+              variant="secondary"
+              disabled={bulkPending}
+              onClick={() => runBulkStatus("INACTIVE")}
+            >
+              Deactivate
+            </Button>
+            <Button type="button" size="compact" variant="ghost" onClick={() => setSelectedIds([])}>
+              Clear
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="space-y-3">
         <form
@@ -156,10 +219,10 @@ export function PeopleWorkspace({
         </form>
 
         {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
-          <p className="py-6 text-sm text-muted-foreground">No {title.toLowerCase()} have been added yet.</p>
+          <p className="py-6 text-muted-foreground">No {title.toLowerCase()} have been added yet.</p>
         ) : null}
         {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
-          <p className="py-6 text-sm text-muted-foreground">No records match this filter.</p>
+          <p className="py-6 text-muted-foreground">No records match this filter.</p>
         ) : null}
 
         {rows.length > 0 ? (
@@ -167,51 +230,72 @@ export function PeopleWorkspace({
             <table>
               <thead>
                 <tr>
+                  <th className="w-[40px]">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all on this page"
+                      checked={allSelected}
+                      onChange={(event) => toggleAll(event.target.checked)}
+                    />
+                  </th>
                   <th className="w-[140px]">
                     {kind === "students" ? "Register no." : "Employee ID"}
                   </th>
                   <th>Name</th>
                   <th>Official email</th>
                   <th className="w-[110px]">Status</th>
-                  <th className="academic-col-actions w-[280px]">Actions</th>
+                  <th className="academic-col-actions w-[300px]">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={String(row.id)}>
-                    <td>{String(kind === "students" ? row.register_number : row.employee_id)}</td>
-                    <td>{String(row.full_name)}</td>
-                    <td className="max-w-[240px] truncate">{String(row.official_email)}</td>
-                    <td>{String(row.status)}</td>
-                    <td className="academic-col-actions">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                        <Button asChild size="row" variant="outline">
-                          <Link href={`${base}/${row.id}`}>View</Link>
-                        </Button>
-                        {kind === "students" ? (
-                          <Button asChild size="row" variant="outline">
-                            <Link href={`${base}/${row.id}/academic`}>Academic</Link>
-                          </Button>
-                        ) : null}
-                        <Button
-                          size="row"
-                          variant="outline"
-                          onClick={() => {
-                            setEditing(row);
-                            setMode("edit");
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <StatusButton
-                          kind={kind}
-                          id={String(row.id)}
-                          current={String(row.status)}
+                {rows.map((row) => {
+                  const id = String(row.id);
+                  return (
+                    <tr key={id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${String(row.full_name)}`}
+                          checked={selected.includes(id)}
+                          onChange={(event) => toggleOne(id, event.target.checked)}
                         />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>{String(kind === "students" ? row.register_number : row.employee_id)}</td>
+                      <td>{String(row.full_name)}</td>
+                      <td className="max-w-[240px] truncate">{String(row.official_email)}</td>
+                      <td>{String(row.status)}</td>
+                      <td className="academic-col-actions">
+                        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+                          <Button asChild size="row" variant="outline">
+                            <Link href={`${base}/${row.id}`}>View</Link>
+                          </Button>
+                          {kind === "students" ? (
+                            <Button asChild size="row" variant="outline">
+                              <Link href={`${base}/${row.id}/academic`}>Academic</Link>
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="row"
+                            variant="outline"
+                            onClick={() => {
+                              setEditing(row);
+                              setMode("edit");
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          {String(row.status) === "ACTIVE" ? (
+                            <Button size="row" variant="ghost" onClick={() => setConfirmDelete(row)}>
+                              Delete
+                            </Button>
+                          ) : (
+                            <StatusButton kind={kind} id={id} current={String(row.status)} />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -227,31 +311,141 @@ export function PeopleWorkspace({
       </div>
 
       {mode !== "list" ? (
-        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <h3 className="mb-3 text-base font-semibold text-[var(--issm-ink)]">
-            {mode === "edit"
-              ? `Edit ${kind === "students" ? "student" : "faculty"}`
-              : `Create ${kind === "students" ? "student" : "faculty"}`}
-          </h3>
-          <form action={formAction} className="space-y-4">
-            {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
-            {kind === "students" ? (
-              <StudentForm
-                defaults={studentDefaults(editing)}
-                result={result}
-                pending={pending}
+        <PeopleFormDialog
+          key={`${mode}-${editing?.id ?? "new"}`}
+          kind={kind}
+          editing={editing}
+          onClose={closeForm}
+          onSuccess={() => {
+            closeForm();
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {confirmDelete ? (
+        <AcademicDialog
+          title={`Delete ${kind === "students" ? "student" : "faculty"}?`}
+          description="This record will be deactivated and kept in history. It will no longer be available for active Academic operations."
+          size="sm"
+          onClose={() => setConfirmDelete(null)}
+          footer={
+            <>
+              <Button type="button" size="compact" variant="outline" onClick={() => setConfirmDelete(null)}>
+                Cancel
+              </Button>
+              <DeleteConfirmButton
+                kind={kind}
+                id={String(confirmDelete.id)}
+                onDone={() => {
+                  setConfirmDelete(null);
+                  router.refresh();
+                }}
               />
-            ) : (
-              <FacultyForm
-                defaults={facultyDefaults(editing)}
-                result={result}
-                pending={pending}
-              />
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--issm-ink)]">
+            {String(confirmDelete.full_name)} ·{" "}
+            {String(
+              kind === "students" ? confirmDelete.register_number : confirmDelete.employee_id,
             )}
-          </form>
-        </div>
+          </p>
+        </AcademicDialog>
       ) : null}
     </div>
+  );
+}
+
+function PeopleFormDialog({
+  kind,
+  editing,
+  onClose,
+  onSuccess,
+}: {
+  kind: Kind;
+  editing: Row | null;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const mode = editing ? "edit" : "create";
+  const createAction = kind === "students" ? createStudentAction : createFacultyAction;
+  const updateAction = kind === "students" ? updateStudentAction : updateFacultyAction;
+  const action = mode === "edit" ? updateAction : createAction;
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PeopleActionResult | null, formData: FormData) => {
+      const next = await action(formData);
+      if (next.ok) onSuccess();
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <AcademicDialog
+      title={
+        mode === "edit"
+          ? `Edit ${kind === "students" ? "student" : "faculty"}`
+          : `Add ${kind === "students" ? "student" : "faculty"}`
+      }
+      size="xl"
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" size="compact" form="people-form" disabled={pending}>
+            {pending ? "Saving..." : mode === "edit" ? "Save changes" : "Create"}
+          </Button>
+        </>
+      }
+    >
+      <form id="people-form" action={formAction} className="space-y-4">
+        {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
+        {kind === "students" ? (
+          <StudentForm defaults={studentDefaults(editing)} result={result} pending={pending} hideSubmit />
+        ) : (
+          <FacultyForm defaults={facultyDefaults(editing)} result={result} pending={pending} hideSubmit />
+        )}
+      </form>
+    </AcademicDialog>
+  );
+}
+
+function DeleteConfirmButton({
+  kind,
+  id,
+  onDone,
+}: {
+  kind: Kind;
+  id: string;
+  onDone: () => void;
+}) {
+  const action = kind === "students" ? setStudentStatusAction : setFacultyStatusAction;
+  const [result, formAction, pending] = useActionState(
+    async (_prev: PeopleActionResult | null, formData: FormData) => {
+      const next = await action(formData);
+      if (next.ok) onDone();
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <form action={formAction}>
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="status" value="INACTIVE" />
+      <Button
+        type="submit"
+        size="compact"
+        disabled={pending}
+        className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
+      >
+        {pending ? "Working..." : "Delete"}
+      </Button>
+      {result && !result.ok ? <p className="mt-2 text-xs text-destructive">{result.message}</p> : null}
+    </form>
   );
 }
 
@@ -272,15 +466,7 @@ function StatusButton({
   );
 
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (nextStatus === "INACTIVE" && !window.confirm("Deactivate this account? History will be kept.")) {
-          event.preventDefault();
-        }
-      }}
-      className="inline"
-    >
+    <form action={formAction} className="inline">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={nextStatus} />
       <Button size="row" variant="ghost" type="submit" disabled={pending}>

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,6 +7,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { getStudentById } from "@/server/services/student-management/students";
 import { STUDENT_STATUS_LABELS } from "@/types/people";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -37,9 +38,7 @@ export default async function StudentProfilePage({
       sidebarCurrent="students"
     >
       <div className="space-y-4">
-        <Button asChild variant="outline" size="sm">
-          <Link href="/academics/admin/students">Back to students</Link>
-        </Button>
+        <AcademicBackLink href="/academics/admin/students" />
         {!configured ? (
           <Card>
             <CardHeader>

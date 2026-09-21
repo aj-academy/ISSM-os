@@ -59,7 +59,7 @@ describe("Academics strict compact UI contracts", () => {
 
   it("ACADEMIC-COMPACT-06 Duplicate Faculty inner heading removed", () => {
     expect(people).not.toContain('<h2 className="academic-section-title">{title}</h2>');
-    expect(people).toContain("Import {title}");
+    expect(people).toContain("Bulk Upload");
     expect(people).toContain("Add {kind === \"students\" ? \"Student\" : \"Faculty\"}");
   });
 

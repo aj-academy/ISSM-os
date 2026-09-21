@@ -23,7 +23,7 @@ export default async function PendingMappingsPage() {
 
   return (
     <DashboardShell
-      title="Pending academic mappings"
+      title="Pending Assignments"
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="pending"

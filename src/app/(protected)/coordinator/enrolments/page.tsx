@@ -24,7 +24,7 @@ export default async function CoordinatorEnrolmentsPage() {
 
   return (
     <DashboardShell
-      title="Scoped enrolments"
+      title="Students"
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
       sidebarCurrent="enrolments"

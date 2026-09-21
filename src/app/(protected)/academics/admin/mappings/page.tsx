@@ -1,4 +1,4 @@
-import { AssignmentForm } from "@/components/academic-mapping/placement-form";
+import { MappingCreateDialog } from "@/components/academic-mapping/mapping-create-dialog";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export default async function FacultyMappingsPage({
 
   return (
     <DashboardShell
-      title="Faculty-class mappings"
+      title="Faculty & Subject Mapping"
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="mappings"
@@ -160,10 +160,7 @@ export default async function FacultyMappingsPage({
           />
         </div>
 
-        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <h3 className="mb-3 text-base font-semibold">Create mapping</h3>
-          <AssignmentForm options={options} />
-        </div>
+        <MappingCreateDialog options={options} />
       </div>
     </DashboardShell>
   );

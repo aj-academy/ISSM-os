@@ -20,6 +20,7 @@ export function MasterForm({
   result,
   pending,
   onCancel,
+  hideSubmit = false,
 }: {
   tab: AcademicTab;
   options: Options;
@@ -27,6 +28,7 @@ export function MasterForm({
   result: MasterActionResult | null;
   pending: boolean;
   onCancel?: () => void;
+  hideSubmit?: boolean;
 }) {
   const [programmeId, setProgrammeId] = useState(defaults?.programmeId ?? "");
   const batches = useMemo(
@@ -195,22 +197,24 @@ export function MasterForm({
         </p>
       ) : null}
 
-      <div className="sm:col-span-2 flex flex-wrap gap-2">
-        <Button type="submit" size="compact" disabled={pending}>
-          {pending ? "Saving..." : defaults?.id ? "Save changes" : "Create"}
-        </Button>
-        {onCancel ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="compact"
-            onClick={onCancel}
-            disabled={pending}
-          >
-            Cancel
+      {!hideSubmit ? (
+        <div className="sm:col-span-2 flex flex-wrap gap-2">
+          <Button type="submit" size="compact" disabled={pending}>
+            {pending ? "Saving..." : defaults?.id ? "Save changes" : "Create"}
           </Button>
-        ) : null}
-      </div>
+          {onCancel ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              onClick={onCancel}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

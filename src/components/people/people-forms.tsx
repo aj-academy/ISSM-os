@@ -8,10 +8,12 @@ export function StudentForm({
   defaults,
   result,
   pending,
+  hideSubmit = false,
 }: {
   defaults?: Record<string, string>;
   result: PeopleActionResult | null;
   pending: boolean;
+  hideSubmit?: boolean;
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -63,11 +65,13 @@ export function StudentForm({
           {result.message}
         </p>
       ) : null}
-      <div className="sm:col-span-2">
-        <Button type="submit" size="compact" disabled={pending}>
-          {pending ? "Saving..." : "Save student"}
-        </Button>
-      </div>
+      {!hideSubmit ? (
+        <div className="sm:col-span-2">
+          <Button type="submit" size="compact" disabled={pending}>
+            {pending ? "Saving..." : "Save student"}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -76,10 +80,12 @@ export function FacultyForm({
   defaults,
   result,
   pending,
+  hideSubmit = false,
 }: {
   defaults?: Record<string, string>;
   result: PeopleActionResult | null;
   pending: boolean;
+  hideSubmit?: boolean;
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -143,11 +149,13 @@ export function FacultyForm({
           {result.message}
         </p>
       ) : null}
-      <div className="sm:col-span-2">
-        <Button type="submit" size="compact" disabled={pending}>
-          {pending ? "Saving..." : "Save faculty"}
-        </Button>
-      </div>
+      {!hideSubmit ? (
+        <div className="sm:col-span-2">
+          <Button type="submit" size="compact" disabled={pending}>
+            {pending ? "Saving..." : "Save faculty"}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

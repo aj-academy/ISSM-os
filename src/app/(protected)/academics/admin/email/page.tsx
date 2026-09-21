@@ -14,7 +14,7 @@ export default async function SuperAdminEmailPage() {
 
   return (
     <DashboardShell
-      title="Email settings"
+      title="Email Status"
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="email"

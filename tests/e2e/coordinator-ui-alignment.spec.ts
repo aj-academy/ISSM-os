@@ -109,6 +109,6 @@ test.describe("Coordinator UI matches Academic Admin shell", () => {
     await page.goto("/academics/coordinator/mappings");
     await expect(page.locator(".academic-pagination")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByLabel("Previous page")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Scoped faculty mappings", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Academic Mapping", level: 1 })).toBeVisible();
   });
 });

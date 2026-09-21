@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { MasterForm } from "@/components/academic/master-forms";
 import { Button } from "@/components/ui/button";
@@ -127,11 +128,6 @@ export function AcademicWorkspace({
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
-  const action = mode === "edit" ? updateActions[tab] : createActions[tab];
-  const [result, formAction, pending] = useActionState(
-    async (_prev: MasterActionResult | null, formData: FormData) => action(formData),
-    null,
-  );
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activeCount = status === "ACTIVE" ? total : null;
@@ -144,6 +140,11 @@ export function AcademicWorkspace({
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
     return `/academics/admin/academic?${params.toString()}`;
+  }
+
+  function closeForm() {
+    setMode("list");
+    setEditing(null);
   }
 
   return (
@@ -293,27 +294,79 @@ export function AcademicWorkspace({
       </div>
 
       {mode !== "list" ? (
-        <div className="rounded-md border border-[var(--issm-line)] p-4">
-          <h3 className="mb-3 text-base font-semibold text-[var(--issm-ink)]">
-            {mode === "edit" ? "Edit record" : "Create record"}
-          </h3>
-          <form action={formAction} className="space-y-4">
-            {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
-            <MasterForm
-              tab={tab}
-              options={options}
-              defaults={toDefaults(tab, editing)}
-              result={result}
-              pending={pending}
-              onCancel={() => {
-                setMode("list");
-                setEditing(null);
-              }}
-            />
-          </form>
-        </div>
+        <MasterFormDialog
+          key={`${mode}-${editing?.id ?? "new"}-${tab}`}
+          tab={tab}
+          editing={editing}
+          options={options}
+          onClose={closeForm}
+          onSuccess={() => {
+            closeForm();
+            router.refresh();
+          }}
+        />
       ) : null}
     </div>
+  );
+}
+
+function MasterFormDialog({
+  tab,
+  editing,
+  options,
+  onClose,
+  onSuccess,
+}: {
+  tab: AcademicTab;
+  editing: Row | null;
+  options: {
+    programmes: MasterOption[];
+    academicYears: MasterOption[];
+    batches: Array<MasterOption & { programmeId: string }>;
+    semesters: Array<MasterOption & { programmeId: string }>;
+  };
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const mode = editing ? "edit" : "create";
+  const action = mode === "edit" ? updateActions[tab] : createActions[tab];
+  const [result, formAction, pending] = useActionState(
+    async (_prev: MasterActionResult | null, formData: FormData) => {
+      const next = await action(formData);
+      if (next.ok) onSuccess();
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <AcademicDialog
+      title={mode === "edit" ? "Edit record" : ADD_LABELS[tab]}
+      size="xl"
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" size="compact" form="master-form" disabled={pending}>
+            {pending ? "Saving..." : mode === "edit" ? "Save changes" : "Create"}
+          </Button>
+        </>
+      }
+    >
+      <form id="master-form" action={formAction} className="space-y-4">
+        {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
+        <MasterForm
+          tab={tab}
+          options={options}
+          defaults={toDefaults(tab, editing)}
+          result={result}
+          pending={pending}
+          hideSubmit
+        />
+      </form>
+    </AcademicDialog>
   );
 }
 

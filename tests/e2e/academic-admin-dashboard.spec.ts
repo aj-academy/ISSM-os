@@ -55,18 +55,18 @@ test.describe("Academic Admin dashboard chrome + routes", () => {
     await page.getByRole("link", { name: "Programmes" }).first().click();
     await expect(page).toHaveURL(/\/academics\/admin\/academic/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/\/academics\/login/);
-    await expect(page.getByRole("heading", { name: "Academic Masters", level: 1 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Academic Setup", level: 1 })).toBeVisible({
       timeout: 30_000,
     });
 
     const routes: Array<{ label: string; heading: RegExp | string }> = [
       { label: "Dashboard", heading: "Academic Structure" },
-      { label: "Academic Masters", heading: "Academic Masters" },
+      { label: "Academic Setup", heading: "Academic Setup" },
       { label: "Students", heading: "Students" },
       { label: "Faculty", heading: "Faculty" },
-      { label: "Mappings", heading: /Faculty-class mappings|Mappings/i },
-      { label: "Pending Mappings", heading: /Pending/i },
-      { label: "Scopes", heading: /Scope/i },
+      { label: "Faculty & Subject Mapping", heading: /Faculty & Subject Mapping|Mappings/i },
+      { label: "Pending Assignments", heading: /Pending/i },
+      { label: "Access Scope", heading: /Scope/i },
       { label: "Timetable", heading: "Timetable" },
       { label: "Notifications", heading: "Notifications" },
     ];

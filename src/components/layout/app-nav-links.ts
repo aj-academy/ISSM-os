@@ -6,13 +6,13 @@ export const coordinatorNavLinks: NavLink[] = [
   { href: academicsPath("/academics/coordinator"), label: "Dashboard", key: "dashboard", icon: "⌂" },
   {
     href: academicsPath("/academics/coordinator/enrolments"),
-    label: "Enrolments",
+    label: "Students",
     key: "enrolments",
     icon: "◎",
   },
   {
     href: academicsPath("/academics/coordinator/mappings"),
-    label: "Mappings",
+    label: "Academic Mapping",
     key: "mappings",
     icon: "⇄",
   },
@@ -31,7 +31,7 @@ export const coordinatorNavLinks: NavLink[] = [
 ];
 
 export const facultyNavLinks: NavLink[] = [
-  { href: academicsPath("/academics/faculty"), label: "My Dashboard", key: "dashboard", icon: "⌂" },
+  { href: academicsPath("/academics/faculty"), label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: academicsPath("/academics/faculty/classes"), label: "My Classes", key: "classes", icon: "◫" },
   {
     href: academicsPath("/academics/faculty/timetable"),
@@ -52,11 +52,11 @@ export const studentNavLinks: NavLink[] = [
   { href: academicsPath("/academics/student"), label: "Home", key: "dashboard", icon: "⌂" },
   {
     href: academicsPath("/academics/student/timetable"),
-    label: "Timetable",
+    label: "My Timetable",
     key: "timetable",
     icon: "▦",
   },
-  { href: academicsPath("/academics/student/profile"), label: "Profile", key: "profile", icon: "◉" },
+  { href: academicsPath("/academics/student/profile"), label: "My Profile", key: "profile", icon: "◉" },
   {
     href: academicsPath("/academics/student/notifications"),
     label: "Notifications",

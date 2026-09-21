@@ -31,7 +31,7 @@ export default async function CoordinatorScopesPage() {
 
   return (
     <DashboardShell
-      title="Coordinator scopes"
+      title="Access Scope"
       roleLabel="Admin"
       userName={session.user.full_name}
       sidebarCurrent="scopes"
