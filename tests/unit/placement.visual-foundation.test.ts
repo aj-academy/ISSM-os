@@ -71,12 +71,12 @@ describe("placement visual foundation contracts", () => {
     expect(dashboard).not.toContain("globals.css");
   });
 
-  it("preserves Drive Workspace and forbids Interview UI", () => {
+  it("preserves Drive Workspace and includes Interviews tab for Phase 8", () => {
     const chrome = read("src/components/placement/drive-workspace-chrome.tsx");
     const nav = read("src/lib/placement/drive-workspace-nav.ts");
     expect(chrome).toContain("Drive workspace");
     expect(nav).toContain("selection-stages");
-    expect(nav).not.toMatch(/interview/i);
-    expect(chrome).not.toMatch(/interview/i);
+    expect(nav).toContain('key: "interviews"');
+    expect(chrome).toContain("driveWorkspaceTabs");
   });
 });

@@ -4,6 +4,9 @@ import {
   PLACEMENT_ASSESSMENT_STATUS_LABELS,
   PLACEMENT_ATTENDANCE_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUS_LABELS,
+  PLACEMENT_INTERVIEW_APPOINTMENT_STATUS_LABELS,
+  PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS,
+  PLACEMENT_INTERVIEW_SESSION_STATUS_LABELS,
   PLACEMENT_REGISTRATION_STATUS_LABELS,
   PLACEMENT_SELECTION_DECISION_LABELS,
   PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
@@ -11,6 +14,9 @@ import {
   type PlacementAssessmentStatus,
   type PlacementAttendanceStatus,
   type PlacementDriveStatus,
+  type PlacementInterviewAppointmentStatus,
+  type PlacementInterviewRecommendation,
+  type PlacementInterviewSessionStatus,
   type PlacementRegistrationStatus,
   type PlacementSelectionDecisionValue,
   type PlacementSelectionStageStatus,
@@ -259,6 +265,99 @@ export function PlacementSelectionDecisionBadge({
     <PlacementStatusBadge
       label={resolved}
       tone={selectionDecisionTone(decision)}
+      className={className}
+    />
+  );
+}
+
+function interviewSessionTone(status: string): Tone {
+  switch (status) {
+    case "SCHEDULED":
+      return "info";
+    case "CANCELLED":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+function interviewAppointmentTone(status: string): Tone {
+  switch (status) {
+    case "SCHEDULED":
+      return "info";
+    case "COMPLETED":
+      return "success";
+    case "NO_SHOW":
+    case "CANCELLED":
+      return "danger";
+    case "SUPERSEDED":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+function interviewRecommendationTone(value: string): Tone {
+  switch (value) {
+    case "RECOMMEND_PROGRESS":
+      return "success";
+    case "RECOMMEND_NOT_PROGRESS":
+      return "danger";
+    case "HOLD":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+export function PlacementInterviewSessionStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_INTERVIEW_SESSION_STATUS_LABELS[status as PlacementInterviewSessionStatus] ??
+    status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge label={label} tone={interviewSessionTone(status)} className={className} />
+  );
+}
+
+export function PlacementInterviewAppointmentStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_INTERVIEW_APPOINTMENT_STATUS_LABELS[status as PlacementInterviewAppointmentStatus] ??
+    status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={interviewAppointmentTone(status)}
+      className={className}
+    />
+  );
+}
+
+export function PlacementInterviewRecommendationBadge({
+  recommendation,
+  className,
+}: {
+  recommendation: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS[recommendation as PlacementInterviewRecommendation] ??
+    recommendation.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={interviewRecommendationTone(recommendation)}
       className={className}
     />
   );

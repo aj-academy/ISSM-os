@@ -856,3 +856,226 @@ export function selectionDecisionAuditSnapshot(row: {
     correction_reason: row.correction_reason ?? null,
   };
 }
+
+export const PLACEMENT_INTERVIEW_SESSION_STATUSES = ["DRAFT", "SCHEDULED", "CANCELLED"] as const;
+export type PlacementInterviewSessionStatus = (typeof PLACEMENT_INTERVIEW_SESSION_STATUSES)[number];
+
+export const PLACEMENT_INTERVIEW_SESSION_STATUS_LABELS: Record<
+  PlacementInterviewSessionStatus,
+  string
+> = {
+  DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
+  CANCELLED: "Cancelled",
+};
+
+export const PLACEMENT_INTERVIEW_MODES = ["IN_PERSON", "ONLINE", "PHONE"] as const;
+export type PlacementInterviewMode = (typeof PLACEMENT_INTERVIEW_MODES)[number];
+
+export const PLACEMENT_INTERVIEW_MODE_LABELS: Record<PlacementInterviewMode, string> = {
+  IN_PERSON: "In person",
+  ONLINE: "Online",
+  PHONE: "Phone",
+};
+
+export const PLACEMENT_INTERVIEW_PANELIST_TYPES = ["COMPANY", "INTERNAL", "EXTERNAL"] as const;
+export type PlacementInterviewPanelistType = (typeof PLACEMENT_INTERVIEW_PANELIST_TYPES)[number];
+
+export const PLACEMENT_INTERVIEW_PANELIST_TYPE_LABELS: Record<
+  PlacementInterviewPanelistType,
+  string
+> = {
+  COMPANY: "Company",
+  INTERNAL: "Internal",
+  EXTERNAL: "External",
+};
+
+export const PLACEMENT_INTERVIEW_APPOINTMENT_STATUSES = [
+  "SCHEDULED",
+  "COMPLETED",
+  "NO_SHOW",
+  "CANCELLED",
+  "SUPERSEDED",
+] as const;
+export type PlacementInterviewAppointmentStatus =
+  (typeof PLACEMENT_INTERVIEW_APPOINTMENT_STATUSES)[number];
+
+export const PLACEMENT_INTERVIEW_APPOINTMENT_STATUS_LABELS: Record<
+  PlacementInterviewAppointmentStatus,
+  string
+> = {
+  SCHEDULED: "Scheduled",
+  COMPLETED: "Completed",
+  NO_SHOW: "No show",
+  CANCELLED: "Cancelled",
+  SUPERSEDED: "Superseded",
+};
+
+export const PLACEMENT_INTERVIEW_RECOMMENDATIONS = [
+  "NONE",
+  "RECOMMEND_PROGRESS",
+  "RECOMMEND_NOT_PROGRESS",
+  "HOLD",
+] as const;
+export type PlacementInterviewRecommendation =
+  (typeof PLACEMENT_INTERVIEW_RECOMMENDATIONS)[number];
+
+export const PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS: Record<
+  PlacementInterviewRecommendation,
+  string
+> = {
+  NONE: "None",
+  RECOMMEND_PROGRESS: "Recommend progress",
+  RECOMMEND_NOT_PROGRESS: "Recommend not progress",
+  HOLD: "Hold",
+};
+
+export const PLACEMENT_INTERVIEW_AUDIT_ACTIONS = [
+  "PLACEMENT_INTERVIEW_SESSION_CREATED",
+  "PLACEMENT_INTERVIEW_SESSION_UPDATED",
+  "PLACEMENT_INTERVIEW_SESSION_SCHEDULED",
+  "PLACEMENT_INTERVIEW_SESSION_CANCELLED",
+  "PLACEMENT_INTERVIEW_SESSION_DRAFT_DELETED",
+  "PLACEMENT_INTERVIEW_PANELIST_UPSERTED",
+  "PLACEMENT_INTERVIEW_PANELIST_DELETED",
+  "PLACEMENT_INTERVIEW_APPOINTMENT_SCHEDULED",
+  "PLACEMENT_INTERVIEW_APPOINTMENT_BULK_SCHEDULED",
+  "PLACEMENT_INTERVIEW_APPOINTMENT_RESCHEDULED",
+  "PLACEMENT_INTERVIEW_APPOINTMENT_CANCELLED",
+  "PLACEMENT_INTERVIEW_ATTENDANCE_MARKED",
+  "PLACEMENT_INTERVIEW_ATTENDANCE_CORRECTED",
+  "PLACEMENT_INTERVIEW_FEEDBACK_UPSERTED",
+] as const;
+export type PlacementInterviewAuditAction = (typeof PLACEMENT_INTERVIEW_AUDIT_ACTIONS)[number];
+
+export type PlacementInterviewSession = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  stage_id: string;
+  title: string | null;
+  starts_at: string;
+  ends_at: string;
+  mode: PlacementInterviewMode;
+  venue: string | null;
+  meeting_url: string | null;
+  joining_instructions: string | null;
+  status: PlacementInterviewSessionStatus;
+  cancellation_reason: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type PlacementInterviewPanelist = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  stage_id: string;
+  session_id: string;
+  full_name: string;
+  designation: string | null;
+  organization: string | null;
+  interviewer_type: PlacementInterviewPanelistType;
+  email: string | null;
+  phone: string | null;
+  sort_order: number;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type PlacementInterviewAppointment = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  stage_id: string;
+  session_id: string;
+  candidate_id: string;
+  student_id: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  sequence_no: number | null;
+  status: PlacementInterviewAppointmentStatus;
+  operational_notes: string | null;
+  superseded_by_appointment_id: string | null;
+  supersede_reason: string | null;
+  overall_rating: number | null;
+  technical_rating: number | null;
+  communication_rating: number | null;
+  problem_solving_rating: number | null;
+  domain_rating: number | null;
+  strengths: string | null;
+  concerns: string | null;
+  comments: string | null;
+  recommendation: PlacementInterviewRecommendation;
+  attendance_correction_reason: string | null;
+  feedback_correction_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  student_profiles?: {
+    register_number: string;
+    full_name: string;
+  } | null;
+};
+
+export type PlacementStudentInterviewScheduleItem = {
+  id: string;
+  drive_id: string;
+  stage_id: string;
+  session_id: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  status: PlacementInterviewAppointmentStatus;
+  mode: PlacementInterviewMode;
+  venue: string | null;
+  meeting_url: string | null;
+  joining_instructions: string | null;
+  session_title: string | null;
+  stage_display_name: string;
+  stage_type: PlacementSelectionStageType;
+};
+
+export function interviewSessionAuditSnapshot(row: {
+  session_id: string;
+  drive_id: string;
+  stage_id: string;
+  status: string;
+  mode: string;
+  starts_at: string;
+  ends_at: string;
+}) {
+  return {
+    session_id: row.session_id,
+    drive_id: row.drive_id,
+    stage_id: row.stage_id,
+    status: row.status,
+    mode: row.mode,
+    starts_at: row.starts_at,
+    ends_at: row.ends_at,
+  };
+}
+
+export function interviewAppointmentAuditSnapshot(row: {
+  appointment_id: string;
+  session_id: string;
+  stage_id: string;
+  student_id: string;
+  candidate_id: string;
+  status: string;
+  recommendation?: string | null;
+}) {
+  return {
+    appointment_id: row.appointment_id,
+    session_id: row.session_id,
+    stage_id: row.stage_id,
+    student_id: row.student_id,
+    candidate_id: row.candidate_id,
+    status: row.status,
+    recommendation: row.recommendation ?? "NONE",
+  };
+}

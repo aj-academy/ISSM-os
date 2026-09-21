@@ -73,7 +73,7 @@ describe("placement UI-4 student journey", () => {
     expect(selection).toContain("GROUP_DISCUSSION");
     expect(selection).toContain("gd_group_code");
     expect(selection).toContain("display_name");
-    expect(selection).not.toContain("Interview");
+    expect(selection).toContain("StageInterviewSection");
     expect(selection).not.toContain("Generate candidates");
   });
 
@@ -84,7 +84,17 @@ describe("placement UI-4 student journey", () => {
       expect(source).not.toContain("Mark Present");
       expect(source).not.toContain("canPublish");
       expect(source).not.toContain("register_number");
-      expect(source).not.toMatch(/Interview/i);
+      expect(source).not.toContain("RECOMMEND_PROGRESS");
+      expect(source).not.toContain("overall_rating");
+      expect(source).not.toContain("operational_notes");
     }
+  });
+
+  it("keeps interview details inside My Selection Status without a My Interviews nav", () => {
+    expect(selection).toContain("StageInterviewSection");
+    expect(selection).toContain("Join Interview");
+    expect(journey).not.toMatch(/My Interviews/i);
+    expect(selection).not.toContain("Reschedule");
+    expect(selection).not.toContain("useActionState");
   });
 });

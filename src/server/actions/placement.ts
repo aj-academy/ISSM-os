@@ -46,6 +46,21 @@ import {
   updatePlacementSelectionStageDraft,
   upsertPlacementSelectionDecision,
 } from "@/server/services/placement/selection-stages";
+import {
+  bulkSchedulePlacementInterviewAppointments,
+  cancelPlacementInterviewAppointment,
+  correctPlacementInterviewAttendance,
+  createPlacementInterviewSession,
+  deletePlacementInterviewPanelist,
+  deletePlacementInterviewSessionDraft,
+  markPlacementInterviewAttendance,
+  reschedulePlacementInterviewAppointment,
+  schedulePlacementInterviewAppointment,
+  transitionPlacementInterviewSession,
+  updatePlacementInterviewSessionDraft,
+  upsertPlacementInterviewFeedback,
+  upsertPlacementInterviewPanelist,
+} from "@/server/services/placement/interviews";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -414,4 +429,146 @@ export async function bulkImportPlacementSelectionDecisionsAction(
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
+}
+
+function interviewPaths(driveId: string) {
+  return placementDriveChildPaths(driveId, "interviews");
+}
+
+export async function createPlacementInterviewSessionAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview session created.",
+    () => createPlacementInterviewSession(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function updatePlacementInterviewSessionDraftAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Draft interview session updated.",
+    () => updatePlacementInterviewSessionDraft(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function transitionPlacementInterviewSessionAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview session status updated.",
+    () =>
+      transitionPlacementInterviewSession({
+        id: String(formData.get("id") ?? ""),
+        expectedStatus: String(formData.get("expectedStatus") ?? ""),
+        nextStatus: String(formData.get("nextStatus") ?? ""),
+        reason: formData.get("reason"),
+      }),
+    interviewPaths(driveId),
+  );
+}
+
+export async function deletePlacementInterviewSessionDraftAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Draft interview session deleted.",
+    () => deletePlacementInterviewSessionDraft(String(formData.get("id") ?? "")),
+    interviewPaths(driveId),
+  );
+}
+
+export async function upsertPlacementInterviewPanelistAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Panelist saved.",
+    () => upsertPlacementInterviewPanelist(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function deletePlacementInterviewPanelistAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Panelist removed.",
+    () => deletePlacementInterviewPanelist(String(formData.get("id") ?? "")),
+    interviewPaths(driveId),
+  );
+}
+
+export async function schedulePlacementInterviewAppointmentAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Candidate scheduled for interview.",
+    () => schedulePlacementInterviewAppointment(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function bulkSchedulePlacementInterviewAppointmentsAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  const sessionId = String(formData.get("sessionId") ?? "");
+  try {
+    const summary = await bulkSchedulePlacementInterviewAppointments(sessionId);
+    revalidateAll(interviewPaths(driveId));
+    return {
+      ok: true as const,
+      message: `Scheduled ${summary.generated} candidate${summary.generated === 1 ? "" : "s"}.`,
+      generated: summary.generated,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement interview bulk schedule action failed");
+    }
+    return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function reschedulePlacementInterviewAppointmentAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview appointment rescheduled.",
+    () => reschedulePlacementInterviewAppointment(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function cancelPlacementInterviewAppointmentAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview appointment cancelled.",
+    () => cancelPlacementInterviewAppointment(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function markPlacementInterviewAttendanceAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview attendance updated.",
+    () =>
+      markPlacementInterviewAttendance({
+        appointmentId: String(formData.get("appointmentId") ?? ""),
+        status: String(formData.get("status") ?? ""),
+      }),
+    interviewPaths(driveId),
+  );
+}
+
+export async function correctPlacementInterviewAttendanceAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview attendance corrected.",
+    () => correctPlacementInterviewAttendance(formObject(formData)),
+    interviewPaths(driveId),
+  );
+}
+
+export async function upsertPlacementInterviewFeedbackAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Interview feedback saved.",
+    () => upsertPlacementInterviewFeedback(formObject(formData)),
+    interviewPaths(driveId),
+  );
 }

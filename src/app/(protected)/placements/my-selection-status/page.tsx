@@ -3,8 +3,12 @@ import { StudentMySelectionStatusWorkspace } from "@/components/placement/studen
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { listStudentOwnPlacementInterviewSchedule } from "@/server/services/placement/interviews";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
-import type { PlacementStudentSelectionItem } from "@/types/placement";
+import type {
+  PlacementStudentInterviewScheduleItem,
+  PlacementStudentSelectionItem,
+} from "@/types/placement";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +16,9 @@ export default async function PlacementsMySelectionStatusPage() {
   const session = await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let rows: PlacementStudentSelectionItem[] = [];
+  let interviews: PlacementStudentInterviewScheduleItem[] = [];
   let loadError: string | undefined;
+  let interviewLoadError: string | undefined;
 
   if (configured) {
     try {
@@ -21,6 +27,14 @@ export default async function PlacementsMySelectionStatusPage() {
       loadError = isAppError(error)
         ? error.safeMessage
         : "Selection status could not be loaded.";
+    }
+
+    try {
+      interviews = await listStudentOwnPlacementInterviewSchedule();
+    } catch (error) {
+      interviewLoadError = isAppError(error)
+        ? error.safeMessage
+        : "Interview schedule could not be loaded.";
     }
   }
 
@@ -35,8 +49,10 @@ export default async function PlacementsMySelectionStatusPage() {
     >
       <StudentMySelectionStatusWorkspace
         rows={rows}
+        interviews={interviews}
         configured={configured}
         loadError={loadError}
+        interviewLoadError={interviewLoadError}
       />
     </DashboardShell>
   );
