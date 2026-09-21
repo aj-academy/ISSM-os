@@ -29,13 +29,7 @@ export default async function CoordinatorEnrolmentsPage() {
       userName={session.user.full_name}
       sidebarCurrent="enrolments"
     >
-      <div className="space-y-3 text-sm">
-        <div className="space-y-1">
-          <h2 className="academic-section-title">Students in your academic scope</h2>
-          <p className="text-sm text-muted-foreground">
-            RLS and server checks both limit this list. Programme B is not visible.
-          </p>
-        </div>
+      <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && rows.length === 0 && !loadError ? (

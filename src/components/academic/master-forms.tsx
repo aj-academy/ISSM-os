@@ -181,9 +181,6 @@ export function MasterForm({
           />
           <TextField name="name" label="Name" defaultValue={defaults?.name} error={errors?.name} />
           <TextField name="code" label="Code (optional)" defaultValue={defaults?.code} error={errors?.code} />
-          <p className="sm:col-span-2 text-sm text-muted-foreground">
-            Specialization is optional until ISSM confirms DEC-01. It is not required on other records.
-          </p>
         </>
       ) : null}
 
@@ -199,7 +196,7 @@ export function MasterForm({
       ) : null}
 
       <div className="sm:col-span-2 flex flex-wrap gap-2">
-        <Button type="submit" size="compact" className="h-9 px-3 text-sm" disabled={pending}>
+        <Button type="submit" size="compact" disabled={pending}>
           {pending ? "Saving..." : defaults?.id ? "Save changes" : "Create"}
         </Button>
         {onCancel ? (
@@ -207,7 +204,6 @@ export function MasterForm({
             type="button"
             variant="secondary"
             size="compact"
-            className="h-9 px-3 text-sm"
             onClick={onCancel}
             disabled={pending}
           >

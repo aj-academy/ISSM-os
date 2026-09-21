@@ -75,13 +75,12 @@ export function PeopleWorkspace({
   }
 
   return (
-    <div className="space-y-4 text-sm">
+    <div className="space-y-3">
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
           <p className="font-semibold text-[var(--issm-ink)]">Database is not configured</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {title} management is ready in code. Connect a development Supabase project and apply
-            Phase 2–4 migrations before entering data.
+          <p className="mt-1 text-muted-foreground">
+            Connect a development Supabase project before entering {title.toLowerCase()} data.
           </p>
         </div>
       ) : null}
@@ -89,34 +88,25 @@ export function PeopleWorkspace({
       {configured && loadError ? (
         <div className="rounded-md border border-destructive/30 p-4">
           <p className="font-semibold text-destructive">Unable to load records</p>
-          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+          <p className="mt-1 text-muted-foreground">{loadError}</p>
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <h2 className="academic-section-title">{title}</h2>
-          <p className="text-sm text-muted-foreground">
-            Search and pagination run on the server. Academic placement is not stored on these
-            profiles.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="compact" variant="outline">
-            <Link href={`${base}/import`}>Import {title}</Link>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button asChild size="compact" variant="outline">
+          <Link href={`${base}/import`}>Import {title}</Link>
+        </Button>
+        {configured ? (
+          <Button
+            size="compact"
+            onClick={() => {
+              setEditing(null);
+              setMode("create");
+            }}
+          >
+            Add {kind === "students" ? "Student" : "Faculty"}
           </Button>
-          {configured ? (
-            <Button
-              size="compact"
-              onClick={() => {
-                setEditing(null);
-                setMode("create");
-              }}
-            >
-              Add {kind === "students" ? "Student" : "Faculty"}
-            </Button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
 
       <div className="space-y-3">
@@ -137,7 +127,7 @@ export function PeopleWorkspace({
           <Input
             name="search"
             defaultValue={search}
-            className="h-9 text-sm"
+            className="h-[34px] text-[13px]"
             placeholder={
               kind === "students"
                 ? "Search register number, name, or email"
@@ -147,7 +137,7 @@ export function PeopleWorkspace({
           <select
             name="status"
             defaultValue={status}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
           >
             {statuses.map((item) => (
               <option key={item} value={item}>

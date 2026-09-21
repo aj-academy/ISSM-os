@@ -18,14 +18,15 @@ describe("Academics UI density standardization contracts", () => {
   const placementDrive = read("src/components/placement/drive-workspace.tsx");
   const placementPagination = read("src/components/placement/placement-table.tsx");
 
-  it("ACADEMIC-UI-01 Students table uses compact Academics typography (14px body)", () => {
-    expect(css).toMatch(/\.issm-table-wrap td[\s\S]*font-size:\s*14px/);
+  it("ACADEMIC-UI-01 Students table uses Academics-scoped compact typography (13px body)", () => {
+    expect(css).toMatch(/--academic-table-size:\s*13px/);
+    expect(css).toMatch(/\.issm-shell-academics[\s\S]*\.issm-table-wrap td[\s\S]*font-size:\s*var\(--academic-table-size\)/);
     expect(people).toContain("issm-table-wrap");
   });
 
   it("ACADEMIC-UI-02 Students actions use compact button sizing", () => {
-    expect(button).toContain('row: "h-8');
-    expect(button).toContain('compact: "h-9');
+    expect(button).toContain('row: "h-7');
+    expect(button).toContain('compact: "h-8');
     expect(people).toContain('size="row"');
     expect(people).toContain('size="compact"');
   });

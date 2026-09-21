@@ -28,14 +28,14 @@ export function TimetableManagerWorkspace({
         <CardHeader>
           <CardTitle>Published week</CardTitle>
           <CardDescription>
-            Effective timetable for the selected week. Exceptions are applied in memory and not written back.
+            Effective timetable for the selected week.
             {weekStart ? ` Week of ${weekStart}.` : " Select a week date to resolve published classes."}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form className="mb-4 flex flex-wrap gap-2">
-            <input name="week" type="date" defaultValue={weekStart ?? undefined} className="h-10 rounded-md border border-input px-3 text-sm" />
-            <button type="submit" className="h-10 rounded-md border border-input px-3 text-sm">
+            <input name="week" type="date" defaultValue={weekStart ?? undefined} className="h-[34px] rounded-md border border-input px-3 text-[13px]" />
+            <button type="submit" className="h-8 rounded-md border border-input px-3 text-[13px] font-semibold">
               Show week
             </button>
           </form>
@@ -69,7 +69,6 @@ export function TimetableManagerWorkspace({
       <Card>
         <CardHeader>
           <CardTitle>Create draft</CardTitle>
-          <CardDescription>Select an ACTIVE faculty assignment. Dimensions come from the assignment, not free-text masters.</CardDescription>
         </CardHeader>
         <CardContent>
           <TimetableCreateForm assignments={assignments} />

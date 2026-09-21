@@ -35,9 +35,6 @@ export default async function SuperAdminDeliveryPage() {
       <div className="space-y-4">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
-        <p className="text-sm text-muted-foreground">
-          Institution delivery logs only. Coordinator institution-wide visibility is deferred until it can be scoped safely.
-        </p>
         <DeliveryMonitor summaries={summaries} failed={failed} />
       </div>
     </DashboardShell>

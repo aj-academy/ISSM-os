@@ -70,8 +70,9 @@ describe("placement company migration", () => {
     expect(placementsDashboard).toContain('guardModuleRoute("PLACEMENTS")');
     expect(placementsDashboard).toContain('module="PLACEMENTS"');
     expect(placementsDashboard).not.toContain("Placements module is being developed.");
-    expect(placementsDashboard).toContain("PLACEMENTS_COMPANIES");
-    expect(placementsDashboard).toContain("PLACEMENTS_MY_DRIVES");
+    expect(placementsDashboard).toContain("PlacementStaffSummaryCards");
+    expect(placementsDashboard).toContain("StudentPlacementDashboard");
+    expect(placementsDashboard).toContain('"Dashboard"');
     expect(placementsLogin).toContain('module="PLACEMENTS"');
   });
 });

@@ -45,14 +45,14 @@ export default async function StudentAcademicPage({
       sidebarCurrent="students"
     >
       <div className="space-y-6">
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="outline" size="compact">
           <Link href={`/academics/admin/students/${id}`}>Back to profile</Link>
         </Button>
         {!configured ? (
           <Card>
             <CardHeader>
               <CardTitle>Database is not configured</CardTitle>
-              <CardDescription>Connect Supabase and apply the Phase 5 migration before assigning placements.</CardDescription>
+              <CardDescription>Connect Supabase before assigning placements.</CardDescription>
             </CardHeader>
           </Card>
         ) : null}
@@ -87,7 +87,7 @@ export default async function StudentAcademicPage({
               <CardDescription>
                 {current
                   ? "Confirm the new programme, batch, semester, and section. The current enrolment is closed, not overwritten."
-                  : "Uses Phase 3 masters. Free-text programme names are not accepted."}
+                  : "Select programme, batch, semester, and section from academic masters."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -103,7 +103,6 @@ export default async function StudentAcademicPage({
         <Card>
           <CardHeader>
             <CardTitle>Academic history</CardTitle>
-            <CardDescription>Closed enrolments stay queryable. History cannot be edited or deleted.</CardDescription>
           </CardHeader>
           <CardContent>
             {enrolments.length === 0 ? (
