@@ -326,3 +326,104 @@ export function assertCanViewOwnPlacementFinalSelection(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a student can view their own final selection result.");
   }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 10 — Placement Offers
+// ---------------------------------------------------------------------------
+
+export function canManagePlacementOffer(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementOffer(roles: RoleCode[]) {
+  if (!canManagePlacementOffer(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement offers.",
+    );
+  }
+}
+
+export function canPublishPlacementOffer(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "PLACEMENTS")
+  );
+}
+
+export function assertCanPublishPlacementOffer(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canPublishPlacementOffer(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can publish placement offers.",
+    );
+  }
+}
+
+export function canCorrectPlacementOffer(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return canPublishPlacementOffer(roles, moduleRoles);
+}
+
+export function assertCanCorrectPlacementOffer(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canCorrectPlacementOffer(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can correct published placement offers.",
+    );
+  }
+}
+
+export function canWithdrawPlacementOffer(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return canPublishPlacementOffer(roles, moduleRoles);
+}
+
+export function assertCanWithdrawPlacementOffer(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canWithdrawPlacementOffer(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can withdraw placement offers.",
+    );
+  }
+}
+
+export function canViewOwnPlacementOffer(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementOffer(roles: RoleCode[]) {
+  if (!canViewOwnPlacementOffer(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can view their own placement offers.");
+  }
+}
+
+export function canDecideOwnPlacementOffer(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanDecideOwnPlacementOffer(roles: RoleCode[]) {
+  if (!canDecideOwnPlacementOffer(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a student can accept or decline their own placement offers.",
+    );
+  }
+}
