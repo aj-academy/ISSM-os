@@ -104,4 +104,34 @@ describe("placement PGRST201 student/registration embed disambiguation", () => {
     );
     expect(studentFkMatches).toHaveLength(1);
   });
+
+  it("hints Phase 9 final-selection lineage FKs; staff identifiers use narrow RPC (not nest)", () => {
+    const finalSelection = read("src/server/services/placement/final-selection.ts");
+    const finalMigration = read(
+      "supabase/migrations/20260922120000_placement_final_selection.sql",
+    );
+
+    expect(finalSelection).toContain("list_placement_final_selection_result_identifiers");
+    expect(finalSelection).toContain("list_placement_final_selection_pool");
+    expect(finalSelection).not.toContain(
+      "student_profiles!placement_final_selection_results_student_id_fkey",
+    );
+    expect(finalSelection).not.toMatch(
+      /listPlacementFinalSelectionResults[\s\S]*student_profiles\(register_number, full_name\)/,
+    );
+
+    expect(finalMigration).toContain(
+      "student_id uuid not null references public.student_profiles (id)",
+    );
+    expect(finalMigration).toContain(
+      "placement_final_selection_results_candidate_consistency_fkey",
+    );
+    expect(finalMigration).toContain(
+      "placement_final_selection_results_header_drive_institution_fkey",
+    );
+    expect(finalMigration).toContain("list_placement_final_selection_result_identifiers");
+    expect(finalMigration).toContain(
+      "placement_drives!placement_final_selections_drive_id_fkey",
+    );
+  });
 });

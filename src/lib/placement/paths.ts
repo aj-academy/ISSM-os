@@ -24,7 +24,8 @@ export function placementDriveChildPaths(
     | "attendance"
     | "assessments"
     | "selection-stages"
-    | "interviews",
+    | "interviews"
+    | "final-selection",
 ) {
   return [
     `${ACADEMICS_PLACEMENT_DRIVES}/${driveId}/${child}`,

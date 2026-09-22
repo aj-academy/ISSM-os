@@ -12,6 +12,8 @@ import {
   PLACEMENT_COMPANY_STATUSES,
   PLACEMENT_DRIVE_STATUSES,
   PLACEMENT_EMPLOYMENT_TYPES,
+  PLACEMENT_FINAL_SELECTION_RESULT_STATUSES,
+  PLACEMENT_FINAL_SELECTION_STATUSES,
   PLACEMENT_INTERVIEW_MODES,
   PLACEMENT_INTERVIEW_PANELIST_TYPES,
   PLACEMENT_INTERVIEW_RECOMMENDATIONS,
@@ -669,6 +671,49 @@ export const interviewAttendanceCorrectSchema = z.object({
   appointmentId: z.string().uuid("Select a valid appointment."),
   status: z.enum(["COMPLETED", "NO_SHOW"]),
   reason: trimmed(3, 500),
+});
+
+export const finalSelectionTransitionSchema = z.object({
+  id: z.string().uuid(),
+  expectedStatus: z.enum(PLACEMENT_FINAL_SELECTION_STATUSES),
+  nextStatus: z.enum(PLACEMENT_FINAL_SELECTION_STATUSES),
+  reason: optionalTrimmed(500),
+});
+
+export const finalSelectionResultUpsertSchema = z.object({
+  finalSelectionId: z.string().uuid(),
+  studentId: z.string().uuid(),
+  status: z.enum(PLACEMENT_FINAL_SELECTION_RESULT_STATUSES),
+  selectedRole: optionalTrimmed(160),
+  selectedLocation: optionalTrimmed(160),
+  selectionDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date.")
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => (v ? v : undefined)),
+  remarks: optionalTrimmed(4000),
+});
+
+export const finalSelectionResultCorrectSchema = z.object({
+  resultId: z.string().uuid(),
+  status: z.enum(PLACEMENT_FINAL_SELECTION_RESULT_STATUSES),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Correction reason is required.")
+    .max(500, "Correction reason is too long."),
+  selectedRole: optionalTrimmed(160),
+  selectedLocation: optionalTrimmed(160),
+  selectionDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date.")
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => (v ? v : undefined)),
+  remarks: optionalTrimmed(4000),
 });
 
 export const interviewFeedbackUpsertSchema = z.object({

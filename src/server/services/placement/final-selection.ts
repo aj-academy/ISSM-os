@@ -1,0 +1,383 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  finalSelectionResultCorrectSchema,
+  finalSelectionResultUpsertSchema,
+  finalSelectionTransitionSchema,
+  zodFieldErrors,
+} from "@/lib/validation/placement";
+import {
+  assertCanCorrectPlacementFinalSelection,
+  assertCanManagePlacementFinalSelection,
+  assertCanPublishPlacementFinalSelection,
+  assertCanViewOwnPlacementFinalSelection,
+} from "@/server/authz/placement";
+import { requirePlacementOperator } from "@/server/authz/modules";
+import { requireRole } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type {
+  PlacementFinalSelection,
+  PlacementFinalSelectionPoolItem,
+  PlacementFinalSelectionResult,
+  PlacementFinalSelectionResultIdentifier,
+  PlacementFinalSelectionResultStatus,
+  PlacementFinalSelectionStatus,
+  PlacementStudentFinalSelectionItem,
+} from "@/types/placement";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function assertUuid(value: string, message: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new AppError("NOT_FOUND", message);
+  }
+}
+
+async function requireFinalSelectionManager() {
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  assertCanManagePlacementFinalSelection(session.roles);
+  return session;
+}
+
+function mapFinalSelectionRpcError(error: { message?: string; code?: string } | null): never {
+  const message = error?.message ?? "";
+  if (message.includes("PLACEMENT_FINAL_SELECTION_UNAUTHENTICATED")) {
+    throw new AppError("UNAUTHENTICATED");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_INACTIVE")) {
+    throw new AppError("FORBIDDEN", "This account is inactive.");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_FORBIDDEN_PUBLISH")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can publish final selection results.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_FORBIDDEN_CORRECT")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can correct published final selection results.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "Only a Placements operator can manage final selection.");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "Final selection record was not found.");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_CANDIDATE_NOT_IN_POOL")) {
+    throw new AppError(
+      "NOT_FOUND",
+      "Student is not in the legitimate terminal-stage final-selection pool.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_CANDIDATE_NOT_PROGRESSED")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Only terminal-stage PROGRESSED candidates can receive a final selection result.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_PREP_GATE")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Final selection preparation requires the terminal selection stage to be in results draft, published, or closed.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_TERMINAL_NOT_PUBLISHED")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Final selection can be published only after the terminal selection stage is published or closed.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_TERMINAL_STAGE_MISSING")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This drive has no non-cancelled selection stage to use as the terminal stage.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_INCOMPLETE_DISPOSITION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Every eligible final-selection candidate must have a disposition before publication.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_EMPTY_POOL")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "There are no terminal-stage PROGRESSED candidates to publish.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_DELETE_FORBIDDEN")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Published final selection results cannot be deleted. Use a Head correction instead.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_REASON_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "A correction reason is required.", {
+      fieldErrors: { reason: "Enter a correction reason." },
+    });
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_FROZEN")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Published or closed final selection results cannot be edited this way. Use Head correction.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_DRIVE_FROZEN")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Final selection cannot be operated on a cancelled or completed drive.",
+    );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_DUPLICATE_RESULT")) {
+    throw new AppError("CONFLICT", "This student already has a final selection result for this drive.");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_CONFLICT")) {
+    throw new AppError("CONFLICT", "Final selection status changed. Refresh and try again.");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_INVALID_TRANSITION")) {
+    throw new AppError("VALIDATION_ERROR", "That final selection status transition is not allowed.");
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_VALIDATION")) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.");
+  }
+  logger.error("Placement final selection RPC failed", { message, code: error?.code });
+  throw new AppError("INTERNAL_ERROR", "Final selection operation failed.");
+}
+
+function mapHeader(row: Record<string, unknown>): PlacementFinalSelection {
+  return {
+    id: String(row.id),
+    institution_id: String(row.institution_id),
+    drive_id: String(row.drive_id),
+    status: row.status as PlacementFinalSelectionStatus,
+    published_at: (row.published_at as string | null) ?? null,
+    published_by: (row.published_by as string | null) ?? null,
+    closed_at: (row.closed_at as string | null) ?? null,
+    closed_by: (row.closed_by as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    created_by: (row.created_by as string | null) ?? null,
+    updated_by: (row.updated_by as string | null) ?? null,
+    created: typeof row.created === "boolean" ? row.created : undefined,
+  };
+}
+
+function mapResult(row: Record<string, unknown>): PlacementFinalSelectionResult {
+  return {
+    id: String(row.id),
+    institution_id: String(row.institution_id),
+    final_selection_id: String(row.final_selection_id),
+    drive_id: String(row.drive_id),
+    student_id: String(row.student_id),
+    source_stage_id: String(row.source_stage_id),
+    source_candidate_id: String(row.source_candidate_id),
+    status: row.status as PlacementFinalSelectionResultStatus,
+    selected_role: (row.selected_role as string | null) ?? null,
+    selected_location: (row.selected_location as string | null) ?? null,
+    selection_date: (row.selection_date as string | null) ?? null,
+    remarks: (row.remarks as string | null) ?? null,
+    correction_reason: (row.correction_reason as string | null) ?? null,
+    corrected_at: (row.corrected_at as string | null) ?? null,
+    corrected_by: (row.corrected_by as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    created_by: (row.created_by as string | null) ?? null,
+    updated_by: (row.updated_by as string | null) ?? null,
+  };
+}
+
+export async function getPlacementFinalSelectionForDrive(driveId: string) {
+  const session = await requireFinalSelectionManager();
+  assertUuid(driveId, "Drive was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("placement_final_selections")
+    .select("*")
+    .eq("drive_id", driveId)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (error) {
+    logger.error("Failed to load final selection header", { message: error.message });
+    throw new AppError("INTERNAL_ERROR", "Could not load final selection.");
+  }
+  return data ? mapHeader(data as Record<string, unknown>) : null;
+}
+
+export async function listPlacementFinalSelectionResults(finalSelectionId: string) {
+  const session = await requireFinalSelectionManager();
+  assertUuid(finalSelectionId, "Final selection was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("placement_final_selection_results")
+    .select("*")
+    .eq("final_selection_id", finalSelectionId)
+    .eq("institution_id", session.user.institution_id)
+    .order("created_at", { ascending: true });
+  if (error) {
+    logger.error("Failed to list final selection results", { message: error.message });
+    throw new AppError("INTERNAL_ERROR", "Could not load final selection results.");
+  }
+  return ((data ?? []) as Record<string, unknown>[]).map(mapResult);
+}
+
+export async function createOrGetPlacementFinalSelection(driveId: string) {
+  await requireFinalSelectionManager();
+  assertUuid(driveId, "Drive was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("create_or_get_placement_final_selection", {
+    p_drive_id: driveId,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return mapHeader((data ?? {}) as Record<string, unknown>);
+}
+
+export async function transitionPlacementFinalSelection(input: unknown) {
+  const session = await requireFinalSelectionManager();
+  const parsed = finalSelectionTransitionSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  if (parsed.data.nextStatus === "PUBLISHED") {
+    assertCanPublishPlacementFinalSelection(session.roles, session.moduleRoles);
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("transition_placement_final_selection", {
+    p_id: parsed.data.id,
+    p_expected_status: parsed.data.expectedStatus,
+    p_next_status: parsed.data.nextStatus,
+    p_reason: parsed.data.reason,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return mapHeader((data ?? {}) as Record<string, unknown>);
+}
+
+export async function upsertPlacementFinalSelectionResult(input: unknown) {
+  await requireFinalSelectionManager();
+  const parsed = finalSelectionResultUpsertSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("upsert_placement_final_selection_result", {
+    p_final_selection_id: parsed.data.finalSelectionId,
+    p_student_id: parsed.data.studentId,
+    p_status: parsed.data.status,
+    p_selected_role: parsed.data.selectedRole,
+    p_selected_location: parsed.data.selectedLocation,
+    p_selection_date: parsed.data.selectionDate ?? null,
+    p_remarks: parsed.data.remarks,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return mapResult((data ?? {}) as Record<string, unknown>);
+}
+
+export async function deletePlacementFinalSelectionResult(resultId: string) {
+  await requireFinalSelectionManager();
+  assertUuid(resultId, "Final selection result was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("delete_placement_final_selection_result", {
+    p_result_id: resultId,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return mapResult((data ?? {}) as Record<string, unknown>);
+}
+
+export async function correctPlacementFinalSelectionResult(input: unknown) {
+  const session = await requireFinalSelectionManager();
+  assertCanCorrectPlacementFinalSelection(session.roles, session.moduleRoles);
+  const parsed = finalSelectionResultCorrectSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("correct_placement_final_selection_result", {
+    p_result_id: parsed.data.resultId,
+    p_status: parsed.data.status,
+    p_reason: parsed.data.reason,
+    p_selected_role: parsed.data.selectedRole,
+    p_selected_location: parsed.data.selectedLocation,
+    p_selection_date: parsed.data.selectionDate ?? null,
+    p_remarks: parsed.data.remarks,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return mapResult((data ?? {}) as Record<string, unknown>);
+}
+
+export async function listPlacementFinalSelectionPool(finalSelectionId: string) {
+  await requireFinalSelectionManager();
+  assertUuid(finalSelectionId, "Final selection was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_placement_final_selection_pool", {
+    p_final_selection_id: finalSelectionId,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return ((data ?? []) as PlacementFinalSelectionPoolItem[]).map((row) => ({
+    candidate_id: String(row.candidate_id),
+    student_id: String(row.student_id),
+    stage_id: String(row.stage_id),
+    drive_id: String(row.drive_id),
+    p7_decision: String(row.p7_decision),
+    register_number: String(row.register_number),
+    full_name: String(row.full_name),
+    result_id: row.result_id ? String(row.result_id) : null,
+    result_status: (row.result_status as PlacementFinalSelectionResultStatus | null) ?? null,
+  }));
+}
+
+export async function listPlacementFinalSelectionResultIdentifiers(finalSelectionId: string) {
+  await requireFinalSelectionManager();
+  assertUuid(finalSelectionId, "Final selection was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_placement_final_selection_result_identifiers", {
+    p_final_selection_id: finalSelectionId,
+  });
+  if (error) mapFinalSelectionRpcError(error);
+  return ((data ?? []) as PlacementFinalSelectionResultIdentifier[]).map((row) => ({
+    result_id: String(row.result_id),
+    student_id: String(row.student_id),
+    candidate_id: String(row.candidate_id),
+    status: row.status as PlacementFinalSelectionResultStatus,
+    register_number: String(row.register_number),
+    full_name: String(row.full_name),
+  }));
+}
+
+export async function listStudentOwnPlacementFinalSelection() {
+  requireConfigured();
+  const session = await requireRole(["STUDENT"]);
+  assertCanViewOwnPlacementFinalSelection(session.roles);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_own_placement_final_selection");
+  if (error) mapFinalSelectionRpcError(error);
+  return ((data ?? []) as PlacementStudentFinalSelectionItem[]).map((row) => ({
+    id: String(row.id),
+    drive_id: String(row.drive_id),
+    status: row.status as PlacementFinalSelectionResultStatus,
+    role: String(row.role),
+    location: String(row.location),
+    selection_date: row.selection_date ? String(row.selection_date) : null,
+    final_selection_status: row.final_selection_status,
+    published_at: row.published_at ? String(row.published_at) : null,
+    company_id: String(row.company_id),
+    company_name: String(row.company_name),
+    drive_title: String(row.drive_title),
+    drive_job_role: String(row.drive_job_role),
+    drive_job_location: String(row.drive_job_location),
+  }));
+}

@@ -61,6 +61,13 @@ import {
   upsertPlacementInterviewFeedback,
   upsertPlacementInterviewPanelist,
 } from "@/server/services/placement/interviews";
+import {
+  correctPlacementFinalSelectionResult,
+  createOrGetPlacementFinalSelection,
+  deletePlacementFinalSelectionResult,
+  transitionPlacementFinalSelection,
+  upsertPlacementFinalSelectionResult,
+} from "@/server/services/placement/final-selection";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -570,5 +577,60 @@ export async function upsertPlacementInterviewFeedbackAction(formData: FormData)
     "Interview feedback saved.",
     () => upsertPlacementInterviewFeedback(formObject(formData)),
     interviewPaths(driveId),
+  );
+}
+
+function finalSelectionPaths(driveId: string) {
+  return placementDriveChildPaths(driveId, "final-selection");
+}
+
+export async function createOrGetPlacementFinalSelectionAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Final selection ready.",
+    () => createOrGetPlacementFinalSelection(driveId),
+    finalSelectionPaths(driveId),
+  );
+}
+
+export async function transitionPlacementFinalSelectionAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Final selection status updated.",
+    () =>
+      transitionPlacementFinalSelection({
+        id: String(formData.get("id") ?? ""),
+        expectedStatus: String(formData.get("expectedStatus") ?? ""),
+        nextStatus: String(formData.get("nextStatus") ?? ""),
+        reason: formData.get("reason"),
+      }),
+    finalSelectionPaths(driveId),
+  );
+}
+
+export async function upsertPlacementFinalSelectionResultAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Final selection result saved.",
+    () => upsertPlacementFinalSelectionResult(formObject(formData)),
+    finalSelectionPaths(driveId),
+  );
+}
+
+export async function deletePlacementFinalSelectionResultAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Final selection result removed.",
+    () => deletePlacementFinalSelectionResult(String(formData.get("resultId") ?? "")),
+    finalSelectionPaths(driveId),
+  );
+}
+
+export async function correctPlacementFinalSelectionResultAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Final selection result corrected.",
+    () => correctPlacementFinalSelectionResult(formObject(formData)),
+    finalSelectionPaths(driveId),
   );
 }

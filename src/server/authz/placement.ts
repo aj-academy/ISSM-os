@@ -261,3 +261,68 @@ export function assertCanViewOwnPlacementInterviewSchedule(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a student can view their own interview schedule.");
   }
 }
+
+export function canManagePlacementFinalSelection(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementFinalSelection(roles: RoleCode[]) {
+  if (!canManagePlacementFinalSelection(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage final selection.",
+    );
+  }
+}
+
+export function canPublishPlacementFinalSelection(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "PLACEMENTS")
+  );
+}
+
+export function assertCanPublishPlacementFinalSelection(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canPublishPlacementFinalSelection(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can publish final selection results.",
+    );
+  }
+}
+
+export function canCorrectPlacementFinalSelection(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return canPublishPlacementFinalSelection(roles, moduleRoles);
+}
+
+export function assertCanCorrectPlacementFinalSelection(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canCorrectPlacementFinalSelection(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can correct published final selection results.",
+    );
+  }
+}
+
+export function canViewOwnPlacementFinalSelection(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementFinalSelection(roles: RoleCode[]) {
+  if (!canViewOwnPlacementFinalSelection(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can view their own final selection result.");
+  }
+}

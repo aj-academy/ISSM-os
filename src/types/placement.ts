@@ -1079,3 +1079,160 @@ export function interviewAppointmentAuditSnapshot(row: {
     recommendation: row.recommendation ?? "NONE",
   };
 }
+
+export const PLACEMENT_FINAL_SELECTION_STATUSES = [
+  "DRAFT",
+  "RESULTS_DRAFT",
+  "PUBLISHED",
+  "CLOSED",
+] as const;
+export type PlacementFinalSelectionStatus = (typeof PLACEMENT_FINAL_SELECTION_STATUSES)[number];
+
+export const PLACEMENT_FINAL_SELECTION_STATUS_LABELS: Record<
+  PlacementFinalSelectionStatus,
+  string
+> = {
+  DRAFT: "Draft",
+  RESULTS_DRAFT: "Results draft",
+  PUBLISHED: "Published",
+  CLOSED: "Closed",
+};
+
+export const PLACEMENT_FINAL_SELECTION_RESULT_STATUSES = [
+  "SELECTED",
+  "NOT_SELECTED",
+  "WAITLISTED",
+  "WITHDRAWN",
+] as const;
+export type PlacementFinalSelectionResultStatus =
+  (typeof PLACEMENT_FINAL_SELECTION_RESULT_STATUSES)[number];
+
+export const PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS: Record<
+  PlacementFinalSelectionResultStatus,
+  string
+> = {
+  SELECTED: "Selected",
+  NOT_SELECTED: "Not selected",
+  WAITLISTED: "Waitlisted",
+  WITHDRAWN: "Withdrawn",
+};
+
+export const PLACEMENT_FINAL_SELECTION_AUDIT_ACTIONS = [
+  "PLACEMENT_FINAL_SELECTION_CREATED",
+  "PLACEMENT_FINAL_SELECTION_RESULTS_DRAFT",
+  "PLACEMENT_FINAL_SELECTION_PUBLISHED",
+  "PLACEMENT_FINAL_SELECTION_CLOSED",
+  "PLACEMENT_FINAL_SELECTION_UPDATED",
+  "PLACEMENT_FINAL_SELECTION_RESULT_CREATED",
+  "PLACEMENT_FINAL_SELECTION_RESULT_UPDATED",
+  "PLACEMENT_FINAL_SELECTION_RESULT_DELETED",
+  "PLACEMENT_FINAL_SELECTION_RESULT_CORRECTED",
+  "PLACEMENT_FINAL_SELECTION_WAITLIST_CONVERTED",
+] as const;
+export type PlacementFinalSelectionAuditAction =
+  (typeof PLACEMENT_FINAL_SELECTION_AUDIT_ACTIONS)[number];
+
+export type PlacementFinalSelection = {
+  id: string;
+  institution_id: string;
+  drive_id: string;
+  status: PlacementFinalSelectionStatus;
+  published_at: string | null;
+  published_by: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  created?: boolean;
+};
+
+export type PlacementFinalSelectionResult = {
+  id: string;
+  institution_id: string;
+  final_selection_id: string;
+  drive_id: string;
+  student_id: string;
+  source_stage_id: string;
+  source_candidate_id: string;
+  status: PlacementFinalSelectionResultStatus;
+  selected_role: string | null;
+  selected_location: string | null;
+  selection_date: string | null;
+  remarks: string | null;
+  correction_reason: string | null;
+  corrected_at: string | null;
+  corrected_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type PlacementFinalSelectionPoolItem = {
+  candidate_id: string;
+  student_id: string;
+  stage_id: string;
+  drive_id: string;
+  p7_decision: string;
+  register_number: string;
+  full_name: string;
+  result_id: string | null;
+  result_status: PlacementFinalSelectionResultStatus | null;
+};
+
+export type PlacementFinalSelectionResultIdentifier = {
+  result_id: string;
+  student_id: string;
+  candidate_id: string;
+  status: PlacementFinalSelectionResultStatus;
+  register_number: string;
+  full_name: string;
+};
+
+export type PlacementStudentFinalSelectionItem = {
+  id: string;
+  drive_id: string;
+  status: PlacementFinalSelectionResultStatus;
+  role: string;
+  location: string;
+  selection_date: string | null;
+  final_selection_status: Extract<PlacementFinalSelectionStatus, "PUBLISHED" | "CLOSED">;
+  published_at: string | null;
+  company_id: string;
+  company_name: string;
+  drive_title: string;
+  drive_job_role: string;
+  drive_job_location: string;
+};
+
+export function finalSelectionAuditSnapshot(row: {
+  final_selection_id: string;
+  drive_id: string;
+  status: string;
+}) {
+  return {
+    final_selection_id: row.final_selection_id,
+    drive_id: row.drive_id,
+    status: row.status,
+  };
+}
+
+export function finalSelectionResultAuditSnapshot(row: {
+  result_id: string;
+  final_selection_id: string;
+  drive_id: string;
+  student_id: string;
+  source_candidate_id: string;
+  status: string;
+}) {
+  return {
+    result_id: row.result_id,
+    final_selection_id: row.final_selection_id,
+    drive_id: row.drive_id,
+    student_id: row.student_id,
+    source_candidate_id: row.source_candidate_id,
+    status: row.status,
+  };
+}
