@@ -18,6 +18,9 @@ import {
   PLACEMENT_INTERVIEW_PANELIST_TYPES,
   PLACEMENT_INTERVIEW_RECOMMENDATIONS,
   PLACEMENT_INTERVIEW_SESSION_STATUSES,
+  PLACEMENT_OFFER_DECLINE_REASON_CODES,
+  PLACEMENT_OFFER_EMPLOYMENT_TYPES,
+  PLACEMENT_OFFER_STATUSES,
   PLACEMENT_REGISTRATION_STATUSES,
   PLACEMENT_SELECTION_CANDIDATE_SOURCES,
   PLACEMENT_SELECTION_DECISIONS,
@@ -740,3 +743,105 @@ export function zodFieldErrors(error: z.ZodError) {
   }
   return fieldErrors;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 10 — Placement Offer schemas
+// ---------------------------------------------------------------------------
+
+const optionalNonNegNumber = z
+  .union([z.number(), z.string(), z.null(), z.undefined()])
+  .optional()
+  .transform((value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "string" && value.trim().length === 0) return null;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return parsed;
+  })
+  .refine(
+    (value) => value === null || (Number.isFinite(value) && value >= 0),
+    "Enter a non-negative amount.",
+  );
+
+const optionalDate = z
+  .union([z.string(), z.null(), z.undefined()])
+  .optional()
+  .transform((value) => {
+    const next = value?.trim() ?? "";
+    return next.length === 0 ? null : next;
+  })
+  .refine(
+    (value) => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value),
+    "Enter a valid date (YYYY-MM-DD).",
+  );
+
+const optionalTimestamptz = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = value?.trim() ?? "";
+    return next.length === 0 ? null : next;
+  })
+  .refine((value) => {
+    if (value === null) return true;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?/.test(value)) return true;
+    return !Number.isNaN(Date.parse(value));
+  }, "Enter a valid date and time.");
+
+const offerTermsFields = {
+  offeredRole: optionalTrimmed(160),
+  offeredLocation: optionalTrimmed(160),
+  employmentType: z.enum(PLACEMENT_OFFER_EMPLOYMENT_TYPES),
+  annualCtc: optionalNonNegNumber,
+  fixedCompensation: optionalNonNegNumber,
+  variableCompensation: optionalNonNegNumber,
+  stipend: optionalNonNegNumber,
+  offerDate: optionalDate,
+  acceptanceDeadline: optionalTimestamptz,
+  expectedJoiningDate: optionalDate,
+  offerLetterReference: optionalTrimmed(500),
+  staffRemarks: optionalTrimmed(4000),
+};
+
+export const offerCreateSchema = z.object({
+  finalSelectionResultId: z.string().uuid("Select a valid final selection result."),
+  ...offerTermsFields,
+});
+
+export const offerUpdateDraftSchema = z.object({
+  offerId: z.string().uuid("Select a valid offer."),
+  ...offerTermsFields,
+});
+
+export const offerTransitionSchema = z.object({
+  id: z.string().uuid("Select a valid offer."),
+  expectedStatus: z.enum(PLACEMENT_OFFER_STATUSES),
+  nextStatus: z.enum(PLACEMENT_OFFER_STATUSES),
+  reason: optionalTrimmed(500),
+});
+
+export const offerCorrectSchema = z.object({
+  offerId: z.string().uuid("Select a valid offer."),
+  ...offerTermsFields,
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Correction reason is required.")
+    .max(500, "Correction reason is too long."),
+});
+
+export const offerDeclineSchema = z
+  .object({
+    offerId: z.string().uuid("Select a valid offer."),
+    declineReasonCode: z.enum(PLACEMENT_OFFER_DECLINE_REASON_CODES),
+    declineReasonText: optionalTrimmed(1000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.declineReasonCode === "OTHER" && !data.declineReasonText) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["declineReasonText"],
+        message: "Explain your reason when selecting 'Other'.",
+      });
+    }
+  });

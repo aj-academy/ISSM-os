@@ -1236,3 +1236,181 @@ export function finalSelectionResultAuditSnapshot(row: {
     status: row.status,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Phase 10 — Placement Offers
+// ---------------------------------------------------------------------------
+
+export const PLACEMENT_OFFER_STATUSES = [
+  "DRAFT",
+  "READY_TO_PUBLISH",
+  "PUBLISHED",
+  "ACCEPTED",
+  "DECLINED",
+  "WITHDRAWN",
+  "EXPIRED",
+] as const;
+export type PlacementOfferStatus = (typeof PLACEMENT_OFFER_STATUSES)[number];
+
+export const PLACEMENT_OFFER_STATUS_LABELS: Record<PlacementOfferStatus, string> = {
+  DRAFT: "Draft",
+  READY_TO_PUBLISH: "Ready to publish",
+  PUBLISHED: "Published",
+  ACCEPTED: "Accepted",
+  DECLINED: "Declined",
+  WITHDRAWN: "Withdrawn",
+  EXPIRED: "Expired",
+};
+
+/** Offer-level employment types (different from drive-level; includes INTERNSHIP_WITH_PPO + OTHER). */
+export const PLACEMENT_OFFER_EMPLOYMENT_TYPES = [
+  "FULL_TIME",
+  "INTERNSHIP",
+  "INTERNSHIP_WITH_PPO",
+  "APPRENTICESHIP",
+  "CONTRACT",
+  "OTHER",
+] as const;
+export type PlacementOfferEmploymentType = (typeof PLACEMENT_OFFER_EMPLOYMENT_TYPES)[number];
+
+export const PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS: Record<PlacementOfferEmploymentType, string> = {
+  FULL_TIME: "Full time",
+  INTERNSHIP: "Internship",
+  INTERNSHIP_WITH_PPO: "Internship with PPO",
+  APPRENTICESHIP: "Apprenticeship",
+  CONTRACT: "Contract",
+  OTHER: "Other",
+};
+
+export const PLACEMENT_OFFER_DECLINE_REASON_CODES = [
+  "ACCEPTED_ANOTHER_OFFER",
+  "COMPENSATION",
+  "LOCATION",
+  "ROLE_MISMATCH",
+  "HIGHER_STUDIES",
+  "PERSONAL_REASON",
+  "OTHER",
+] as const;
+export type PlacementOfferDeclineReasonCode = (typeof PLACEMENT_OFFER_DECLINE_REASON_CODES)[number];
+
+export const PLACEMENT_OFFER_DECLINE_REASON_CODE_LABELS: Record<
+  PlacementOfferDeclineReasonCode,
+  string
+> = {
+  ACCEPTED_ANOTHER_OFFER: "Accepted another offer",
+  COMPENSATION: "Compensation",
+  LOCATION: "Location",
+  ROLE_MISMATCH: "Role mismatch",
+  HIGHER_STUDIES: "Higher studies",
+  PERSONAL_REASON: "Personal reason",
+  OTHER: "Other",
+};
+
+export const PLACEMENT_OFFER_AUDIT_ACTIONS = [
+  "PLACEMENT_OFFER_CREATED",
+  "PLACEMENT_OFFER_DRAFT_UPDATED",
+  "PLACEMENT_OFFER_READY_TO_PUBLISH",
+  "PLACEMENT_OFFER_REVERTED_TO_DRAFT",
+  "PLACEMENT_OFFER_PUBLISHED",
+  "PLACEMENT_OFFER_ACCEPTED",
+  "PLACEMENT_OFFER_DECLINED",
+  "PLACEMENT_OFFER_WITHDRAWN",
+  "PLACEMENT_OFFER_CORRECTED",
+  "PLACEMENT_OFFER_EXPIRED",
+] as const;
+export type PlacementOfferAuditAction = (typeof PLACEMENT_OFFER_AUDIT_ACTIONS)[number];
+
+export type PlacementOffer = {
+  id: string;
+  institution_id: string;
+  final_selection_result_id: string;
+  drive_id: string;
+  company_id: string;
+  student_id: string;
+  offered_role: string;
+  offered_location: string | null;
+  employment_type: PlacementOfferEmploymentType;
+  currency: string;
+  annual_ctc: number | null;
+  fixed_compensation: number | null;
+  variable_compensation: number | null;
+  stipend: number | null;
+  offer_date: string | null;
+  acceptance_deadline: string | null;
+  expected_joining_date: string | null;
+  offer_letter_reference: string | null;
+  status: PlacementOfferStatus;
+  decline_reason_code: PlacementOfferDeclineReasonCode | null;
+  decline_reason_text: string | null;
+  student_decision_at: string | null;
+  published_at: string | null;
+  published_by: string | null;
+  withdrawn_at: string | null;
+  withdrawn_by: string | null;
+  withdrawal_reason: string | null;
+  correction_reason: string | null;
+  corrected_at: string | null;
+  corrected_by: string | null;
+  staff_remarks: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  register_number?: string;
+  full_name?: string;
+  company_name?: string;
+  drive_title?: string;
+};
+
+export type PlacementOfferIdentifier = {
+  offer_id: string;
+  student_id: string;
+  status: PlacementOfferStatus;
+  register_number: string;
+  full_name: string;
+};
+
+/** Student-safe offer projection — excludes staff_remarks, correction_*, *_by actor columns, created_by. */
+export type PlacementStudentOfferItem = {
+  id: string;
+  final_selection_result_id: string;
+  drive_id: string;
+  company_id: string;
+  status: PlacementOfferStatus;
+  offered_role: string;
+  offered_location: string | null;
+  employment_type: PlacementOfferEmploymentType;
+  currency: string;
+  annual_ctc: number | null;
+  fixed_compensation: number | null;
+  variable_compensation: number | null;
+  stipend: number | null;
+  offer_date: string | null;
+  acceptance_deadline: string | null;
+  expected_joining_date: string | null;
+  offer_letter_reference: string | null;
+  decline_reason_code: PlacementOfferDeclineReasonCode | null;
+  decline_reason_text: string | null;
+  student_decision_at: string | null;
+  published_at: string | null;
+  withdrawn_at: string | null;
+  withdrawal_reason: string | null;
+  company_name: string;
+  drive_title: string;
+};
+
+export function offerAuditSnapshot(row: {
+  offer_id: string;
+  drive_id: string;
+  student_id: string;
+  status: string;
+  final_selection_result_id: string;
+}) {
+  return {
+    offer_id: row.offer_id,
+    drive_id: row.drive_id,
+    student_id: row.student_id,
+    status: row.status,
+    final_selection_result_id: row.final_selection_result_id,
+  };
+}

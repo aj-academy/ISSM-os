@@ -68,6 +68,14 @@ import {
   transitionPlacementFinalSelection,
   upsertPlacementFinalSelectionResult,
 } from "@/server/services/placement/final-selection";
+import {
+  acceptOwnPlacementOffer,
+  correctPlacementOffer,
+  createPlacementOffer,
+  declineOwnPlacementOffer,
+  transitionPlacementOffer,
+  updatePlacementOfferDraft,
+} from "@/server/services/placement/offers";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -633,4 +641,85 @@ export async function correctPlacementFinalSelectionResultAction(formData: FormD
     () => correctPlacementFinalSelectionResult(formObject(formData)),
     finalSelectionPaths(driveId),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Phase 10 — Placement Offer actions
+// Revalidate final-selection paths (no separate offers route yet).
+// For student accept/decline also revalidate my-selection-status.
+// ---------------------------------------------------------------------------
+
+function offerPaths(driveId: string) {
+  return placementDriveChildPaths(driveId, "final-selection");
+}
+
+export async function createPlacementOfferAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Placement offer created.",
+    () => createPlacementOffer(formObject(formData)),
+    offerPaths(driveId),
+  );
+}
+
+export async function updatePlacementOfferDraftAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Draft offer updated.",
+    () => updatePlacementOfferDraft(formObject(formData)),
+    offerPaths(driveId),
+  );
+}
+
+export async function transitionPlacementOfferAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Offer status updated.",
+    () =>
+      transitionPlacementOffer({
+        id: String(formData.get("id") ?? ""),
+        expectedStatus: String(formData.get("expectedStatus") ?? ""),
+        nextStatus: String(formData.get("nextStatus") ?? ""),
+        reason: formData.get("reason"),
+      }),
+    offerPaths(driveId),
+  );
+}
+
+export async function correctPlacementOfferAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Offer corrected.",
+    () => correctPlacementOffer(formObject(formData)),
+    offerPaths(driveId),
+  );
+}
+
+export async function acceptOwnPlacementOfferAction(formData: FormData) {
+  const offerId = String(formData.get("offerId") ?? "");
+  try {
+    await acceptOwnPlacementOffer(offerId);
+    revalidateAll([PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
+    return { ok: true as const, message: "Offer accepted." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Accept placement offer action failed");
+    }
+    return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function declineOwnPlacementOfferAction(formData: FormData) {
+  try {
+    await declineOwnPlacementOffer(formObject(formData));
+    revalidateAll([PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
+    return { ok: true as const, message: "Offer declined." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Decline placement offer action failed");
+    }
+    return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
