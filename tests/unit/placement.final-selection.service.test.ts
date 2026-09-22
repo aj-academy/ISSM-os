@@ -57,13 +57,13 @@ describe("placement final selection service contracts", () => {
     expect(migration).not.toMatch(/update public\.placement_drives/i);
   });
 
-  it("does not add Final Selection workspace tab in Step 1", () => {
+  it("adds Final Selection workspace tab for Phase 9 staff UI", () => {
     expect(nav).toContain('key: "interviews"');
-    expect(nav).not.toContain("final-selection");
-    expect(nav).not.toContain("Final Selection");
+    expect(nav).toContain('key: "final-selection"');
+    expect(nav).toContain('label: "Final Selection"');
   });
 
-  it("wires server actions without creating UI routes", () => {
+  it("wires server actions for the Final Selection workspace", () => {
     expect(actions).toContain("createOrGetPlacementFinalSelectionAction");
     expect(actions).toContain("transitionPlacementFinalSelectionAction");
     expect(actions).toContain("upsertPlacementFinalSelectionResultAction");
