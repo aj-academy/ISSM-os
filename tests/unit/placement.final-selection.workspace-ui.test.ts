@@ -130,7 +130,7 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(workspace).not.toContain("completePlacementDrive");
   });
 
-  it("39-41. empty states, Academics visual primitives, no Phase 10 / no student P9 UI", () => {
+  it("39-41. empty states, Academics visual primitives, no Phase 10; student P9 uses My Selection Status", () => {
     const workspace = read(workspacePath);
     const page = read(pagePath);
     expect(workspace).toContain("Final Selection is not initialized");
@@ -144,11 +144,6 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(workspace).not.toContain("offer");
     expect(workspace).not.toContain("Offer");
     expect(page).not.toContain("listStudentOwnPlacementFinalSelection");
-    if (existsSync(path.resolve(process.cwd(), studentSelectionPath))) {
-      const studentUi = read(studentSelectionPath);
-      expect(studentUi).not.toContain("listStudentOwnPlacementFinalSelection");
-      expect(studentUi).not.toContain("Final Selection");
-    }
   });
 
   it("42. uses real server actions and does not modify applied migration", () => {

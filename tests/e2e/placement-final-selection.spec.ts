@@ -76,6 +76,31 @@ test.describe("Phase 9 final selection workspace E2E", () => {
     await logoutToGateway(page);
   });
 
+  test("Student My Selection Status loads without Offer UI or new Final Selection nav", async ({
+    page,
+  }) => {
+    test.skip(!student.email || !student.password, "Student identity missing");
+    await moduleLogin(page, {
+      path: "/placements/login",
+      email: student.email,
+      password: student.password,
+      role: "STUDENT",
+    });
+    await expect(page).toHaveURL(/\/placements\/(dashboard|my-drives)/, { timeout: 30_000 });
+    await page.goto("/placements/my-selection-status");
+    await expect(page).toHaveURL(/\/placements\/my-selection-status/, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: /My selection status/i })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByRole("navigation", { name: /Student placement journey/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /My Final Selection|My Offers/i })).toHaveCount(0);
+    const body = await page.locator("body").innerText();
+    expect(body).not.toMatch(/Accept Offer|Decline Offer|Offered CTC|View Offer|Download Offer/i);
+    expect(body).not.toMatch(/correction reason|corrected by|staff remarks/i);
+    expect(body).not.toMatch(/RECOMMEND_PROGRESS/i);
+    await logoutToGateway(page);
+  });
+
   test("Student cannot open Final Selection staff route", async ({ page }) => {
     test.skip(!student.email || !student.password, "Student identity missing");
     await moduleLogin(page, {

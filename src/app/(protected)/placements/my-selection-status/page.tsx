@@ -3,9 +3,11 @@ import { StudentMySelectionStatusWorkspace } from "@/components/placement/studen
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { listStudentOwnPlacementFinalSelection } from "@/server/services/placement/final-selection";
 import { listStudentOwnPlacementInterviewSchedule } from "@/server/services/placement/interviews";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
 import type {
+  PlacementStudentFinalSelectionItem,
   PlacementStudentInterviewScheduleItem,
   PlacementStudentSelectionItem,
 } from "@/types/placement";
@@ -17,8 +19,10 @@ export default async function PlacementsMySelectionStatusPage() {
   const configured = isPublicSupabaseConfigured();
   let rows: PlacementStudentSelectionItem[] = [];
   let interviews: PlacementStudentInterviewScheduleItem[] = [];
+  let finalSelections: PlacementStudentFinalSelectionItem[] = [];
   let loadError: string | undefined;
   let interviewLoadError: string | undefined;
+  let finalSelectionLoadError: string | undefined;
 
   if (configured) {
     try {
@@ -36,6 +40,14 @@ export default async function PlacementsMySelectionStatusPage() {
         ? error.safeMessage
         : "Interview schedule could not be loaded.";
     }
+
+    try {
+      finalSelections = await listStudentOwnPlacementFinalSelection();
+    } catch (error) {
+      finalSelectionLoadError = isAppError(error)
+        ? error.safeMessage
+        : "Final selection could not be loaded.";
+    }
   }
 
   return (
@@ -50,9 +62,11 @@ export default async function PlacementsMySelectionStatusPage() {
       <StudentMySelectionStatusWorkspace
         rows={rows}
         interviews={interviews}
+        finalSelections={finalSelections}
         configured={configured}
         loadError={loadError}
         interviewLoadError={interviewLoadError}
+        finalSelectionLoadError={finalSelectionLoadError}
       />
     </DashboardShell>
   );
