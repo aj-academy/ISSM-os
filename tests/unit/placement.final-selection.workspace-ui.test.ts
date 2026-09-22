@@ -18,8 +18,6 @@ function read(file: string) {
 
 const pagePath = "src/app/(protected)/placements/drives/[driveId]/final-selection/page.tsx";
 const workspacePath = "src/components/placement/final-selection-workspace.tsx";
-const studentSelectionPath =
-  "src/components/placement/student-my-selection-status-workspace.tsx";
 const actions = read("src/server/actions/placement.ts");
 const migration = read("supabase/migrations/20260922120000_placement_final_selection.sql");
 
