@@ -4,6 +4,8 @@ import {
   PLACEMENT_ASSESSMENT_STATUS_LABELS,
   PLACEMENT_ATTENDANCE_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUS_LABELS,
+  PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS,
+  PLACEMENT_FINAL_SELECTION_STATUS_LABELS,
   PLACEMENT_INTERVIEW_APPOINTMENT_STATUS_LABELS,
   PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS,
   PLACEMENT_INTERVIEW_SESSION_STATUS_LABELS,
@@ -14,6 +16,8 @@ import {
   type PlacementAssessmentStatus,
   type PlacementAttendanceStatus,
   type PlacementDriveStatus,
+  type PlacementFinalSelectionResultStatus,
+  type PlacementFinalSelectionStatus,
   type PlacementInterviewAppointmentStatus,
   type PlacementInterviewRecommendation,
   type PlacementInterviewSessionStatus,
@@ -358,6 +362,77 @@ export function PlacementInterviewRecommendationBadge({
     <PlacementStatusBadge
       label={label}
       tone={interviewRecommendationTone(recommendation)}
+      className={className}
+    />
+  );
+}
+
+function finalSelectionHeaderTone(status: string): Tone {
+  switch (status) {
+    case "RESULTS_DRAFT":
+      return "info";
+    case "PUBLISHED":
+    case "CLOSED":
+      return "success";
+    default:
+      return "neutral";
+  }
+}
+
+function finalSelectionResultTone(status: string): Tone {
+  switch (status) {
+    case "SELECTED":
+      return "success";
+    case "WAITLISTED":
+      return "info";
+    case "NOT_SELECTED":
+      return "warning";
+    case "WITHDRAWN":
+      return "danger";
+    case "NOT_DECIDED":
+      return "neutral";
+    default:
+      return "neutral";
+  }
+}
+
+export function PlacementFinalSelectionStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_FINAL_SELECTION_STATUS_LABELS[status as PlacementFinalSelectionStatus] ??
+    status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={finalSelectionHeaderTone(status)}
+      className={className}
+    />
+  );
+}
+
+export function PlacementFinalSelectionResultBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  if (status === "NOT_DECIDED") {
+    return <PlacementStatusBadge label="Not Decided" tone="neutral" className={className} />;
+  }
+  const label =
+    PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS[
+      status as PlacementFinalSelectionResultStatus
+    ] ?? status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={finalSelectionResultTone(status)}
       className={className}
     />
   );

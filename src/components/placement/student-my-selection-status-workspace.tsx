@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  PlacementFinalSelectionResultBadge,
   PlacementInterviewAppointmentStatusBadge,
   PlacementSelectionDecisionBadge,
   PlacementSelectionStatusBadge,
@@ -22,6 +23,7 @@ import {
   PLACEMENT_SELECTION_STAGE_TYPE_LABELS,
   selectionDecisionLabelForStage,
   type PlacementSelectionStageType,
+  type PlacementStudentFinalSelectionItem,
   type PlacementStudentInterviewScheduleItem,
   type PlacementStudentSelectionItem,
 } from "@/types/placement";
@@ -36,14 +38,16 @@ const INTERVIEW_CAPABLE_STAGE_TYPES = new Set<PlacementSelectionStageType>([
   "OTHER",
 ]);
 
-function groupByDrive(rows: PlacementStudentSelectionItem[]) {
-  const groups: Array<{
-    driveId: string;
-    driveCode: string;
-    driveTitle: string;
-    companyName: string;
-    stages: PlacementStudentSelectionItem[];
-  }> = [];
+type DriveGroup = {
+  driveId: string;
+  driveCode: string;
+  driveTitle: string;
+  companyName: string;
+  stages: PlacementStudentSelectionItem[];
+};
+
+function groupByDrive(rows: PlacementStudentSelectionItem[]): DriveGroup[] {
+  const groups: DriveGroup[] = [];
   const indexByDrive = new Map<string, number>();
   for (const row of rows) {
     const existing = indexByDrive.get(row.drive_id);
@@ -64,6 +68,52 @@ function groupByDrive(rows: PlacementStudentSelectionItem[]) {
     group.stages.sort((a, b) => a.sequence_no - b.sequence_no);
   }
   return groups;
+}
+
+/** Attach published P9 rows to drive groups; add drive surfaces when P9 exists without P7 rows. */
+function mergeFinalSelectionDrives(
+  groups: DriveGroup[],
+  finals: PlacementStudentFinalSelectionItem[],
+): DriveGroup[] {
+  const indexByDrive = new Map(groups.map((group, index) => [group.driveId, index]));
+  const next = groups.map((group) => ({ ...group, stages: [...group.stages] }));
+  for (const item of finals) {
+    if (indexByDrive.has(item.drive_id)) continue;
+    indexByDrive.set(item.drive_id, next.length);
+    next.push({
+      driveId: item.drive_id,
+      driveCode: "",
+      driveTitle: item.drive_title,
+      companyName: item.company_name,
+      stages: [],
+    });
+  }
+  return next;
+}
+
+function groupFinalSelectionsByDrive(items: PlacementStudentFinalSelectionItem[]) {
+  const map = new Map<string, PlacementStudentFinalSelectionItem[]>();
+  for (const item of items) {
+    const list = map.get(item.drive_id) ?? [];
+    list.push(item);
+    map.set(item.drive_id, list);
+  }
+  return map;
+}
+
+function formatStudentDate(value: string | null | undefined) {
+  if (!value) return null;
+  const dateOnly = value.slice(0, 10);
+  const parts = dateOnly.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return null;
+  const [year, month, day] = parts;
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
 }
 
 function groupInterviewsByStage(interviews: PlacementStudentInterviewScheduleItem[]) {
@@ -214,28 +264,85 @@ function StageInterviewSection({
   );
 }
 
+function StudentFinalSelectionDetails({ item }: { item: PlacementStudentFinalSelectionItem }) {
+  const selectionDate = formatStudentDate(item.selection_date);
+  const meta: Array<{ label: string; value: ReactNode }> = [
+    { label: "Company", value: item.company_name || "—" },
+    { label: "Role", value: item.role || "—" },
+    { label: "Location", value: item.location || "—" },
+  ];
+  if (selectionDate) {
+    meta.push({ label: "Selection date", value: selectionDate });
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+          Final Selection
+        </p>
+        <PlacementFinalSelectionResultBadge status={item.status} />
+      </div>
+      <StudentMetaList items={meta} />
+      {item.status === "WAITLISTED" ? (
+        <p className="text-xs text-[var(--issm-muted)]">
+          You are currently on the company&apos;s final waitlist.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function DriveFinalSelectionSection({
+  items,
+}: {
+  items: PlacementStudentFinalSelectionItem[];
+}) {
+  if (items.length === 0) return null;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-3">
+      {items.map((item, index) => (
+        <div
+          key={item.id}
+          className={index === 0 ? undefined : "border-t border-[var(--issm-line)] pt-3"}
+        >
+          <StudentFinalSelectionDetails item={item} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function StudentMySelectionStatusWorkspace({
   rows,
   interviews = [],
+  finalSelections = [],
   configured,
   loadError,
   interviewLoadError,
+  finalSelectionLoadError,
 }: {
   rows: PlacementStudentSelectionItem[];
   interviews?: PlacementStudentInterviewScheduleItem[];
+  finalSelections?: PlacementStudentFinalSelectionItem[];
   configured: boolean;
   loadError?: string;
   interviewLoadError?: string;
+  finalSelectionLoadError?: string;
 }) {
-  const groups = groupByDrive(rows);
+  const groups = mergeFinalSelectionDrives(groupByDrive(rows), finalSelections);
   const interviewsByStage = groupInterviewsByStage(interviews);
+  const finalsByDrive = groupFinalSelectionsByDrive(finalSelections);
+  const hasVisibleContent = groups.length > 0;
 
   return (
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentPageIntro>
           Follow your published selection-stage progress for each drive. When an interview is
-          scheduled for a stage, the details appear with that stage. Unpublished outcomes stay
+          scheduled for a stage, the details appear with that stage. When the company publishes a
+          final selection outcome, it appears after the stage timeline. Unpublished outcomes stay
           pending until results are released.
         </StudentPageIntro>
         <StudentJourneyNav current="my-selection-status" />
@@ -266,86 +373,107 @@ export function StudentMySelectionStatusWorkspace({
         </StudentSurface>
       ) : null}
 
-      {configured && !loadError && rows.length === 0 ? (
+      {configured && !loadError && finalSelectionLoadError ? (
+        <StudentSurface>
+          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">
+            Unable to load final selection
+          </h2>
+          <p className="mt-1 text-sm text-[var(--issm-danger)]">{finalSelectionLoadError}</p>
+        </StudentSurface>
+      ) : null}
+
+      {configured && !loadError && !hasVisibleContent ? (
         <StudentEmptyCopy
           title="Your selection-stage updates will appear here when published."
           description="Stage outcomes are shown only after they are released for you."
         />
       ) : null}
 
-      {groups.map((group) => (
-        <StudentSurface key={group.driveId} className="space-y-4">
-          <div>
-            {group.companyName ? (
-              <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
-                {group.companyName}
-              </p>
-            ) : null}
-            <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">
-              {group.driveTitle || group.driveCode || "Placement drive"}
-            </h2>
-            {group.driveTitle && group.driveCode ? (
-              <p className="mt-0.5 text-xs text-[var(--issm-muted)]">{group.driveCode}</p>
-            ) : null}
-          </div>
+      {groups.map((group) => {
+        const driveFinals = finalsByDrive.get(group.driveId) ?? [];
+        return (
+          <StudentSurface key={group.driveId} className="space-y-4">
+            <div>
+              {group.companyName ? (
+                <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+                  {group.companyName}
+                </p>
+              ) : null}
+              <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">
+                {group.driveTitle || group.driveCode || "Placement drive"}
+              </h2>
+              {group.driveTitle && group.driveCode ? (
+                <p className="mt-0.5 text-xs text-[var(--issm-muted)]">{group.driveCode}</p>
+              ) : null}
+            </div>
 
-          <ol className="space-y-0">
-            {group.stages.map((row, index) => {
-              const published = row.status === "RESULTS_PUBLISHED" || row.status === "CLOSED";
-              const decisionLabel = published
-                ? row.decision
-                  ? selectionDecisionLabelForStage(row.stage_type, row.decision)
-                  : "Pending"
-                : "Pending";
-              const last = index === group.stages.length - 1;
-              const stageInterviews = interviewsByStage.get(row.stage_id) ?? [];
-              return (
-                <li key={row.stage_id} className="flex gap-3">
-                  <div className="flex w-4 shrink-0 flex-col items-center">
-                    <span className="mt-1.5 h-2.5 w-2.5 rounded-full border border-[var(--issm-brand)] bg-[var(--issm-brand)]/20" />
-                    {last ? null : (
-                      <span className="w-px flex-1 bg-[var(--issm-line)]" aria-hidden />
-                    )}
-                  </div>
-                  <div className={`min-w-0 flex-1 ${last ? "pb-0" : "pb-5"}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-[var(--issm-navy)]">
-                          {row.display_name}
-                        </p>
-                        <p className="text-xs text-[var(--issm-muted)]">
-                          {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type] ?? row.stage_type}
-                          {row.scheduled_at
-                            ? ` · ${formatStudentDateTime(row.scheduled_at)}`
-                            : ""}
-                          {row.venue ? ` · ${row.venue}` : ""}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <PlacementSelectionStatusBadge status={row.status} />
-                        {published && row.decision ? (
-                          <PlacementSelectionDecisionBadge
-                            decision={row.decision}
-                            label={decisionLabel}
-                          />
-                        ) : (
-                          <PlacementStatusBadge label="Pending" tone="info" />
+            {group.stages.length > 0 ? (
+              <ol className="space-y-0">
+                {group.stages.map((row, index) => {
+                  const published = row.status === "RESULTS_PUBLISHED" || row.status === "CLOSED";
+                  const decisionLabel = published
+                    ? row.decision
+                      ? selectionDecisionLabelForStage(row.stage_type, row.decision)
+                      : "Pending"
+                    : "Pending";
+                  const last = index === group.stages.length - 1;
+                  const stageInterviews = interviewsByStage.get(row.stage_id) ?? [];
+                  return (
+                    <li key={row.stage_id} className="flex gap-3">
+                      <div className="flex w-4 shrink-0 flex-col items-center">
+                        <span className="mt-1.5 h-2.5 w-2.5 rounded-full border border-[var(--issm-brand)] bg-[var(--issm-brand)]/20" />
+                        {last ? null : (
+                          <span className="w-px flex-1 bg-[var(--issm-line)]" aria-hidden />
                         )}
                       </div>
-                    </div>
-                    {row.stage_type === "GROUP_DISCUSSION" && row.gd_group_code ? (
-                      <p className="mt-2 text-sm text-[var(--issm-navy)]">
-                        GD group {row.gd_group_code}
-                      </p>
-                    ) : null}
-                    <StageInterviewSection stageType={row.stage_type} items={stageInterviews} />
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </StudentSurface>
-      ))}
+                      <div className={`min-w-0 flex-1 ${last ? "pb-0" : "pb-5"}`}>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-[var(--issm-navy)]">
+                              {row.display_name}
+                            </p>
+                            <p className="text-xs text-[var(--issm-muted)]">
+                              {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type] ??
+                                row.stage_type}
+                              {row.scheduled_at
+                                ? ` · ${formatStudentDateTime(row.scheduled_at)}`
+                                : ""}
+                              {row.venue ? ` · ${row.venue}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <PlacementSelectionStatusBadge status={row.status} />
+                            {published && row.decision ? (
+                              <PlacementSelectionDecisionBadge
+                                decision={row.decision}
+                                label={decisionLabel}
+                              />
+                            ) : (
+                              <PlacementStatusBadge label="Pending" tone="info" />
+                            )}
+                          </div>
+                        </div>
+                        {row.stage_type === "GROUP_DISCUSSION" && row.gd_group_code ? (
+                          <p className="mt-2 text-sm text-[var(--issm-navy)]">
+                            GD group {row.gd_group_code}
+                          </p>
+                        ) : null}
+                        <StageInterviewSection
+                          stageType={row.stage_type}
+                          items={stageInterviews}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : null}
+
+            <DriveFinalSelectionSection items={driveFinals} />
+          </StudentSurface>
+        );
+      })}
     </StudentPaletteScope>
   );
 }
+
