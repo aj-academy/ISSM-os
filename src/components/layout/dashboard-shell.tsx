@@ -47,23 +47,33 @@ export async function DashboardShell({
       roleLabel === "Faculty Coordinator" ||
       roleLabel === "Faculty" ||
       roleLabel === "Student");
+  /**
+   * Placement uses the same outer shell chrome as Academics Admin (visual only).
+   * Does not change Placement authorization, dashboards, or P1–P9 business logic.
+   */
+  const placementsOpsChrome =
+    module === "PLACEMENTS" &&
+    (roleLabel === "Placement Head" ||
+      roleLabel === "Placement Coordinator" ||
+      roleLabel === "Student");
+  const opsChrome = academicAdminChrome || placementsOpsChrome;
 
   return (
     <IssmAppShell
       module={module}
       productLabel={productLabel}
       pageTitle={title}
-      pageSubtitle={pageSubtitle ?? (academicAdminChrome ? undefined : roleLabel)}
+      pageSubtitle={pageSubtitle ?? (opsChrome ? undefined : roleLabel)}
       userName={userName}
       roleLabel={roleLabel}
       sidebarLinks={sidebarLinks}
       sidebarCurrent={sidebarCurrent}
       modules={modules}
-      chrome={academicAdminChrome ? "academic-admin" : "default"}
+      chrome={opsChrome ? "academic-admin" : "default"}
       suppressPageTitle={suppressPageTitle}
       headerExtras={
         showNotifications ? (
-          <NotificationBell roleLabel={roleLabel} iconOnly={academicAdminChrome} />
+          <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
         ) : null
       }
     >

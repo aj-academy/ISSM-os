@@ -83,7 +83,7 @@ body {
   color: var(--issm-ink);
 }
 
-/* Academics-only shell density — does not affect Admissions/Placements. */
+/* Academics-only shell density — does not affect Admissions/Placements table compaction. */
 .issm-shell-academics {
   --academic-body-size: 13px;
   --academic-table-size: 13px;
@@ -94,6 +94,40 @@ body {
   --academic-title-size: 20px;
   --academic-section-size: 16px;
   grid-template-columns: 222px 1fr;
+}
+
+/* Placement outer shell: match Academics sidebar/content frame without compacting Placement tables. */
+.issm-shell-placements {
+  grid-template-columns: 222px 1fr;
+}
+
+.issm-shell-placements .issm-sidebar {
+  padding: 12px 10px;
+}
+
+.issm-shell-placements .issm-side-user {
+  padding: 12px 6px;
+}
+
+.issm-shell-placements .issm-nav-btn {
+  font-size: 13px;
+}
+
+.issm-shell-placements .issm-content {
+  padding: 14px 16px;
+}
+
+.issm-shell-placements .issm-page-head {
+  margin-bottom: 10px;
+  align-items: center;
+}
+
+.issm-shell-placements .issm-page-head h1 {
+  font-size: 20px;
+}
+
+.issm-shell-placements .issm-page-head p {
+  font-size: 12px;
 }
 
 .issm-shell-academics .issm-sidebar {

@@ -46,12 +46,20 @@ describe("placement visual foundation contracts", () => {
     expect(coordinator).toContain("PLACEMENT_COORDINATOR");
   });
 
-  it("suppresses the shared topbar divider via a Placement-owned layout only", () => {
+  it("uses Academics-style ops chrome without a Placement topbar divider hack", () => {
     const layout = read("src/app/(protected)/placements/layout.tsx");
-    expect(layout).toContain(".issm-topbar{border-bottom:none}");
+    const shell = read("src/components/layout/dashboard-shell.tsx");
+    const appShell = read("src/components/layout/issm-app-shell.tsx");
+    expect(layout).not.toContain(".issm-topbar{border-bottom:none}");
+    expect(shell).toContain("placementsOpsChrome");
+    expect(shell).toContain('roleLabel === "Placement Head"');
+    expect(shell).toContain('roleLabel === "Placement Coordinator"');
+    expect(appShell).toContain("issm-shell-placements");
+    expect(appShell).toContain('chrome === "academic-admin"');
     // Shared shell/globals stay untouched: divider still defined centrally.
     const globals = read("src/app/globals.css");
     expect(globals).toContain("border-bottom: 1px solid var(--issm-line)");
+    expect(globals).toContain(".issm-shell-placements");
   });
 
   it("staff dashboard uses the ISSM red/blue/white palette without AcademicPagination", () => {

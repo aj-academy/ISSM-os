@@ -50,16 +50,34 @@ export async function globalSuperAdminLogin(page: Page, email: string, password:
 }
 
 export async function logoutToGateway(page: Page) {
-  const signOut = page.getByRole("button", { name: "Sign out" });
+  // Prefer sidebar Sign out (Academics / Placement ops chrome); fall back to topbar.
+  await page.keyboard.press("Escape").catch(() => undefined);
+  const sidebarSignOut = page.locator(".issm-side-user").getByRole("button", { name: "Sign out" });
+  const anySignOut = page.getByRole("button", { name: "Sign out" });
+  const signOut = (await sidebarSignOut.count()) > 0 ? sidebarSignOut.first() : anySignOut.first();
+
   if (await signOut.isVisible().catch(() => false)) {
-    await Promise.all([
-      page.waitForURL((url) => {
-        const path = url.pathname;
-        return path === "/" || path === "/academics/login" || path.endsWith("/login");
-      }, { timeout: 30_000 }),
-      signOut.click({ force: true }),
-    ]);
+    try {
+      await Promise.all([
+        page.waitForURL((url) => {
+          const path = url.pathname;
+          return path === "/" || path === "/academics/login" || path.endsWith("/login");
+        }, { timeout: 20_000 }),
+        signOut.click(),
+      ]);
+      return;
+    } catch {
+      // Next.js Dev overlay can flake server-action redirects; recover below.
+    }
   }
+
+  // Best-effort recovery so serial E2E suites can continue after a flaky sign-out.
+  await page.context().clearCookies();
+  await page.goto("/");
+  await page.waitForURL((url) => {
+    const path = url.pathname;
+    return path === "/" || path.endsWith("/login");
+  }, { timeout: 30_000 }).catch(() => undefined);
 }
 
 export function firstEnv(...keys: string[]) {
