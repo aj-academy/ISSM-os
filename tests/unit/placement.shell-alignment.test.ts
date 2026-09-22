@@ -1,0 +1,142 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  placementsAdminNavLinks,
+  placementsCoordinatorNavLinks,
+  placementsStudentNavLinks,
+} from "@/lib/navigation/module-links";
+import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
+import { DRIVE_WORKSPACE_TABS } from "@/lib/placement/drive-workspace-nav";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("placement Academics shell alignment (post Phase 9)", () => {
+  const shell = read("src/components/layout/dashboard-shell.tsx");
+  const appShell = read("src/components/layout/issm-app-shell.tsx");
+  const css = read("src/app/globals.css");
+  const layout = read("src/app/(protected)/placements/layout.tsx");
+  const dashboard = read("src/app/(protected)/placements/dashboard/page.tsx");
+  const staffSummary = read("src/components/placement/placement-role-summaries.tsx");
+  const studentDashboard = read("src/components/placement/student-placement-dashboard.tsx");
+  const studentSelection = read(
+    "src/components/placement/student-my-selection-status-workspace.tsx",
+  );
+  const driveNav = read("src/lib/placement/drive-workspace-nav.ts");
+  const moduleLinks = read("src/lib/navigation/module-links.ts");
+
+  it("1-2. Placement uses Academics-style ops chrome without application top bar", () => {
+    expect(shell).toContain("placementsOpsChrome");
+    expect(shell).toContain('chrome={opsChrome ? "academic-admin" : "default"}');
+    expect(appShell).toContain('chrome === "academic-admin"');
+    expect(appShell).toContain("issm-brand-logo-only");
+    expect(appShell).toContain("{academicAdminChrome ? null : (");
+    expect(appShell).toContain("issm-topbar");
+    expect(layout).not.toContain("issm-topbar");
+  });
+
+  it("3-4. logo-only sidebar header with no Placement wording near logo", () => {
+    expect(appShell).toContain("IssmLogo");
+    expect(appShell).toContain("issm-brand-logo-only");
+    expect(appShell).toContain("{academicAdminChrome ? null : (");
+    expect(css).toContain(".issm-brand-logo-only");
+    expect(shell).not.toContain('productLabel="Placement');
+  });
+
+  it("5-8. bottom identity, role, and Sign out; no duplicate top Sign out under ops chrome", () => {
+    expect(appShell).toContain("issm-side-user");
+    expect(appShell).toContain("{userName}");
+    expect(appShell).toContain("{roleLabel}");
+    expect(appShell).toContain("{academicAdminChrome ? <SignOutButton /> : null}");
+    // Topbar Sign out only renders when academicAdminChrome is false.
+    expect(appShell).toMatch(
+      /academicAdminChrome \? null : \(\s*<header className="issm-topbar">[\s\S]*<SignOutButton \/>/,
+    );
+  });
+
+  it("9-13. Head / Coordinator / Student navigation remain correct without role destinations", () => {
+    expect(resolveSidebarLinks("Placement Head", "PLACEMENTS").map((l) => l.label)).toEqual([
+      "Dashboard",
+      "Companies",
+      "Drives",
+    ]);
+    expect(resolveSidebarLinks("Placement Coordinator", "PLACEMENTS").map((l) => l.label)).toEqual([
+      "Dashboard",
+      "Companies",
+      "Drives",
+    ]);
+    expect(resolveSidebarLinks("Student", "PLACEMENTS").map((l) => l.label)).toEqual([
+      "Dashboard",
+      "My drives",
+      "My assessments",
+      "My selection status",
+    ]);
+    expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
+    expect(placementsCoordinatorNavLinks.some((l) => /^Coordinator$/i.test(l.label))).toBe(false);
+    expect(placementsStudentNavLinks.some((l) => /Final Selection|Offer/i.test(l.label))).toBe(
+      false,
+    );
+  });
+
+  it("14-15. Drive children stay in Drive Workspace; student Final Selection stays under My Selection Status", () => {
+    expect(DRIVE_WORKSPACE_TABS.map((t) => t.key)).toEqual([
+      "overview",
+      "eligibility",
+      "registrations",
+      "attendance",
+      "assessments",
+      "selection-stages",
+      "interviews",
+      "final-selection",
+    ]);
+    expect(driveNav).toContain('key: "final-selection"');
+    expect(moduleLinks).not.toMatch(/My Final Selection|My Offers|Offer Letter/i);
+    const selectionPage = read(
+      "src/app/(protected)/placements/my-selection-status/page.tsx",
+    );
+    expect(selectionPage).toContain("listStudentOwnPlacementFinalSelection");
+    expect(studentSelection).toContain("DriveFinalSelectionSection");
+  });
+
+  it("16. no Offer navigation", () => {
+    expect(moduleLinks).not.toMatch(/\bOffers?\b/);
+    expect(placementsStudentNavLinks.some((l) => /offer/i.test(l.href + l.label))).toBe(false);
+  });
+
+  it("17-19. Head / Coordinator / Student dashboard internals preserved", () => {
+    expect(dashboard).toContain("PlacementStaffSummaryCards");
+    expect(dashboard).toContain("StudentPlacementDashboard");
+    expect(dashboard).toContain('variant={isCoordinator && !isPlacementHead ? "coordinator" : "head"}');
+    expect(staffSummary).toContain("View drives");
+    expect(staffSummary).toContain("View companies");
+    expect(staffSummary).toContain("companyTotal");
+    expect(staffSummary).toContain("#E31E24");
+    expect(studentDashboard).toContain("StudentPaletteScope");
+    // Shell alignment must not rewrite dashboard components.
+    expect(staffSummary).not.toContain("DashboardShell");
+    expect(studentDashboard).not.toContain("DashboardShell");
+  });
+
+  it("20-21. Placement ops chrome roles and guards remain page-owned", () => {
+    expect(shell).toContain('roleLabel === "Placement Head"');
+    expect(shell).toContain('roleLabel === "Placement Coordinator"');
+    expect(shell).toContain('module === "PLACEMENTS"');
+    expect(dashboard).toContain('guardModuleRoute("PLACEMENTS")');
+    expect(dashboard).toContain("hasModuleAdminFor");
+    expect(dashboard).toContain("PLACEMENT_COORDINATOR");
+  });
+
+  it("22-23. Placement shell density matches Academics frame without table compaction", () => {
+    expect(css).toContain(".issm-shell-placements");
+    expect(css).toMatch(/\.issm-shell-placements\s*\{[\s\S]*222px/);
+    expect(css).toMatch(/\.issm-shell-placements \.issm-content\s*\{[\s\S]*padding:\s*14px 16px/);
+    // Academics table compaction stays Academics-scoped.
+    expect(css).toMatch(
+      /\.issm-shell-academics \.issm-table-wrap th[\s\S]*padding:\s*8px 10px/,
+    );
+    expect(css).not.toMatch(/\.issm-shell-placements \.issm-table-wrap/);
+    expect(appShell).toContain("issm-shell-placements");
+  });
+});

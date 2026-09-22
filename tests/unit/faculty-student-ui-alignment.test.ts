@@ -24,7 +24,7 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
 
   it("FACULTY-UI-01 Faculty uses same Academics shell as Admin", () => {
     expect(shell).toContain('roleLabel === "Faculty"');
-    expect(shell).toContain('chrome={academicAdminChrome ? "academic-admin" : "default"}');
+    expect(shell).toContain('chrome={opsChrome ? "academic-admin" : "default"}');
     expect(facultyDash).toContain('roleLabel="Faculty"');
     expect(facultyDash).toContain("DashboardShell");
     expect(adminStudents).toContain("DashboardShell");

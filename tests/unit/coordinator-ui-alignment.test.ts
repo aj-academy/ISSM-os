@@ -21,7 +21,7 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
 
   it("COORD-UI-01 Coordinator uses same Academics shell as Admin", () => {
     expect(shell).toContain('roleLabel === "Faculty Coordinator"');
-    expect(shell).toContain('chrome={academicAdminChrome ? "academic-admin" : "default"}');
+    expect(shell).toContain('chrome={opsChrome ? "academic-admin" : "default"}');
     expect(appShell).toContain("issm-shell-academics");
     expect(coordDash).toContain('roleLabel="Faculty Coordinator"');
     expect(coordDash).toContain("DashboardShell");

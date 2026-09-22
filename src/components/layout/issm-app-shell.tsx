@@ -47,11 +47,17 @@ export function IssmAppShell({
   const showTitleBlock = !suppressPageTitle;
 
   const academicsShell = module === "ACADEMICS";
+  /** Placement outer shell density matches Academics sidebar/content padding without table compaction. */
+  const placementsShell = module === "PLACEMENTS" && academicAdminChrome;
 
   return (
     <div
       className={
-        academicsShell ? "issm-shell issm-shell-academics scrollbar-hidden" : "issm-shell scrollbar-hidden"
+        academicsShell
+          ? "issm-shell issm-shell-academics scrollbar-hidden"
+          : placementsShell
+            ? "issm-shell issm-shell-placements scrollbar-hidden"
+            : "issm-shell scrollbar-hidden"
       }
     >
       <aside className="issm-sidebar scrollbar-hidden">
