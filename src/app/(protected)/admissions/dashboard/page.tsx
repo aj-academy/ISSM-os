@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getApplicationStatusCounts } from "@/server/services/admissions/applications";
 import { getAdmissionsDashboardContext } from "@/server/services/admissions/memberships";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,9 @@ export default async function AdmissionsDashboardPage() {
     : null;
   const ctx = context ?? fallback;
   const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
+  const counts = configured
+    ? await getApplicationStatusCounts().catch(() => null)
+    : null;
 
   return (
     <DashboardShell
@@ -55,7 +59,8 @@ export default async function AdmissionsDashboardPage() {
           <CardHeader>
             <CardTitle>Admissions foundation</CardTitle>
             <CardDescription>
-              Staff access is ready. Lead management, applications, documents and selection workflows will be introduced through the upcoming Admissions phases.
+              Staff access, setup masters, and the applicant/application CRM foundation are live.
+              Leads, documents, MET, interviews, and offers remain future phases.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
@@ -73,6 +78,42 @@ export default async function AdmissionsDashboardPage() {
             </p>
           </CardContent>
         </Card>
+        {counts ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Applications</CardTitle>
+              <CardDescription>Live counts for the current institution.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-6 text-sm">
+              <p>
+                <span className="font-bold">Total:</span> {counts.total}
+              </p>
+              <p>
+                <span className="font-bold">Draft:</span> {counts.draft}
+              </p>
+              <p>
+                <span className="font-bold">Submitted:</span> {counts.submitted}
+              </p>
+              <Button asChild>
+                <Link href="/admissions/applications">Open Applications</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Applications</CardTitle>
+              <CardDescription>
+                Applicant and application CRM for Admissions staff.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link href="/admissions/applications">Open Applications</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
         {ctx.canManageTeam ? (
           <Card>
             <CardHeader>

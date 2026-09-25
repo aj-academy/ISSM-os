@@ -1,0 +1,51 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const workspace = read("src/components/admissions/applications-workspace.tsx");
+const detail = read("src/components/admissions/application-detail.tsx");
+const listPage = read("src/app/(protected)/admissions/applications/page.tsx");
+const detailPage = read(
+  "src/app/(protected)/admissions/applications/[applicationId]/page.tsx",
+);
+const applicantPage = read(
+  "src/app/(protected)/admissions/applicants/[applicantId]/page.tsx",
+);
+const nav = read("src/lib/navigation/module-links.ts");
+const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
+
+describe("admissions applications UI contracts", () => {
+  it("provides search-first applicant flow and draft creation", () => {
+    expect(workspace).toContain("Search applicant");
+    expect(workspace).toContain("Use existing");
+    expect(workspace).toContain("Create new applicant");
+    expect(workspace).toContain("Create draft application");
+    expect(workspace).toContain("OPEN offering");
+    expect(workspace).not.toMatch(/dummy|mock applicant|fake application/i);
+  });
+
+  it("renders list filters and detail actions for valid statuses only", () => {
+    expect(workspace).toContain("Apply filters");
+    expect(workspace).toContain("cycleId");
+    expect(workspace).toContain("intakeId");
+    expect(workspace).toContain("programmeId");
+    expect(detail).toContain("Edit draft");
+    expect(detail).toContain("Submit application");
+    expect(detail).toContain("Cancel application");
+    expect(detail).toContain("ADMISSION_APPLICATION_TRANSITIONS");
+  });
+
+  it("wires protected routes and navigation", () => {
+    expect(listPage).toContain("guardAdmissionsStaffRoute");
+    expect(detailPage).toContain("getApplication");
+    expect(applicantPage).toContain("listApplicationsForApplicant");
+    expect(nav).toContain('href: "/admissions/applications"');
+    expect(nav).toContain('label: "Applications"');
+    expect(dashboard).toContain("getApplicationStatusCounts");
+    expect(dashboard).toContain("/admissions/applications");
+  });
+});

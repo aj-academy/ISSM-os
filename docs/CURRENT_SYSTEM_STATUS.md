@@ -1,6 +1,6 @@
 # ISSM COLLEGE OS — CURRENT SYSTEM STATUS
 
-> Permanent current-state snapshot for **`main` @ `f9c591e`**.  
+> Permanent current-state snapshot for **`main` @ `f9c591e`**.
 > Fresh audit — not restored from stash. Documentation-only deliverable.
 
 ---
@@ -44,8 +44,8 @@ CENTRAL SUPABASE AUTH
 Login `requestedRole` is UX routing only — never authorization.
 
 ### Placement operator vs admin
-- **Operator** (`is_placement_operator`): Head + Coordinator — manage companies/drives/eligibility/registrations/attendance/assessments  
-- **Admin** (`is_placements_admin`): Head — **publish** assessment results  
+- **Operator** (`is_placement_operator`): Head + Coordinator — manage companies/drives/eligibility/registrations/attendance/assessments
+- **Admin** (`is_placements_admin`): Head — **publish** assessment results
 
 ---
 
@@ -55,11 +55,15 @@ Login `requestedRole` is UX routing only — never authorization.
 `institutions`, `users`, `roles`, `user_roles`, `user_role_scopes`, `user_module_access`, `user_module_roles`, `modules`, `permissions`, `role_permissions`, `app_settings`, `audit_logs`, `notification_events`, `notifications`, `email_deliveries`, `notification_operations`
 
 ### ACADEMICS
-`programmes`, `academic_years`, `batches`, `semesters`, `sections`, `subjects`, `specializations`, `student_profiles`, `faculty_profiles`, `import_jobs`, `import_job_rows`, `student_academic_enrolments`, `faculty_assignments`, `timetable_entries`, `timetable_exceptions`  
+`programmes`, `academic_years`, `batches`, `semesters`, `sections`, `subjects`, `specializations`, `student_profiles`, `faculty_profiles`, `import_jobs`, `import_job_rows`, `student_academic_enrolments`, `faculty_assignments`, `timetable_entries`, `timetable_exceptions`
 *(No academic attendance / marks tables.)*
 
 ### ADMISSIONS
-`admissions_staff_memberships`
+`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`
+
+**Phase progress:** Phase 1 (access) COMPLETE · Phase 2A (scope/role) COMPLETE · Phase 2B (masters) COMPLETE · Phase 3A (applicant/application) COMPLETE
+
+**Next:** Phase 3B+ leads/documents/verification (not started). Applicant ≠ Application ≠ Student. No `admissions_students` table.
 
 ### PLACEMENTS (Phases 1–6)
 | Table | Purpose |
@@ -114,13 +118,13 @@ Login `requestedRole` is UX routing only — never authorization.
 1. Home 2. Timetable 3. Profile 4. Notifications
 
 ### ADMISSIONS ADMIN
-1. Admin 2. Dashboard 3. Team Access
+1. Admin 2. Dashboard 3. Applications 4. Team Access 5. Admissions Setup
 
-### ADMISSIONS OFFICER
-1. Dashboard
-
+### ADMISSIONS OFFICER / STAFF
+1. Dashboard 2. Applications
+*(Setup visible for Admissions Admin / Manager memberships.)*
 ### PLACEMENT HEAD
-1. Placement Head 2. Dashboard 3. Companies 4. Drives  
+1. Placement Head 2. Dashboard 3. Companies 4. Drives
 *(Assessments via drive child link, not top nav.)*
 
 ### PLACEMENT COORDINATOR
@@ -179,16 +183,16 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 
 ## 9. Known issues / technical debt
 
-1. GSA console mostly shells (except Users + static lists + hub).  
-2. Admissions CRM not started — Team Access only as real feature.  
-3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.  
-4. Email sending intentionally disabled (`email.events` / DEC-08).  
-5. Academic attendance reserved-only.  
-6. Placement Phase 7+ offers/shortlisting not started.  
-7. Assessment draft-edit: service/action exist; UI not wired.  
-8. Placement Head/Coordinator hub copy may still under-emphasize assessments vs attendance.  
-9. Permission catalogue vs role-primary enforcement.  
-10. Coordinator/faculty/student rewrite + redirect dualism.  
+1. GSA console mostly shells (except Users + static lists + hub).
+2. Admissions Phase 3A applicant/application CRM is live; leads/documents/MET/offers not started.
+3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.
+4. Email sending intentionally disabled (`email.events` / DEC-08).
+5. Academic attendance reserved-only.
+6. Placement Phase 7+ offers/shortlisting not started.
+7. Assessment draft-edit: service/action exist; UI not wired.
+8. Placement Head/Coordinator hub copy may still under-emphasize assessments vs attendance.
+9. Permission catalogue vs role-primary enforcement.
+10. Coordinator/faculty/student rewrite + redirect dualism.
 11. CSP deferred in `next.config.ts`.
 
 ---
@@ -205,7 +209,8 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 | ACADEMICS | * | Attendance | NOT STARTED |
 | ADMISSIONS | MODULE_ADMIN | Team | FUNCTIONAL |
 | ADMISSIONS | MODULE_ADMIN | Admin page | SHELL |
-| ADMISSIONS | * | CRM | NOT STARTED |
+| ADMISSIONS | Active staff | Applications CRM (Phase 3A) | FUNCTIONAL |
+| ADMISSIONS | * | Leads / documents / MET / offers | NOT STARTED |
 | PLACEMENTS | Head / Coord | Phases 1–5 | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phase 6 assessments | PARTIAL (draft edit gap) |
 | PLACEMENTS | STUDENT | My drives + My assessments | FUNCTIONAL |
@@ -237,6 +242,6 @@ Full route table: `docs/ROUTE_INVENTORY.md`.
 | Feature matrix | `docs/MODULE_FEATURE_MATRIX.md` |
 | This status | `docs/CURRENT_SYSTEM_STATUS.md` |
 
-**APPLICATION CODE:** read-only.  
-**DATABASE:** read-only.  
+**APPLICATION CODE:** read-only.
+**DATABASE:** read-only.
 **NO migrations · NO feature code · NO auth changes · NO commit · NO push.**

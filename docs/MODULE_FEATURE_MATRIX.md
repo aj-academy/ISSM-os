@@ -52,9 +52,11 @@
 |---|---|---|
 | Module login (Admin / Officer) | COMPLETE | |
 | Admin page | SHELL | Links only |
-| Operational dashboard | PARTIAL | Foundation; no CRM |
+| Operational dashboard | PARTIAL | Live application counts; no advanced analytics |
 | Team Access | COMPLETE | Memberships |
-| Leads / applications / counselling / selection | NOT STARTED | |
+| Admissions Setup (cycles / intakes / offerings) | COMPLETE | Phase 2B |
+| Applicants + Applications CRM (Phase 3A) | COMPLETE | Draft / Submitted / Cancelled |
+| Leads / documents / MET / interviews / offers | NOT STARTED | Later phases |
 
 ---
 

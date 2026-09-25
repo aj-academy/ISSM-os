@@ -5,7 +5,10 @@ import {
   isGlobalSuperAdminRole,
   isModuleAdminRole,
 } from "@/types/roles";
-import type { AdmissionsMembershipStatus } from "@/types/admissions";
+import {
+  isAdmissionsApplicationsWriterRole,
+  type AdmissionsMembershipStatus,
+} from "@/types/admissions";
 
 export function canManageAdmissionsTeam(
   roles: RoleCode[],
@@ -79,4 +82,26 @@ export function isAdmissionsAdminRoles(
     hasModuleAdminFor(moduleRoles, "ADMISSIONS") ||
     (isModuleAdminRole(roles) && hasModuleAdminFor(moduleRoles, "ADMISSIONS"))
   );
+}
+
+export function canManageAdmissionsApplications(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return isAdmissionsApplicationsWriterRole(staffRole);
+}
+
+export function assertCanManageAdmissionsApplications(canManageApplications: boolean) {
+  if (!canManageApplications) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to manage Admissions applicants or applications.",
+    );
+  }
 }

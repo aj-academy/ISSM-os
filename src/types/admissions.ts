@@ -299,3 +299,175 @@ export function admissionProgramOfferingAuditSnapshot(
     status: row.status,
   };
 }
+
+export const ADMISSION_APPLICANT_STATUSES = ["ACTIVE", "ARCHIVED"] as const;
+export type AdmissionApplicantStatus = (typeof ADMISSION_APPLICANT_STATUSES)[number];
+
+export const ADMISSION_APPLICANT_STATUS_LABELS: Record<AdmissionApplicantStatus, string> = {
+  ACTIVE: "Active",
+  ARCHIVED: "Archived",
+};
+
+export const ADMISSION_APPLICATION_STATUSES = ["DRAFT", "SUBMITTED", "CANCELLED"] as const;
+export type AdmissionApplicationStatus = (typeof ADMISSION_APPLICATION_STATUSES)[number];
+
+export const ADMISSION_APPLICATION_STATUS_LABELS: Record<AdmissionApplicationStatus, string> = {
+  DRAFT: "Draft",
+  SUBMITTED: "Submitted",
+  CANCELLED: "Cancelled",
+};
+
+export const ADMISSION_APPLICATION_TRANSITIONS: Record<
+  AdmissionApplicationStatus,
+  AdmissionApplicationStatus[]
+> = {
+  DRAFT: ["SUBMITTED", "CANCELLED"],
+  SUBMITTED: ["CANCELLED"],
+  CANCELLED: [],
+};
+
+export const ADMISSIONS_APPLICATIONS_WRITER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "COUNSELLOR",
+  "APPLICATION_REVIEWER",
+] as const;
+export type AdmissionsApplicationsWriterRole =
+  (typeof ADMISSIONS_APPLICATIONS_WRITER_ROLES)[number];
+
+export function isAdmissionsApplicationsWriterRole(
+  value: string | null | undefined,
+): value is AdmissionsApplicationsWriterRole {
+  return (
+    !!value &&
+    (ADMISSIONS_APPLICATIONS_WRITER_ROLES as readonly string[]).includes(value)
+  );
+}
+
+export type AdmissionApplicant = {
+  id: string;
+  institution_id: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  email: string;
+  mobile: string;
+  alternate_mobile: string | null;
+  date_of_birth: string | null;
+  status: AdmissionApplicantStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionApplication = {
+  id: string;
+  institution_id: string;
+  applicant_id: string;
+  admission_program_offering_id: string;
+  application_number: string;
+  status: AdmissionApplicationStatus;
+  submitted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionApplicationListItem = AdmissionApplication & {
+  applicant_first_name: string;
+  applicant_middle_name: string | null;
+  applicant_last_name: string;
+  applicant_email: string;
+  applicant_mobile: string;
+  programme_code: string;
+  programme_name: string;
+  intake_code: string;
+  intake_name: string;
+  cycle_code: string;
+  cycle_name: string;
+};
+
+export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
+  applicant_date_of_birth: string | null;
+  applicant_alternate_mobile: string | null;
+  applicant_status: AdmissionApplicantStatus;
+  offering_status: string;
+  intake_id: string;
+  cycle_id: string;
+  programme_id: string;
+};
+
+export type AdmissionApplicantListItem = AdmissionApplicant & {
+  application_count?: number;
+};
+
+export type AdmissionApplicationsListQuery = {
+  page: number;
+  pageSize: number;
+  search: string;
+  status: AdmissionApplicationStatus | "ALL";
+  cycleId: string;
+  intakeId: string;
+  programmeId: string;
+};
+
+export function admissionApplicantDisplayName(row: {
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+}) {
+  return [row.first_name, row.middle_name, row.last_name]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function admissionApplicantAuditSnapshot(
+  row: Pick<
+    AdmissionApplicant,
+    | "id"
+    | "first_name"
+    | "middle_name"
+    | "last_name"
+    | "email"
+    | "mobile"
+    | "alternate_mobile"
+    | "date_of_birth"
+    | "status"
+  >,
+) {
+  return {
+    id: row.id,
+    first_name: row.first_name,
+    middle_name: row.middle_name,
+    last_name: row.last_name,
+    email: row.email,
+    mobile: row.mobile,
+    alternate_mobile: row.alternate_mobile,
+    date_of_birth: row.date_of_birth,
+    status: row.status,
+  };
+}
+
+export function admissionApplicationAuditSnapshot(
+  row: Pick<
+    AdmissionApplication,
+    | "id"
+    | "applicant_id"
+    | "admission_program_offering_id"
+    | "application_number"
+    | "status"
+    | "submitted_at"
+  >,
+) {
+  return {
+    id: row.id,
+    applicant_id: row.applicant_id,
+    admission_program_offering_id: row.admission_program_offering_id,
+    application_number: row.application_number,
+    status: row.status,
+    submitted_at: row.submitted_at,
+  };
+}
