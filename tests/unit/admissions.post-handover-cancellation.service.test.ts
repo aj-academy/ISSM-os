@@ -24,14 +24,15 @@ describe("admissions post-handover cancellation service contracts", () => {
   });
 
   it("requires reason and supports post-handover acknowledgment fields", () => {
+    const validId = "11111111-1111-4111-8111-111111111111";
     const missingReason = admissionConfirmationCancelSchema.safeParse({
-      id: "11111111-1111-1111-1111-111111111111",
+      id: validId,
       reason: "   ",
     });
     expect(missingReason.success).toBe(false);
 
     const preHandover = admissionConfirmationCancelSchema.safeParse({
-      id: "11111111-1111-1111-1111-111111111111",
+      id: validId,
       reason: "Applicant withdrew before handover",
     });
     expect(preHandover.success).toBe(true);
@@ -40,7 +41,7 @@ describe("admissions post-handover cancellation service contracts", () => {
     }
 
     const postHandover = admissionConfirmationCancelSchema.safeParse({
-      id: "11111111-1111-1111-1111-111111111111",
+      id: validId,
       reason: "Offer revoked after enrolment",
       acknowledgeAcademicImpact: "true",
       academicImpact: "CLOSE_ACTIVE_ENROLMENT",

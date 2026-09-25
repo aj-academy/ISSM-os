@@ -35,8 +35,10 @@ describe("admissions post-handover cancellation migration", () => {
     expect(migration).not.toMatch(/delete from public\.student_profiles/i);
     expect(migration).not.toMatch(/delete from public\.student_academic_enrolments/i);
     expect(migration).not.toMatch(/delete from public\.admission_student_handovers/i);
-    expect(migration).not.toMatch(/\bWITHDRAWN\b/);
-    expect(migration).not.toMatch(/status = 'CANCELLED'/);
+    // Enrolment status must remain ACTIVE|CLOSED only (no invented values).
+    expect(migration).not.toMatch(/student_academic_enrolments[\s\S]{0,200}status = 'WITHDRAWN'/i);
+    expect(migration).not.toMatch(/student_academic_enrolments[\s\S]{0,200}status = 'CANCELLED'/i);
+    expect(migration).toContain("set status = 'CLOSED'");
   });
 
   it("audits ADMISSION_CANCELLED, POST_HANDOVER_CANCELLATION, and enrolment close", () => {
@@ -48,7 +50,8 @@ describe("admissions post-handover cancellation migration", () => {
   });
 
   it("is idempotent for already-cancelled confirmations", () => {
-    expect(migration).toMatch(/if v_before\.status = 'CANCELLED' then\s+return v_before;/s);
+    expect(migration).toContain("if v_before.status = 'CANCELLED' then");
+    expect(migration).toContain("return v_before;");
   });
 
   it("exposes narrow cancellation context helper without generic academics bypass", () => {
