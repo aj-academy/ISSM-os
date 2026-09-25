@@ -18,6 +18,10 @@ import {
   ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES,
   ADMISSION_ELIGIBILITY_RULE_STATUSES,
   ADMISSION_INTAKE_STATUSES,
+  ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS,
+  ADMISSION_INTERVIEW_MODES,
+  ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS,
+  ADMISSION_INTERVIEW_TYPES,
   ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCES,
@@ -958,5 +962,148 @@ export const admissionAssessmentResultSchema = z
     id: z.string().uuid("Select a valid attempt."),
     score: z.coerce.number().min(0).max(10000),
     remarks: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionInterviewRoundInputSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    description: optionalTrimmed(1000),
+    roundOrder: z.coerce.number().int().min(1).max(20),
+    interviewType: z.enum(ADMISSION_INTERVIEW_TYPES),
+    isRequired: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => {
+        if (value === false || value === "false" || value === "") return false;
+        return true;
+      }),
+    durationMinutes: z.coerce.number().int().min(5).max(480).default(30),
+    minimumPanelSize: z.coerce.number().int().min(1).max(10).default(1),
+    maximumAttempts: z.coerce.number().int().min(1).max(10).default(2),
+    minimumRecommendedScore: z
+      .union([z.coerce.number().min(0).max(10000), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value === "" || value == null ? null : value)),
+    instructions: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionInterviewRoundUpdateSchema = admissionInterviewRoundInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid interview round.") }).strict(),
+);
+
+export const admissionInterviewRoundStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid interview round."),
+    status: z.enum(["ACTIVE", "INACTIVE"]),
+  })
+  .strict();
+
+export const admissionInterviewCriterionInputSchema = z
+  .object({
+    interviewRoundId: z.string().uuid("Select a valid interview round."),
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    description: optionalTrimmed(500),
+    maximumScore: z.coerce.number().positive().max(1000),
+    displayOrder: z.coerce.number().int().min(0).max(9999).default(100),
+    isRequired: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => {
+        if (value === false || value === "false" || value === "") return false;
+        return true;
+      }),
+  })
+  .strict();
+
+export const admissionInterviewCriterionStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid criterion."),
+    status: z.enum(["ACTIVE", "INACTIVE"]),
+  })
+  .strict();
+
+export const admissionInterviewScheduleSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    interviewRoundId: z.string().uuid("Select a valid interview round."),
+    scheduledAt: z.string().min(1, "Schedule date/time is required."),
+    mode: z.enum(ADMISSION_INTERVIEW_MODES),
+    venue: optionalTrimmed(500),
+    meetingLink: optionalTrimmed(1000),
+    durationMinutes: z.coerce.number().int().min(5).max(480).optional(),
+    panelUserIds: z
+      .union([z.array(z.string().uuid()), z.string()])
+      .transform((value) => {
+        if (Array.isArray(value)) return value;
+        return String(value)
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+      })
+      .refine((value) => value.length > 0, "Select at least one panel member."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.mode === "OFFLINE" && !value.venue) {
+      ctx.addIssue({ code: "custom", path: ["venue"], message: "Venue is required for offline interviews." });
+    }
+    if (value.mode === "ONLINE" && !value.meetingLink) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["meetingLink"],
+        message: "Meeting link is required for online interviews.",
+      });
+    }
+  });
+
+export const admissionInterviewIdSchema = z
+  .object({ id: z.string().uuid("Select a valid interview.") })
+  .strict();
+
+export const admissionInterviewRescheduleSchema = z
+  .object({
+    id: z.string().uuid("Select a valid interview."),
+    scheduledAt: z.string().min(1, "Schedule date/time is required."),
+    mode: z.enum(ADMISSION_INTERVIEW_MODES),
+    venue: optionalTrimmed(500),
+    meetingLink: optionalTrimmed(1000),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionInterviewCancelSchema = z
+  .object({
+    id: z.string().uuid("Select a valid interview."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionInterviewEvaluationSaveSchema = z
+  .object({
+    interviewId: z.string().uuid("Select a valid interview."),
+    recommendation: z.enum(ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS).optional(),
+    remarks: optionalTrimmed(2000),
+    scoresJson: z.string().min(2, "Scores are required."),
+  })
+  .strict();
+
+export const admissionInterviewEvaluationSubmitSchema = z
+  .object({
+    evaluationId: z.string().uuid("Select a valid evaluation."),
+    recommendation: z.enum(ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS),
+    remarks: optionalTrimmed(2000),
+  })
+  .strict();
+
+export const admissionInterviewFinalizeSchema = z
+  .object({
+    id: z.string().uuid("Select a valid interview."),
+    recommendation: z.enum(ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS),
+    remarks: optionalTrimmed(2000),
   })
   .strict();

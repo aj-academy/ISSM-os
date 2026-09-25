@@ -4,21 +4,27 @@ import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
   assertCanEvaluateAdmissionsAssessments,
+  assertCanEvaluateAssignedAdmissionsInterviews,
   assertCanManageAdmissionsApplications,
+  assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   assertCanReviewAdmissionsEligibility,
   assertCanScheduleAdmissionsAssessments,
+  assertCanScheduleAdmissionsInterviews,
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
   canEvaluateAdmissionsAssessments,
+  canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionsApplications,
+  canManageAdmissionsInterviews,
   canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   canReviewAdmissionsEligibility,
   canScheduleAdmissionsAssessments,
+  canScheduleAdmissionsInterviews,
   canUploadAdmissionsDocuments,
   canVerifyAdmissionsDocuments,
   isAdmissionsAdminRoles,
@@ -47,26 +53,35 @@ export type AdmissionsAccessContext = {
   canReviewEligibility: boolean;
   canScheduleAssessments: boolean;
   canEvaluateAssessments: boolean;
+  canManageInterviews: boolean;
+  canScheduleInterviews: boolean;
+  canEvaluateInterviews: boolean;
 };
 
 export {
   assertCanEvaluateAdmissionsAssessments,
+  assertCanEvaluateAssignedAdmissionsInterviews,
   assertCanManageAdmissionsApplications,
+  assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   assertCanReviewAdmissionsEligibility,
   assertCanScheduleAdmissionsAssessments,
+  assertCanScheduleAdmissionsInterviews,
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
   canAccessAdmissionsStaff,
   canEvaluateAdmissionsAssessments,
+  canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionsApplications,
+  canManageAdmissionsInterviews,
   canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   canReviewAdmissionsEligibility,
   canScheduleAdmissionsAssessments,
+  canScheduleAdmissionsInterviews,
   canUploadAdmissionsDocuments,
   canVerifyAdmissionsDocuments,
 } from "@/lib/admissions/access";
@@ -87,6 +102,9 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canReviewEligibility: true,
     canScheduleAssessments: true,
     canEvaluateAssessments: true,
+    canManageInterviews: true,
+    canScheduleInterviews: true,
+    canEvaluateInterviews: true,
   };
 }
 
@@ -178,6 +196,24 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canManageInterviews: canManageAdmissionsInterviews(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canScheduleInterviews: canScheduleAdmissionsInterviews(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canEvaluateInterviews: canEvaluateAssignedAdmissionsInterviews(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -249,6 +285,24 @@ export async function requireAdmissionsAssessmentScheduler(): Promise<Admissions
 export async function requireAdmissionsAssessmentEvaluator(): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanEvaluateAdmissionsAssessments(ctx.canEvaluateAssessments);
+  return ctx;
+}
+
+export async function requireAdmissionsInterviewManager(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsInterviews(ctx.canManageInterviews);
+  return ctx;
+}
+
+export async function requireAdmissionsInterviewScheduler(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanScheduleAdmissionsInterviews(ctx.canScheduleInterviews);
+  return ctx;
+}
+
+export async function requireAdmissionsInterviewEvaluator(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanEvaluateAssignedAdmissionsInterviews(ctx.canEvaluateInterviews);
   return ctx;
 }
 
