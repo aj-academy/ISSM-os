@@ -1700,6 +1700,7 @@ export const ADMISSION_STUDENT_HANDOVER_STATUSES = [
   "COMPLETED",
   "FAILED",
   "NEEDS_REVIEW",
+  "NEEDS_RETRY",
 ] as const;
 export type AdmissionStudentHandoverStatus =
   (typeof ADMISSION_STUDENT_HANDOVER_STATUSES)[number];
@@ -1712,6 +1713,7 @@ export const ADMISSION_STUDENT_HANDOVER_STATUS_LABELS: Record<
   COMPLETED: "Completed",
   FAILED: "Failed",
   NEEDS_REVIEW: "Needs review",
+  NEEDS_RETRY: "Needs retry",
 };
 
 export type AdmissionStudentHandover = {
@@ -1721,6 +1723,7 @@ export type AdmissionStudentHandover = {
   application_id: string;
   applicant_id: string;
   user_id: string | null;
+  resolved_user_id: string | null;
   student_profile_id: string | null;
   admission_program_offering_id: string;
   programme_id: string | null;
@@ -1731,6 +1734,8 @@ export type AdmissionStudentHandover = {
   status: AdmissionStudentHandoverStatus;
   failure_code: string | null;
   failure_reason: string | null;
+  attempt_count: number;
+  last_attempt_at: string | null;
   started_at: string | null;
   completed_at: string | null;
   failed_at: string | null;
@@ -1830,6 +1835,24 @@ export type AdmissionStudentHandoverBlocker = {
 };
 
 /** Expanded Phase 9 readiness. Prefer this name; StudentHandoverReadiness is an alias. */
+export type AdmissionHandoverArtifactState = "CREATED" | "LINKED" | "NOT_CREATED" | "UNKNOWN";
+
+export type AdmissionHandoverReconciliation = {
+  handoverStatus: AdmissionStudentHandoverStatus | null;
+  userState: AdmissionHandoverArtifactState;
+  studentProfileState: AdmissionHandoverArtifactState;
+  academicEnrollmentState: AdmissionHandoverArtifactState;
+  resolvedUserId: string | null;
+  userId: string | null;
+  studentProfileId: string | null;
+  academicEnrollmentId: string | null;
+  failureCode: string | null;
+  failureReason: string | null;
+  attemptCount: number;
+  lastAttemptAt: string | null;
+  canRetry: boolean;
+};
+
 export type AdmissionStudentHandoverReadiness = {
   confirmationConfirmed: boolean;
   confirmationId: string | null;
@@ -1853,6 +1876,7 @@ export type AdmissionStudentHandoverReadiness = {
   handoverStatus: AdmissionStudentHandoverStatus | null;
   registerNumberPreview: string | null;
   canExecute: boolean;
+  reconciliation: AdmissionHandoverReconciliation | null;
 };
 
 export type StudentHandoverReadiness = AdmissionStudentHandoverReadiness;

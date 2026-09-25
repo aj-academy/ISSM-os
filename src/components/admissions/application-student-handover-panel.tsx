@@ -13,12 +13,14 @@ import {
 } from "@/components/ui/card";
 import {
   handoverConfirmedAdmissionAction,
+  retryStudentHandoverAction,
   type AdmissionsStudentHandoverActionResult,
 } from "@/server/actions/admissions-student-handover";
 import {
   ADMISSION_IDENTITY_RESOLUTION_STATUS_LABELS,
   ADMISSION_STUDENT_HANDOVER_STATUS_LABELS,
   type AdmissionApplicationHandoverPanel,
+  type AdmissionHandoverArtifactState,
 } from "@/types/admissions";
 
 function formatDateTime(value: string | null) {
@@ -32,6 +34,19 @@ function formatDateTime(value: string | null) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function artifactLabel(state: AdmissionHandoverArtifactState | undefined) {
+  switch (state) {
+    case "CREATED":
+      return "Created";
+    case "LINKED":
+      return "Created / linked";
+    case "NOT_CREATED":
+      return "Not created";
+    default:
+      return "Unknown";
+  }
 }
 
 export function ApplicationStudentHandoverPanel({
@@ -48,10 +63,22 @@ export function ApplicationStudentHandoverPanel({
   const router = useRouter();
   const { readiness, handover, events } = panel;
   const confirmationId = readiness.confirmationId;
+  const reconciliation = readiness.reconciliation;
+  const needsRetry =
+    handover?.status === "NEEDS_RETRY" ||
+    handover?.status === "FAILED" ||
+    handover?.status === "PENDING";
+  const showRetry =
+    canManage && confirmationId && readiness.canExecute && needsRetry && !!handover;
+  const showFirstRun =
+    canManage && confirmationId && readiness.canExecute && !handover;
 
   const [result, action, pending] = useActionState(
     async (_prev: AdmissionsStudentHandoverActionResult | null, formData: FormData) => {
-      const next = await handoverConfirmedAdmissionAction(formData);
+      const isRetry = formData.get("retry") === "true";
+      const next = isRetry
+        ? await retryStudentHandoverAction(formData)
+        : await handoverConfirmedAdmissionAction(formData);
       if (next.ok) router.refresh();
       return next;
     },
@@ -64,7 +91,8 @@ export function ApplicationStudentHandoverPanel({
         <CardTitle>Student handover</CardTitle>
         <CardDescription>
           Create or link the canonical user and student profile, then enrol into Academics.
-          Placement records are not created here.
+          Placement records are not created here. Incomplete handovers can be safely retried —
+          do not delete the User to recover.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -92,6 +120,73 @@ export function ApplicationStudentHandoverPanel({
           </p>
         </div>
 
+        {reconciliation || handover ? (
+          <div className="space-y-2 rounded border border-[var(--issm-border)] p-3 text-sm">
+            <p className="font-semibold">
+              Student Handover:{" "}
+              {handover
+                ? ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[handover.status]
+                : "Not started"}
+            </p>
+            <dl className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  User
+                </dt>
+                <dd>{artifactLabel(reconciliation?.userState)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Student Profile
+                </dt>
+                <dd>{artifactLabel(reconciliation?.studentProfileState)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Academic Enrollment
+                </dt>
+                <dd>{artifactLabel(reconciliation?.academicEnrollmentState)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Attempts
+                </dt>
+                <dd>
+                  {reconciliation?.attemptCount ?? handover?.attempt_count ?? 0}
+                  {reconciliation?.lastAttemptAt
+                    ? ` · last ${formatDateTime(reconciliation.lastAttemptAt)}`
+                    : ""}
+                </dd>
+              </div>
+            </dl>
+            {handover?.failure_reason || reconciliation?.failureReason ? (
+              <p className="text-sm text-red-700">
+                Failure:{" "}
+                {handover?.failure_code || reconciliation?.failureCode
+                  ? `${handover?.failure_code ?? reconciliation?.failureCode}: `
+                  : ""}
+                {handover?.failure_reason ?? reconciliation?.failureReason}
+              </p>
+            ) : null}
+            {handover?.student_profile_id ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button asChild variant="outline">
+                  <Link href={`/academics/admin/students/${handover.student_profile_id}`}>
+                    Open student profile
+                  </Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link
+                    href={`/academics/admin/students/${handover.student_profile_id}/academic`}
+                  >
+                    Academic enrolment
+                  </Link>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {readiness.blockers.length > 0 ? (
           <ul className="space-y-1 text-sm text-red-700">
             {readiness.blockers.map((blocker) => (
@@ -110,37 +205,7 @@ export function ApplicationStudentHandoverPanel({
           </ul>
         ) : null}
 
-        {handover ? (
-          <div className="rounded border border-[var(--issm-border)] p-3 text-sm">
-            <p className="font-semibold">
-              Handover {ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[handover.status]}
-            </p>
-            {handover.student_profile_id ? (
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button asChild variant="outline">
-                  <Link href={`/academics/admin/students/${handover.student_profile_id}`}>
-                    Open student profile
-                  </Link>
-                </Button>
-                <Button asChild variant="outline">
-                  <Link
-                    href={`/academics/admin/students/${handover.student_profile_id}/academic`}
-                  >
-                    Academic enrolment
-                  </Link>
-                </Button>
-              </div>
-            ) : null}
-            {handover.failure_reason ? (
-              <p className="mt-2 text-sm text-red-700">
-                {handover.failure_code ? `${handover.failure_code}: ` : ""}
-                {handover.failure_reason}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {canManage && confirmationId && readiness.canExecute ? (
+        {showFirstRun ? (
           <form action={action} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
@@ -154,6 +219,23 @@ export function ApplicationStudentHandoverPanel({
             </p>
             <Button type="submit" disabled={pending}>
               {pending ? "Handing over…" : "Hand over to Academics"}
+            </Button>
+          </form>
+        ) : null}
+
+        {showRetry ? (
+          <form action={action} className="space-y-3 rounded border border-amber-700/40 bg-amber-50 p-3">
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="applicationId" value={applicationId} />
+            <input type="hidden" name="confirmationId" value={confirmationId!} />
+            <input type="hidden" name="retry" value="true" />
+            <p className="text-sm font-semibold text-amber-950">Retry handover</p>
+            <p className="text-xs text-amber-950/80">
+              Resume from the existing User when present. This will not invite a second Auth
+              account for the same email. Do not delete the User manually.
+            </p>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Retrying…" : "Retry Handover"}
             </Button>
           </form>
         ) : null}

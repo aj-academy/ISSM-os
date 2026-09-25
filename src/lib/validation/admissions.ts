@@ -1225,7 +1225,7 @@ export const admissionConfirmationListFilterSchema = z
   .object({
     status: z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional(),
     handoverStatus: z
-      .enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NONE"])
+      .enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NEEDS_RETRY", "NONE"])
       .optional(),
     search: optionalTrimmed(200),
   })
