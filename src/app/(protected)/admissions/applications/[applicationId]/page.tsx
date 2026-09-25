@@ -17,6 +17,7 @@ import {
   listEligiblePanelMembers,
 } from "@/server/services/admissions/interviews";
 import { getApplicationConfirmationPanel } from "@/server/services/admissions/admission-confirmations";
+import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 
@@ -133,6 +134,35 @@ export default async function AdmissionsApplicationDetailPage({
     events: [],
     canConfirm: false,
   };
+  let handoverPanel: Awaited<ReturnType<typeof getApplicationHandoverPanel>> = {
+    readiness: {
+      confirmationConfirmed: false,
+      confirmationId: null,
+      admissionNumber: null,
+      applicantId: null,
+      applicantEmail: null,
+      applicantMobile: null,
+      linkedUserId: null,
+      programmeOfferingId: null,
+      programmeId: null,
+      institutionId: null,
+      existingStudentLikely: false,
+      ready: false,
+      summary: "",
+      identityNotes: [],
+      blockers: [],
+      identity: null,
+      mappingPresent: false,
+      mappingId: null,
+      handover: null,
+      handoverStatus: null,
+      registerNumberPreview: null,
+      canExecute: false,
+    },
+    handover: null,
+    events: [],
+    canExecute: false,
+  };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
 
   try {
@@ -146,6 +176,7 @@ export default async function AdmissionsApplicationDetailPage({
       selectionPanel,
       offerPanel,
       confirmationPanel,
+      handoverPanel,
     ] = await Promise.all([
       getApplication(applicationId),
       listOpenOfferingsForApplications(),
@@ -156,6 +187,7 @@ export default async function AdmissionsApplicationDetailPage({
       getApplicationSelectionPanel(applicationId),
       getApplicationOfferPanel(applicationId),
       getApplicationConfirmationPanel(applicationId),
+      getApplicationHandoverPanel(applicationId),
     ]);
     if (ctx.canScheduleInterviews) {
       eligiblePanelMembers = await listEligiblePanelMembers();
@@ -206,6 +238,7 @@ export default async function AdmissionsApplicationDetailPage({
         selectionPanel={selectionPanel}
         offerPanel={offerPanel}
         confirmationPanel={confirmationPanel}
+        handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
         roleLabel={roleLabel}
       />

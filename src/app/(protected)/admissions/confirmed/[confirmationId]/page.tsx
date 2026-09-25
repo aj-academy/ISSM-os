@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -17,6 +18,10 @@ import {
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getAdmissionConfirmation } from "@/server/services/admissions/admission-confirmations";
+import {
+  getStudentHandover,
+  getStudentHandoverReadiness,
+} from "@/server/services/admissions/student-handover";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +52,14 @@ export default async function AdmissionsConfirmationDetailPage({
   }
 
   let detail: Awaited<ReturnType<typeof getAdmissionConfirmation>>;
+  let readiness: Awaited<ReturnType<typeof getStudentHandoverReadiness>>;
+  let handoverEvents: Awaited<ReturnType<typeof getStudentHandover>>["events"] = [];
   try {
-    detail = await getAdmissionConfirmation(confirmationId);
+    [detail, readiness] = await Promise.all([
+      getAdmissionConfirmation(confirmationId),
+      getStudentHandoverReadiness(confirmationId),
+    ]);
+    handoverEvents = (await getStudentHandover(confirmationId)).events;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -57,6 +68,12 @@ export default async function AdmissionsConfirmationDetailPage({
   }
 
   const { confirmation, events, letterHtml } = detail;
+  const handoverPanel = {
+    readiness,
+    handover: readiness.handover,
+    events: handoverEvents,
+    canExecute: readiness.canExecute,
+  };
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -89,6 +106,15 @@ export default async function AdmissionsConfirmationDetailPage({
               Printable letter
             </Link>
           </Button>
+          {handoverPanel.handover?.student_profile_id ? (
+            <Button asChild variant="outline">
+              <Link
+                href={`/academics/admin/students/${handoverPanel.handover.student_profile_id}`}
+              >
+                Student profile
+              </Link>
+            </Button>
+          ) : null}
         </div>
 
         <Card>
@@ -147,12 +173,17 @@ export default async function AdmissionsConfirmationDetailPage({
           </CardContent>
         </Card>
 
+        <ApplicationStudentHandoverPanel
+          applicationId={confirmation.application_id}
+          institutionId={ctx.session.user.institution_id}
+          panel={handoverPanel}
+          canManage={ctx.canManageConfirmations}
+        />
+
         <Card>
           <CardHeader>
             <CardTitle>Letter preview</CardTitle>
-            <CardDescription>
-              Durable confirmation letter HTML. Student creation is a later phase.
-            </CardDescription>
+            <CardDescription>Durable confirmation letter HTML snapshot.</CardDescription>
           </CardHeader>
           <CardContent>
             {letterHtml ? (

@@ -18,6 +18,7 @@ import { ApplicationInterviewPanel } from "@/components/admissions/application-i
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
+import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -31,6 +32,7 @@ import {
   type AdmissionApplicationAssessmentPanel,
   type AdmissionApplicationConfirmationPanel,
   type AdmissionApplicationDetail,
+  type AdmissionApplicationHandoverPanel,
   type AdmissionApplicationInterviewPanel,
   type AdmissionApplicationOfferPanel,
   type AdmissionApplicationSelectionPanel,
@@ -88,6 +90,7 @@ export function AdmissionsApplicationDetail({
   selectionPanel,
   offerPanel,
   confirmationPanel,
+  handoverPanel,
   eligiblePanelMembers,
   roleLabel,
 }: {
@@ -113,6 +116,7 @@ export function AdmissionsApplicationDetail({
   selectionPanel: AdmissionApplicationSelectionPanel;
   offerPanel: AdmissionApplicationOfferPanel;
   confirmationPanel: AdmissionApplicationConfirmationPanel;
+  handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
   roleLabel: string;
 }) {
@@ -302,6 +306,13 @@ export function AdmissionsApplicationDetail({
         applicationId={application.id}
         institutionId={institutionId}
         panel={confirmationPanel}
+        canManage={canManageConfirmations}
+      />
+
+      <ApplicationStudentHandoverPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={handoverPanel}
         canManage={canManageConfirmations}
       />
 
