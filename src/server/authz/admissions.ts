@@ -8,6 +8,8 @@ import {
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeads,
+  assertCanManageAdmissionsOffers,
+  assertCanManageAdmissionsSelection,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   assertCanReviewAdmissionsEligibility,
@@ -20,6 +22,8 @@ import {
   canManageAdmissionsApplications,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeads,
+  canManageAdmissionsOffers,
+  canManageAdmissionsSelection,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   canReviewAdmissionsEligibility,
@@ -56,6 +60,8 @@ export type AdmissionsAccessContext = {
   canManageInterviews: boolean;
   canScheduleInterviews: boolean;
   canEvaluateInterviews: boolean;
+  canManageSelection: boolean;
+  canManageOffers: boolean;
 };
 
 export {
@@ -64,6 +70,8 @@ export {
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeads,
+  assertCanManageAdmissionsOffers,
+  assertCanManageAdmissionsSelection,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   assertCanReviewAdmissionsEligibility,
@@ -77,6 +85,8 @@ export {
   canManageAdmissionsApplications,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeads,
+  canManageAdmissionsOffers,
+  canManageAdmissionsSelection,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   canReviewAdmissionsEligibility,
@@ -105,6 +115,8 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageInterviews: true,
     canScheduleInterviews: true,
     canEvaluateInterviews: true,
+    canManageSelection: true,
+    canManageOffers: true,
   };
 }
 
@@ -214,6 +226,18 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canManageSelection: canManageAdmissionsSelection(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canManageOffers: canManageAdmissionsOffers(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -303,6 +327,18 @@ export async function requireAdmissionsInterviewScheduler(): Promise<AdmissionsA
 export async function requireAdmissionsInterviewEvaluator(): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanEvaluateAssignedAdmissionsInterviews(ctx.canEvaluateInterviews);
+  return ctx;
+}
+
+export async function requireAdmissionsSelectionManager(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsSelection(ctx.canManageSelection);
+  return ctx;
+}
+
+export async function requireAdmissionsOfferManager(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsOffers(ctx.canManageOffers);
   return ctx;
 }
 

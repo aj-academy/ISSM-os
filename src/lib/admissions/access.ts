@@ -12,6 +12,7 @@ import {
   isAdmissionsInterviewManagerRole,
   isAdmissionsLeadsWriterRole,
   isAdmissionsPanelMemberRole,
+  isAdmissionsSelectionManagerRole,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
 
@@ -289,6 +290,46 @@ export function assertCanEvaluateAssignedAdmissionsInterviews(canEvaluateIntervi
     throw new AppError(
       "FORBIDDEN",
       "You do not have permission to evaluate assigned Admissions interviews.",
+    );
+  }
+}
+
+export function canManageAdmissionsSelection(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return isAdmissionsSelectionManagerRole(staffRole);
+}
+
+export function assertCanManageAdmissionsSelection(canManageSelection: boolean) {
+  if (!canManageSelection) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to make Admissions selection decisions.",
+    );
+  }
+}
+
+export function canManageAdmissionsOffers(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canManageAdmissionsSelection(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}
+
+export function assertCanManageAdmissionsOffers(canManageOffers: boolean) {
+  if (!canManageOffers) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to manage Admissions offers.",
     );
   }
 }

@@ -1450,3 +1450,176 @@ export function isEligibilityGateOpenForInterview(
   return status === "ELIGIBLE" || status === "CONDITIONALLY_ELIGIBLE";
 }
 
+export const ADMISSION_SELECTION_DECISIONS = [
+  "PENDING",
+  "SELECTED",
+  "WAITLISTED",
+  "REJECTED",
+  "HOLD",
+] as const;
+export type AdmissionSelectionDecisionStatus =
+  (typeof ADMISSION_SELECTION_DECISIONS)[number];
+
+export const ADMISSION_SELECTION_DECISION_LABELS: Record<
+  AdmissionSelectionDecisionStatus,
+  string
+> = {
+  PENDING: "Pending",
+  SELECTED: "Selected",
+  WAITLISTED: "Waitlisted",
+  REJECTED: "Rejected",
+  HOLD: "Hold",
+};
+
+export const ADMISSION_OFFER_STATUSES = [
+  "DRAFT",
+  "ISSUED",
+  "ACCEPTED",
+  "DECLINED",
+  "EXPIRED",
+  "WITHDRAWN",
+] as const;
+export type AdmissionOfferStatus = (typeof ADMISSION_OFFER_STATUSES)[number];
+
+export const ADMISSION_OFFER_STATUS_LABELS: Record<AdmissionOfferStatus, string> = {
+  DRAFT: "Draft",
+  ISSUED: "Issued",
+  ACCEPTED: "Accepted",
+  DECLINED: "Declined",
+  EXPIRED: "Expired",
+  WITHDRAWN: "Withdrawn",
+};
+
+export const ADMISSIONS_SELECTION_MANAGER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+] as const;
+
+export function isAdmissionsSelectionManagerRole(
+  value: string | null | undefined,
+): value is (typeof ADMISSIONS_SELECTION_MANAGER_ROLES)[number] {
+  return !!value && (ADMISSIONS_SELECTION_MANAGER_ROLES as readonly string[]).includes(value);
+}
+
+export type AdmissionSelectionDecision = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  decision: AdmissionSelectionDecisionStatus;
+  decision_reason: string | null;
+  remarks: string | null;
+  interview_recommendation_at_decision: AdmissionInterviewFinalRecommendation | null;
+  override_interview: boolean;
+  decided_by: string | null;
+  decided_at: string | null;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionSelectionEvent = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  selection_decision_id: string;
+  event_type: string;
+  from_decision: string | null;
+  to_decision: string | null;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionSelectionReadiness = {
+  applicationReady: boolean;
+  documentsReady: boolean;
+  eligibilityReady: boolean;
+  assessmentReady: boolean;
+  interviewReady: boolean;
+  ready: boolean;
+  applicationStatus: string | null;
+  documentsSummary: string;
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  eligibilityCondition: string | null;
+  assessmentSummary: string;
+  interviewSummary: string;
+  interviewRecommendation: AdmissionInterviewFinalRecommendation | null;
+  blockers: string[];
+};
+
+export type AdmissionOffer = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  selection_decision_id: string;
+  admission_program_offering_id: string;
+  offer_number: string;
+  version: number;
+  status: AdmissionOfferStatus;
+  issued_at: string | null;
+  valid_until: string | null;
+  accepted_at: string | null;
+  declined_at: string | null;
+  expired_at: string | null;
+  withdrawn_at: string | null;
+  issued_by: string | null;
+  accepted_by: string | null;
+  declined_by: string | null;
+  withdrawn_by: string | null;
+  conditions_text: string | null;
+  instructions_text: string | null;
+  decline_reason: string | null;
+  withdrawal_reason: string | null;
+  snapshot_applicant_name: string | null;
+  snapshot_application_number: string | null;
+  snapshot_programme_name: string | null;
+  snapshot_intake_name: string | null;
+  snapshot_cycle_name: string | null;
+  snapshot_institution_name: string | null;
+  letter_html: string | null;
+  reissued_from_offer_id: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  applicant_name?: string | null;
+  application_number?: string | null;
+  programme_name?: string | null;
+};
+
+export type AdmissionOfferEvent = {
+  id: string;
+  institution_id: string;
+  offer_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionConfirmationReadiness = {
+  selectionSelected: boolean;
+  hasActiveOrAcceptedOffer: boolean;
+  offerAccepted: boolean;
+  ready: boolean;
+  summary: string;
+  offerId: string | null;
+  offerNumber: string | null;
+};
+
+export function isAdmissionOfferLogicallyExpired(
+  offer: Pick<AdmissionOffer, "status" | "valid_until">,
+  nowMs = Date.now(),
+) {
+  if (offer.status !== "ISSUED") return false;
+  if (!offer.valid_until) return false;
+  const until = new Date(offer.valid_until).getTime();
+  return Number.isFinite(until) && until < nowMs;
+}
+
