@@ -4,9 +4,11 @@ import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
   assertCanManageAdmissionsApplications,
+  assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   canManageAdmissionsApplications,
+  canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   isAdmissionsAdminRoles,
@@ -29,14 +31,17 @@ export type AdmissionsAccessContext = {
   canManageTeam: boolean;
   canManageSetup: boolean;
   canManageApplications: boolean;
+  canManageLeads: boolean;
 };
 
 export {
   assertCanManageAdmissionsApplications,
+  assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   canAccessAdmissionsStaff,
   canManageAdmissionsApplications,
+  canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
 } from "@/lib/admissions/access";
@@ -58,6 +63,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       canManageTeam,
       canManageSetup: true,
       canManageApplications: true,
+      canManageLeads: true,
     };
   }
 
@@ -102,6 +108,12 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canManageLeads: canManageAdmissionsLeads(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -137,6 +149,12 @@ export async function requireAdmissionsSetupManager(): Promise<AdmissionsAccessC
 export async function requireAdmissionsApplicationsWriter(): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionsApplications(ctx.canManageApplications);
+  return ctx;
+}
+
+export async function requireAdmissionsLeadsWriter(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsLeads(ctx.canManageLeads);
   return ctx;
 }
 

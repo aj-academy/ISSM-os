@@ -111,15 +111,17 @@ Sidebar: Home · Timetable · Profile · Notifications.
 | `/admissions/dashboard` | Admin + Officer | PARTIAL | Foundation + live application counts |
 | `/admissions/team` | MODULE_ADMIN | FUNCTIONAL | Staff memberships |
 | `/admissions/settings` | Admin / Manager | FUNCTIONAL | Cycles, intakes, programme offerings |
+| `/admissions/leads` | Active Admissions staff | FUNCTIONAL | Phase 3B enquiry CRM |
+| `/admissions/leads/[leadId]` | Active Admissions staff | FUNCTIONAL | Follow-ups + conversion |
 | `/admissions/applications` | Active Admissions staff | FUNCTIONAL | Phase 3A CRM list + create flow |
 | `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail, submit, cancel |
 | `/admissions/applicants/[applicantId]` | Active Admissions staff | FUNCTIONAL | Applicant + applications |
 
-**Not in this repo yet:** leads, documents, MET, interviews, offers, fees, student handover.
+**Not in this repo yet:** documents, MET, interviews, offers, fees, student handover.
 
-**DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`.
+**DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`.
 
-**Architecture:** Applicant → Application → Admission Programme Offering → Intake → Cycle; offering → canonical `programmes`. No `admissions_students` table.
+**Architecture:** Lead → (convert) → Applicant → Application → Admission Programme Offering → Intake → Cycle; offering → canonical `programmes`. No `admissions_students` table.
 
 ---
 

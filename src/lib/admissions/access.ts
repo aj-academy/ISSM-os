@@ -7,6 +7,7 @@ import {
 } from "@/types/roles";
 import {
   isAdmissionsApplicationsWriterRole,
+  isAdmissionsLeadsWriterRole,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
 
@@ -102,6 +103,28 @@ export function assertCanManageAdmissionsApplications(canManageApplications: boo
     throw new AppError(
       "FORBIDDEN",
       "You do not have permission to manage Admissions applicants or applications.",
+    );
+  }
+}
+
+export function canManageAdmissionsLeads(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return isAdmissionsLeadsWriterRole(staffRole);
+}
+
+export function assertCanManageAdmissionsLeads(canManageLeads: boolean) {
+  if (!canManageLeads) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to manage Admissions leads.",
     );
   }
 }

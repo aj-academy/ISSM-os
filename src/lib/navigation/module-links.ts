@@ -12,6 +12,7 @@ import {
 export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = canManageTeam): NavLink[] {
   const links: NavLink[] = [
     { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
+    { href: "/admissions/leads", label: "Leads", key: "leads", icon: "☎" },
     { href: "/admissions/applications", label: "Applications", key: "applications", icon: "▦" },
   ];
   if (canManageTeam) {

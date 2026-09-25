@@ -29,3 +29,13 @@ test("unauthenticated Applicant detail redirects to Admissions login", async ({ 
   await page.goto("/admissions/applicants/00000000-0000-4000-8000-000000000001");
   await expect(page).toHaveURL(/\/admissions\/login/);
 });
+
+test("unauthenticated Leads redirects to Admissions login", async ({ page }) => {
+  await page.goto("/admissions/leads");
+  await expect(page).toHaveURL(/\/admissions\/login/);
+});
+
+test("unauthenticated Lead detail redirects to Admissions login", async ({ page }) => {
+  await page.goto("/admissions/leads/00000000-0000-4000-8000-000000000001");
+  await expect(page).toHaveURL(/\/admissions\/login/);
+});
