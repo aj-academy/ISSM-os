@@ -1864,11 +1864,39 @@ export type AdmissionApplicationHandoverPanel = {
   canExecute: boolean;
 };
 
+export const ADMISSION_POST_HANDOVER_ACADEMIC_IMPACTS = [
+  "CLOSE_ACTIVE_ENROLMENT",
+] as const;
+export type AdmissionPostHandoverAcademicImpact =
+  (typeof ADMISSION_POST_HANDOVER_ACADEMIC_IMPACTS)[number];
+
+export const ADMISSION_POST_HANDOVER_ACADEMIC_IMPACT_LABELS: Record<
+  AdmissionPostHandoverAcademicImpact,
+  string
+> = {
+  CLOSE_ACTIVE_ENROLMENT: "Close active academic enrolment (ACTIVE → CLOSED)",
+};
+
+export type AdmissionCancellationContext = {
+  confirmationId: string;
+  confirmationStatus: AdmissionConfirmationStatus;
+  handoverCompleted: boolean;
+  handoverId: string | null;
+  handoverStatus: AdmissionStudentHandoverStatus | null;
+  userId: string | null;
+  studentProfileId: string | null;
+  academicEnrollmentId: string | null;
+  academicEnrollmentStatus: "ACTIVE" | "CLOSED" | null;
+  studentRegisterNumber: string | null;
+  studentFullName: string | null;
+};
+
 export type AdmissionApplicationConfirmationPanel = {
   readiness: AdmissionConfirmationDetailedReadiness;
   confirmation: AdmissionConfirmation | null;
   events: AdmissionConfirmationEvent[];
   canConfirm: boolean;
+  cancellationContext?: AdmissionCancellationContext | null;
 };
 
 export type AdmissionConfirmationListItem = AdmissionConfirmation & {

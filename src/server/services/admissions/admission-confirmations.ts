@@ -20,6 +20,7 @@ import { getApplicationDocumentChecklist } from "@/server/services/admissions/ap
 import { getApplicationInterviewReadiness } from "@/server/services/admissions/interviews";
 import type {
   AdmissionApplicationConfirmationPanel,
+  AdmissionCancellationContext,
   AdmissionConfirmation,
   AdmissionConfirmationDetailedReadiness,
   AdmissionConfirmationEvent,
@@ -65,10 +66,16 @@ function mapWriteError(error: { message?: string; code?: string } | null) {
     throw new AppError("NOT_FOUND", "Confirmation was not found.");
   }
   if (message.includes("ADMISSIONS_VALIDATION")) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
-    );
+    const cleaned =
+      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.";
+    if (cleaned.includes("POST_HANDOVER_ACK_REQUIRED")) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "This admission has already been handed over to Academics. Confirm the academic impact before cancelling.",
+        { fieldErrors: { acknowledgeAcademicImpact: "Acknowledgement is required." } },
+      );
+    }
+    throw new AppError("VALIDATION_ERROR", cleaned);
   }
   logger.error("Admissions confirmation mutation failed", { code: error?.code ?? "UNKNOWN" });
   throw new AppError("INTERNAL_ERROR");
@@ -374,14 +381,63 @@ export async function cancelAdmissionConfirmation(
   const data = parseOrThrow(admissionConfirmationCancelSchema, {
     id: raw.id,
     reason: raw.reason,
+    acknowledgeAcademicImpact: raw.acknowledgeAcademicImpact ?? raw.acknowledge_academic_impact,
+    academicImpact: raw.academicImpact ?? raw.academic_impact ?? null,
   });
   const supabase = await createAuthenticatedServerClient();
   const { data: row, error } = await supabase.rpc("cancel_admission_confirmation", {
     p_confirmation_id: data.id,
     p_reason: data.reason,
+    p_acknowledge_academic_impact: data.acknowledgeAcademicImpact ?? false,
+    p_academic_impact: data.academicImpact ?? null,
   });
   if (error) mapWriteError(error);
   return (Array.isArray(row) ? row[0] : row) as AdmissionConfirmation;
+}
+
+export async function getAdmissionCancellationContext(
+  confirmationId: string,
+): Promise<AdmissionCancellationContext> {
+  requireConfigured();
+  await requireAdmissionsUser();
+  parseOrThrow(admissionConfirmationIdSchema, { id: confirmationId });
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data, error } = await supabase.rpc("get_admission_cancellation_context", {
+    p_confirmation_id: confirmationId,
+  });
+  if (error) mapWriteError(error);
+  const row = (data ?? {}) as Record<string, unknown>;
+  if (!row.confirmation_id) {
+    throw new AppError("NOT_FOUND", "Confirmation was not found.");
+  }
+
+  const enrolmentStatus = row.academic_enrollment_status;
+  return {
+    confirmationId: String(row.confirmation_id),
+    confirmationStatus: row.confirmation_status as AdmissionConfirmationStatus,
+    handoverCompleted: row.handover_completed === true,
+    handoverId: row.handover_id == null ? null : String(row.handover_id),
+    handoverStatus:
+      row.handover_status == null
+        ? null
+        : (row.handover_status as AdmissionStudentHandoverStatus),
+    userId: row.user_id == null ? null : String(row.user_id),
+    studentProfileId:
+      row.student_profile_id == null ? null : String(row.student_profile_id),
+    academicEnrollmentId:
+      row.academic_enrollment_id == null ? null : String(row.academic_enrollment_id),
+    academicEnrollmentStatus:
+      enrolmentStatus === "ACTIVE" || enrolmentStatus === "CLOSED"
+        ? enrolmentStatus
+        : null,
+    studentRegisterNumber:
+      row.student_register_number == null
+        ? null
+        : String(row.student_register_number),
+    studentFullName:
+      row.student_full_name == null ? null : String(row.student_full_name),
+  };
 }
 
 export async function getAdmissionConfirmation(
@@ -666,6 +722,9 @@ export async function getApplicationConfirmationPanel(
     confirmation,
     events,
     canConfirm: readiness.ready && !active && ctx.canManageConfirmations,
+    cancellationContext: confirmation
+      ? await getAdmissionCancellationContext(confirmation.id)
+      : null,
   };
 }
 
