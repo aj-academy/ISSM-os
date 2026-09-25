@@ -1613,6 +1613,110 @@ export type AdmissionConfirmationReadiness = {
   offerNumber: string | null;
 };
 
+export const ADMISSION_CONFIRMATION_STATUSES = ["CONFIRMED", "CANCELLED"] as const;
+export type AdmissionConfirmationStatus =
+  (typeof ADMISSION_CONFIRMATION_STATUSES)[number];
+
+export const ADMISSION_CONFIRMATION_STATUS_LABELS: Record<
+  AdmissionConfirmationStatus,
+  string
+> = {
+  CONFIRMED: "Confirmed",
+  CANCELLED: "Cancelled",
+};
+
+export type AdmissionConfirmation = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  applicant_id: string;
+  admission_program_offering_id: string;
+  selection_decision_id: string;
+  accepted_offer_id: string;
+  admission_number: string;
+  status: AdmissionConfirmationStatus;
+  confirmed_at: string;
+  confirmed_by: string;
+  confirmation_remarks: string | null;
+  outstanding_conditions: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  cancellation_reason: string | null;
+  snapshot_applicant_name: string;
+  snapshot_application_number: string;
+  snapshot_programme_name: string;
+  snapshot_intake_name: string | null;
+  snapshot_cycle_name: string | null;
+  snapshot_institution_name: string | null;
+  snapshot_offer_number: string;
+  snapshot_offer_version: number;
+  letter_html: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionConfirmationEvent = {
+  id: string;
+  institution_id: string;
+  confirmation_id: string;
+  event_type: string;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionConfirmationDetailedReadiness = {
+  applicationReady: boolean;
+  documentsReady: boolean;
+  eligibilityReady: boolean;
+  assessmentReady: boolean;
+  interviewReady: boolean;
+  selectionReady: boolean;
+  offerReady: boolean;
+  capacityReady: boolean;
+  ready: boolean;
+  applicationStatus: string | null;
+  documentsSummary: string;
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  eligibilityCondition: string | null;
+  assessmentSummary: string;
+  interviewSummary: string;
+  selectionDecision: AdmissionSelectionDecisionStatus | null;
+  offerStatus: AdmissionOfferStatus | null;
+  offerId: string | null;
+  offerNumber: string | null;
+  seatCapacity: number | null;
+  confirmedSeats: number;
+  remainingSeats: number | null;
+  blockers: string[];
+};
+
+export type StudentHandoverReadiness = {
+  confirmationConfirmed: boolean;
+  confirmationId: string | null;
+  admissionNumber: string | null;
+  applicantId: string | null;
+  applicantEmail: string | null;
+  applicantMobile: string | null;
+  linkedUserId: string | null;
+  programmeOfferingId: string | null;
+  institutionId: string | null;
+  existingStudentLikely: boolean;
+  ready: boolean;
+  summary: string;
+  identityNotes: string[];
+};
+
+export type AdmissionApplicationConfirmationPanel = {
+  readiness: AdmissionConfirmationDetailedReadiness;
+  confirmation: AdmissionConfirmation | null;
+  events: AdmissionConfirmationEvent[];
+  canConfirm: boolean;
+};
+
 export type AdmissionApplicationSelectionPanel = {
   readiness: AdmissionSelectionReadiness;
   decision: AdmissionSelectionDecision | null;

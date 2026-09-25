@@ -1194,3 +1194,28 @@ export const admissionOfferListFilterSchema = z
       .transform((value) => value === true || value === "true" || value === "on"),
   })
   .strict();
+
+export const admissionConfirmSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    remarks: optionalTrimmed(2000),
+  })
+  .strict();
+
+export const admissionConfirmationCancelSchema = z
+  .object({
+    id: z.string().uuid("Select a valid confirmation."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionConfirmationIdSchema = z
+  .object({ id: z.string().uuid("Select a valid confirmation.") })
+  .strict();
+
+export const admissionConfirmationListFilterSchema = z
+  .object({
+    status: z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional(),
+    search: optionalTrimmed(200),
+  })
+  .strict();

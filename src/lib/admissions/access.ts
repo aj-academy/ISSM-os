@@ -333,3 +333,21 @@ export function assertCanManageAdmissionsOffers(canManageOffers: boolean) {
     );
   }
 }
+
+export function canManageAdmissionsConfirmations(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canManageAdmissionsSelection(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}
+
+export function assertCanManageAdmissionsConfirmations(canManageConfirmations: boolean) {
+  if (!canManageConfirmations) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to confirm or cancel Admissions.",
+    );
+  }
+}
