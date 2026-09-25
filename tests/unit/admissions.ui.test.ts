@@ -20,8 +20,9 @@ describe("admissions UI and routing", () => {
     expect(dashboard).toContain("guardAdmissionsStaffRoute");
     expect(dashboard).toContain("Admissions foundation");
     expect(dashboard).toContain(
-      "Lead management, applications, documents and selection workflows will be introduced through the upcoming Admissions phases.",
+      "Staff access, setup masters, and the applicant/application CRM foundation are live.",
     );
+    expect(dashboard).toContain("/admissions/applications");
     expect(dashboard).not.toMatch(/payment|fee|receipt|refund|finance/i);
     expect(dashboard).not.toMatch(/Total leads|Applications received|fake/i);
     expect(dashboard).toContain("/admissions/team");

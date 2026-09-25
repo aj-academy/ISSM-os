@@ -121,8 +121,12 @@ Filesystem: `/coordinator|faculty|student/**` via rewrite. Bare paths redirect i
 |---|---|---|---|
 | `/admissions` | Root | Module access | REDIRECT → dashboard |
 | `/admissions/admin` | Admissions Admin | MODULE_ADMIN (+ elevated) | SHELL |
-| `/admissions/dashboard` | Dashboard | MODULE_ADMIN / ADMISSIONS_ADMIN | PARTIAL |
+| `/admissions/dashboard` | Dashboard | MODULE_ADMIN / ADMISSIONS staff | PARTIAL |
 | `/admissions/team` | Team Access | MODULE_ADMIN | FUNCTIONAL |
+| `/admissions/settings` | Admissions Setup | Admin / Manager | FUNCTIONAL |
+| `/admissions/applications` | Applications CRM | Active Admissions staff | FUNCTIONAL |
+| `/admissions/applications/[applicationId]` | Application detail | Active Admissions staff | FUNCTIONAL |
+| `/admissions/applicants/[applicantId]` | Applicant detail | Active Admissions staff | FUNCTIONAL |
 
 ---
 

@@ -1,0 +1,674 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { sanitizeSearchTerm } from "@/lib/search";
+import {
+  admissionApplicationCreateSchema,
+  admissionApplicationDraftUpdateSchema,
+  admissionApplicationIdSchema,
+  admissionsApplicationsListQuerySchema,
+  admissionsListOffset,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import {
+  requireAdmissionsApplicationsWriter,
+  requireAdmissionsUser,
+  type AdmissionsAccessContext,
+} from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  assertSameInstitution,
+  resolveInstitutionId,
+} from "@/server/services/academic-masters/hierarchy";
+import {
+  ADMISSION_APPLICATION_TRANSITIONS,
+  admissionApplicationAuditSnapshot,
+  type AdmissionApplication,
+  type AdmissionApplicationDetail,
+  type AdmissionApplicationListItem,
+  type AdmissionApplicationStatus,
+} from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function parseOrThrow<T>(
+  schema: {
+    safeParse: (
+      input: unknown,
+    ) => { success: true; data: T } | { success: false; error: import("zod").ZodError };
+  },
+  input: unknown,
+) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+function mapRpcError(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  if (message.includes("ADMISSIONS_FORBIDDEN") || error?.code === "42501") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (message.includes("ADMISSIONS_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "Application was not found.");
+  }
+  if (message.includes("ADMISSIONS_CONFLICT") || error?.code === "23505") {
+    throw new AppError(
+      "CONFLICT",
+      "An active application already exists for this programme offering.",
+    );
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^.*ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions application mutation failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+function mapWriteError(error: { message?: string; code?: string } | null, duplicateMessage: string) {
+  const message = error?.message ?? "";
+  if (error?.code === "23505") {
+    throw new AppError("CONFLICT", duplicateMessage);
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions application write failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+async function audit(
+  session: AdmissionsAccessContext["session"],
+  action: string,
+  entityId: string,
+  before?: Record<string, unknown> | null,
+  after?: Record<string, unknown> | null,
+) {
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: (session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action,
+    entityType: "ADMISSION_APPLICATION",
+    entityId,
+    before,
+    after,
+  });
+}
+
+function assertTransition(
+  current: AdmissionApplicationStatus,
+  next: AdmissionApplicationStatus,
+) {
+  if (current === next) {
+    throw new AppError("VALIDATION_ERROR", `Application is already ${next}.`);
+  }
+  if (!ADMISSION_APPLICATION_TRANSITIONS[current]?.includes(next)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Application cannot move from ${current} to ${next}.`,
+    );
+  }
+}
+
+type OfferingJoin = {
+  id: string;
+  status: string;
+  programme_id: string;
+  admission_intake_id: string;
+  programmes: { id: string; code: string; name: string } | { id: string; code: string; name: string }[] | null;
+  admission_intakes:
+    | {
+        id: string;
+        code: string;
+        name: string;
+        admission_cycle_id: string;
+        admission_cycles:
+          | { id: string; code: string; name: string }
+          | { id: string; code: string; name: string }[]
+          | null;
+      }
+    | {
+        id: string;
+        code: string;
+        name: string;
+        admission_cycle_id: string;
+        admission_cycles:
+          | { id: string; code: string; name: string }
+          | { id: string; code: string; name: string }[]
+          | null;
+      }[]
+    | null;
+};
+
+function one<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function mapApplicationRow(row: Record<string, unknown>): AdmissionApplicationListItem {
+  const applicant = one(
+    row.admission_applicants as
+      | {
+          first_name: string;
+          middle_name: string | null;
+          last_name: string;
+          email: string;
+          mobile: string;
+        }
+      | {
+          first_name: string;
+          middle_name: string | null;
+          last_name: string;
+          email: string;
+          mobile: string;
+        }[]
+      | null,
+  );
+  const offering = one(row.admission_program_offerings as OfferingJoin | OfferingJoin[] | null);
+  const programme = one(offering?.programmes ?? null);
+  const intake = one(offering?.admission_intakes ?? null);
+  const cycle = one(intake?.admission_cycles ?? null);
+  const {
+    admission_applicants: _a,
+    admission_program_offerings: _o,
+    ...rest
+  } = row;
+  return {
+    ...(rest as AdmissionApplication),
+    applicant_first_name: applicant?.first_name ?? "",
+    applicant_middle_name: applicant?.middle_name ?? null,
+    applicant_last_name: applicant?.last_name ?? "",
+    applicant_email: applicant?.email ?? "",
+    applicant_mobile: applicant?.mobile ?? "",
+    programme_code: programme?.code ?? "",
+    programme_name: programme?.name ?? "",
+    intake_code: intake?.code ?? "",
+    intake_name: intake?.name ?? "",
+    cycle_code: cycle?.code ?? "",
+    cycle_name: cycle?.name ?? "",
+  };
+}
+
+const APPLICATION_LIST_SELECT = `
+  *,
+  admission_applicants!inner (
+    first_name, middle_name, last_name, email, mobile
+  ),
+  admission_program_offerings!inner (
+    id, status, programme_id, admission_intake_id,
+    programmes!inner ( id, code, name ),
+    admission_intakes!inner (
+      id, code, name, admission_cycle_id,
+      admission_cycles!inner ( id, code, name )
+    )
+  )
+`;
+
+export async function listApplications(input: unknown) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionsApplicationsListQuerySchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const from = admissionsListOffset(query);
+
+  let request = supabase
+    .from("admission_applications")
+    .select(APPLICATION_LIST_SELECT, { count: "exact" })
+    .eq("institution_id", ctx.session.user.institution_id)
+    .order("created_at", { ascending: false })
+    .range(from, from + query.pageSize - 1);
+
+  if (query.status !== "ALL") {
+    request = request.eq("status", query.status);
+  }
+  if (query.cycleId) {
+    request = request.eq(
+      "admission_program_offerings.admission_intakes.admission_cycle_id",
+      query.cycleId,
+    );
+  }
+  if (query.intakeId) {
+    request = request.eq(
+      "admission_program_offerings.admission_intake_id",
+      query.intakeId,
+    );
+  }
+  if (query.programmeId) {
+    request = request.eq("admission_program_offerings.programme_id", query.programmeId);
+  }
+  if (query.search) {
+    const term = sanitizeSearchTerm(query.search);
+    const { data: applicantMatches, error: applicantSearchError } = await supabase
+      .from("admission_applicants")
+      .select("id")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .or(
+        `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
+      )
+      .limit(50);
+    if (applicantSearchError) throw new AppError("INTERNAL_ERROR");
+    const applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
+    if (applicantIds.length > 0) {
+      request = request.or(
+        `application_number.ilike.%${term}%,applicant_id.in.(${applicantIds.join(",")})`,
+      );
+    } else {
+      request = request.ilike("application_number", `%${term}%`);
+    }
+  }
+
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Admissions application list failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  return {
+    rows: (data ?? []).map((row) => mapApplicationRow(row as Record<string, unknown>)),
+    total: count ?? 0,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
+}
+
+export async function getApplication(applicationId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      applicationId,
+    )
+  ) {
+    throw new AppError("VALIDATION_ERROR", "Select a valid application.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_applications")
+    .select(`
+      *,
+      admission_applicants!inner (
+        first_name, middle_name, last_name, email, mobile,
+        alternate_mobile, date_of_birth, status
+      ),
+      admission_program_offerings!inner (
+        id, status, programme_id, admission_intake_id,
+        programmes!inner ( id, code, name ),
+        admission_intakes!inner (
+          id, code, name, admission_cycle_id,
+          admission_cycles!inner ( id, code, name )
+        )
+      )
+    `)
+    .eq("id", applicationId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!data) throw new AppError("NOT_FOUND", "Application was not found.");
+
+  const base = mapApplicationRow(data as Record<string, unknown>);
+  const applicant = one(
+    (data as Record<string, unknown>).admission_applicants as
+      | {
+          alternate_mobile: string | null;
+          date_of_birth: string | null;
+          status: string;
+        }
+      | {
+          alternate_mobile: string | null;
+          date_of_birth: string | null;
+          status: string;
+        }[]
+      | null,
+  );
+  const offering = one(
+    (data as Record<string, unknown>).admission_program_offerings as OfferingJoin | OfferingJoin[] | null,
+  );
+  const intake = one(offering?.admission_intakes ?? null);
+  const cycle = one(intake?.admission_cycles ?? null);
+  const programme = one(offering?.programmes ?? null);
+
+  const detail: AdmissionApplicationDetail = {
+    ...base,
+    applicant_date_of_birth: applicant?.date_of_birth ?? null,
+    applicant_alternate_mobile: applicant?.alternate_mobile ?? null,
+    applicant_status: (applicant?.status as AdmissionApplicationDetail["applicant_status"]) ?? "ACTIVE",
+    offering_status: offering?.status ?? "",
+    intake_id: intake?.id ?? "",
+    cycle_id: cycle?.id ?? "",
+    programme_id: programme?.id ?? "",
+  };
+  return detail;
+}
+
+export async function listApplicationsForApplicant(applicantId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_applications")
+    .select(APPLICATION_LIST_SELECT)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("applicant_id", applicantId)
+    .order("created_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? []).map((row) => mapApplicationRow(row as Record<string, unknown>));
+}
+
+async function assertOfferingUsable(
+  institutionId: string,
+  offeringId: string,
+) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data: offering, error } = await supabase
+    .from("admission_program_offerings")
+    .select("id, institution_id, status, admission_intake_id")
+    .eq("id", offeringId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  assertSameInstitution(institutionId, offering, "Programme offering");
+  if (offering!.status !== "OPEN") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Applications can only be created against OPEN programme offerings.",
+    );
+  }
+
+  const { data: intake, error: intakeError } = await supabase
+    .from("admission_intakes")
+    .select("id, institution_id, status, admission_cycle_id")
+    .eq("id", offering!.admission_intake_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (intakeError) throw new AppError("INTERNAL_ERROR");
+  assertSameInstitution(institutionId, intake, "Admission intake");
+  if (intake!.status === "ARCHIVED" || intake!.status === "CLOSED") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Applications cannot be created for closed or archived intakes.",
+    );
+  }
+
+  const { data: cycle, error: cycleError } = await supabase
+    .from("admission_cycles")
+    .select("id, institution_id, status")
+    .eq("id", intake!.admission_cycle_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (cycleError) throw new AppError("INTERNAL_ERROR");
+  assertSameInstitution(institutionId, cycle, "Admission cycle");
+  if (cycle!.status === "ARCHIVED" || cycle!.status === "CLOSED") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Applications cannot be created for closed or archived cycles.",
+    );
+  }
+
+  return offering!;
+}
+
+export async function createApplication(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionApplicationCreateSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: applicant, error: applicantError } = await supabase
+    .from("admission_applicants")
+    .select("id, institution_id, status")
+    .eq("id", data.applicantId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (applicantError) throw new AppError("INTERNAL_ERROR");
+  assertSameInstitution(institutionId, applicant, "Applicant");
+  if (applicant!.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Archived applicants cannot receive new applications.");
+  }
+
+  await assertOfferingUsable(institutionId, data.admissionProgramOfferingId);
+
+  const { data: existing } = await supabase
+    .from("admission_applications")
+    .select("id, status")
+    .eq("institution_id", institutionId)
+    .eq("applicant_id", data.applicantId)
+    .eq("admission_program_offering_id", data.admissionProgramOfferingId)
+    .in("status", ["DRAFT", "SUBMITTED"])
+    .maybeSingle();
+  if (existing) {
+    throw new AppError(
+      "CONFLICT",
+      "An active application already exists for this programme offering.",
+    );
+  }
+
+  const { data: row, error } = await supabase.rpc("create_admission_application", {
+    p_applicant_id: data.applicantId,
+    p_admission_program_offering_id: data.admissionProgramOfferingId,
+  });
+  if (error) mapRpcError(error);
+  return row as AdmissionApplication;
+}
+
+export async function updateDraftApplication(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionApplicationDraftUpdateSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_applications")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Application was not found.");
+  if (before.status !== "DRAFT") {
+    throw new AppError("VALIDATION_ERROR", "Only draft applications can be edited.");
+  }
+
+  await assertOfferingUsable(institutionId, data.admissionProgramOfferingId);
+
+  if (data.admissionProgramOfferingId !== before.admission_program_offering_id) {
+    const { data: existing } = await supabase
+      .from("admission_applications")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("applicant_id", before.applicant_id)
+      .eq("admission_program_offering_id", data.admissionProgramOfferingId)
+      .in("status", ["DRAFT", "SUBMITTED"])
+      .neq("id", data.id)
+      .maybeSingle();
+    if (existing) {
+      throw new AppError(
+        "CONFLICT",
+        "An active application already exists for this programme offering.",
+      );
+    }
+  }
+
+  const { data: row, error } = await supabase
+    .from("admission_applications")
+    .update({
+      admission_program_offering_id: data.admissionProgramOfferingId,
+      updated_by: ctx.session.user.id,
+    })
+    .eq("id", data.id)
+    .eq("institution_id", institutionId)
+    .select("*")
+    .single();
+  if (error) {
+    mapWriteError(error, "An active application already exists for this programme offering.");
+  }
+  await audit(
+    ctx.session,
+    "APPLICATION_UPDATED",
+    row!.id,
+    admissionApplicationAuditSnapshot(before as AdmissionApplication),
+    admissionApplicationAuditSnapshot(row as AdmissionApplication),
+  );
+  return row as AdmissionApplication;
+}
+
+export async function submitApplication(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionApplicationIdSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_applications")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Application was not found.");
+  assertTransition(before.status as AdmissionApplicationStatus, "SUBMITTED");
+
+  const { data: row, error } = await supabase.rpc("submit_admission_application", {
+    p_application_id: data.id,
+  });
+  if (error) mapRpcError(error);
+  return row as AdmissionApplication;
+}
+
+export async function cancelApplication(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionApplicationIdSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_applications")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Application was not found.");
+  assertTransition(before.status as AdmissionApplicationStatus, "CANCELLED");
+
+  const { data: row, error } = await supabase.rpc("cancel_admission_application", {
+    p_application_id: data.id,
+  });
+  if (error) mapRpcError(error);
+  return row as AdmissionApplication;
+}
+
+export async function getApplicationStatusCounts() {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const [{ count: total }, { count: draft }, { count: submitted }] = await Promise.all([
+    supabase
+      .from("admission_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId),
+    supabase
+      .from("admission_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "DRAFT"),
+    supabase
+      .from("admission_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "SUBMITTED"),
+  ]);
+  return {
+    total: total ?? 0,
+    draft: draft ?? 0,
+    submitted: submitted ?? 0,
+  };
+}
+
+export async function listOpenOfferingsForApplications() {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_program_offerings")
+    .select(`
+      id, institution_id, admission_intake_id, programme_id, status,
+      application_opens_at, application_closes_at, seat_capacity, waitlist_capacity,
+      created_at, updated_at, created_by, updated_by,
+      programmes!inner ( code, name ),
+      admission_intakes!inner (
+        id, code, name, status, admission_cycle_id,
+        admission_cycles!inner ( id, code, name, status )
+      )
+    `)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("status", "OPEN")
+    .order("updated_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  return (data ?? []).map((row) => {
+    const programme = one(
+      row.programmes as { code: string; name: string } | { code: string; name: string }[] | null,
+    );
+    const intake = one(
+      row.admission_intakes as
+        | {
+            id: string;
+            code: string;
+            name: string;
+            admission_cycle_id: string;
+            admission_cycles:
+              | { id: string; code: string; name: string }
+              | { id: string; code: string; name: string }[]
+              | null;
+          }
+        | {
+            id: string;
+            code: string;
+            name: string;
+            admission_cycle_id: string;
+            admission_cycles:
+              | { id: string; code: string; name: string }
+              | { id: string; code: string; name: string }[]
+              | null;
+          }[]
+        | null,
+    );
+    const cycle = one(intake?.admission_cycles ?? null);
+    return {
+      id: row.id as string,
+      programme_code: programme?.code ?? "",
+      programme_name: programme?.name ?? "",
+      intake_id: intake?.id ?? "",
+      intake_code: intake?.code ?? "",
+      intake_name: intake?.name ?? "",
+      cycle_id: cycle?.id ?? "",
+      cycle_code: cycle?.code ?? "",
+      cycle_name: cycle?.name ?? "",
+      label: `${programme?.code ?? "?"} — ${programme?.name ?? "Programme"} · ${intake?.name ?? "Intake"} · ${cycle?.name ?? "Cycle"}`,
+    };
+  });
+}

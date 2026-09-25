@@ -1,12 +1,15 @@
 import { z } from "zod";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
+  ADMISSION_APPLICANT_STATUSES,
+  ADMISSION_APPLICATION_STATUSES,
   ADMISSION_CYCLE_STATUSES,
   ADMISSION_INTAKE_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
   ADMISSIONS_STAFF_ROLES,
   normalizeAdmissionsCode,
+  type AdmissionApplicationStatus,
   type AdmissionsListQuery,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
@@ -15,6 +18,9 @@ const MAX_SEARCH = 80;
 const MAX_CODE = 40;
 const MAX_NAME = 120;
 const MAX_YEAR_LABEL = 40;
+const MAX_PERSON_NAME = 80;
+const MAX_EMAIL = 160;
+const MAX_MOBILE = 20;
 
 function requiredTrimmed(max: number, label: string) {
   return z
@@ -23,6 +29,25 @@ function requiredTrimmed(max: number, label: string) {
     .min(1, `${label} is required.`)
     .max(max, `${label} is too long.`);
 }
+
+function optionalTrimmed(max: number) {
+  return z
+    .string()
+    .optional()
+    .nullable()
+    .transform((value) => {
+      const next = typeof value === "string" ? value.trim() : "";
+      return next.length === 0 ? null : next;
+    })
+    .refine((value) => value === null || value.length <= max, `Must be at most ${max} characters.`);
+}
+
+const mobileSchema = z
+  .string()
+  .trim()
+  .min(8, "Enter a valid mobile number.")
+  .max(MAX_MOBILE, "Mobile number is too long.")
+  .regex(/^[+]?[\d\s()-]{8,20}$/, "Enter a valid mobile number.");
 
 export const admissionsRoleAssignSchema = z
   .object({
@@ -241,3 +266,134 @@ export const admissionProgramOfferingStatusSchema = z
     status: z.enum(ADMISSION_PROGRAM_OFFERING_STATUSES),
   })
   .strict();
+
+export const admissionApplicantInputSchema = z
+  .object({
+    firstName: requiredTrimmed(MAX_PERSON_NAME, "First name"),
+    middleName: optionalTrimmed(MAX_PERSON_NAME),
+    lastName: requiredTrimmed(MAX_PERSON_NAME, "Last name"),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(1, "Email is required.")
+      .max(MAX_EMAIL, "Email is too long.")
+      .email("Enter a valid email address."),
+    mobile: mobileSchema,
+    alternateMobile: optionalTrimmed(MAX_MOBILE).refine(
+      (value) => value === null || /^[+]?[\d\s()-]{8,20}$/.test(value),
+      "Enter a valid alternate mobile number.",
+    ),
+    dateOfBirth: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = typeof value === "string" ? value.trim() : "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value),
+        "Enter a valid date of birth.",
+      ),
+  })
+  .strict();
+
+export const admissionApplicantUpdateSchema = admissionApplicantInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid applicant.") }).strict(),
+);
+
+export const admissionApplicantStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid applicant."),
+    status: z.enum(ADMISSION_APPLICANT_STATUSES),
+  })
+  .strict();
+
+export const admissionApplicantSearchSchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    status: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const status =
+      typeof input.status === "string" &&
+      (ADMISSION_APPLICANT_STATUSES as readonly string[]).includes(input.status)
+        ? input.status
+        : input.status === "ALL"
+          ? "ALL"
+          : "ACTIVE";
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      status,
+    };
+  });
+
+export const admissionApplicationCreateSchema = z
+  .object({
+    applicantId: z.string().uuid("Select a valid applicant."),
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+  })
+  .strict();
+
+export const admissionApplicationDraftUpdateSchema = z
+  .object({
+    id: z.string().uuid("Select a valid application."),
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+  })
+  .strict();
+
+export const admissionApplicationIdSchema = z
+  .object({
+    id: z.string().uuid("Select a valid application."),
+  })
+  .strict();
+
+export const admissionsApplicationsListQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    status: z.unknown().optional(),
+    cycleId: z.unknown().optional(),
+    intakeId: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const status =
+      typeof input.status === "string" &&
+      (ADMISSION_APPLICATION_STATUSES as readonly string[]).includes(input.status)
+        ? (input.status as AdmissionApplicationStatus)
+        : "ALL";
+    const cycleId =
+      typeof input.cycleId === "string" && z.string().uuid().safeParse(input.cycleId).success
+        ? input.cycleId
+        : "";
+    const intakeId =
+      typeof input.intakeId === "string" && z.string().uuid().safeParse(input.intakeId).success
+        ? input.intakeId
+        : "";
+    const programmeId =
+      typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      status: status as AdmissionApplicationStatus | "ALL",
+      cycleId,
+      intakeId,
+      programmeId,
+    };
+  });

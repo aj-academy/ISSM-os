@@ -3,8 +3,10 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
+  assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
+  canManageAdmissionsApplications,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
   isAdmissionsAdminRoles,
@@ -26,12 +28,15 @@ export type AdmissionsAccessContext = {
   admissionsRole: AdmissionsStaffRole | "SUPER_ADMIN" | "MODULE_ADMIN" | "GLOBAL_SUPER_ADMIN";
   canManageTeam: boolean;
   canManageSetup: boolean;
+  canManageApplications: boolean;
 };
 
 export {
+  assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
   canAccessAdmissionsStaff,
+  canManageAdmissionsApplications,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
 } from "@/lib/admissions/access";
@@ -52,6 +57,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
         : "MODULE_ADMIN",
       canManageTeam,
       canManageSetup: true,
+      canManageApplications: true,
     };
   }
 
@@ -90,6 +96,12 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canManageApplications: canManageAdmissionsApplications(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -122,6 +134,12 @@ export async function requireAdmissionsSetupManager(): Promise<AdmissionsAccessC
   return ctx;
 }
 
+export async function requireAdmissionsApplicationsWriter(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsApplications(ctx.canManageApplications);
+  return ctx;
+}
+
 export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
@@ -139,6 +157,20 @@ export async function guardAdmissionsSetupRoute() {
 export async function guardAdmissionsStaffRoute() {
   try {
     return await requireAdmissionsUser();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN.ADMISSIONS);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath("ADMISSIONS"));
+    }
+    redirect("/unauthorized");
+  }
+}
+
+export async function guardAdmissionsApplicationsWriterRoute() {
+  try {
+    return await requireAdmissionsApplicationsWriter();
   } catch (error) {
     if (isAppError(error) && error.code === "UNAUTHENTICATED") {
       redirect(MODULE_LOGIN.ADMISSIONS);

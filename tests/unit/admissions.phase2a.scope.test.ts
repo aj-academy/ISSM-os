@@ -136,7 +136,7 @@ describe("admissions Phase 2A finance-role scope correction", () => {
 
   it("removes payment wording from the Admissions dashboard and does not introduce GD", () => {
     expect(dashboard).toContain(
-      "Lead management, applications, documents and selection workflows will be introduced through the upcoming Admissions phases.",
+      "Staff access, setup masters, and the applicant/application CRM foundation are live.",
     );
     expect(dashboard).not.toMatch(/payment|fee|receipt|refund|finance|reconciliation/i);
     expect(correction).not.toMatch(/group discussion|\bGD\b|GROUP_DISCUSSION/i);
