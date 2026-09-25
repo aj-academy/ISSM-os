@@ -471,3 +471,198 @@ export function admissionApplicationAuditSnapshot(
     submitted_at: row.submitted_at,
   };
 }
+
+export const ADMISSION_LEAD_STATUSES = [
+  "NEW",
+  "CONTACTED",
+  "FOLLOW_UP",
+  "QUALIFIED",
+  "NOT_INTERESTED",
+  "CONVERTED",
+  "CLOSED",
+] as const;
+export type AdmissionLeadStatus = (typeof ADMISSION_LEAD_STATUSES)[number];
+
+export const ADMISSION_LEAD_STATUS_LABELS: Record<AdmissionLeadStatus, string> = {
+  NEW: "New",
+  CONTACTED: "Contacted",
+  FOLLOW_UP: "Follow-up",
+  QUALIFIED: "Qualified",
+  NOT_INTERESTED: "Not interested",
+  CONVERTED: "Converted",
+  CLOSED: "Closed",
+};
+
+export const ADMISSION_LEAD_TRANSITIONS: Record<AdmissionLeadStatus, AdmissionLeadStatus[]> = {
+  NEW: ["CONTACTED", "FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
+  CONTACTED: ["FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
+  FOLLOW_UP: ["CONTACTED", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
+  QUALIFIED: ["FOLLOW_UP", "CONVERTED", "NOT_INTERESTED", "CLOSED"],
+  NOT_INTERESTED: ["CLOSED"],
+  CONVERTED: [],
+  CLOSED: [],
+};
+
+export const ADMISSION_LEAD_SOURCES = [
+  "WEBSITE",
+  "WALK_IN",
+  "PHONE",
+  "WHATSAPP",
+  "EMAIL",
+  "COLLEGE_EVENT",
+  "REFERRAL",
+  "SOCIAL_MEDIA",
+  "CAMPAIGN",
+  "OTHER",
+] as const;
+export type AdmissionLeadSource = (typeof ADMISSION_LEAD_SOURCES)[number];
+
+export const ADMISSION_LEAD_SOURCE_LABELS: Record<AdmissionLeadSource, string> = {
+  WEBSITE: "Website",
+  WALK_IN: "Walk-in",
+  PHONE: "Phone",
+  WHATSAPP: "WhatsApp",
+  EMAIL: "Email",
+  COLLEGE_EVENT: "College event",
+  REFERRAL: "Referral",
+  SOCIAL_MEDIA: "Social media",
+  CAMPAIGN: "Campaign",
+  OTHER: "Other",
+};
+
+export const ADMISSION_LEAD_FOLLOWUP_TYPES = [
+  "CALL",
+  "WHATSAPP",
+  "EMAIL",
+  "IN_PERSON",
+  "OTHER",
+] as const;
+export type AdmissionLeadFollowupType = (typeof ADMISSION_LEAD_FOLLOWUP_TYPES)[number];
+
+export const ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS: Record<AdmissionLeadFollowupType, string> = {
+  CALL: "Call",
+  WHATSAPP: "WhatsApp",
+  EMAIL: "Email",
+  IN_PERSON: "In person",
+  OTHER: "Other",
+};
+
+export const ADMISSIONS_LEADS_WRITER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "COUNSELLOR",
+] as const;
+export type AdmissionsLeadsWriterRole = (typeof ADMISSIONS_LEADS_WRITER_ROLES)[number];
+
+export function isAdmissionsLeadsWriterRole(
+  value: string | null | undefined,
+): value is AdmissionsLeadsWriterRole {
+  return !!value && (ADMISSIONS_LEADS_WRITER_ROLES as readonly string[]).includes(value);
+}
+
+export const ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS = [
+  "ALL",
+  "OVERDUE",
+  "TODAY",
+  "UPCOMING",
+] as const;
+export type AdmissionLeadFollowupDueFilter =
+  (typeof ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS)[number];
+
+export type AdmissionLead = {
+  id: string;
+  institution_id: string;
+  lead_number: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  email: string | null;
+  mobile: string;
+  alternate_mobile: string | null;
+  programme_id: string | null;
+  admission_program_offering_id: string | null;
+  source: AdmissionLeadSource;
+  status: AdmissionLeadStatus;
+  assigned_to_user_id: string | null;
+  enquiry_summary: string | null;
+  next_follow_up_at: string | null;
+  converted_applicant_id: string | null;
+  converted_application_id: string | null;
+  converted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionLeadListItem = AdmissionLead & {
+  programme_code: string | null;
+  programme_name: string | null;
+  offering_label: string | null;
+  assigned_to_name: string | null;
+  assigned_to_email: string | null;
+};
+
+export type AdmissionLeadFollowup = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  follow_up_type: AdmissionLeadFollowupType;
+  summary: string;
+  outcome: string | null;
+  occurred_at: string;
+  next_follow_up_at: string | null;
+  created_at: string;
+  created_by: string | null;
+  created_by_name?: string | null;
+};
+
+export type AdmissionLeadsListQuery = {
+  page: number;
+  pageSize: number;
+  search: string;
+  status: AdmissionLeadStatus | "ALL";
+  source: AdmissionLeadSource | "ALL";
+  assignedToUserId: string;
+  programmeId: string;
+  followUpDue: AdmissionLeadFollowupDueFilter;
+  mine: boolean;
+  queue: "ALL" | "MY" | "NEEDS_FOLLOW_UP" | "OVERDUE" | "QUALIFIED" | "CONVERTED";
+};
+
+export function admissionLeadDisplayName(row: {
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+}) {
+  return admissionApplicantDisplayName(row);
+}
+
+export function admissionLeadAuditSnapshot(
+  row: Pick<
+    AdmissionLead,
+    | "id"
+    | "lead_number"
+    | "status"
+    | "source"
+    | "assigned_to_user_id"
+    | "programme_id"
+    | "admission_program_offering_id"
+    | "next_follow_up_at"
+    | "converted_applicant_id"
+    | "converted_application_id"
+  >,
+) {
+  return {
+    id: row.id,
+    lead_number: row.lead_number,
+    status: row.status,
+    source: row.source,
+    assigned_to_user_id: row.assigned_to_user_id,
+    programme_id: row.programme_id,
+    admission_program_offering_id: row.admission_program_offering_id,
+    next_follow_up_at: row.next_follow_up_at,
+    converted_applicant_id: row.converted_applicant_id,
+    converted_application_id: row.converted_application_id,
+  };
+}

@@ -6,6 +6,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getApplicationStatusCounts } from "@/server/services/admissions/applications";
+import { getLeadStatusCounts } from "@/server/services/admissions/leads";
 import { getAdmissionsDashboardContext } from "@/server/services/admissions/memberships";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,9 @@ export default async function AdmissionsDashboardPage() {
   const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
   const counts = configured
     ? await getApplicationStatusCounts().catch(() => null)
+    : null;
+  const leadCounts = configured
+    ? await getLeadStatusCounts().catch(() => null)
     : null;
 
   return (
@@ -78,6 +82,46 @@ export default async function AdmissionsDashboardPage() {
             </p>
           </CardContent>
         </Card>
+        {leadCounts ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Leads</CardTitle>
+              <CardDescription>Live enquiry counts for the current institution.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-6 text-sm">
+              <p>
+                <span className="font-bold">New:</span> {leadCounts.newLeads}
+              </p>
+              <p>
+                <span className="font-bold">Follow-ups today:</span> {leadCounts.followUpsToday}
+              </p>
+              <p>
+                <span className="font-bold">Overdue:</span> {leadCounts.overdue}
+              </p>
+              <p>
+                <span className="font-bold">Qualified:</span> {leadCounts.qualified}
+              </p>
+              <p>
+                <span className="font-bold">Converted:</span> {leadCounts.converted}
+              </p>
+              <Button asChild>
+                <Link href="/admissions/leads">Open Leads</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Leads</CardTitle>
+              <CardDescription>Enquiry and follow-up CRM for Admissions staff.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link href="/admissions/leads">Open Leads</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
         {counts ? (
           <Card>
             <CardHeader>

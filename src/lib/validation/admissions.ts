@@ -5,11 +5,18 @@ import {
   ADMISSION_APPLICATION_STATUSES,
   ADMISSION_CYCLE_STATUSES,
   ADMISSION_INTAKE_STATUSES,
+  ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
+  ADMISSION_LEAD_FOLLOWUP_TYPES,
+  ADMISSION_LEAD_SOURCES,
+  ADMISSION_LEAD_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
   ADMISSIONS_STAFF_ROLES,
   normalizeAdmissionsCode,
   type AdmissionApplicationStatus,
+  type AdmissionLeadFollowupDueFilter,
+  type AdmissionLeadSource,
+  type AdmissionLeadStatus,
   type AdmissionsListQuery,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
@@ -395,5 +402,223 @@ export const admissionsApplicationsListQuerySchema = z
       cycleId,
       intakeId,
       programmeId,
+    };
+  });
+
+const optionalEmailSchema = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = typeof value === "string" ? value.trim().toLowerCase() : "";
+    return next.length === 0 ? null : next;
+  })
+  .refine(
+    (value) => value === null || z.string().email().safeParse(value).success,
+    "Enter a valid email address.",
+  );
+
+const optionalUuid = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = typeof value === "string" ? value.trim() : "";
+    return next.length === 0 ? null : next;
+  })
+  .refine((value) => value === null || z.string().uuid().safeParse(value).success, "Select a valid option.");
+
+const optionalDateTime = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = typeof value === "string" ? value.trim() : "";
+    return next.length === 0 ? null : next;
+  })
+  .refine((value) => value === null || Number.isFinite(Date.parse(value)), "Enter a valid date and time.");
+
+export const admissionLeadInputSchema = z
+  .object({
+    firstName: requiredTrimmed(MAX_PERSON_NAME, "First name"),
+    middleName: optionalTrimmed(MAX_PERSON_NAME),
+    lastName: requiredTrimmed(MAX_PERSON_NAME, "Last name"),
+    email: optionalEmailSchema,
+    mobile: mobileSchema,
+    alternateMobile: optionalTrimmed(MAX_MOBILE).refine(
+      (value) => value === null || /^[+]?[\d\s()-]{8,20}$/.test(value),
+      "Enter a valid alternate mobile number.",
+    ),
+    programmeId: optionalUuid,
+    admissionProgramOfferingId: optionalUuid,
+    source: z.enum(ADMISSION_LEAD_SOURCES),
+    enquirySummary: optionalTrimmed(1000),
+    assignedToUserId: optionalUuid,
+    nextFollowUpAt: optionalDateTime,
+  })
+  .strict();
+
+export const admissionLeadUpdateSchema = admissionLeadInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid lead.") }).strict(),
+);
+
+export const admissionLeadStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid lead."),
+    status: z.enum(ADMISSION_LEAD_STATUSES),
+  })
+  .strict();
+
+export const admissionLeadAssignSchema = z
+  .object({
+    id: z.string().uuid("Select a valid lead."),
+    assignedToUserId: optionalUuid,
+  })
+  .strict();
+
+export const admissionLeadFollowupInputSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    followUpType: z.enum(ADMISSION_LEAD_FOLLOWUP_TYPES),
+    summary: requiredTrimmed(1000, "Summary"),
+    outcome: optionalTrimmed(500),
+    occurredAt: optionalDateTime,
+    nextFollowUpAt: optionalDateTime,
+  })
+  .strict();
+
+export const admissionLeadConvertSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    mode: z.enum(["EXISTING", "NEW"]),
+    applicantId: z.string().uuid("Select a valid applicant.").optional().nullable(),
+    firstName: z.string().optional(),
+    middleName: z.string().optional().nullable(),
+    lastName: z.string().optional(),
+    email: z.string().optional().nullable(),
+    mobile: z.string().optional(),
+    alternateMobile: z.string().optional().nullable(),
+    dateOfBirth: z.string().optional().nullable(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.mode === "EXISTING" && !value.applicantId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["applicantId"],
+        message: "Select an existing applicant.",
+      });
+    }
+    if (value.mode === "NEW") {
+      const parsed = admissionApplicantInputSchema.safeParse({
+        firstName: value.firstName,
+        middleName: value.middleName,
+        lastName: value.lastName,
+        email: value.email,
+        mobile: value.mobile,
+        alternateMobile: value.alternateMobile,
+        dateOfBirth: value.dateOfBirth,
+      });
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          ctx.addIssue({
+            code: "custom",
+            path: issue.path,
+            message: issue.message,
+          });
+        }
+      }
+    }
+  });
+
+export const admissionLeadDuplicateSearchSchema = z
+  .object({
+    email: z.unknown().optional(),
+    mobile: z.unknown().optional(),
+    search: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const rawEmail = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    const email =
+      rawEmail.length === 0
+        ? null
+        : z.string().email().safeParse(rawEmail).success
+          ? rawEmail
+          : null;
+    const mobile = typeof input.mobile === "string" ? input.mobile.trim() : "";
+    const search = typeof input.search === "string" ? input.search.trim().slice(0, MAX_SEARCH) : "";
+    return { email, mobile, search };
+  });
+
+export const admissionsLeadsListQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    status: z.unknown().optional(),
+    source: z.unknown().optional(),
+    assignedToUserId: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    followUpDue: z.unknown().optional(),
+    mine: z.unknown().optional(),
+    queue: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const status =
+      typeof input.status === "string" &&
+      (ADMISSION_LEAD_STATUSES as readonly string[]).includes(input.status)
+        ? (input.status as AdmissionLeadStatus)
+        : "ALL";
+    const source =
+      typeof input.source === "string" &&
+      (ADMISSION_LEAD_SOURCES as readonly string[]).includes(input.source)
+        ? (input.source as AdmissionLeadSource)
+        : "ALL";
+    const assignedToUserId =
+      typeof input.assignedToUserId === "string" &&
+      z.string().uuid().safeParse(input.assignedToUserId).success
+        ? input.assignedToUserId
+        : "";
+    const programmeId =
+      typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+    const followUpDue =
+      typeof input.followUpDue === "string" &&
+      (ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS as readonly string[]).includes(input.followUpDue)
+        ? (input.followUpDue as AdmissionLeadFollowupDueFilter)
+        : "ALL";
+    const mine =
+      input.mine === true ||
+      input.mine === "true" ||
+      input.mine === "1" ||
+      input.mine === "yes";
+    const queueRaw = typeof input.queue === "string" ? input.queue : "ALL";
+    const queue = (
+      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED"] as const
+    ).includes(queueRaw as "ALL")
+      ? (queueRaw as
+          | "ALL"
+          | "MY"
+          | "NEEDS_FOLLOW_UP"
+          | "OVERDUE"
+          | "QUALIFIED"
+          | "CONVERTED")
+      : "ALL";
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      status: status as AdmissionLeadStatus | "ALL",
+      source: source as AdmissionLeadSource | "ALL",
+      assignedToUserId,
+      programmeId,
+      followUpDue,
+      mine,
+      queue,
     };
   });

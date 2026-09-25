@@ -1,0 +1,106 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { toSafeClientError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  addLeadFollowup,
+  assignLead,
+  changeLeadStatus,
+  convertLead,
+  createLead,
+  updateLead,
+} from "@/server/services/admissions/leads";
+
+export type AdmissionsLeadsActionResult =
+  | { ok: true; message: string; id?: string; convertedApplicationId?: string }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+const LEADS_PATH = "/admissions/leads";
+
+function formObject(formData: FormData) {
+  return Object.fromEntries(formData.entries());
+}
+
+async function run(
+  label: string,
+  work: () => Promise<{ id?: string; converted_application_id?: string | null } | unknown>,
+  extraPaths: string[] = [],
+): Promise<AdmissionsLeadsActionResult> {
+  try {
+    const result = await work();
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    revalidatePath("/admissions/applications");
+    for (const path of extraPaths) revalidatePath(path);
+    const id =
+      result && typeof result === "object" && "id" in result && typeof result.id === "string"
+        ? result.id
+        : undefined;
+    const convertedApplicationId =
+      result &&
+      typeof result === "object" &&
+      "converted_application_id" in result &&
+      typeof result.converted_application_id === "string"
+        ? result.converted_application_id
+        : undefined;
+    return { ok: true, message: label, id, convertedApplicationId };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions leads action failed", { label });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createLeadAction(formData: FormData) {
+  return run("Lead created.", () =>
+    createLead(formObject(formData), String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function updateLeadAction(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  return run(
+    "Lead updated.",
+    () => updateLead(formObject(formData), String(formData.get("institutionId") ?? "")),
+    id ? [`${LEADS_PATH}/${id}`] : [],
+  );
+}
+
+export async function changeLeadStatusAction(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  return run(
+    "Lead status updated.",
+    () => changeLeadStatus(formObject(formData), String(formData.get("institutionId") ?? "")),
+    id ? [`${LEADS_PATH}/${id}`] : [],
+  );
+}
+
+export async function assignLeadAction(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  return run(
+    "Lead assigned.",
+    () => assignLead(formObject(formData), String(formData.get("institutionId") ?? "")),
+    id ? [`${LEADS_PATH}/${id}`] : [],
+  );
+}
+
+export async function addLeadFollowupAction(formData: FormData) {
+  const leadId = String(formData.get("leadId") ?? "");
+  return run(
+    "Follow-up added.",
+    () => addLeadFollowup(formObject(formData), String(formData.get("institutionId") ?? "")),
+    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+  );
+}
+
+export async function convertLeadAction(formData: FormData) {
+  const leadId = String(formData.get("leadId") ?? "");
+  return run(
+    "Lead converted to application.",
+    () => convertLead(formObject(formData), String(formData.get("institutionId") ?? "")),
+    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+  );
+}
