@@ -62,7 +62,7 @@
 | Interview Management (Phase 6) | COMPLETE | Rounds, scorecards, panel evals, recommendation |
 | Selection + Offers (Phase 7) | COMPLETE | Human selection; offer lifecycle + durable letter |
 | Admission confirmation (Phase 8) | COMPLETE | ISSM-ADMNO; gates; no student creation |
-| Student creation / handover (Phase 9) | NOT STARTED | Match email/mobile; create user + student_profiles |
+| Student creation / handover (Phase 9) | COMPLETE | Email/mobile identity; users + student_profiles + enrolments; offering→batch/semester/section mapping |
 
 ---
 

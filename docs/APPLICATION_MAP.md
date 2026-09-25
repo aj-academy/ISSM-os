@@ -110,28 +110,35 @@ Sidebar: Home · Timetable · Profile · Notifications.
 | `/admissions/admin` | MODULE_ADMIN | SHELL | Links to dashboard + team |
 | `/admissions/dashboard` | Admin + Officer | PARTIAL | Foundation + live application counts |
 | `/admissions/team` | MODULE_ADMIN | FUNCTIONAL | Staff memberships |
-| `/admissions/settings` | Admin / Manager | FUNCTIONAL | Cycles, intakes, offerings, documents, eligibility, assessments |
+| `/admissions/settings` | Admin / Manager | FUNCTIONAL | Cycles, intakes, offerings, documents, eligibility, assessments, interviews, academic handover mapping |
 | `/admissions/leads` | Active Admissions staff | FUNCTIONAL | Phase 3B enquiry CRM |
 | `/admissions/leads/[leadId]` | Active Admissions staff | FUNCTIONAL | Follow-ups + conversion |
 | `/admissions/applications` | Active Admissions staff | FUNCTIONAL | Phase 3A CRM list + create flow |
-| `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail through confirmation panel |
+| `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail through confirmation + student handover |
 | `/admissions/interviews` | Active Admissions staff | FUNCTIONAL | Interview workspace; PANEL_MEMBER sees assigned only |
 | `/admissions/interviews/[interviewId]` | Managers / assigned panel | FUNCTIONAL | Scorecard, panel evals, finalize recommendation |
 | `/admissions/offers` | Active Admissions staff | FUNCTIONAL | Offer workspace (draft/issued/accepted/…) |
 | `/admissions/offers/[offerId]` | Managers | FUNCTIONAL | Offer detail + lifecycle actions |
 | `/admissions/offers/[offerId]/letter` | Managers | FUNCTIONAL | Durable printable offer letter (snapshot) |
-| `/admissions/confirmed` | Active Admissions staff | FUNCTIONAL | Confirmed admissions workspace |
-| `/admissions/confirmed/[confirmationId]` | Active Admissions staff | FUNCTIONAL | Confirmation detail + letter preview |
+| `/admissions/confirmed` | Active Admissions staff | FUNCTIONAL | Confirmed admissions + handover status filters |
+| `/admissions/confirmed/[confirmationId]` | Active Admissions staff | FUNCTIONAL | Confirmation detail + student handover panel |
 | `/admissions/confirmed/[confirmationId]/letter` | Active Admissions staff | FUNCTIONAL | Printable confirmation letter |
 | `/admissions/applicants/[applicantId]` | Active Admissions staff | FUNCTIONAL | Applicant + applications |
 
-**Not in this repo yet:** Fees, student handover (Phase 9), applicant portal.
+**Not in this repo yet:** Fees, applicant portal.
 
-**DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`, selection/offer tables (Phase 7), `admission_confirmations`, `admission_confirmation_events`, `admission_number_counters` (Phase 8).
+**DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants` (+ `user_id`), `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`, selection/offer tables (Phase 7), `admission_confirmations`, `admission_confirmation_events`, `admission_number_counters` (Phase 8), `admission_offering_academic_mappings`, `admission_student_handovers`, `admission_student_handover_events` (Phase 9).
 
 **Storage:** private bucket `admission-documents` with short-lived signed URLs.
 
-**Architecture:** Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview → Selection → Offer → Confirmation → (Phase 9 Student). Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. Interview recommendation ≠ selection ≠ offer acceptance ≠ admission confirmation ≠ student. No `admissions_students` table. Confirmation issues `ISSM-ADMNO` only.
+**Architecture:**
+```
+Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview
+  → Selection → Offer → Confirmation (ISSM-ADMNO)
+  → Student Handover → users + student_profiles + student_academic_enrolments
+       (mapping: admission_offering_academic_mappings → batches / semesters / sections)
+```
+Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. Interview recommendation ≠ selection ≠ offer acceptance ≠ admission confirmation ≠ student. No `admissions_students` table. Handover does not create Placement records. Confirmation issues `ISSM-ADMNO`; register number is `ISSM-REG-*`.
 
 ---
 
