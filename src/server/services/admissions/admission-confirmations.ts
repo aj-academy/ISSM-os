@@ -23,6 +23,7 @@ import type {
   AdmissionConfirmation,
   AdmissionConfirmationDetailedReadiness,
   AdmissionConfirmationEvent,
+  AdmissionConfirmationListItem,
   AdmissionConfirmationStatus,
   AdmissionEligibilityReviewStatus,
   AdmissionOfferStatus,
@@ -130,14 +131,6 @@ async function areRequiredAssessmentsPassed(
       : `${passed} of ${mappings.length} required assessment(s) passed.`,
   };
 }
-
-export type AdmissionConfirmationListItem = AdmissionConfirmation & {
-  applicant_name?: string | null;
-  application_number?: string | null;
-  programme_name?: string | null;
-  /** Present when filter status is READY (no confirmation row yet). */
-  ready_application?: boolean;
-};
 
 type ConfirmationJoinRow = AdmissionConfirmation & {
   admission_applications?:

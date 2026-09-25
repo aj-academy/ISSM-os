@@ -1717,6 +1717,14 @@ export type AdmissionApplicationConfirmationPanel = {
   canConfirm: boolean;
 };
 
+export type AdmissionConfirmationListItem = AdmissionConfirmation & {
+  applicant_name?: string | null;
+  application_number?: string | null;
+  programme_name?: string | null;
+  /** Present when filter status is READY (no confirmation row yet). */
+  ready_application?: boolean;
+};
+
 export type AdmissionApplicationSelectionPanel = {
   readiness: AdmissionSelectionReadiness;
   decision: AdmissionSelectionDecision | null;
