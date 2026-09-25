@@ -33,8 +33,7 @@ describe("admissions confirmation service contracts", () => {
   it("does not create student profiles from confirmation service", () => {
     expect(service).not.toMatch(/\.from\(["']student_profiles["']\)/);
     expect(service).not.toMatch(/insert into.*student_profiles/i);
-    expect(service).toContain("existingStudentLikely = false");
-    expect(service).toContain("linkedUserId: string | null = null");
-    expect(service).toMatch(/Phase 9/);
+    expect(service).toContain("getStudentHandoverReadinessForApplication");
+    expect(service).toMatch(/Delegates to Phase 9|student-handover/);
   });
 });
