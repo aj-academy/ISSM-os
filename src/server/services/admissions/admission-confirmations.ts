@@ -546,7 +546,7 @@ export async function listAdmissionConfirmations(
   const supabase = await createAuthenticatedServerClient();
 
   if (data.status === "READY") {
-    return listReadyApplications(supabase, institutionId, data.search);
+    return listReadyApplications(supabase, institutionId, data.search ?? undefined);
   }
 
   let query = supabase
