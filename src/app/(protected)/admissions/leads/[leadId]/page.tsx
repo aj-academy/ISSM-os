@@ -1,0 +1,84 @@
+import { notFound } from "next/navigation";
+import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { AdmissionsLeadDetail } from "@/components/admissions/lead-detail";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isAppError } from "@/lib/errors/app-error";
+import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
+import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
+import {
+  getLead,
+  listAssignableLeadStaff,
+  listLeadFollowups,
+  searchLeadDuplicates,
+} from "@/server/services/admissions/leads";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdmissionsLeadDetailPage({
+  params,
+}: {
+  params: Promise<{ leadId: string }>;
+}) {
+  const ctx = await guardAdmissionsStaffRoute();
+  const { leadId } = await params;
+  if (!isPublicSupabaseConfigured()) notFound();
+
+  let lead: Awaited<ReturnType<typeof getLead>> | null = null;
+  let followups: Awaited<ReturnType<typeof listLeadFollowups>> = [];
+  let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
+  let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
+  let matchingApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+
+  try {
+    lead = await getLead(leadId);
+    const [followupRows, staff, offerings, duplicates] = await Promise.all([
+      listLeadFollowups(leadId),
+      listAssignableLeadStaff(),
+      listOpenOfferingsForApplications(),
+      searchLeadDuplicates({
+        mobile: lead.mobile,
+        email: lead.email,
+      }),
+    ]);
+    followups = followupRows;
+    staffOptions = staff;
+    openOfferings = offerings;
+    matchingApplicants = duplicates.applicants;
+  } catch (error) {
+    if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
+      notFound();
+    }
+    throw error;
+  }
+
+  const roleLabel =
+    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
+      ? "Global Super Admin"
+      : ctx.admissionsRole === "MODULE_ADMIN"
+        ? "Admin"
+        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
+
+  return (
+    <DashboardShell
+      title="Lead detail"
+      roleLabel={roleLabel}
+      userName={ctx.session.user.full_name}
+      sidebarCurrent="leads"
+      module="ADMISSIONS"
+      pageSubtitle={lead.lead_number}
+    >
+      <AdmissionsLeadDetail
+        lead={lead}
+        followups={followups}
+        matchingApplicants={matchingApplicants}
+        staffOptions={staffOptions}
+        openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
+        institutionId={ctx.session.user.institution_id}
+        canManageLeads={ctx.canManageLeads}
+        canManageApplications={ctx.canManageApplications}
+        roleLabel={roleLabel}
+      />
+    </DashboardShell>
+  );
+}

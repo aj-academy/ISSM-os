@@ -1,0 +1,42 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const workspace = read("src/components/admissions/leads-workspace.tsx");
+const detail = read("src/components/admissions/lead-detail.tsx");
+const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
+const detailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
+const nav = read("src/lib/navigation/module-links.ts");
+const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
+
+describe("admissions leads UI contracts", () => {
+  it("supports create flow with duplicate awareness and operational queues", () => {
+    expect(workspace).toContain("Check duplicates");
+    expect(workspace).toContain("Open existing lead");
+    expect(workspace).toContain("My Leads");
+    expect(workspace).toContain("Overdue");
+    expect(workspace).toContain("Create lead");
+    expect(workspace).not.toMatch(/dummy|mock lead|fake enquiry/i);
+  });
+
+  it("supports follow-up logging and conversion with applicant reuse", () => {
+    expect(detail).toContain("Add follow-up");
+    expect(detail).toContain("Use existing applicant");
+    expect(detail).toContain("Create new applicant");
+    expect(detail).toContain("Convert lead");
+    expect(detail).toContain("Open application");
+  });
+
+  it("wires protected routes, navigation and dashboard counts", () => {
+    expect(listPage).toContain("guardAdmissionsStaffRoute");
+    expect(detailPage).toContain("getLead");
+    expect(nav).toContain('href: "/admissions/leads"');
+    expect(nav).toContain('label: "Leads"');
+    expect(dashboard).toContain("getLeadStatusCounts");
+    expect(dashboard).toContain("/admissions/leads");
+  });
+});

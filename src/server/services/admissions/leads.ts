@@ -1,0 +1,728 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { sanitizeSearchTerm } from "@/lib/search";
+import {
+  admissionLeadAssignSchema,
+  admissionLeadConvertSchema,
+  admissionLeadDuplicateSearchSchema,
+  admissionLeadFollowupInputSchema,
+  admissionLeadInputSchema,
+  admissionLeadStatusSchema,
+  admissionLeadUpdateSchema,
+  admissionsLeadsListQuerySchema,
+  admissionsListOffset,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import {
+  requireAdmissionsLeadsWriter,
+  requireAdmissionsUser,
+  type AdmissionsAccessContext,
+} from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import {
+  ADMISSION_LEAD_TRANSITIONS,
+  admissionLeadAuditSnapshot,
+  type AdmissionApplicant,
+  type AdmissionLead,
+  type AdmissionLeadFollowup,
+  type AdmissionLeadListItem,
+  type AdmissionLeadStatus,
+} from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function parseOrThrow<T>(
+  schema: {
+    safeParse: (
+      input: unknown,
+    ) => { success: true; data: T } | { success: false; error: import("zod").ZodError };
+  },
+  input: unknown,
+) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+function mapRpcError(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  if (message.includes("ADMISSIONS_FORBIDDEN") || error?.code === "42501") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (message.includes("ADMISSIONS_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "Lead was not found.");
+  }
+  if (message.includes("ADMISSIONS_CONFLICT") || error?.code === "23505") {
+    throw new AppError(
+      "CONFLICT",
+      message.includes("application")
+        ? "An active application already exists for this programme offering."
+        : "This action conflicts with an existing record.",
+    );
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^.*ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions lead mutation failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+function mapWriteError(error: { message?: string; code?: string } | null, conflictMessage: string) {
+  const message = error?.message ?? "";
+  if (error?.code === "23505") throw new AppError("CONFLICT", conflictMessage);
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions lead write failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+async function audit(
+  session: AdmissionsAccessContext["session"],
+  action: string,
+  entityId: string,
+  before?: Record<string, unknown> | null,
+  after?: Record<string, unknown> | null,
+) {
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: (session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action,
+    entityType: "ADMISSION_LEAD",
+    entityId,
+    before,
+    after,
+  });
+}
+
+function assertLeadTransition(current: AdmissionLeadStatus, next: AdmissionLeadStatus) {
+  if (current === next) {
+    throw new AppError("VALIDATION_ERROR", `Lead is already ${next}.`);
+  }
+  if (current === "CONVERTED") {
+    throw new AppError("VALIDATION_ERROR", "Converted leads cannot change status.");
+  }
+  if (!ADMISSION_LEAD_TRANSITIONS[current]?.includes(next)) {
+    throw new AppError("VALIDATION_ERROR", `Lead cannot move from ${current} to ${next}.`);
+  }
+  if (next === "CONVERTED") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Use Convert to Application to mark a lead as converted.",
+    );
+  }
+}
+
+function one<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function startOfUtcDay(date = new Date()) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function endOfUtcDay(date = new Date()) {
+  const start = startOfUtcDay(date);
+  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
+}
+
+function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
+  const programme = one(
+    row.programmes as
+      | { code: string; name: string }
+      | { code: string; name: string }[]
+      | null,
+  );
+  const assignee = one(
+    row.users as
+      | { full_name: string; email: string }
+      | { full_name: string; email: string }[]
+      | null,
+  );
+  const offering = one(
+    row.admission_program_offerings as
+      | { id: string; programmes: { code: string; name: string } | { code: string; name: string }[] | null }
+      | {
+          id: string;
+          programmes: { code: string; name: string } | { code: string; name: string }[] | null;
+        }[]
+      | null,
+  );
+  const offeringProgramme = one(offering?.programmes ?? null);
+  const {
+    programmes: _p,
+    users: _u,
+    admission_program_offerings: _o,
+    ...rest
+  } = row;
+  return {
+    ...(rest as AdmissionLead),
+    programme_code: programme?.code ?? offeringProgramme?.code ?? null,
+    programme_name: programme?.name ?? offeringProgramme?.name ?? null,
+    offering_label: offeringProgramme
+      ? `${offeringProgramme.code} — ${offeringProgramme.name}`
+      : null,
+    assigned_to_name: assignee?.full_name ?? null,
+    assigned_to_email: assignee?.email ?? null,
+  };
+}
+
+const LEAD_LIST_SELECT = `
+  *,
+  programmes ( code, name ),
+  users!admission_leads_assigned_to_user_id_fkey ( full_name, email ),
+  admission_program_offerings ( id, programmes ( code, name ) )
+`;
+
+export async function listAssignableLeadStaff() {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admissions_staff_memberships")
+    .select(
+      "user_id, role_code, status, users!inner ( id, full_name, email, status )",
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]);
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? [])
+    .map((row) => {
+      const user = one(
+        row.users as
+          | { id: string; full_name: string; email: string; status: string }
+          | { id: string; full_name: string; email: string; status: string }[]
+          | null,
+      );
+      if (!user || user.status !== "ACTIVE") return null;
+      return {
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        role_code: row.role_code as string,
+      };
+    })
+    .filter(Boolean) as Array<{
+    id: string;
+    full_name: string;
+    email: string;
+    role_code: string;
+  }>;
+}
+
+export async function listLeads(input: unknown) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const from = admissionsListOffset(query);
+  const institutionId = ctx.session.user.institution_id;
+
+  let request = supabase
+    .from("admission_leads")
+    .select(LEAD_LIST_SELECT, { count: "exact" })
+    .eq("institution_id", institutionId)
+    .order("created_at", { ascending: false })
+    .range(from, from + query.pageSize - 1);
+
+  if (query.queue === "MY" || query.mine) {
+    request = request.eq("assigned_to_user_id", ctx.session.user.id);
+  } else if (query.assignedToUserId) {
+    request = request.eq("assigned_to_user_id", query.assignedToUserId);
+  }
+
+  if (query.queue === "QUALIFIED") {
+    request = request.eq("status", "QUALIFIED");
+  } else if (query.queue === "CONVERTED") {
+    request = request.eq("status", "CONVERTED");
+  } else if (query.status !== "ALL") {
+    request = request.eq("status", query.status);
+  }
+
+  if (query.source !== "ALL") request = request.eq("source", query.source);
+  if (query.programmeId) request = request.eq("programme_id", query.programmeId);
+
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+  const now = new Date();
+  const todayStart = startOfUtcDay(now).toISOString();
+  const todayEnd = endOfUtcDay(now).toISOString();
+
+  if (query.queue === "OVERDUE" || query.followUpDue === "OVERDUE") {
+    request = request
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .lt("next_follow_up_at", todayStart);
+  } else if (query.queue === "NEEDS_FOLLOW_UP" || query.followUpDue === "TODAY") {
+    request = request
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gte("next_follow_up_at", todayStart)
+      .lte("next_follow_up_at", todayEnd);
+  } else if (query.followUpDue === "UPCOMING") {
+    request = request
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gt("next_follow_up_at", todayEnd);
+  }
+
+  if (query.search) {
+    const term = sanitizeSearchTerm(query.search);
+    request = request.or(
+      `lead_number.ilike.%${term}%,first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
+    );
+  }
+
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Admissions lead list failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return {
+    rows: (data ?? []).map((row) => mapLeadRow(row as Record<string, unknown>)),
+    total: count ?? 0,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
+}
+
+export async function getLead(leadId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(leadId)
+  ) {
+    throw new AppError("VALIDATION_ERROR", "Select a valid lead.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_leads")
+    .select(LEAD_LIST_SELECT)
+    .eq("id", leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
+  return mapLeadRow(data as Record<string, unknown>);
+}
+
+export async function searchLeadDuplicates(input: unknown) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionLeadDuplicateSearchSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const mobile = query.mobile;
+  const email = query.email;
+
+  const leadFilters: string[] = [];
+  if (mobile) leadFilters.push(`mobile.eq.${mobile}`);
+  if (email) leadFilters.push(`email.ilike.${email}`);
+
+  const [leadsResult, applicantsResult] = await Promise.all([
+    leadFilters.length
+      ? supabase
+          .from("admission_leads")
+          .select("id, lead_number, first_name, middle_name, last_name, email, mobile, status")
+          .eq("institution_id", institutionId)
+          .not("status", "in", "(CLOSED,NOT_INTERESTED)")
+          .or(leadFilters.join(","))
+          .order("created_at", { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
+    leadFilters.length
+      ? supabase
+          .from("admission_applicants")
+          .select("id, first_name, middle_name, last_name, email, mobile, status")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .or(
+            [
+              mobile ? `mobile.eq.${mobile}` : null,
+              email ? `email.ilike.${email}` : null,
+            ]
+              .filter(Boolean)
+              .join(","),
+          )
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (leadsResult.error || applicantsResult.error) throw new AppError("INTERNAL_ERROR");
+
+  return {
+    leads: (leadsResult.data ?? []) as Array<
+      Pick<
+        AdmissionLead,
+        | "id"
+        | "lead_number"
+        | "first_name"
+        | "middle_name"
+        | "last_name"
+        | "email"
+        | "mobile"
+        | "status"
+      >
+    >,
+    applicants: (applicantsResult.data ?? []) as AdmissionApplicant[],
+  };
+}
+
+export async function createLead(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase.rpc("create_admission_lead", {
+    p_first_name: data.firstName,
+    p_middle_name: data.middleName,
+    p_last_name: data.lastName,
+    p_email: data.email,
+    p_mobile: data.mobile,
+    p_alternate_mobile: data.alternateMobile,
+    p_programme_id: data.programmeId,
+    p_admission_program_offering_id: data.admissionProgramOfferingId,
+    p_source: data.source,
+    p_enquiry_summary: data.enquirySummary,
+    p_assigned_to_user_id: data.assignedToUserId,
+    p_next_follow_up_at: data.nextFollowUpAt
+      ? new Date(data.nextFollowUpAt).toISOString()
+      : null,
+  });
+  if (error) mapRpcError(error);
+  return row as AdmissionLead;
+}
+
+export async function updateLead(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadUpdateSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
+  if (before.status === "CONVERTED") {
+    throw new AppError("VALIDATION_ERROR", "Converted leads cannot be edited.");
+  }
+
+  const { data: row, error } = await supabase
+    .from("admission_leads")
+    .update({
+      first_name: data.firstName,
+      middle_name: data.middleName,
+      last_name: data.lastName,
+      email: data.email,
+      mobile: data.mobile,
+      alternate_mobile: data.alternateMobile,
+      programme_id: data.programmeId,
+      admission_program_offering_id: data.admissionProgramOfferingId,
+      source: data.source,
+      enquiry_summary: data.enquirySummary,
+      assigned_to_user_id: data.assignedToUserId,
+      next_follow_up_at: data.nextFollowUpAt
+        ? new Date(data.nextFollowUpAt).toISOString()
+        : null,
+      updated_by: ctx.session.user.id,
+    })
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to update lead.");
+  await audit(
+    ctx.session,
+    "LEAD_UPDATED",
+    row!.id,
+    admissionLeadAuditSnapshot(before as AdmissionLead),
+    admissionLeadAuditSnapshot(row as AdmissionLead),
+  );
+  return row as AdmissionLead;
+}
+
+export async function changeLeadStatus(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadStatusSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertLeadTransition(before.status as AdmissionLeadStatus, data.status);
+
+  const { data: row, error } = await supabase
+    .from("admission_leads")
+    .update({ status: data.status, updated_by: ctx.session.user.id })
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to update lead status.");
+  await audit(
+    ctx.session,
+    "LEAD_STATUS_CHANGED",
+    row!.id,
+    admissionLeadAuditSnapshot(before as AdmissionLead),
+    admissionLeadAuditSnapshot(row as AdmissionLead),
+  );
+  return row as AdmissionLead;
+}
+
+export async function assignLead(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadAssignSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
+  if (before.status === "CONVERTED") {
+    throw new AppError("VALIDATION_ERROR", "Converted leads cannot be reassigned.");
+  }
+
+  const { data: row, error } = await supabase
+    .from("admission_leads")
+    .update({
+      assigned_to_user_id: data.assignedToUserId,
+      updated_by: ctx.session.user.id,
+    })
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to assign lead.");
+  await audit(
+    ctx.session,
+    "LEAD_ASSIGNED",
+    row!.id,
+    admissionLeadAuditSnapshot(before as AdmissionLead),
+    admissionLeadAuditSnapshot(row as AdmissionLead),
+  );
+  return row as AdmissionLead;
+}
+
+export async function listLeadFollowups(leadId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_followups")
+    .select("*, users!admission_lead_followups_created_by_fkey ( full_name )")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("lead_id", leadId)
+    .order("occurred_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? []).map((row) => {
+    const user = one(
+      row.users as { full_name: string } | { full_name: string }[] | null,
+    );
+    const { users: _u, ...rest } = row as Record<string, unknown>;
+    return {
+      ...(rest as AdmissionLeadFollowup),
+      created_by_name: user?.full_name ?? null,
+    };
+  });
+}
+
+export async function addLeadFollowup(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadFollowupInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  if (["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
+    throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be added to terminal leads.");
+  }
+
+  const occurredAt = data.occurredAt
+    ? new Date(data.occurredAt).toISOString()
+    : new Date().toISOString();
+  const nextFollowUpAt = data.nextFollowUpAt
+    ? new Date(data.nextFollowUpAt).toISOString()
+    : null;
+
+  const { data: followup, error } = await supabase
+    .from("admission_lead_followups")
+    .insert({
+      institution_id: ctx.session.user.institution_id,
+      lead_id: data.leadId,
+      follow_up_type: data.followUpType,
+      summary: data.summary,
+      outcome: data.outcome,
+      occurred_at: occurredAt,
+      next_follow_up_at: nextFollowUpAt,
+      created_by: ctx.session.user.id,
+    })
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to add follow-up.");
+
+  const leadPatch: Record<string, unknown> = {
+    updated_by: ctx.session.user.id,
+  };
+  if (nextFollowUpAt) leadPatch.next_follow_up_at = nextFollowUpAt;
+  if (lead.status === "NEW") leadPatch.status = "CONTACTED";
+  else if (lead.status === "CONTACTED" || lead.status === "QUALIFIED") {
+    leadPatch.status = "FOLLOW_UP";
+  }
+
+  const { error: leadUpdateError } = await supabase
+    .from("admission_leads")
+    .update(leadPatch)
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id);
+  if (leadUpdateError) mapWriteError(leadUpdateError, "Unable to update lead follow-up.");
+
+  await audit(ctx.session, "LEAD_FOLLOWUP_ADDED", data.leadId, null, {
+    followup_id: followup!.id,
+    follow_up_type: followup!.follow_up_type,
+    occurred_at: followup!.occurred_at,
+  });
+  return followup as AdmissionLeadFollowup;
+}
+
+export async function convertLead(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  if (!ctx.canManageApplications) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to create applications during conversion.",
+    );
+  }
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadConvertSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: existing, error: existingError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (existingError) throw new AppError("INTERNAL_ERROR");
+  if (!existing) throw new AppError("NOT_FOUND", "Lead was not found.");
+  if (existing.status === "CONVERTED") {
+    return existing as AdmissionLead;
+  }
+
+  const { data: row, error } = await supabase.rpc("convert_admission_lead", {
+    p_lead_id: data.leadId,
+    p_applicant_id: data.mode === "EXISTING" ? data.applicantId : null,
+    p_admission_program_offering_id: data.admissionProgramOfferingId,
+    p_create_applicant: data.mode === "NEW",
+    p_first_name: data.firstName ?? null,
+    p_middle_name: data.middleName ?? null,
+    p_last_name: data.lastName ?? null,
+    p_email: data.email ?? null,
+    p_mobile: data.mobile ?? null,
+    p_alternate_mobile: data.alternateMobile ?? null,
+    p_date_of_birth: data.dateOfBirth || null,
+  });
+  if (error) mapRpcError(error);
+  return row as AdmissionLead;
+}
+
+export async function getLeadStatusCounts() {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const todayStart = startOfUtcDay().toISOString();
+  const todayEnd = endOfUtcDay().toISOString();
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+
+  const [
+    { count: newLeads },
+    { count: followUpsToday },
+    { count: overdue },
+    { count: qualified },
+    { count: converted },
+  ] = await Promise.all([
+    supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "NEW"),
+    supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", openStatuses)
+      .gte("next_follow_up_at", todayStart)
+      .lte("next_follow_up_at", todayEnd),
+    supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", openStatuses)
+      .lt("next_follow_up_at", todayStart),
+    supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "QUALIFIED"),
+    supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "CONVERTED"),
+  ]);
+
+  return {
+    newLeads: newLeads ?? 0,
+    followUpsToday: followUpsToday ?? 0,
+    overdue: overdue ?? 0,
+    qualified: qualified ?? 0,
+    converted: converted ?? 0,
+  };
+}

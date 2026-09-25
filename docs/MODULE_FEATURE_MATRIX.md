@@ -56,7 +56,9 @@
 | Team Access | COMPLETE | Memberships |
 | Admissions Setup (cycles / intakes / offerings) | COMPLETE | Phase 2B |
 | Applicants + Applications CRM (Phase 3A) | COMPLETE | Draft / Submitted / Cancelled |
-| Leads / documents / MET / interviews / offers | NOT STARTED | Later phases |
+| Leads / Enquiry CRM (Phase 3B) | COMPLETE | Follow-ups + conversion |
+| Documents + Verification (Phase 4) | COMPLETE | Private storage + checklist |
+| MET / interviews / offers | NOT STARTED | Later phases |
 
 ---
 

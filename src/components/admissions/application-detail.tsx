@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -22,6 +23,8 @@ import {
   ADMISSION_APPLICATION_TRANSITIONS,
   admissionApplicantDisplayName,
   type AdmissionApplicationDetail,
+  type AdmissionDocumentChecklistItem,
+  type AdmissionDocumentCompleteness,
 } from "@/types/admissions";
 
 type OfferingOption = {
@@ -47,12 +50,20 @@ export function AdmissionsApplicationDetail({
   openOfferings,
   institutionId,
   canManageApplications,
+  canUploadDocuments,
+  canVerifyDocuments,
+  documentChecklist,
+  documentCompleteness,
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
   institutionId: string;
   canManageApplications: boolean;
+  canUploadDocuments: boolean;
+  canVerifyDocuments: boolean;
+  documentChecklist: AdmissionDocumentChecklistItem[];
+  documentCompleteness: AdmissionDocumentCompleteness;
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -189,6 +200,15 @@ export function AdmissionsApplicationDetail({
           </p>
         </CardContent>
       </Card>
+
+      <ApplicationDocumentsPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        items={documentChecklist}
+        completeness={documentCompleteness}
+        canUpload={canUploadDocuments}
+        canVerify={canVerifyDocuments}
+      />
 
       {canManageApplications ? (
         <Card>

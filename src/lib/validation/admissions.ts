@@ -2,14 +2,27 @@ import { z } from "zod";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
+  ADMISSION_APPLICATION_DOCUMENT_STATUSES,
   ADMISSION_APPLICATION_STATUSES,
   ADMISSION_CYCLE_STATUSES,
+  ADMISSION_DEFAULT_ALLOWED_MIME_TYPES,
+  ADMISSION_DOCUMENT_CATEGORIES,
+  ADMISSION_DOCUMENT_REQUIREMENT_LEVELS,
+  ADMISSION_DOCUMENT_REQUIREMENT_STATUSES,
+  ADMISSION_DOCUMENT_TYPE_STATUSES,
   ADMISSION_INTAKE_STATUSES,
+  ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
+  ADMISSION_LEAD_FOLLOWUP_TYPES,
+  ADMISSION_LEAD_SOURCES,
+  ADMISSION_LEAD_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
   ADMISSIONS_STAFF_ROLES,
   normalizeAdmissionsCode,
   type AdmissionApplicationStatus,
+  type AdmissionLeadFollowupDueFilter,
+  type AdmissionLeadSource,
+  type AdmissionLeadStatus,
   type AdmissionsListQuery,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
@@ -397,3 +410,314 @@ export const admissionsApplicationsListQuerySchema = z
       programmeId,
     };
   });
+
+const optionalEmailSchema = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = typeof value === "string" ? value.trim().toLowerCase() : "";
+    return next.length === 0 ? null : next;
+  })
+  .refine(
+    (value) => value === null || z.string().email().safeParse(value).success,
+    "Enter a valid email address.",
+  );
+
+const optionalUuid = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = typeof value === "string" ? value.trim() : "";
+    return next.length === 0 ? null : next;
+  })
+  .refine((value) => value === null || z.string().uuid().safeParse(value).success, "Select a valid option.");
+
+const optionalDateTime = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = typeof value === "string" ? value.trim() : "";
+    return next.length === 0 ? null : next;
+  })
+  .refine((value) => value === null || Number.isFinite(Date.parse(value)), "Enter a valid date and time.");
+
+export const admissionLeadInputSchema = z
+  .object({
+    firstName: requiredTrimmed(MAX_PERSON_NAME, "First name"),
+    middleName: optionalTrimmed(MAX_PERSON_NAME),
+    lastName: requiredTrimmed(MAX_PERSON_NAME, "Last name"),
+    email: optionalEmailSchema,
+    mobile: mobileSchema,
+    alternateMobile: optionalTrimmed(MAX_MOBILE).refine(
+      (value) => value === null || /^[+]?[\d\s()-]{8,20}$/.test(value),
+      "Enter a valid alternate mobile number.",
+    ),
+    programmeId: optionalUuid,
+    admissionProgramOfferingId: optionalUuid,
+    source: z.enum(ADMISSION_LEAD_SOURCES),
+    enquirySummary: optionalTrimmed(1000),
+    assignedToUserId: optionalUuid,
+    nextFollowUpAt: optionalDateTime,
+  })
+  .strict();
+
+export const admissionLeadUpdateSchema = admissionLeadInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid lead.") }).strict(),
+);
+
+export const admissionLeadStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid lead."),
+    status: z.enum(ADMISSION_LEAD_STATUSES),
+  })
+  .strict();
+
+export const admissionLeadAssignSchema = z
+  .object({
+    id: z.string().uuid("Select a valid lead."),
+    assignedToUserId: optionalUuid,
+  })
+  .strict();
+
+export const admissionLeadFollowupInputSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    followUpType: z.enum(ADMISSION_LEAD_FOLLOWUP_TYPES),
+    summary: requiredTrimmed(1000, "Summary"),
+    outcome: optionalTrimmed(500),
+    occurredAt: optionalDateTime,
+    nextFollowUpAt: optionalDateTime,
+  })
+  .strict();
+
+export const admissionLeadConvertSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    mode: z.enum(["EXISTING", "NEW"]),
+    applicantId: z.string().uuid("Select a valid applicant.").optional().nullable(),
+    firstName: z.string().optional(),
+    middleName: z.string().optional().nullable(),
+    lastName: z.string().optional(),
+    email: z.string().optional().nullable(),
+    mobile: z.string().optional(),
+    alternateMobile: z.string().optional().nullable(),
+    dateOfBirth: z.string().optional().nullable(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.mode === "EXISTING" && !value.applicantId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["applicantId"],
+        message: "Select an existing applicant.",
+      });
+    }
+    if (value.mode === "NEW") {
+      const parsed = admissionApplicantInputSchema.safeParse({
+        firstName: value.firstName,
+        middleName: value.middleName,
+        lastName: value.lastName,
+        email: value.email,
+        mobile: value.mobile,
+        alternateMobile: value.alternateMobile,
+        dateOfBirth: value.dateOfBirth,
+      });
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          ctx.addIssue({
+            code: "custom",
+            path: issue.path,
+            message: issue.message,
+          });
+        }
+      }
+    }
+  });
+
+export const admissionLeadDuplicateSearchSchema = z
+  .object({
+    email: z.unknown().optional(),
+    mobile: z.unknown().optional(),
+    search: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const rawEmail = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    const email =
+      rawEmail.length === 0
+        ? null
+        : z.string().email().safeParse(rawEmail).success
+          ? rawEmail
+          : null;
+    const mobile = typeof input.mobile === "string" ? input.mobile.trim() : "";
+    const search = typeof input.search === "string" ? input.search.trim().slice(0, MAX_SEARCH) : "";
+    return { email, mobile, search };
+  });
+
+export const admissionsLeadsListQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    status: z.unknown().optional(),
+    source: z.unknown().optional(),
+    assignedToUserId: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    followUpDue: z.unknown().optional(),
+    mine: z.unknown().optional(),
+    queue: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const status =
+      typeof input.status === "string" &&
+      (ADMISSION_LEAD_STATUSES as readonly string[]).includes(input.status)
+        ? (input.status as AdmissionLeadStatus)
+        : "ALL";
+    const source =
+      typeof input.source === "string" &&
+      (ADMISSION_LEAD_SOURCES as readonly string[]).includes(input.source)
+        ? (input.source as AdmissionLeadSource)
+        : "ALL";
+    const assignedToUserId =
+      typeof input.assignedToUserId === "string" &&
+      z.string().uuid().safeParse(input.assignedToUserId).success
+        ? input.assignedToUserId
+        : "";
+    const programmeId =
+      typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+    const followUpDue =
+      typeof input.followUpDue === "string" &&
+      (ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS as readonly string[]).includes(input.followUpDue)
+        ? (input.followUpDue as AdmissionLeadFollowupDueFilter)
+        : "ALL";
+    const mine =
+      input.mine === true ||
+      input.mine === "true" ||
+      input.mine === "1" ||
+      input.mine === "yes";
+    const queueRaw = typeof input.queue === "string" ? input.queue : "ALL";
+    const queue = (
+      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED"] as const
+    ).includes(queueRaw as "ALL")
+      ? (queueRaw as
+          | "ALL"
+          | "MY"
+          | "NEEDS_FOLLOW_UP"
+          | "OVERDUE"
+          | "QUALIFIED"
+          | "CONVERTED")
+      : "ALL";
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      status: status as AdmissionLeadStatus | "ALL",
+      source: source as AdmissionLeadSource | "ALL",
+      assignedToUserId,
+      programmeId,
+      followUpDue,
+      mine,
+      queue,
+    };
+  });
+
+export const admissionDocumentTypeInputSchema = z
+  .object({
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    description: optionalTrimmed(500),
+    category: z.enum(ADMISSION_DOCUMENT_CATEGORIES),
+    allowedMimeTypes: z
+      .union([z.array(z.string()), z.string()])
+      .transform((value) => {
+        const list = Array.isArray(value)
+          ? value
+          : String(value)
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean);
+        return list.length > 0 ? list : [...ADMISSION_DEFAULT_ALLOWED_MIME_TYPES];
+      })
+      .refine(
+        (value) =>
+          value.every((mime) =>
+            (ADMISSION_DEFAULT_ALLOWED_MIME_TYPES as readonly string[]).includes(mime),
+          ),
+        "Only PDF, JPEG, and PNG are allowed.",
+      ),
+    maxFileSizeMb: z.coerce.number().int().min(1).max(25),
+  })
+  .strict();
+
+export const admissionDocumentTypeUpdateSchema = admissionDocumentTypeInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid document type.") }).strict(),
+);
+
+export const admissionDocumentTypeStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid document type."),
+    status: z.enum(ADMISSION_DOCUMENT_TYPE_STATUSES),
+  })
+  .strict();
+
+export const admissionDocumentRequirementInputSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    documentTypeId: z.string().uuid("Select a valid document type."),
+    requirementLevel: z.enum(ADMISSION_DOCUMENT_REQUIREMENT_LEVELS),
+    displayOrder: z.coerce.number().int().min(0).max(9999).default(100),
+    instructions: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionDocumentRequirementUpdateSchema = admissionDocumentRequirementInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid requirement.") }).strict(),
+);
+
+export const admissionDocumentRequirementStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid requirement."),
+    status: z.enum(ADMISSION_DOCUMENT_REQUIREMENT_STATUSES),
+  })
+  .strict();
+
+export const admissionDocumentVerifySchema = z
+  .object({
+    id: z.string().uuid("Select a valid document."),
+    toStatus: z.enum(ADMISSION_APPLICATION_DOCUMENT_STATUSES),
+    reason: optionalTrimmed(1000),
+    remarks: optionalTrimmed(1000),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.toStatus === "REJECTED" && !value.reason) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: "Rejection reason is required.",
+      });
+    }
+    if (!["UNDER_REVIEW", "VERIFIED", "REJECTED"].includes(value.toStatus)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["toStatus"],
+        message: "Invalid verification transition.",
+      });
+    }
+  });
+
+export const admissionDocumentUploadMetaSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    documentTypeId: z.string().uuid("Select a valid document type."),
+    documentRequirementId: optionalUuid,
+  })
+  .strict();
