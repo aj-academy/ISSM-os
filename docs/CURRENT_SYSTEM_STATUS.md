@@ -61,9 +61,9 @@ Login `requestedRole` is UX routing only — never authorization.
 ### ADMISSIONS
 `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`
 
-**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE
+**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE · Phase 6 COMPLETE
 
-**Next:** Interview Management (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table. Private bucket: `admission-documents`.
+**Next:** Selection Decision + Offer Management (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table. Private bucket: `admission-documents`. Interview recommendation ≠ final admissions decision.
 
 ### PLACEMENTS (Phases 1–6)
 | Table | Purpose |
@@ -118,7 +118,7 @@ Login `requestedRole` is UX routing only — never authorization.
 1. Home 2. Timetable 3. Profile 4. Notifications
 
 ### ADMISSIONS ADMIN
-1. Admin 2. Dashboard 3. Leads 4. Applications 5. Team Access 6. Admissions Setup
+1. Admin 2. Dashboard 3. Leads 4. Applications 5. Interviews 6. Team Access 7. Admissions Setup
 
 ### ADMISSIONS OFFICER / STAFF
 1. Dashboard 2. Leads 3. Applications
@@ -185,7 +185,7 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 ## 9. Known issues / technical debt
 
 1. GSA console mostly shells (except Users + static lists + hub).
-2. Admissions Phase 5 eligibility + MET/assessment is live; interviews/offers not started.
+2. Admissions Phase 6 interview management is live; selection/offers not started.
 3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.
 4. Email sending intentionally disabled (`email.events` / DEC-08).
 5. Academic attendance reserved-only.
@@ -214,7 +214,8 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 | ADMISSIONS | Active staff | Leads CRM (Phase 3B) | FUNCTIONAL |
 | ADMISSIONS | Active staff | Documents + verification (Phase 4) | FUNCTIONAL |
 | ADMISSIONS | Active staff | Eligibility + assessment (Phase 5) | FUNCTIONAL |
-| ADMISSIONS | * | Interviews / offers | NOT STARTED |
+| ADMISSIONS | Managers / schedulers / PANEL_MEMBER | Interviews (Phase 6) | FUNCTIONAL |
+| ADMISSIONS | * | Selection / offers | NOT STARTED |
 | PLACEMENTS | Head / Coord | Phases 1–5 | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phase 6 assessments | PARTIAL (draft edit gap) |
 | PLACEMENTS | STUDENT | My drives + My assessments | FUNCTIONAL |

@@ -114,7 +114,9 @@ Sidebar: Home · Timetable · Profile · Notifications.
 | `/admissions/leads` | Active Admissions staff | FUNCTIONAL | Phase 3B enquiry CRM |
 | `/admissions/leads/[leadId]` | Active Admissions staff | FUNCTIONAL | Follow-ups + conversion |
 | `/admissions/applications` | Active Admissions staff | FUNCTIONAL | Phase 3A CRM list + create flow |
-| `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail, documents, eligibility, assessment |
+| `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail, documents, eligibility, assessment, interview |
+| `/admissions/interviews` | Active Admissions staff | FUNCTIONAL | Interview workspace; PANEL_MEMBER sees assigned only |
+| `/admissions/interviews/[interviewId]` | Managers / assigned panel | FUNCTIONAL | Scorecard, panel evals, finalize recommendation |
 | `/admissions/applicants/[applicantId]` | Active Admissions staff | FUNCTIONAL | Applicant + applications |
 
 **Not in this repo yet:** Interview, offer, fees, student handover, applicant portal.
@@ -123,7 +125,7 @@ Sidebar: Home · Timetable · Profile · Notifications.
 
 **Storage:** private bucket `admission-documents` with short-lived signed URLs.
 
-**Architecture:** Lead → Applicant → Application → Documents → Eligibility → Assessment → (later Interview/Offer). Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. No `admissions_students` table.
+**Architecture:** Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview → (later Offer). Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. Interview recommendation ≠ final selection. No `admissions_students` table.
 
 ---
 

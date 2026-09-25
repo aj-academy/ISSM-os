@@ -14,6 +14,7 @@ export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = c
     { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
     { href: "/admissions/leads", label: "Leads", key: "leads", icon: "☎" },
     { href: "/admissions/applications", label: "Applications", key: "applications", icon: "▦" },
+    { href: "/admissions/interviews", label: "Interviews", key: "interviews", icon: "◉" },
   ];
   if (canManageTeam) {
     links.unshift({ href: "/admissions/admin", label: "Admin", key: "admin", icon: "◈" });

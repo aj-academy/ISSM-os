@@ -12,6 +12,10 @@ import {
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
+import {
+  getApplicationInterviewPanel,
+  listEligiblePanelMembers,
+} from "@/server/services/admissions/interviews";
 
 export const dynamic = "force-dynamic";
 
@@ -55,16 +59,34 @@ export default async function AdmissionsApplicationDetailPage({
     eligibilityStatus: null,
     canSchedule: false,
   };
+  let interviewPanel: Awaited<ReturnType<typeof getApplicationInterviewPanel>> = {
+    rounds: [],
+    interviews: [],
+    eligibilityStatus: null,
+    assessmentReady: false,
+    canSchedule: false,
+  };
+  let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
 
   try {
-    [application, openOfferings, documentChecklist, eligibilityDetail, assessmentPanel] =
-      await Promise.all([
-        getApplication(applicationId),
-        listOpenOfferingsForApplications(),
-        getApplicationDocumentChecklist(applicationId),
-        getEligibilityReview(applicationId),
-        getApplicationAssessmentPanel(applicationId),
-      ]);
+    [
+      application,
+      openOfferings,
+      documentChecklist,
+      eligibilityDetail,
+      assessmentPanel,
+      interviewPanel,
+    ] = await Promise.all([
+      getApplication(applicationId),
+      listOpenOfferingsForApplications(),
+      getApplicationDocumentChecklist(applicationId),
+      getEligibilityReview(applicationId),
+      getApplicationAssessmentPanel(applicationId),
+      getApplicationInterviewPanel(applicationId),
+    ]);
+    if (ctx.canScheduleInterviews) {
+      eligiblePanelMembers = await listEligiblePanelMembers();
+    }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -98,10 +120,14 @@ export default async function AdmissionsApplicationDetailPage({
         canReviewEligibility={ctx.canReviewEligibility}
         canScheduleAssessments={ctx.canScheduleAssessments}
         canEvaluateAssessments={ctx.canEvaluateAssessments}
+        canScheduleInterviews={ctx.canScheduleInterviews}
+        canManageInterviews={ctx.canManageInterviews}
         documentChecklist={documentChecklist.items}
         documentCompleteness={documentChecklist.completeness}
         eligibilityDetail={eligibilityDetail}
         assessmentPanel={assessmentPanel}
+        interviewPanel={interviewPanel}
+        eligiblePanelMembers={eligiblePanelMembers}
         roleLabel={roleLabel}
       />
     </DashboardShell>

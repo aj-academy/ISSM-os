@@ -1209,3 +1209,244 @@ export function isEligibilityGateOpenForAssessment(
   return status === "ELIGIBLE" || status === "CONDITIONALLY_ELIGIBLE";
 }
 
+export const ADMISSION_INTERVIEW_TYPES = [
+  "PERSONAL",
+  "FACULTY",
+  "TECHNICAL",
+  "MANAGEMENT",
+  "CUSTOM",
+] as const;
+export type AdmissionInterviewType = (typeof ADMISSION_INTERVIEW_TYPES)[number];
+
+export const ADMISSION_INTERVIEW_TYPE_LABELS: Record<AdmissionInterviewType, string> = {
+  PERSONAL: "Personal",
+  FACULTY: "Faculty",
+  TECHNICAL: "Technical",
+  MANAGEMENT: "Management",
+  CUSTOM: "Custom",
+};
+
+export const ADMISSION_INTERVIEW_STATUSES = [
+  "SCHEDULED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "NO_SHOW",
+] as const;
+export type AdmissionInterviewStatus = (typeof ADMISSION_INTERVIEW_STATUSES)[number];
+
+export const ADMISSION_INTERVIEW_STATUS_LABELS: Record<AdmissionInterviewStatus, string> = {
+  SCHEDULED: "Scheduled",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+  NO_SHOW: "No show",
+};
+
+export const ADMISSION_INTERVIEW_MODES = ["OFFLINE", "ONLINE"] as const;
+export type AdmissionInterviewMode = (typeof ADMISSION_INTERVIEW_MODES)[number];
+
+export const ADMISSION_INTERVIEW_EVALUATION_STATUSES = ["DRAFT", "SUBMITTED"] as const;
+export type AdmissionInterviewEvaluationStatus =
+  (typeof ADMISSION_INTERVIEW_EVALUATION_STATUSES)[number];
+
+export const ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS = [
+  "RECOMMEND",
+  "HOLD",
+  "NOT_RECOMMEND",
+] as const;
+export type AdmissionInterviewPanelRecommendation =
+  (typeof ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS)[number];
+
+export const ADMISSION_INTERVIEW_PANEL_RECOMMENDATION_LABELS: Record<
+  AdmissionInterviewPanelRecommendation,
+  string
+> = {
+  RECOMMEND: "Recommend",
+  HOLD: "Hold",
+  NOT_RECOMMEND: "Not recommend",
+};
+
+export const ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS = [
+  "RECOMMENDED",
+  "HOLD",
+  "NOT_RECOMMENDED",
+] as const;
+export type AdmissionInterviewFinalRecommendation =
+  (typeof ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS)[number];
+
+export const ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS: Record<
+  AdmissionInterviewFinalRecommendation,
+  string
+> = {
+  RECOMMENDED: "Recommended",
+  HOLD: "Hold",
+  NOT_RECOMMENDED: "Not recommended",
+};
+
+export const ADMISSIONS_INTERVIEW_MANAGER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "APPLICATION_REVIEWER",
+] as const;
+
+export function isAdmissionsInterviewManagerRole(
+  value: string | null | undefined,
+): value is (typeof ADMISSIONS_INTERVIEW_MANAGER_ROLES)[number] {
+  return !!value && (ADMISSIONS_INTERVIEW_MANAGER_ROLES as readonly string[]).includes(value);
+}
+
+export function isAdmissionsPanelMemberRole(value: string | null | undefined) {
+  return value === "PANEL_MEMBER";
+}
+
+export type AdmissionInterviewRound = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  round_order: number;
+  interview_type: AdmissionInterviewType;
+  is_required: boolean;
+  duration_minutes: number;
+  minimum_panel_size: number;
+  maximum_attempts: number;
+  minimum_recommended_score: number | null;
+  instructions: string | null;
+  status: "ACTIVE" | "INACTIVE";
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  criteria_total?: number;
+};
+
+export type AdmissionInterviewCriterion = {
+  id: string;
+  institution_id: string;
+  interview_round_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  maximum_score: number;
+  display_order: number;
+  is_required: boolean;
+  status: "ACTIVE" | "INACTIVE";
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionInterview = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  interview_round_id: string;
+  attempt_number: number;
+  scheduled_at: string;
+  duration_minutes: number;
+  mode: AdmissionInterviewMode;
+  venue: string | null;
+  meeting_link: string | null;
+  status: AdmissionInterviewStatus;
+  started_at: string | null;
+  completed_at: string | null;
+  final_score: number | null;
+  final_recommendation: AdmissionInterviewFinalRecommendation | null;
+  remarks: string | null;
+  finalized_by: string | null;
+  finalized_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  round_name?: string;
+  round_code?: string;
+  interview_type?: AdmissionInterviewType;
+  application_number?: string;
+  applicant_name?: string;
+};
+
+export type AdmissionInterviewPanelAssignment = {
+  id: string;
+  institution_id: string;
+  interview_id: string;
+  user_id: string;
+  staff_membership_id: string;
+  status: "ACTIVE" | "REMOVED";
+  assigned_at: string;
+  assigned_by: string | null;
+  created_at: string;
+  updated_at: string;
+  user_name?: string | null;
+  role_code?: string | null;
+};
+
+export type AdmissionInterviewEvaluationScore = {
+  id: string;
+  institution_id: string;
+  evaluation_id: string;
+  criterion_id: string;
+  score: number;
+  remarks: string | null;
+  created_at: string;
+  updated_at: string;
+  criterion_name?: string;
+  maximum_score?: number;
+};
+
+export type AdmissionInterviewEvaluation = {
+  id: string;
+  institution_id: string;
+  interview_id: string;
+  panel_assignment_id: string;
+  evaluator_user_id: string;
+  status: AdmissionInterviewEvaluationStatus;
+  total_score: number | null;
+  recommendation: AdmissionInterviewPanelRecommendation | null;
+  remarks: string | null;
+  submitted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  evaluator_name?: string | null;
+  scores?: AdmissionInterviewEvaluationScore[];
+};
+
+export type AdmissionInterviewEvent = {
+  id: string;
+  institution_id: string;
+  interview_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionApplicationInterviewPanel = {
+  rounds: AdmissionInterviewRound[];
+  interviews: AdmissionInterview[];
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  assessmentReady: boolean;
+  canSchedule: boolean;
+};
+
+export type AdmissionInterviewReadiness = {
+  requiredRounds: number;
+  completedRequiredRounds: number;
+  allRequiredComplete: boolean;
+  latestRecommendation: AdmissionInterviewFinalRecommendation | null;
+  summary: string;
+};
+
+export function isEligibilityGateOpenForInterview(
+  status: AdmissionEligibilityReviewStatus | null | undefined,
+) {
+  return status === "ELIGIBLE" || status === "CONDITIONALLY_ELIGIBLE";
+}
+
