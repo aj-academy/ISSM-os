@@ -347,6 +347,7 @@ export function isAdmissionsApplicationsWriterRole(
 export type AdmissionApplicant = {
   id: string;
   institution_id: string;
+  user_id: string | null;
   first_name: string;
   middle_name: string | null;
   last_name: string;
@@ -1207,5 +1208,700 @@ export function isEligibilityGateOpenForAssessment(
   status: AdmissionEligibilityReviewStatus | null | undefined,
 ) {
   return status === "ELIGIBLE" || status === "CONDITIONALLY_ELIGIBLE";
+}
+
+export const ADMISSION_INTERVIEW_TYPES = [
+  "PERSONAL",
+  "FACULTY",
+  "TECHNICAL",
+  "MANAGEMENT",
+  "CUSTOM",
+] as const;
+export type AdmissionInterviewType = (typeof ADMISSION_INTERVIEW_TYPES)[number];
+
+export const ADMISSION_INTERVIEW_TYPE_LABELS: Record<AdmissionInterviewType, string> = {
+  PERSONAL: "Personal",
+  FACULTY: "Faculty",
+  TECHNICAL: "Technical",
+  MANAGEMENT: "Management",
+  CUSTOM: "Custom",
+};
+
+export const ADMISSION_INTERVIEW_STATUSES = [
+  "SCHEDULED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "NO_SHOW",
+] as const;
+export type AdmissionInterviewStatus = (typeof ADMISSION_INTERVIEW_STATUSES)[number];
+
+export const ADMISSION_INTERVIEW_STATUS_LABELS: Record<AdmissionInterviewStatus, string> = {
+  SCHEDULED: "Scheduled",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+  NO_SHOW: "No show",
+};
+
+export const ADMISSION_INTERVIEW_MODES = ["OFFLINE", "ONLINE"] as const;
+export type AdmissionInterviewMode = (typeof ADMISSION_INTERVIEW_MODES)[number];
+
+export const ADMISSION_INTERVIEW_EVALUATION_STATUSES = ["DRAFT", "SUBMITTED"] as const;
+export type AdmissionInterviewEvaluationStatus =
+  (typeof ADMISSION_INTERVIEW_EVALUATION_STATUSES)[number];
+
+export const ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS = [
+  "RECOMMEND",
+  "HOLD",
+  "NOT_RECOMMEND",
+] as const;
+export type AdmissionInterviewPanelRecommendation =
+  (typeof ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS)[number];
+
+export const ADMISSION_INTERVIEW_PANEL_RECOMMENDATION_LABELS: Record<
+  AdmissionInterviewPanelRecommendation,
+  string
+> = {
+  RECOMMEND: "Recommend",
+  HOLD: "Hold",
+  NOT_RECOMMEND: "Not recommend",
+};
+
+export const ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS = [
+  "RECOMMENDED",
+  "HOLD",
+  "NOT_RECOMMENDED",
+] as const;
+export type AdmissionInterviewFinalRecommendation =
+  (typeof ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS)[number];
+
+export const ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS: Record<
+  AdmissionInterviewFinalRecommendation,
+  string
+> = {
+  RECOMMENDED: "Recommended",
+  HOLD: "Hold",
+  NOT_RECOMMENDED: "Not recommended",
+};
+
+export const ADMISSIONS_INTERVIEW_MANAGER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "APPLICATION_REVIEWER",
+] as const;
+
+export function isAdmissionsInterviewManagerRole(
+  value: string | null | undefined,
+): value is (typeof ADMISSIONS_INTERVIEW_MANAGER_ROLES)[number] {
+  return !!value && (ADMISSIONS_INTERVIEW_MANAGER_ROLES as readonly string[]).includes(value);
+}
+
+export function isAdmissionsPanelMemberRole(value: string | null | undefined) {
+  return value === "PANEL_MEMBER";
+}
+
+export type AdmissionInterviewRound = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  round_order: number;
+  interview_type: AdmissionInterviewType;
+  is_required: boolean;
+  duration_minutes: number;
+  minimum_panel_size: number;
+  maximum_attempts: number;
+  minimum_recommended_score: number | null;
+  instructions: string | null;
+  status: "ACTIVE" | "INACTIVE";
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  criteria_total?: number;
+};
+
+export type AdmissionInterviewCriterion = {
+  id: string;
+  institution_id: string;
+  interview_round_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  maximum_score: number;
+  display_order: number;
+  is_required: boolean;
+  status: "ACTIVE" | "INACTIVE";
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionInterview = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  interview_round_id: string;
+  attempt_number: number;
+  scheduled_at: string;
+  duration_minutes: number;
+  mode: AdmissionInterviewMode;
+  venue: string | null;
+  meeting_link: string | null;
+  status: AdmissionInterviewStatus;
+  started_at: string | null;
+  completed_at: string | null;
+  final_score: number | null;
+  final_recommendation: AdmissionInterviewFinalRecommendation | null;
+  remarks: string | null;
+  finalized_by: string | null;
+  finalized_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  round_name?: string;
+  round_code?: string;
+  interview_type?: AdmissionInterviewType;
+  application_number?: string;
+  applicant_name?: string;
+};
+
+export type AdmissionInterviewPanelAssignment = {
+  id: string;
+  institution_id: string;
+  interview_id: string;
+  user_id: string;
+  staff_membership_id: string;
+  status: "ACTIVE" | "REMOVED";
+  assigned_at: string;
+  assigned_by: string | null;
+  created_at: string;
+  updated_at: string;
+  user_name?: string | null;
+  role_code?: string | null;
+};
+
+export type AdmissionInterviewEvaluationScore = {
+  id: string;
+  institution_id: string;
+  evaluation_id: string;
+  criterion_id: string;
+  score: number;
+  remarks: string | null;
+  created_at: string;
+  updated_at: string;
+  criterion_name?: string;
+  maximum_score?: number;
+};
+
+export type AdmissionInterviewEvaluation = {
+  id: string;
+  institution_id: string;
+  interview_id: string;
+  panel_assignment_id: string;
+  evaluator_user_id: string;
+  status: AdmissionInterviewEvaluationStatus;
+  total_score: number | null;
+  recommendation: AdmissionInterviewPanelRecommendation | null;
+  remarks: string | null;
+  submitted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  evaluator_name?: string | null;
+  scores?: AdmissionInterviewEvaluationScore[];
+};
+
+export type AdmissionInterviewEvent = {
+  id: string;
+  institution_id: string;
+  interview_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionApplicationInterviewPanel = {
+  rounds: AdmissionInterviewRound[];
+  interviews: AdmissionInterview[];
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  assessmentReady: boolean;
+  canSchedule: boolean;
+};
+
+export type AdmissionInterviewReadiness = {
+  requiredRounds: number;
+  completedRequiredRounds: number;
+  allRequiredComplete: boolean;
+  latestRecommendation: AdmissionInterviewFinalRecommendation | null;
+  summary: string;
+};
+
+export function isEligibilityGateOpenForInterview(
+  status: AdmissionEligibilityReviewStatus | null | undefined,
+) {
+  return status === "ELIGIBLE" || status === "CONDITIONALLY_ELIGIBLE";
+}
+
+export const ADMISSION_SELECTION_DECISIONS = [
+  "PENDING",
+  "SELECTED",
+  "WAITLISTED",
+  "REJECTED",
+  "HOLD",
+] as const;
+export type AdmissionSelectionDecisionStatus =
+  (typeof ADMISSION_SELECTION_DECISIONS)[number];
+
+export const ADMISSION_SELECTION_DECISION_LABELS: Record<
+  AdmissionSelectionDecisionStatus,
+  string
+> = {
+  PENDING: "Pending",
+  SELECTED: "Selected",
+  WAITLISTED: "Waitlisted",
+  REJECTED: "Rejected",
+  HOLD: "Hold",
+};
+
+export const ADMISSION_OFFER_STATUSES = [
+  "DRAFT",
+  "ISSUED",
+  "ACCEPTED",
+  "DECLINED",
+  "EXPIRED",
+  "WITHDRAWN",
+] as const;
+export type AdmissionOfferStatus = (typeof ADMISSION_OFFER_STATUSES)[number];
+
+export const ADMISSION_OFFER_STATUS_LABELS: Record<AdmissionOfferStatus, string> = {
+  DRAFT: "Draft",
+  ISSUED: "Issued",
+  ACCEPTED: "Accepted",
+  DECLINED: "Declined",
+  EXPIRED: "Expired",
+  WITHDRAWN: "Withdrawn",
+};
+
+export const ADMISSIONS_SELECTION_MANAGER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+] as const;
+
+export function isAdmissionsSelectionManagerRole(
+  value: string | null | undefined,
+): value is (typeof ADMISSIONS_SELECTION_MANAGER_ROLES)[number] {
+  return !!value && (ADMISSIONS_SELECTION_MANAGER_ROLES as readonly string[]).includes(value);
+}
+
+export type AdmissionSelectionDecision = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  decision: AdmissionSelectionDecisionStatus;
+  decision_reason: string | null;
+  remarks: string | null;
+  interview_recommendation_at_decision: AdmissionInterviewFinalRecommendation | null;
+  override_interview: boolean;
+  decided_by: string | null;
+  decided_at: string | null;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionSelectionEvent = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  selection_decision_id: string;
+  event_type: string;
+  from_decision: string | null;
+  to_decision: string | null;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionSelectionReadiness = {
+  applicationReady: boolean;
+  documentsReady: boolean;
+  eligibilityReady: boolean;
+  assessmentReady: boolean;
+  interviewReady: boolean;
+  ready: boolean;
+  applicationStatus: string | null;
+  documentsSummary: string;
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  eligibilityCondition: string | null;
+  assessmentSummary: string;
+  interviewSummary: string;
+  interviewRecommendation: AdmissionInterviewFinalRecommendation | null;
+  blockers: string[];
+};
+
+export type AdmissionOffer = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  selection_decision_id: string;
+  admission_program_offering_id: string;
+  offer_number: string;
+  version: number;
+  status: AdmissionOfferStatus;
+  issued_at: string | null;
+  valid_until: string | null;
+  accepted_at: string | null;
+  declined_at: string | null;
+  expired_at: string | null;
+  withdrawn_at: string | null;
+  issued_by: string | null;
+  accepted_by: string | null;
+  declined_by: string | null;
+  withdrawn_by: string | null;
+  conditions_text: string | null;
+  instructions_text: string | null;
+  decline_reason: string | null;
+  withdrawal_reason: string | null;
+  snapshot_applicant_name: string | null;
+  snapshot_application_number: string | null;
+  snapshot_programme_name: string | null;
+  snapshot_intake_name: string | null;
+  snapshot_cycle_name: string | null;
+  snapshot_institution_name: string | null;
+  letter_html: string | null;
+  reissued_from_offer_id: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  applicant_name?: string | null;
+  application_number?: string | null;
+  programme_name?: string | null;
+};
+
+export type AdmissionOfferEvent = {
+  id: string;
+  institution_id: string;
+  offer_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionConfirmationReadiness = {
+  selectionSelected: boolean;
+  hasActiveOrAcceptedOffer: boolean;
+  offerAccepted: boolean;
+  ready: boolean;
+  summary: string;
+  offerId: string | null;
+  offerNumber: string | null;
+};
+
+export const ADMISSION_CONFIRMATION_STATUSES = ["CONFIRMED", "CANCELLED"] as const;
+export type AdmissionConfirmationStatus =
+  (typeof ADMISSION_CONFIRMATION_STATUSES)[number];
+
+export const ADMISSION_CONFIRMATION_STATUS_LABELS: Record<
+  AdmissionConfirmationStatus,
+  string
+> = {
+  CONFIRMED: "Confirmed",
+  CANCELLED: "Cancelled",
+};
+
+export type AdmissionConfirmation = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  applicant_id: string;
+  admission_program_offering_id: string;
+  selection_decision_id: string;
+  accepted_offer_id: string;
+  admission_number: string;
+  status: AdmissionConfirmationStatus;
+  confirmed_at: string;
+  confirmed_by: string;
+  confirmation_remarks: string | null;
+  outstanding_conditions: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  cancellation_reason: string | null;
+  snapshot_applicant_name: string;
+  snapshot_application_number: string;
+  snapshot_programme_name: string;
+  snapshot_intake_name: string | null;
+  snapshot_cycle_name: string | null;
+  snapshot_institution_name: string | null;
+  snapshot_offer_number: string;
+  snapshot_offer_version: number;
+  letter_html: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionConfirmationEvent = {
+  id: string;
+  institution_id: string;
+  confirmation_id: string;
+  event_type: string;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionConfirmationDetailedReadiness = {
+  applicationReady: boolean;
+  documentsReady: boolean;
+  eligibilityReady: boolean;
+  assessmentReady: boolean;
+  interviewReady: boolean;
+  selectionReady: boolean;
+  offerReady: boolean;
+  capacityReady: boolean;
+  ready: boolean;
+  applicationStatus: string | null;
+  documentsSummary: string;
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  eligibilityCondition: string | null;
+  assessmentSummary: string;
+  interviewSummary: string;
+  selectionDecision: AdmissionSelectionDecisionStatus | null;
+  offerStatus: AdmissionOfferStatus | null;
+  offerId: string | null;
+  offerNumber: string | null;
+  seatCapacity: number | null;
+  confirmedSeats: number;
+  remainingSeats: number | null;
+  blockers: string[];
+};
+
+export const ADMISSION_STUDENT_HANDOVER_STATUSES = [
+  "PENDING",
+  "COMPLETED",
+  "FAILED",
+  "NEEDS_REVIEW",
+] as const;
+export type AdmissionStudentHandoverStatus =
+  (typeof ADMISSION_STUDENT_HANDOVER_STATUSES)[number];
+
+export const ADMISSION_STUDENT_HANDOVER_STATUS_LABELS: Record<
+  AdmissionStudentHandoverStatus,
+  string
+> = {
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+  NEEDS_REVIEW: "Needs review",
+};
+
+export type AdmissionStudentHandover = {
+  id: string;
+  institution_id: string;
+  admission_confirmation_id: string;
+  application_id: string;
+  applicant_id: string;
+  user_id: string | null;
+  student_profile_id: string | null;
+  admission_program_offering_id: string;
+  programme_id: string | null;
+  academic_batch_id: string | null;
+  academic_semester_id: string | null;
+  academic_section_id: string | null;
+  academic_enrollment_id: string | null;
+  status: AdmissionStudentHandoverStatus;
+  failure_code: string | null;
+  failure_reason: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  failed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionStudentHandoverEvent = {
+  id: string;
+  institution_id: string;
+  handover_id: string;
+  event_type: string;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export const ADMISSION_OFFERING_ACADEMIC_MAPPING_STATUSES = [
+  "ACTIVE",
+  "INACTIVE",
+] as const;
+export type AdmissionOfferingAcademicMappingStatus =
+  (typeof ADMISSION_OFFERING_ACADEMIC_MAPPING_STATUSES)[number];
+
+export type AdmissionOfferingAcademicMapping = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  programme_id: string;
+  batch_id: string;
+  semester_id: string;
+  section_id: string;
+  status: AdmissionOfferingAcademicMappingStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export const ADMISSION_IDENTITY_RESOLUTION_STATUSES = [
+  "LINKED",
+  "UNIQUE_MATCH",
+  "NEW_USER_REQUIRED",
+  "AMBIGUOUS",
+  "CONFLICT",
+  "CROSS_INSTITUTION",
+] as const;
+export type AdmissionIdentityResolutionStatus =
+  (typeof ADMISSION_IDENTITY_RESOLUTION_STATUSES)[number];
+
+export const ADMISSION_IDENTITY_RESOLUTION_STATUS_LABELS: Record<
+  AdmissionIdentityResolutionStatus,
+  string
+> = {
+  LINKED: "Linked user",
+  UNIQUE_MATCH: "Unique match",
+  NEW_USER_REQUIRED: "New user required",
+  AMBIGUOUS: "Ambiguous",
+  CONFLICT: "Conflict",
+  CROSS_INSTITUTION: "Cross-institution",
+};
+
+export type AdmissionIdentityMatchedBy =
+  | "USER_LINK"
+  | "EMAIL"
+  | "PHONE"
+  | "EMAIL_AND_PHONE";
+
+export type AdmissionIdentityResolution = {
+  status: AdmissionIdentityResolutionStatus;
+  userId: string | null;
+  matchedBy: AdmissionIdentityMatchedBy | null;
+  candidateUserIds: string[];
+  notes: string[];
+};
+
+export const ADMISSION_STUDENT_HANDOVER_BLOCKER_CODES = [
+  "CONFIRMATION_NOT_CONFIRMED",
+  "APPLICANT_EMAIL_MISSING",
+  "APPLICANT_MOBILE_MISSING",
+  "IDENTITY_AMBIGUOUS",
+  "IDENTITY_CONFLICT",
+  "IDENTITY_CROSS_INSTITUTION",
+  "ACADEMIC_BATCH_MAPPING_MISSING",
+  "USER_INACTIVE",
+  "HANDOVER_NEEDS_REVIEW",
+] as const;
+export type AdmissionStudentHandoverBlockerCode =
+  (typeof ADMISSION_STUDENT_HANDOVER_BLOCKER_CODES)[number];
+
+export type AdmissionStudentHandoverBlocker = {
+  code: AdmissionStudentHandoverBlockerCode | string;
+  message: string;
+};
+
+/** Expanded Phase 9 readiness. Prefer this name; StudentHandoverReadiness is an alias. */
+export type AdmissionStudentHandoverReadiness = {
+  confirmationConfirmed: boolean;
+  confirmationId: string | null;
+  admissionNumber: string | null;
+  applicantId: string | null;
+  applicantEmail: string | null;
+  applicantMobile: string | null;
+  linkedUserId: string | null;
+  programmeOfferingId: string | null;
+  programmeId: string | null;
+  institutionId: string | null;
+  existingStudentLikely: boolean;
+  ready: boolean;
+  summary: string;
+  identityNotes: string[];
+  blockers: AdmissionStudentHandoverBlocker[];
+  identity: AdmissionIdentityResolution | null;
+  mappingPresent: boolean;
+  mappingId: string | null;
+  handover: AdmissionStudentHandover | null;
+  handoverStatus: AdmissionStudentHandoverStatus | null;
+  registerNumberPreview: string | null;
+  canExecute: boolean;
+};
+
+export type StudentHandoverReadiness = AdmissionStudentHandoverReadiness;
+
+export type AdmissionApplicationHandoverPanel = {
+  readiness: AdmissionStudentHandoverReadiness;
+  handover: AdmissionStudentHandover | null;
+  events: AdmissionStudentHandoverEvent[];
+  canExecute: boolean;
+};
+
+export type AdmissionApplicationConfirmationPanel = {
+  readiness: AdmissionConfirmationDetailedReadiness;
+  confirmation: AdmissionConfirmation | null;
+  events: AdmissionConfirmationEvent[];
+  canConfirm: boolean;
+};
+
+export type AdmissionConfirmationListItem = AdmissionConfirmation & {
+  applicant_name?: string | null;
+  application_number?: string | null;
+  programme_name?: string | null;
+  /** Present when filter status is READY (no confirmation row yet). */
+  ready_application?: boolean;
+  handover_status?: AdmissionStudentHandoverStatus | null;
+  handover_id?: string | null;
+  student_profile_id?: string | null;
+};
+
+export type AdmissionApplicationSelectionPanel = {
+  readiness: AdmissionSelectionReadiness;
+  decision: AdmissionSelectionDecision | null;
+  events: AdmissionSelectionEvent[];
+  interviewRecommendation: AdmissionInterviewFinalRecommendation | null;
+};
+
+export type AdmissionApplicationOfferPanel = {
+  offers: AdmissionOffer[];
+  confirmation: AdmissionConfirmationReadiness;
+  selectionDecision: AdmissionSelectionDecisionStatus | null;
+};
+
+export function isAdmissionOfferLogicallyExpired(
+  offer: Pick<AdmissionOffer, "status" | "valid_until">,
+  nowMs = Date.now(),
+) {
+  if (offer.status !== "ISSUED") return false;
+  if (!offer.valid_until) return false;
+  const until = new Date(offer.valid_until).getTime();
+  return Number.isFinite(until) && until < nowMs;
 }
 

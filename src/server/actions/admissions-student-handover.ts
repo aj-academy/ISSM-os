@@ -1,0 +1,74 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { toSafeClientError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { upsertOfferingAcademicMapping } from "@/server/services/admissions/academic-handover-mapping";
+import { handoverConfirmedAdmission } from "@/server/services/admissions/student-handover";
+
+export type AdmissionsStudentHandoverActionResult =
+  | { ok: true; message: string; id?: string }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+function formObject(formData: FormData) {
+  return Object.fromEntries(formData.entries());
+}
+
+async function run(
+  label: string,
+  work: () => Promise<{ id?: string } | unknown>,
+  paths: string[] = [],
+): Promise<AdmissionsStudentHandoverActionResult> {
+  try {
+    const result = await work();
+    for (const path of paths) revalidatePath(path);
+    const id =
+      result && typeof result === "object" && "id" in result && typeof result.id === "string"
+        ? result.id
+        : undefined;
+    return { ok: true, message: label, id };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions student handover action failed", { label });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+function handoverPaths(formData: FormData) {
+  const paths = ["/admissions/confirmed", "/admissions/settings"];
+  const applicationId = String(formData.get("applicationId") ?? "");
+  if (applicationId) {
+    paths.push(`/admissions/applications/${applicationId}`);
+  }
+  const confirmationId = String(formData.get("confirmationId") ?? "");
+  if (confirmationId) {
+    paths.push(`/admissions/confirmed/${confirmationId}`);
+  }
+  return paths;
+}
+
+export async function handoverConfirmedAdmissionAction(formData: FormData) {
+  return run(
+    "Student handover completed.",
+    () =>
+      handoverConfirmedAdmission(
+        formObject(formData),
+        String(formData.get("institutionId") ?? ""),
+      ),
+    handoverPaths(formData),
+  );
+}
+
+export async function upsertOfferingAcademicMappingAction(formData: FormData) {
+  return run(
+    "Academic handover mapping saved.",
+    () =>
+      upsertOfferingAcademicMapping(
+        formObject(formData),
+        String(formData.get("institutionId") ?? ""),
+      ),
+    ["/admissions/settings", "/admissions/confirmed"],
+  );
+}

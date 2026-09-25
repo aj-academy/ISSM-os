@@ -12,6 +12,14 @@ import {
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
+import {
+  getApplicationInterviewPanel,
+  listEligiblePanelMembers,
+} from "@/server/services/admissions/interviews";
+import { getApplicationConfirmationPanel } from "@/server/services/admissions/admission-confirmations";
+import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
+import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
+import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 
 export const dynamic = "force-dynamic";
 
@@ -55,16 +63,135 @@ export default async function AdmissionsApplicationDetailPage({
     eligibilityStatus: null,
     canSchedule: false,
   };
+  let interviewPanel: Awaited<ReturnType<typeof getApplicationInterviewPanel>> = {
+    rounds: [],
+    interviews: [],
+    eligibilityStatus: null,
+    assessmentReady: false,
+    canSchedule: false,
+  };
+  let selectionPanel: Awaited<ReturnType<typeof getApplicationSelectionPanel>> = {
+    readiness: {
+      applicationReady: false,
+      documentsReady: false,
+      eligibilityReady: false,
+      assessmentReady: false,
+      interviewReady: false,
+      ready: false,
+      applicationStatus: null,
+      documentsSummary: "",
+      eligibilityStatus: null,
+      eligibilityCondition: null,
+      assessmentSummary: "",
+      interviewSummary: "",
+      interviewRecommendation: null,
+      blockers: [],
+    },
+    decision: null,
+    events: [],
+    interviewRecommendation: null,
+  };
+  let offerPanel: Awaited<ReturnType<typeof getApplicationOfferPanel>> = {
+    offers: [],
+    confirmation: {
+      selectionSelected: false,
+      hasActiveOrAcceptedOffer: false,
+      offerAccepted: false,
+      ready: false,
+      summary: "",
+      offerId: null,
+      offerNumber: null,
+    },
+    selectionDecision: null,
+  };
+  let confirmationPanel: Awaited<ReturnType<typeof getApplicationConfirmationPanel>> = {
+    readiness: {
+      applicationReady: false,
+      documentsReady: false,
+      eligibilityReady: false,
+      assessmentReady: false,
+      interviewReady: false,
+      selectionReady: false,
+      offerReady: false,
+      capacityReady: false,
+      ready: false,
+      applicationStatus: null,
+      documentsSummary: "",
+      eligibilityStatus: null,
+      eligibilityCondition: null,
+      assessmentSummary: "",
+      interviewSummary: "",
+      selectionDecision: null,
+      offerStatus: null,
+      offerId: null,
+      offerNumber: null,
+      seatCapacity: null,
+      confirmedSeats: 0,
+      remainingSeats: null,
+      blockers: [],
+    },
+    confirmation: null,
+    events: [],
+    canConfirm: false,
+  };
+  let handoverPanel: Awaited<ReturnType<typeof getApplicationHandoverPanel>> = {
+    readiness: {
+      confirmationConfirmed: false,
+      confirmationId: null,
+      admissionNumber: null,
+      applicantId: null,
+      applicantEmail: null,
+      applicantMobile: null,
+      linkedUserId: null,
+      programmeOfferingId: null,
+      programmeId: null,
+      institutionId: null,
+      existingStudentLikely: false,
+      ready: false,
+      summary: "",
+      identityNotes: [],
+      blockers: [],
+      identity: null,
+      mappingPresent: false,
+      mappingId: null,
+      handover: null,
+      handoverStatus: null,
+      registerNumberPreview: null,
+      canExecute: false,
+    },
+    handover: null,
+    events: [],
+    canExecute: false,
+  };
+  let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
 
   try {
-    [application, openOfferings, documentChecklist, eligibilityDetail, assessmentPanel] =
-      await Promise.all([
-        getApplication(applicationId),
-        listOpenOfferingsForApplications(),
-        getApplicationDocumentChecklist(applicationId),
-        getEligibilityReview(applicationId),
-        getApplicationAssessmentPanel(applicationId),
-      ]);
+    [
+      application,
+      openOfferings,
+      documentChecklist,
+      eligibilityDetail,
+      assessmentPanel,
+      interviewPanel,
+      selectionPanel,
+      offerPanel,
+      confirmationPanel,
+      handoverPanel,
+    ] = await Promise.all([
+      getApplication(applicationId),
+      listOpenOfferingsForApplications(),
+      getApplicationDocumentChecklist(applicationId),
+      getEligibilityReview(applicationId),
+      getApplicationAssessmentPanel(applicationId),
+      getApplicationInterviewPanel(applicationId),
+      getApplicationSelectionPanel(applicationId),
+      getApplicationOfferPanel(applicationId),
+      getApplicationConfirmationPanel(applicationId),
+      getApplicationHandoverPanel(applicationId),
+    ]);
+    if (ctx.canScheduleInterviews) {
+      eligiblePanelMembers = await listEligiblePanelMembers();
+    }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -98,10 +225,21 @@ export default async function AdmissionsApplicationDetailPage({
         canReviewEligibility={ctx.canReviewEligibility}
         canScheduleAssessments={ctx.canScheduleAssessments}
         canEvaluateAssessments={ctx.canEvaluateAssessments}
+        canScheduleInterviews={ctx.canScheduleInterviews}
+        canManageInterviews={ctx.canManageInterviews}
+        canManageSelection={ctx.canManageSelection}
+        canManageOffers={ctx.canManageOffers}
+        canManageConfirmations={ctx.canManageConfirmations}
         documentChecklist={documentChecklist.items}
         documentCompleteness={documentChecklist.completeness}
         eligibilityDetail={eligibilityDetail}
         assessmentPanel={assessmentPanel}
+        interviewPanel={interviewPanel}
+        selectionPanel={selectionPanel}
+        offerPanel={offerPanel}
+        confirmationPanel={confirmationPanel}
+        handoverPanel={handoverPanel}
+        eligiblePanelMembers={eligiblePanelMembers}
         roleLabel={roleLabel}
       />
     </DashboardShell>

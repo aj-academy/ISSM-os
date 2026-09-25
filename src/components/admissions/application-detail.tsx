@@ -14,6 +14,11 @@ import {
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
+import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
+import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
+import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
+import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
+import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -25,11 +30,24 @@ import {
   ADMISSION_APPLICATION_TRANSITIONS,
   admissionApplicantDisplayName,
   type AdmissionApplicationAssessmentPanel,
+  type AdmissionApplicationConfirmationPanel,
   type AdmissionApplicationDetail,
+  type AdmissionApplicationHandoverPanel,
+  type AdmissionApplicationInterviewPanel,
+  type AdmissionApplicationOfferPanel,
+  type AdmissionApplicationSelectionPanel,
   type AdmissionDocumentChecklistItem,
   type AdmissionDocumentCompleteness,
   type AdmissionEligibilityReviewDetail,
 } from "@/types/admissions";
+
+type EligiblePanelMember = {
+  membershipId: string;
+  userId: string;
+  roleCode: string;
+  fullName: string;
+  email: string;
+};
 
 type OfferingOption = {
   id: string;
@@ -59,10 +77,21 @@ export function AdmissionsApplicationDetail({
   canReviewEligibility,
   canScheduleAssessments,
   canEvaluateAssessments,
+  canScheduleInterviews,
+  canManageInterviews,
+  canManageSelection,
+  canManageOffers,
+  canManageConfirmations,
   documentChecklist,
   documentCompleteness,
   eligibilityDetail,
   assessmentPanel,
+  interviewPanel,
+  selectionPanel,
+  offerPanel,
+  confirmationPanel,
+  handoverPanel,
+  eligiblePanelMembers,
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
@@ -74,10 +103,21 @@ export function AdmissionsApplicationDetail({
   canReviewEligibility: boolean;
   canScheduleAssessments: boolean;
   canEvaluateAssessments: boolean;
+  canScheduleInterviews: boolean;
+  canManageInterviews: boolean;
+  canManageSelection: boolean;
+  canManageOffers: boolean;
+  canManageConfirmations: boolean;
   documentChecklist: AdmissionDocumentChecklistItem[];
   documentCompleteness: AdmissionDocumentCompleteness;
   eligibilityDetail: AdmissionEligibilityReviewDetail;
   assessmentPanel: AdmissionApplicationAssessmentPanel;
+  interviewPanel: AdmissionApplicationInterviewPanel;
+  selectionPanel: AdmissionApplicationSelectionPanel;
+  offerPanel: AdmissionApplicationOfferPanel;
+  confirmationPanel: AdmissionApplicationConfirmationPanel;
+  handoverPanel: AdmissionApplicationHandoverPanel;
+  eligiblePanelMembers: EligiblePanelMember[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -237,6 +277,43 @@ export function AdmissionsApplicationDetail({
         panel={assessmentPanel}
         canSchedule={canScheduleAssessments}
         canEvaluate={canEvaluateAssessments}
+      />
+
+      <ApplicationInterviewPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={interviewPanel}
+        eligiblePanelMembers={eligiblePanelMembers}
+        canSchedule={canScheduleInterviews}
+        canManage={canManageInterviews}
+      />
+
+      <ApplicationSelectionPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={selectionPanel}
+        canManage={canManageSelection}
+      />
+
+      <ApplicationOfferPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={offerPanel}
+        canManage={canManageOffers}
+      />
+
+      <ApplicationAdmissionPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={confirmationPanel}
+        canManage={canManageConfirmations}
+      />
+
+      <ApplicationStudentHandoverPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={handoverPanel}
+        canManage={canManageConfirmations}
       />
 
       {canManageApplications ? (

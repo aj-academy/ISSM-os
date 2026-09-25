@@ -1,0 +1,297 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  cancelAdmissionConfirmationAction,
+  confirmAdmissionAction,
+  type AdmissionsConfirmationActionResult,
+} from "@/server/actions/admissions-confirmations";
+import {
+  ADMISSION_CONFIRMATION_STATUS_LABELS,
+  ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS,
+  ADMISSION_OFFER_STATUS_LABELS,
+  ADMISSION_SELECTION_DECISION_LABELS,
+  type AdmissionApplicationConfirmationPanel,
+} from "@/types/admissions";
+
+function formatDateTime(value: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function ApplicationAdmissionPanel({
+  applicationId,
+  institutionId,
+  panel,
+  canManage,
+}: {
+  applicationId: string;
+  institutionId: string;
+  panel: AdmissionApplicationConfirmationPanel;
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { readiness, confirmation, events } = panel;
+  const activeConfirmed = confirmation?.status === "CONFIRMED";
+
+  const refreshOnOk = async (
+    action: (formData: FormData) => Promise<AdmissionsConfirmationActionResult>,
+    formData: FormData,
+  ) => {
+    const result = await action(formData);
+    if (result.ok) {
+      setError(null);
+      setMessage(result.message);
+      router.refresh();
+    } else {
+      setMessage(null);
+      setError(result.message);
+    }
+    return result;
+  };
+
+  const [confirmResult, confirmAction, confirmPending] = useActionState(
+    async (_prev: AdmissionsConfirmationActionResult | null, formData: FormData) =>
+      refreshOnOk(confirmAdmissionAction, formData),
+    null,
+  );
+
+  const [cancelResult, cancelAction, cancelPending] = useActionState(
+    async (_prev: AdmissionsConfirmationActionResult | null, formData: FormData) =>
+      refreshOnOk(cancelAdmissionConfirmationAction, formData),
+    null,
+  );
+
+  const checklist = [
+    {
+      ok: readiness.applicationReady,
+      label: "Application submitted",
+      detail: readiness.applicationStatus ?? "—",
+    },
+    {
+      ok: readiness.documentsReady,
+      label: "Documents complete",
+      detail: readiness.documentsSummary,
+    },
+    {
+      ok: readiness.eligibilityReady,
+      label: "Eligibility",
+      detail: readiness.eligibilityStatus
+        ? ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS[readiness.eligibilityStatus]
+        : "Not reviewed",
+    },
+    {
+      ok: readiness.assessmentReady,
+      label: "Assessments",
+      detail: readiness.assessmentSummary,
+    },
+    {
+      ok: readiness.interviewReady,
+      label: "Interviews",
+      detail: readiness.interviewSummary,
+    },
+    {
+      ok: readiness.selectionReady,
+      label: "Selection SELECTED",
+      detail: readiness.selectionDecision
+        ? ADMISSION_SELECTION_DECISION_LABELS[readiness.selectionDecision]
+        : "No decision",
+    },
+    {
+      ok: readiness.offerReady,
+      label: "Offer ACCEPTED",
+      detail: readiness.offerNumber
+        ? `${readiness.offerNumber}${
+            readiness.offerStatus
+              ? ` · ${ADMISSION_OFFER_STATUS_LABELS[readiness.offerStatus]}`
+              : ""
+          }`
+        : "No accepted offer",
+    },
+    {
+      ok: readiness.capacityReady,
+      label: "Seat capacity",
+      detail:
+        readiness.seatCapacity == null
+          ? `Unlimited · ${readiness.confirmedSeats} confirmed`
+          : `${readiness.confirmedSeats} / ${readiness.seatCapacity} confirmed · ${
+              readiness.remainingSeats ?? 0
+            } remaining`,
+    },
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Admission confirmation</CardTitle>
+        <CardDescription>
+          {activeConfirmed
+            ? `Confirmed as ${confirmation!.admission_number}`
+            : readiness.ready
+              ? "Ready to confirm admission."
+              : "Complete all gates before confirming admission."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
+        {error ||
+        (confirmResult && !confirmResult.ok) ||
+        (cancelResult && !cancelResult.ok) ? (
+          <p className="text-sm text-red-700" role="alert">
+            {error ?? confirmResult?.message ?? cancelResult?.message}
+          </p>
+        ) : null}
+
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Confirmation readiness
+          </p>
+          <ul className="divide-y divide-[var(--issm-border)] border border-[var(--issm-border)]">
+            {checklist.map((item) => (
+              <li
+                key={item.label}
+                className="flex flex-wrap items-start justify-between gap-2 p-3 text-sm"
+              >
+                <div>
+                  <p className="font-medium">
+                    <span className={item.ok ? "text-emerald-700" : "text-amber-700"}>
+                      {item.ok ? "✓" : "○"}
+                    </span>{" "}
+                    {item.label}
+                  </p>
+                  <p className="text-xs text-[var(--issm-muted)]">{item.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {readiness.blockers.length > 0 ? (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-800">
+              {readiness.blockers.map((blocker) => (
+                <li key={blocker}>{blocker}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+
+        {confirmation ? (
+          <div className="rounded border border-[var(--issm-border)] p-3 text-sm">
+            <p className="font-semibold">
+              {confirmation.admission_number || "Confirmation"}{" "}
+              <span className="font-normal text-[var(--issm-muted)]">
+                · {ADMISSION_CONFIRMATION_STATUS_LABELS[confirmation.status]}
+              </span>
+            </p>
+            <p className="text-xs text-[var(--issm-muted)]">
+              Confirmed {formatDateTime(confirmation.confirmed_at)}
+              {confirmation.snapshot_offer_number
+                ? ` · Offer ${confirmation.snapshot_offer_number}`
+                : ""}
+            </p>
+            {confirmation.outstanding_conditions ? (
+              <p className="mt-2 text-sm">
+                <span className="font-semibold">Outstanding conditions:</span>{" "}
+                {confirmation.outstanding_conditions}
+              </p>
+            ) : null}
+            {confirmation.cancellation_reason ? (
+              <p className="mt-2 text-sm">
+                <span className="font-semibold">Cancellation reason:</span>{" "}
+                {confirmation.cancellation_reason}
+              </p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <Link href={`/admissions/confirmed/${confirmation.id}`}>Open</Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href={`/admissions/confirmed/${confirmation.id}/letter`}>Letter</Link>
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {canManage && panel.canConfirm ? (
+          <form action={confirmAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="applicationId" value={applicationId} />
+            <p className="text-sm font-semibold">Confirm admission</p>
+            <p className="text-xs text-[var(--issm-muted)]">
+              Issues an ISSM-ADMNO admission number. Does not create a student record.
+            </p>
+            <label className="block text-xs font-semibold uppercase">
+              Remarks
+              <textarea
+                name="remarks"
+                rows={2}
+                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
+              />
+            </label>
+            <Button type="submit" disabled={confirmPending}>
+              {confirmPending ? "Confirming…" : "Confirm admission"}
+            </Button>
+          </form>
+        ) : null}
+
+        {canManage && activeConfirmed && confirmation ? (
+          <form action={cancelAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="applicationId" value={applicationId} />
+            <input type="hidden" name="id" value={confirmation.id} />
+            <p className="text-sm font-semibold">Cancel confirmation</p>
+            <label className="block text-xs font-semibold uppercase">
+              Reason
+              <input
+                name="reason"
+                required
+                className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+              />
+            </label>
+            <Button type="submit" variant="outline" disabled={cancelPending}>
+              {cancelPending ? "Cancelling…" : "Cancel confirmation"}
+            </Button>
+          </form>
+        ) : null}
+
+        {events.length > 0 ? (
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Confirmation history
+            </p>
+            <ul className="space-y-2 text-sm">
+              {events.map((event) => (
+                <li key={event.id} className="border-b border-[var(--issm-border)] pb-2">
+                  <p className="font-medium">{event.event_type.replaceAll("_", " ")}</p>
+                  <p className="text-xs text-[var(--issm-muted)]">
+                    {formatDateTime(event.performed_at)}
+                    {event.reason ? ` · ${event.reason}` : ""}
+                    {event.remarks ? ` · ${event.remarks}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

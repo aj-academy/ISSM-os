@@ -2,10 +2,18 @@ import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsSetupWorkspace } from "@/components/admissions/setup-workspace";
 import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-panel";
 import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibility-assessment-setup-panel";
+import { InterviewSetupPanel } from "@/components/admissions/interview-setup-panel";
+import { AcademicHandoverMappingPanel } from "@/components/admissions/academic-handover-mapping-panel";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsSetupRoute } from "@/server/authz/admissions";
+import {
+  getOfferingAcademicMapping,
+  listBatchesForProgramme,
+  listSectionsForBatchSemester,
+  listSemestersForProgramme,
+} from "@/server/services/admissions/academic-handover-mapping";
 import {
   listAssessmentDefinitions,
   listProgramAssessmentsForOffering,
@@ -13,6 +21,10 @@ import {
 import { listDocumentRequirementsForOffering } from "@/server/services/admissions/document-requirements";
 import { listDocumentTypes } from "@/server/services/admissions/document-types";
 import { listEligibilityRulesForOffering } from "@/server/services/admissions/eligibility-rules";
+import {
+  listInterviewCriteriaForRound,
+  listInterviewRoundsForOffering,
+} from "@/server/services/admissions/interview-config";
 import {
   listAdmissionCycles,
   listAdmissionIntakes,
@@ -32,6 +44,8 @@ export default async function AdmissionsSettingsPage({
   const cycleId = typeof params.cycleId === "string" ? params.cycleId : "";
   const intakeId = typeof params.intakeId === "string" ? params.intakeId : "";
   const offeringId = typeof params.offeringId === "string" ? params.offeringId : "";
+  const batchIdParam = typeof params.batchId === "string" ? params.batchId : "";
+  const semesterIdParam = typeof params.semesterId === "string" ? params.semesterId : "";
   const configured = isPublicSupabaseConfigured();
 
   let loadError: string | undefined;
@@ -44,6 +58,12 @@ export default async function AdmissionsSettingsPage({
   let eligibilityRules: Awaited<ReturnType<typeof listEligibilityRulesForOffering>> = [];
   let assessmentDefinitions: Awaited<ReturnType<typeof listAssessmentDefinitions>>["rows"] = [];
   let programAssessments: Awaited<ReturnType<typeof listProgramAssessmentsForOffering>> = [];
+  let interviewRounds: Awaited<ReturnType<typeof listInterviewRoundsForOffering>> = [];
+  let interviewCriteria: Awaited<ReturnType<typeof listInterviewCriteriaForRound>> = [];
+  let academicMapping: Awaited<ReturnType<typeof getOfferingAcademicMapping>> = null;
+  let batches: Awaited<ReturnType<typeof listBatchesForProgramme>> = [];
+  let semesters: Awaited<ReturnType<typeof listSemestersForProgramme>> = [];
+  let sections: Awaited<ReturnType<typeof listSectionsForBatchSemester>> = [];
 
   if (configured) {
     try {
@@ -89,11 +109,37 @@ export default async function AdmissionsSettingsPage({
           ? offeringId
           : (offerings[0]?.id ?? "");
       if (effectiveOfferingId) {
-        [requirements, eligibilityRules, programAssessments] = await Promise.all([
-          listDocumentRequirementsForOffering(effectiveOfferingId),
-          listEligibilityRulesForOffering(effectiveOfferingId),
-          listProgramAssessmentsForOffering(effectiveOfferingId),
-        ]);
+        [requirements, eligibilityRules, programAssessments, interviewRounds, academicMapping] =
+          await Promise.all([
+            listDocumentRequirementsForOffering(effectiveOfferingId),
+            listEligibilityRulesForOffering(effectiveOfferingId),
+            listProgramAssessmentsForOffering(effectiveOfferingId),
+            listInterviewRoundsForOffering(effectiveOfferingId),
+            getOfferingAcademicMapping(effectiveOfferingId),
+          ]);
+        if (interviewRounds.length > 0) {
+          const criteriaLists = await Promise.all(
+            interviewRounds.map((round) => listInterviewCriteriaForRound(round.id)),
+          );
+          interviewCriteria = criteriaLists.flat();
+        }
+        const offeringRow = offerings.find((row) => row.id === effectiveOfferingId);
+        if (offeringRow?.programme_id) {
+          [batches, semesters] = await Promise.all([
+            listBatchesForProgramme(offeringRow.programme_id),
+            listSemestersForProgramme(offeringRow.programme_id),
+          ]);
+          const effectiveBatchId =
+            batchIdParam || academicMapping?.batch_id || batches[0]?.id || "";
+          const effectiveSemesterId =
+            semesterIdParam || academicMapping?.semester_id || semesters[0]?.id || "";
+          if (effectiveBatchId && effectiveSemesterId) {
+            sections = await listSectionsForBatchSemester(
+              effectiveBatchId,
+              effectiveSemesterId,
+            );
+          }
+        }
       }
     } catch (error) {
       loadError = isAppError(error)
@@ -130,7 +176,7 @@ export default async function AdmissionsSettingsPage({
       userName={ctx.session.user.full_name}
       sidebarCurrent="settings"
       module="ADMISSIONS"
-      pageSubtitle="Cycles, intakes, offerings, documents, eligibility and assessments"
+      pageSubtitle="Cycles, intakes, offerings, documents, eligibility, assessments, interviews, academic handover"
     >
       <div className="space-y-8">
         <AdmissionsSetupWorkspace
@@ -182,6 +228,28 @@ export default async function AdmissionsSettingsPage({
               }
               offerings={filteredOfferings}
               selectedOfferingId={selectedOfferingId}
+              institutionId={ctx.session.user.institution_id}
+            />
+            <InterviewSetupPanel
+              rounds={
+                selectedOfferingId
+                  ? interviewRounds.filter(
+                      (row) => row.admission_program_offering_id === selectedOfferingId,
+                    )
+                  : []
+              }
+              criteria={interviewCriteria}
+              offerings={filteredOfferings}
+              selectedOfferingId={selectedOfferingId}
+              institutionId={ctx.session.user.institution_id}
+            />
+            <AcademicHandoverMappingPanel
+              offerings={filteredOfferings}
+              selectedOfferingId={selectedOfferingId}
+              mapping={academicMapping}
+              batches={batches}
+              semesters={semesters}
+              sections={sections}
               institutionId={ctx.session.user.institution_id}
             />
           </>
