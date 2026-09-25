@@ -1,12 +1,18 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsSetupWorkspace } from "@/components/admissions/setup-workspace";
 import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-panel";
+import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibility-assessment-setup-panel";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsSetupRoute } from "@/server/authz/admissions";
+import {
+  listAssessmentDefinitions,
+  listProgramAssessmentsForOffering,
+} from "@/server/services/admissions/assessments";
 import { listDocumentRequirementsForOffering } from "@/server/services/admissions/document-requirements";
 import { listDocumentTypes } from "@/server/services/admissions/document-types";
+import { listEligibilityRulesForOffering } from "@/server/services/admissions/eligibility-rules";
 import {
   listAdmissionCycles,
   listAdmissionIntakes,
@@ -35,6 +41,9 @@ export default async function AdmissionsSettingsPage({
   let programmes: Awaited<ReturnType<typeof listCanonicalProgrammeOptions>> = [];
   let documentTypes: Awaited<ReturnType<typeof listDocumentTypes>>["rows"] = [];
   let requirements: Awaited<ReturnType<typeof listDocumentRequirementsForOffering>> = [];
+  let eligibilityRules: Awaited<ReturnType<typeof listEligibilityRulesForOffering>> = [];
+  let assessmentDefinitions: Awaited<ReturnType<typeof listAssessmentDefinitions>>["rows"] = [];
+  let programAssessments: Awaited<ReturnType<typeof listProgramAssessmentsForOffering>> = [];
 
   if (configured) {
     try {
@@ -72,12 +81,19 @@ export default async function AdmissionsSettingsPage({
       documentTypes = (
         await listDocumentTypes({ page: 1, pageSize: 100, status: "ALL" })
       ).rows;
+      assessmentDefinitions = (
+        await listAssessmentDefinitions({ page: 1, pageSize: 100, status: "ALL" })
+      ).rows;
       const effectiveOfferingId =
         offeringId && offerings.some((offering) => offering.id === offeringId)
           ? offeringId
           : (offerings[0]?.id ?? "");
       if (effectiveOfferingId) {
-        requirements = await listDocumentRequirementsForOffering(effectiveOfferingId);
+        [requirements, eligibilityRules, programAssessments] = await Promise.all([
+          listDocumentRequirementsForOffering(effectiveOfferingId),
+          listEligibilityRulesForOffering(effectiveOfferingId),
+          listProgramAssessmentsForOffering(effectiveOfferingId),
+        ]);
       }
     } catch (error) {
       loadError = isAppError(error)
@@ -96,6 +112,9 @@ export default async function AdmissionsSettingsPage({
     offeringId && offerings.some((offering) => offering.id === offeringId)
       ? offeringId
       : (offerings[0]?.id ?? "");
+  const filteredOfferings = selectedIntakeId
+    ? offerings.filter((offering) => offering.admission_intake_id === selectedIntakeId)
+    : offerings;
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN"
@@ -111,7 +130,7 @@ export default async function AdmissionsSettingsPage({
       userName={ctx.session.user.full_name}
       sidebarCurrent="settings"
       module="ADMISSIONS"
-      pageSubtitle="Cycles, intakes, programme offerings and documents"
+      pageSubtitle="Cycles, intakes, offerings, documents, eligibility and assessments"
     >
       <div className="space-y-8">
         <AdmissionsSetupWorkspace
@@ -121,11 +140,7 @@ export default async function AdmissionsSettingsPage({
               ? intakes.filter((intake) => intake.admission_cycle_id === selectedCycleId)
               : []
           }
-          offerings={
-            selectedIntakeId
-              ? offerings.filter((offering) => offering.admission_intake_id === selectedIntakeId)
-              : []
-          }
+          offerings={filteredOfferings}
           programmes={programmes}
           selectedCycleId={selectedCycleId}
           selectedIntakeId={selectedIntakeId}
@@ -135,23 +150,41 @@ export default async function AdmissionsSettingsPage({
           roleLabel={roleLabel}
         />
         {configured && !loadError ? (
-          <DocumentsSetupPanel
-            documentTypes={documentTypes}
-            requirements={
-              selectedOfferingId
-                ? requirements.filter(
-                    (row) => row.admission_program_offering_id === selectedOfferingId,
-                  )
-                : []
-            }
-            offerings={
-              selectedIntakeId
-                ? offerings.filter((offering) => offering.admission_intake_id === selectedIntakeId)
-                : offerings
-            }
-            selectedOfferingId={selectedOfferingId}
-            institutionId={ctx.session.user.institution_id}
-          />
+          <>
+            <DocumentsSetupPanel
+              documentTypes={documentTypes}
+              requirements={
+                selectedOfferingId
+                  ? requirements.filter(
+                      (row) => row.admission_program_offering_id === selectedOfferingId,
+                    )
+                  : []
+              }
+              offerings={filteredOfferings}
+              selectedOfferingId={selectedOfferingId}
+              institutionId={ctx.session.user.institution_id}
+            />
+            <EligibilityAssessmentSetupPanel
+              eligibilityRules={
+                selectedOfferingId
+                  ? eligibilityRules.filter(
+                      (row) => row.admission_program_offering_id === selectedOfferingId,
+                    )
+                  : []
+              }
+              assessmentDefinitions={assessmentDefinitions}
+              programAssessments={
+                selectedOfferingId
+                  ? programAssessments.filter(
+                      (row) => row.admission_program_offering_id === selectedOfferingId,
+                    )
+                  : []
+              }
+              offerings={filteredOfferings}
+              selectedOfferingId={selectedOfferingId}
+              institutionId={ctx.session.user.institution_id}
+            />
+          </>
         ) : null}
       </div>
     </DashboardShell>

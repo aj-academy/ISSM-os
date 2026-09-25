@@ -12,6 +12,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
+import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
+import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -22,9 +24,11 @@ import {
   ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_TRANSITIONS,
   admissionApplicantDisplayName,
+  type AdmissionApplicationAssessmentPanel,
   type AdmissionApplicationDetail,
   type AdmissionDocumentChecklistItem,
   type AdmissionDocumentCompleteness,
+  type AdmissionEligibilityReviewDetail,
 } from "@/types/admissions";
 
 type OfferingOption = {
@@ -52,8 +56,13 @@ export function AdmissionsApplicationDetail({
   canManageApplications,
   canUploadDocuments,
   canVerifyDocuments,
+  canReviewEligibility,
+  canScheduleAssessments,
+  canEvaluateAssessments,
   documentChecklist,
   documentCompleteness,
+  eligibilityDetail,
+  assessmentPanel,
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
@@ -62,8 +71,13 @@ export function AdmissionsApplicationDetail({
   canManageApplications: boolean;
   canUploadDocuments: boolean;
   canVerifyDocuments: boolean;
+  canReviewEligibility: boolean;
+  canScheduleAssessments: boolean;
+  canEvaluateAssessments: boolean;
   documentChecklist: AdmissionDocumentChecklistItem[];
   documentCompleteness: AdmissionDocumentCompleteness;
+  eligibilityDetail: AdmissionEligibilityReviewDetail;
+  assessmentPanel: AdmissionApplicationAssessmentPanel;
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -208,6 +222,21 @@ export function AdmissionsApplicationDetail({
         completeness={documentCompleteness}
         canUpload={canUploadDocuments}
         canVerify={canVerifyDocuments}
+      />
+
+      <ApplicationEligibilityPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        detail={eligibilityDetail}
+        canReview={canReviewEligibility}
+      />
+
+      <ApplicationAssessmentPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={assessmentPanel}
+        canSchedule={canScheduleAssessments}
+        canEvaluate={canEvaluateAssessments}
       />
 
       {canManageApplications ? (

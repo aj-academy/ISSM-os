@@ -8,6 +8,7 @@ import {
 import {
   isAdmissionsApplicationsWriterRole,
   isAdmissionsDocumentsVerifierRole,
+  isAdmissionsEligibilityReviewerRole,
   isAdmissionsLeadsWriterRole,
   type AdmissionsMembershipStatus,
 } from "@/types/admissions";
@@ -166,6 +167,64 @@ export function assertCanUploadAdmissionsDocuments(canUploadDocuments: boolean) 
     throw new AppError(
       "FORBIDDEN",
       "You do not have permission to upload Admissions documents.",
+    );
+  }
+}
+
+export function canReviewAdmissionsEligibility(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return isAdmissionsEligibilityReviewerRole(staffRole);
+}
+
+export function assertCanReviewAdmissionsEligibility(canReviewEligibility: boolean) {
+  if (!canReviewEligibility) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to review Admissions eligibility.",
+    );
+  }
+}
+
+export function canScheduleAdmissionsAssessments(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canManageAdmissionsApplications(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}
+
+export function assertCanScheduleAdmissionsAssessments(canScheduleAssessments: boolean) {
+  if (!canScheduleAssessments) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to schedule Admissions assessments.",
+    );
+  }
+}
+
+export function canEvaluateAdmissionsAssessments(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canReviewAdmissionsEligibility(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}
+
+export function assertCanEvaluateAdmissionsAssessments(canEvaluateAssessments: boolean) {
+  if (!canEvaluateAssessments) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to evaluate Admissions assessments.",
     );
   }
 }
