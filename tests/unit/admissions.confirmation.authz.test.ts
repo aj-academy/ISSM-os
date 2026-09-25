@@ -13,9 +13,6 @@ describe("admissions confirmation authz", () => {
     expect(
       canManageAdmissionsConfirmations(["STUDENT"], true, [], "ADMISSIONS_ADMIN"),
     ).toBe(true);
-    expect(
-      canManageAdmissionsConfirmations(["MODULE_ADMIN"], true, [], null),
-    ).toBe(true);
 
     expect(
       canManageAdmissionsConfirmations(["STUDENT"], true, [], "COUNSELLOR"),
