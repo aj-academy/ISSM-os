@@ -23,6 +23,7 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
   isAdmissionOfferLogicallyExpired,
+  type AdmissionApplicationOfferPanel,
   type AdmissionConfirmationReadiness,
   type AdmissionOffer,
   type AdmissionOfferEvent,
@@ -761,5 +762,59 @@ export async function getAdmissionConfirmationReadiness(
     summary,
     offerId: accepted?.id ?? active?.id ?? null,
     offerNumber: accepted?.offer_number ?? active?.offer_number ?? null,
+  };
+}
+
+export async function getApplicationOfferPanel(
+  applicationId: string,
+): Promise<AdmissionApplicationOfferPanel> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const [offers, { data: decision }] = await Promise.all([
+    listApplicationOffers(applicationId),
+    supabase
+      .from("admission_selection_decisions")
+      .select("decision")
+      .eq("application_id", applicationId)
+      .eq("institution_id", institutionId)
+      .maybeSingle(),
+  ]);
+
+  const selectionDecision =
+    (decision?.decision as AdmissionSelectionDecisionStatus | undefined) ?? null;
+  const selectionSelected = selectionDecision === "SELECTED";
+  const accepted = offers.find((offer) => offer.status === "ACCEPTED") ?? null;
+  const active =
+    offers.find((offer) => offer.status === "DRAFT" || offer.status === "ISSUED") ?? null;
+  const hasActiveOrAcceptedOffer = !!accepted || !!active;
+  const offerAccepted = !!accepted;
+  const ready = selectionSelected && offerAccepted;
+
+  let summary: string;
+  if (!selectionSelected) {
+    summary = "Selection decision must be SELECTED before confirmation.";
+  } else if (offerAccepted) {
+    summary = `Offer ${accepted!.offer_number} accepted. Ready for confirmation.`;
+  } else if (active) {
+    summary = `Offer ${active.offer_number} is ${active.status.toLowerCase()}; acceptance required.`;
+  } else {
+    summary = "No offer has been created for this selected application.";
+  }
+
+  return {
+    offers,
+    confirmation: {
+      selectionSelected,
+      hasActiveOrAcceptedOffer,
+      offerAccepted,
+      ready,
+      summary,
+      offerId: accepted?.id ?? active?.id ?? null,
+      offerNumber: accepted?.offer_number ?? active?.offer_number ?? null,
+    },
+    selectionDecision,
   };
 }

@@ -16,8 +16,8 @@ import { resolveInstitutionId } from "@/server/services/academic-masters/hierarc
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import { getApplicationInterviewReadiness } from "@/server/services/admissions/interviews";
 import type {
+  AdmissionApplicationSelectionPanel,
   AdmissionEligibilityReviewStatus,
-  AdmissionInterviewFinalRecommendation,
   AdmissionSelectionDecision,
   AdmissionSelectionEvent,
   AdmissionSelectionReadiness,
@@ -281,13 +281,6 @@ export async function listSelectionEvents(
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []) as AdmissionSelectionEvent[];
 }
-
-export type AdmissionApplicationSelectionPanel = {
-  readiness: AdmissionSelectionReadiness;
-  decision: AdmissionSelectionDecision | null;
-  events: AdmissionSelectionEvent[];
-  interviewRecommendation: AdmissionInterviewFinalRecommendation | null;
-};
 
 export async function getApplicationSelectionPanel(
   applicationId: string,

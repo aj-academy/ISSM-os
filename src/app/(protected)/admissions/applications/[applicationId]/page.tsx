@@ -16,6 +16,8 @@ import {
   getApplicationInterviewPanel,
   listEligiblePanelMembers,
 } from "@/server/services/admissions/interviews";
+import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
+import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +68,40 @@ export default async function AdmissionsApplicationDetailPage({
     assessmentReady: false,
     canSchedule: false,
   };
+  let selectionPanel: Awaited<ReturnType<typeof getApplicationSelectionPanel>> = {
+    readiness: {
+      applicationReady: false,
+      documentsReady: false,
+      eligibilityReady: false,
+      assessmentReady: false,
+      interviewReady: false,
+      ready: false,
+      applicationStatus: null,
+      documentsSummary: "",
+      eligibilityStatus: null,
+      eligibilityCondition: null,
+      assessmentSummary: "",
+      interviewSummary: "",
+      interviewRecommendation: null,
+      blockers: [],
+    },
+    decision: null,
+    events: [],
+    interviewRecommendation: null,
+  };
+  let offerPanel: Awaited<ReturnType<typeof getApplicationOfferPanel>> = {
+    offers: [],
+    confirmation: {
+      selectionSelected: false,
+      hasActiveOrAcceptedOffer: false,
+      offerAccepted: false,
+      ready: false,
+      summary: "",
+      offerId: null,
+      offerNumber: null,
+    },
+    selectionDecision: null,
+  };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
 
   try {
@@ -76,6 +112,8 @@ export default async function AdmissionsApplicationDetailPage({
       eligibilityDetail,
       assessmentPanel,
       interviewPanel,
+      selectionPanel,
+      offerPanel,
     ] = await Promise.all([
       getApplication(applicationId),
       listOpenOfferingsForApplications(),
@@ -83,6 +121,8 @@ export default async function AdmissionsApplicationDetailPage({
       getEligibilityReview(applicationId),
       getApplicationAssessmentPanel(applicationId),
       getApplicationInterviewPanel(applicationId),
+      getApplicationSelectionPanel(applicationId),
+      getApplicationOfferPanel(applicationId),
     ]);
     if (ctx.canScheduleInterviews) {
       eligiblePanelMembers = await listEligiblePanelMembers();
@@ -122,11 +162,15 @@ export default async function AdmissionsApplicationDetailPage({
         canEvaluateAssessments={ctx.canEvaluateAssessments}
         canScheduleInterviews={ctx.canScheduleInterviews}
         canManageInterviews={ctx.canManageInterviews}
+        canManageSelection={ctx.canManageSelection}
+        canManageOffers={ctx.canManageOffers}
         documentChecklist={documentChecklist.items}
         documentCompleteness={documentChecklist.completeness}
         eligibilityDetail={eligibilityDetail}
         assessmentPanel={assessmentPanel}
         interviewPanel={interviewPanel}
+        selectionPanel={selectionPanel}
+        offerPanel={offerPanel}
         eligiblePanelMembers={eligiblePanelMembers}
         roleLabel={roleLabel}
       />

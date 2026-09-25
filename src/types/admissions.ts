@@ -1613,6 +1613,19 @@ export type AdmissionConfirmationReadiness = {
   offerNumber: string | null;
 };
 
+export type AdmissionApplicationSelectionPanel = {
+  readiness: AdmissionSelectionReadiness;
+  decision: AdmissionSelectionDecision | null;
+  events: AdmissionSelectionEvent[];
+  interviewRecommendation: AdmissionInterviewFinalRecommendation | null;
+};
+
+export type AdmissionApplicationOfferPanel = {
+  offers: AdmissionOffer[];
+  confirmation: AdmissionConfirmationReadiness;
+  selectionDecision: AdmissionSelectionDecisionStatus | null;
+};
+
 export function isAdmissionOfferLogicallyExpired(
   offer: Pick<AdmissionOffer, "status" | "valid_until">,
   nowMs = Date.now(),
