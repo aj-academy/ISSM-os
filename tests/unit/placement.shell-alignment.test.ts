@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   placementsAdminNavLinks,
   placementsCoordinatorNavLinks,
+  placementsNavLinks,
   placementsStudentNavLinks,
 } from "@/lib/navigation/module-links";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
@@ -101,7 +102,15 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
   });
 
   it("16. no Offer navigation", () => {
-    expect(moduleLinks).not.toMatch(/\bOffers?\b/);
+    const placementNavSource = [
+      ...placementsNavLinks,
+      ...placementsAdminNavLinks,
+      ...placementsCoordinatorNavLinks,
+      ...placementsStudentNavLinks,
+    ]
+      .map((l) => `${l.href} ${l.label} ${l.key}`)
+      .join("\n");
+    expect(placementNavSource).not.toMatch(/\bOffers?\b/i);
     expect(placementsStudentNavLinks.some((l) => /offer/i.test(l.href + l.label))).toBe(false);
   });
 

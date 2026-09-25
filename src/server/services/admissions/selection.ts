@@ -253,6 +253,17 @@ export async function makeSelectionDecision(input: unknown, clientInstitutionId:
     decisionReason: raw.decisionReason,
     remarks: raw.remarks,
   });
+
+  if (data.decision === "SELECTED") {
+    const readiness = await getSelectionReadiness(data.applicationId);
+    if (!readiness.ready) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        readiness.blockers[0] ?? "Application is not ready for selection.",
+      );
+    }
+  }
+
   const supabase = await createAuthenticatedServerClient();
   const { data: row, error } = await supabase.rpc("make_admission_selection_decision", {
     p_application_id: data.applicationId,

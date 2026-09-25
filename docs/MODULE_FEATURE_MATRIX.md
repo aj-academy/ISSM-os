@@ -60,7 +60,8 @@
 | Documents + Verification (Phase 4) | COMPLETE | Private storage + checklist |
 | Eligibility + MET/Assessment (Phase 5) | COMPLETE | Human final eligibility; score-derived PASS/FAIL |
 | Interview Management (Phase 6) | COMPLETE | Rounds, scorecards, panel evals, recommendation |
-| Selection / offers | NOT STARTED | Later phases |
+| Selection + Offers (Phase 7) | COMPLETE | Human selection; offer lifecycle + durable letter |
+| Admission confirmation | NOT STARTED | Later phases |
 
 ---
 
