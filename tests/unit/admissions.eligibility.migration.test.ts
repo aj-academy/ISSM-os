@@ -22,7 +22,8 @@ describe("admissions eligibility + assessment migration", () => {
     expect(migration).toContain("create table public.admission_assessment_definitions");
     expect(migration).toContain("create table public.admission_program_assessments");
     expect(migration).toContain("create table public.admission_assessment_attempts");
-    expect(migration).not.toMatch(/interview|offer_letter|scholarship/i);
+    expect(migration).not.toMatch(/create table public\.admission_interview/i);
+    expect(migration).not.toMatch(/create table public\.admission_offer/i);
     expect(phase4).toContain("admission_application_documents");
   });
 

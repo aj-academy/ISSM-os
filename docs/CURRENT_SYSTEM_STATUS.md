@@ -185,7 +185,7 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 ## 9. Known issues / technical debt
 
 1. GSA console mostly shells (except Users + static lists + hub).
-2. Admissions Phase 4 documents + verification is live; MET/interviews/offers not started.
+2. Admissions Phase 5 eligibility + MET/assessment is live; interviews/offers not started.
 3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.
 4. Email sending intentionally disabled (`email.events` / DEC-08).
 5. Academic attendance reserved-only.
@@ -213,7 +213,8 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 | ADMISSIONS | Active staff | Applications CRM (Phase 3A) | FUNCTIONAL |
 | ADMISSIONS | Active staff | Leads CRM (Phase 3B) | FUNCTIONAL |
 | ADMISSIONS | Active staff | Documents + verification (Phase 4) | FUNCTIONAL |
-| ADMISSIONS | * | MET / interviews / offers | NOT STARTED |
+| ADMISSIONS | Active staff | Eligibility + assessment (Phase 5) | FUNCTIONAL |
+| ADMISSIONS | * | Interviews / offers | NOT STARTED |
 | PLACEMENTS | Head / Coord | Phases 1–5 | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phase 6 assessments | PARTIAL (draft edit gap) |
 | PLACEMENTS | STUDENT | My drives + My assessments | FUNCTIONAL |

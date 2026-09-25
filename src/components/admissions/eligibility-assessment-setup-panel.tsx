@@ -181,7 +181,12 @@ export function EligibilityAssessmentSetupPanel({
                     {rule.is_mandatory ? "Mandatory" : "Optional"} · {rule.status}
                   </p>
                 </div>
-                <form action={setEligibilityRuleStatusAction}>
+                <form
+                  action={async (formData) => {
+                    await setEligibilityRuleStatusAction(formData);
+                    router.refresh();
+                  }}
+                >
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={rule.id} />
                   <input
@@ -271,7 +276,12 @@ export function EligibilityAssessmentSetupPanel({
                     {row.maximum_marks} · pass {row.pass_marks} · {row.status}
                   </p>
                 </div>
-                <form action={setAssessmentDefinitionStatusAction}>
+                <form
+                  action={async (formData) => {
+                    await setAssessmentDefinitionStatusAction(formData);
+                    router.refresh();
+                  }}
+                >
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={row.id} />
                   <input
@@ -376,7 +386,12 @@ export function EligibilityAssessmentSetupPanel({
                     {row.requirement_level} · max attempts {row.maximum_attempts} · {row.status}
                   </p>
                 </div>
-                <form action={setProgramAssessmentStatusAction}>
+                <form
+                  action={async (formData) => {
+                    await setProgramAssessmentStatusAction(formData);
+                    router.refresh();
+                  }}
+                >
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={row.id} />
                   <input

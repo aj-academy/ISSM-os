@@ -21,7 +21,8 @@ describe("admissions eligibility + assessment UI contracts", () => {
     expect(detail).toContain("ApplicationEligibilityPanel");
     expect(detail).toContain("ApplicationAssessmentPanel");
     expect(eligibility).toContain("Start eligibility review");
-    expect(eligibility).toContain("Mark Eligible");
+    expect(eligibility).toContain("ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS");
+    expect(eligibility).toContain("Finalize decision");
     expect(eligibility).toContain("Conditions");
     expect(eligibility).toContain("Decision reason");
     expect(assessment).toContain("Schedule attempt");

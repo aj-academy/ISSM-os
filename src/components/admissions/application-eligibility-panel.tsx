@@ -22,7 +22,6 @@ import {
   ADMISSION_ELIGIBILITY_RULE_CATEGORY_LABELS,
   ADMISSION_ELIGIBILITY_RULE_RESULT_STATUS_LABELS,
   ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES,
-  type AdmissionDocumentCompleteness,
   type AdmissionEligibilityReviewDetail,
 } from "@/types/admissions";
 

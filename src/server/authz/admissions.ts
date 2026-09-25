@@ -280,7 +280,21 @@ export async function guardAdmissionsStaffRoute() {
   }
 }
 
-export async function guardAdmissionsTeamRoute() {
+export async function guardAdmissionsApplicationsWriterRoute() {
+  try {
+    return await requireAdmissionsApplicationsWriter();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN.ADMISSIONS);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath("ADMISSIONS"));
+    }
+    redirect("/unauthorized");
+  }
+}
+
+export async function guardAdmissionsSuperAdminRoute() {
   try {
     return await requireAdmissionsSuperAdmin();
   } catch (error) {
@@ -292,4 +306,8 @@ export async function guardAdmissionsTeamRoute() {
     }
     redirect("/unauthorized");
   }
+}
+
+export async function guardAdmissionsTeamRoute() {
+  return guardAdmissionsSuperAdminRoute();
 }
