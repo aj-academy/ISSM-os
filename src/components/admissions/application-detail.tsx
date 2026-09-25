@@ -14,6 +14,7 @@ import {
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
+import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -26,10 +27,19 @@ import {
   admissionApplicantDisplayName,
   type AdmissionApplicationAssessmentPanel,
   type AdmissionApplicationDetail,
+  type AdmissionApplicationInterviewPanel,
   type AdmissionDocumentChecklistItem,
   type AdmissionDocumentCompleteness,
   type AdmissionEligibilityReviewDetail,
 } from "@/types/admissions";
+
+type EligiblePanelMember = {
+  membershipId: string;
+  userId: string;
+  roleCode: string;
+  fullName: string;
+  email: string;
+};
 
 type OfferingOption = {
   id: string;
@@ -59,10 +69,14 @@ export function AdmissionsApplicationDetail({
   canReviewEligibility,
   canScheduleAssessments,
   canEvaluateAssessments,
+  canScheduleInterviews,
+  canManageInterviews,
   documentChecklist,
   documentCompleteness,
   eligibilityDetail,
   assessmentPanel,
+  interviewPanel,
+  eligiblePanelMembers,
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
@@ -74,10 +88,14 @@ export function AdmissionsApplicationDetail({
   canReviewEligibility: boolean;
   canScheduleAssessments: boolean;
   canEvaluateAssessments: boolean;
+  canScheduleInterviews: boolean;
+  canManageInterviews: boolean;
   documentChecklist: AdmissionDocumentChecklistItem[];
   documentCompleteness: AdmissionDocumentCompleteness;
   eligibilityDetail: AdmissionEligibilityReviewDetail;
   assessmentPanel: AdmissionApplicationAssessmentPanel;
+  interviewPanel: AdmissionApplicationInterviewPanel;
+  eligiblePanelMembers: EligiblePanelMember[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -237,6 +255,15 @@ export function AdmissionsApplicationDetail({
         panel={assessmentPanel}
         canSchedule={canScheduleAssessments}
         canEvaluate={canEvaluateAssessments}
+      />
+
+      <ApplicationInterviewPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={interviewPanel}
+        eligiblePanelMembers={eligiblePanelMembers}
+        canSchedule={canScheduleInterviews}
+        canManage={canManageInterviews}
       />
 
       {canManageApplications ? (
