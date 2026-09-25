@@ -4,17 +4,26 @@ import {
   ADMISSION_APPLICANT_STATUSES,
   ADMISSION_APPLICATION_DOCUMENT_STATUSES,
   ADMISSION_APPLICATION_STATUSES,
+  ADMISSION_ASSESSMENT_DEFINITION_STATUSES,
+  ADMISSION_ASSESSMENT_MODES,
+  ADMISSION_ASSESSMENT_TYPES,
   ADMISSION_CYCLE_STATUSES,
   ADMISSION_DEFAULT_ALLOWED_MIME_TYPES,
   ADMISSION_DOCUMENT_CATEGORIES,
   ADMISSION_DOCUMENT_REQUIREMENT_LEVELS,
   ADMISSION_DOCUMENT_REQUIREMENT_STATUSES,
   ADMISSION_DOCUMENT_TYPE_STATUSES,
+  ADMISSION_ELIGIBILITY_REVIEW_STATUSES,
+  ADMISSION_ELIGIBILITY_RULE_CATEGORIES,
+  ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES,
+  ADMISSION_ELIGIBILITY_RULE_STATUSES,
   ADMISSION_INTAKE_STATUSES,
   ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUSES,
+  ADMISSION_PROGRAM_ASSESSMENT_LEVELS,
+  ADMISSION_PROGRAM_ASSESSMENT_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
   ADMISSIONS_STAFF_ROLES,
@@ -719,5 +728,235 @@ export const admissionDocumentUploadMetaSchema = z
     applicationId: z.string().uuid("Select a valid application."),
     documentTypeId: z.string().uuid("Select a valid document type."),
     documentRequirementId: optionalUuid,
+  })
+  .strict();
+
+const eligibilityCriteriaSchema = z
+  .object({
+    minimum_percentage: z.coerce.number().min(0).max(100).nullable().optional(),
+    required_qualification: optionalTrimmed(200),
+    minimum_age: z.coerce.number().int().min(0).max(120).nullable().optional(),
+    maximum_age: z.coerce.number().int().min(0).max(120).nullable().optional(),
+    minimum_work_experience_years: z.coerce.number().min(0).max(60).nullable().optional(),
+    requires_verified_documents: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("")])
+      .optional()
+      .transform((value) => {
+        if (value === true || value === "true") return true;
+        if (value === false || value === "false") return false;
+        return null;
+      }),
+    manual_review_required: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("")])
+      .optional()
+      .transform((value) => {
+        if (value === true || value === "true") return true;
+        if (value === false || value === "false") return false;
+        return null;
+      }),
+    notes: optionalTrimmed(500),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (
+      value.minimum_age != null &&
+      value.maximum_age != null &&
+      value.minimum_age > value.maximum_age
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["maximum_age"],
+        message: "Maximum age must be on or after minimum age.",
+      });
+    }
+  });
+
+export const admissionEligibilityRuleInputSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    description: optionalTrimmed(1000),
+    category: z.enum(ADMISSION_ELIGIBILITY_RULE_CATEGORIES),
+    isMandatory: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => {
+        if (value === false || value === "false" || value === "") return false;
+        if (value === true || value === "true" || value === "on") return true;
+        return true;
+      }),
+    displayOrder: z.coerce.number().int().min(0).max(9999).default(100),
+    criteria: z
+      .union([eligibilityCriteriaSchema, z.string(), z.record(z.string(), z.unknown())])
+      .optional()
+      .transform((value) => {
+        if (!value) return {};
+        if (typeof value === "string") {
+          try {
+            const parsed = JSON.parse(value) as unknown;
+            const result = eligibilityCriteriaSchema.safeParse(parsed);
+            return result.success ? result.data : {};
+          } catch {
+            return {};
+          }
+        }
+        const result = eligibilityCriteriaSchema.safeParse(value);
+        return result.success ? result.data : {};
+      }),
+  })
+  .strict();
+
+export const admissionEligibilityRuleUpdateSchema = admissionEligibilityRuleInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid eligibility rule.") }).strict(),
+);
+
+export const admissionEligibilityRuleStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid eligibility rule."),
+    status: z.enum(ADMISSION_ELIGIBILITY_RULE_STATUSES),
+  })
+  .strict();
+
+export const admissionEligibilityRuleResultUpdateSchema = z
+  .object({
+    id: z.string().uuid("Select a valid rule result."),
+    resultStatus: z.enum(ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES),
+    remarks: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionEligibilityFinalizeSchema = z
+  .object({
+    id: z.string().uuid("Select a valid eligibility review."),
+    toStatus: z.enum(ADMISSION_ELIGIBILITY_REVIEW_STATUSES),
+    decisionReason: optionalTrimmed(1000),
+    conditions: optionalTrimmed(1000),
+    remarks: optionalTrimmed(1000),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.toStatus === "CONDITIONALLY_ELIGIBLE" && !value.conditions) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["conditions"],
+        message: "Conditions are required for conditional eligibility.",
+      });
+    }
+    if (value.toStatus === "NOT_ELIGIBLE" && !value.decisionReason) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decisionReason"],
+        message: "Decision reason is required when not eligible.",
+      });
+    }
+    if (
+      ![
+        "IN_REVIEW",
+        "ELIGIBLE",
+        "CONDITIONALLY_ELIGIBLE",
+        "NOT_ELIGIBLE",
+        "PENDING_INFORMATION",
+      ].includes(value.toStatus)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["toStatus"],
+        message: "Invalid eligibility transition.",
+      });
+    }
+  });
+
+export const admissionAssessmentDefinitionInputSchema = z
+  .object({
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    description: optionalTrimmed(1000),
+    assessmentType: z.enum(ADMISSION_ASSESSMENT_TYPES),
+    maximumMarks: z.coerce.number().positive().max(10000),
+    passMarks: z.coerce.number().min(0).max(10000),
+    durationMinutes: z
+      .union([z.coerce.number().int().positive().max(1440), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value === "" || value == null ? null : value)),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.passMarks > value.maximumMarks) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["passMarks"],
+        message: "Pass marks cannot exceed maximum marks.",
+      });
+    }
+  });
+
+export const admissionAssessmentDefinitionUpdateSchema =
+  admissionAssessmentDefinitionInputSchema.and(
+    z.object({ id: z.string().uuid("Select a valid assessment.") }).strict(),
+  );
+
+export const admissionAssessmentDefinitionStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid assessment."),
+    status: z.enum(ADMISSION_ASSESSMENT_DEFINITION_STATUSES),
+  })
+  .strict();
+
+export const admissionProgramAssessmentInputSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    assessmentDefinitionId: z.string().uuid("Select a valid assessment."),
+    requirementLevel: z.enum(ADMISSION_PROGRAM_ASSESSMENT_LEVELS),
+    maximumAttempts: z.coerce.number().int().min(1).max(10).default(1),
+    passMarksOverride: z
+      .union([z.coerce.number().min(0).max(10000), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value === "" || value == null ? null : value)),
+    instructions: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionProgramAssessmentUpdateSchema = admissionProgramAssessmentInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid programme assessment.") }).strict(),
+);
+
+export const admissionProgramAssessmentStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid programme assessment."),
+    status: z.enum(ADMISSION_PROGRAM_ASSESSMENT_STATUSES),
+  })
+  .strict();
+
+export const admissionAssessmentScheduleSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    programAssessmentId: z.string().uuid("Select a valid programme assessment."),
+    scheduledAt: z.string().min(1, "Schedule date/time is required."),
+    mode: z.enum(ADMISSION_ASSESSMENT_MODES),
+    venueOrLink: optionalTrimmed(500),
+  })
+  .strict();
+
+export const admissionAssessmentRescheduleSchema = z
+  .object({
+    id: z.string().uuid("Select a valid attempt."),
+    scheduledAt: z.string().min(1, "Schedule date/time is required."),
+    mode: z.enum(ADMISSION_ASSESSMENT_MODES),
+    venueOrLink: optionalTrimmed(500),
+  })
+  .strict();
+
+export const admissionAssessmentAttemptIdSchema = z
+  .object({
+    id: z.string().uuid("Select a valid attempt."),
+  })
+  .strict();
+
+export const admissionAssessmentResultSchema = z
+  .object({
+    id: z.string().uuid("Select a valid attempt."),
+    score: z.coerce.number().min(0).max(10000),
+    remarks: optionalTrimmed(1000),
   })
   .strict();

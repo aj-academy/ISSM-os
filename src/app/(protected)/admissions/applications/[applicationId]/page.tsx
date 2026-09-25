@@ -5,11 +5,13 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import {
   getApplication,
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
+import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -40,12 +42,29 @@ export default async function AdmissionsApplicationDetailPage({
       summary: "0 / 0 required verified",
     },
   };
+  let eligibilityDetail: Awaited<ReturnType<typeof getEligibilityReview>> = {
+    review: null,
+    rules: [],
+    results: [],
+    events: [],
+    documentCompleteness: documentChecklist.completeness,
+  };
+  let assessmentPanel: Awaited<ReturnType<typeof getApplicationAssessmentPanel>> = {
+    mappings: [],
+    attempts: [],
+    eligibilityStatus: null,
+    canSchedule: false,
+  };
+
   try {
-    [application, openOfferings, documentChecklist] = await Promise.all([
-      getApplication(applicationId),
-      listOpenOfferingsForApplications(),
-      getApplicationDocumentChecklist(applicationId),
-    ]);
+    [application, openOfferings, documentChecklist, eligibilityDetail, assessmentPanel] =
+      await Promise.all([
+        getApplication(applicationId),
+        listOpenOfferingsForApplications(),
+        getApplicationDocumentChecklist(applicationId),
+        getEligibilityReview(applicationId),
+        getApplicationAssessmentPanel(applicationId),
+      ]);
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -76,8 +95,13 @@ export default async function AdmissionsApplicationDetailPage({
         canManageApplications={ctx.canManageApplications}
         canUploadDocuments={ctx.canUploadDocuments}
         canVerifyDocuments={ctx.canVerifyDocuments}
+        canReviewEligibility={ctx.canReviewEligibility}
+        canScheduleAssessments={ctx.canScheduleAssessments}
+        canEvaluateAssessments={ctx.canEvaluateAssessments}
         documentChecklist={documentChecklist.items}
         documentCompleteness={documentChecklist.completeness}
+        eligibilityDetail={eligibilityDetail}
+        assessmentPanel={assessmentPanel}
         roleLabel={roleLabel}
       />
     </DashboardShell>

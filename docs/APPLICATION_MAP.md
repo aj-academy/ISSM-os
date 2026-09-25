@@ -110,20 +110,20 @@ Sidebar: Home · Timetable · Profile · Notifications.
 | `/admissions/admin` | MODULE_ADMIN | SHELL | Links to dashboard + team |
 | `/admissions/dashboard` | Admin + Officer | PARTIAL | Foundation + live application counts |
 | `/admissions/team` | MODULE_ADMIN | FUNCTIONAL | Staff memberships |
-| `/admissions/settings` | Admin / Manager | FUNCTIONAL | Cycles, intakes, offerings, document types + requirements |
+| `/admissions/settings` | Admin / Manager | FUNCTIONAL | Cycles, intakes, offerings, documents, eligibility, assessments |
 | `/admissions/leads` | Active Admissions staff | FUNCTIONAL | Phase 3B enquiry CRM |
 | `/admissions/leads/[leadId]` | Active Admissions staff | FUNCTIONAL | Follow-ups + conversion |
 | `/admissions/applications` | Active Admissions staff | FUNCTIONAL | Phase 3A CRM list + create flow |
-| `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail, submit, cancel, documents checklist |
+| `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail, documents, eligibility, assessment |
 | `/admissions/applicants/[applicantId]` | Active Admissions staff | FUNCTIONAL | Applicant + applications |
 
-**Not in this repo yet:** MET, interviews, offers, fees, student handover, applicant portal upload.
+**Not in this repo yet:** Interview, offer, fees, student handover, applicant portal.
 
-**DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`.
+**DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`.
 
 **Storage:** private bucket `admission-documents` with short-lived signed URLs.
 
-**Architecture:** Lead → (convert) → Applicant → Application → Documents → Admission Programme Offering → Intake → Cycle; offering → canonical `programmes`. Document Type ≠ Requirement ≠ Application Document ≠ Verification Event. No `admissions_students` table.
+**Architecture:** Lead → Applicant → Application → Documents → Eligibility → Assessment → (later Interview/Offer). Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. No `admissions_students` table.
 
 ---
 

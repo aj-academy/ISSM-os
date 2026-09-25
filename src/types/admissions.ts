@@ -888,3 +888,324 @@ export function computeAdmissionDocumentCompleteness(
   };
 }
 
+export const ADMISSION_ELIGIBILITY_RULE_CATEGORIES = [
+  "ACADEMIC",
+  "DOCUMENT",
+  "AGE",
+  "EXPERIENCE",
+  "CUSTOM",
+] as const;
+export type AdmissionEligibilityRuleCategory =
+  (typeof ADMISSION_ELIGIBILITY_RULE_CATEGORIES)[number];
+
+export const ADMISSION_ELIGIBILITY_RULE_CATEGORY_LABELS: Record<
+  AdmissionEligibilityRuleCategory,
+  string
+> = {
+  ACADEMIC: "Academic",
+  DOCUMENT: "Document",
+  AGE: "Age",
+  EXPERIENCE: "Experience",
+  CUSTOM: "Custom",
+};
+
+export const ADMISSION_ELIGIBILITY_RULE_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type AdmissionEligibilityRuleStatus =
+  (typeof ADMISSION_ELIGIBILITY_RULE_STATUSES)[number];
+
+export const ADMISSION_ELIGIBILITY_REVIEW_STATUSES = [
+  "PENDING",
+  "IN_REVIEW",
+  "ELIGIBLE",
+  "CONDITIONALLY_ELIGIBLE",
+  "NOT_ELIGIBLE",
+  "PENDING_INFORMATION",
+] as const;
+export type AdmissionEligibilityReviewStatus =
+  (typeof ADMISSION_ELIGIBILITY_REVIEW_STATUSES)[number];
+
+export const ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS: Record<
+  AdmissionEligibilityReviewStatus,
+  string
+> = {
+  PENDING: "Pending",
+  IN_REVIEW: "In review",
+  ELIGIBLE: "Eligible",
+  CONDITIONALLY_ELIGIBLE: "Conditionally eligible",
+  NOT_ELIGIBLE: "Not eligible",
+  PENDING_INFORMATION: "Pending information",
+};
+
+export const ADMISSION_ELIGIBILITY_REVIEW_TRANSITIONS: Record<
+  AdmissionEligibilityReviewStatus,
+  AdmissionEligibilityReviewStatus[]
+> = {
+  PENDING: ["IN_REVIEW"],
+  IN_REVIEW: ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE", "NOT_ELIGIBLE", "PENDING_INFORMATION"],
+  ELIGIBLE: ["IN_REVIEW"],
+  CONDITIONALLY_ELIGIBLE: ["IN_REVIEW"],
+  NOT_ELIGIBLE: ["IN_REVIEW"],
+  PENDING_INFORMATION: ["IN_REVIEW"],
+};
+
+export const ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES = [
+  "PENDING",
+  "SATISFIED",
+  "NOT_SATISFIED",
+  "WAIVED",
+  "NOT_APPLICABLE",
+] as const;
+export type AdmissionEligibilityRuleResultStatus =
+  (typeof ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES)[number];
+
+export const ADMISSION_ELIGIBILITY_RULE_RESULT_STATUS_LABELS: Record<
+  AdmissionEligibilityRuleResultStatus,
+  string
+> = {
+  PENDING: "Pending",
+  SATISFIED: "Satisfied",
+  NOT_SATISFIED: "Not satisfied",
+  WAIVED: "Waived",
+  NOT_APPLICABLE: "Not applicable",
+};
+
+export const ADMISSIONS_ELIGIBILITY_REVIEWER_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "APPLICATION_REVIEWER",
+] as const;
+export type AdmissionsEligibilityReviewerRole =
+  (typeof ADMISSIONS_ELIGIBILITY_REVIEWER_ROLES)[number];
+
+export function isAdmissionsEligibilityReviewerRole(
+  value: string | null | undefined,
+): value is AdmissionsEligibilityReviewerRole {
+  return (
+    !!value && (ADMISSIONS_ELIGIBILITY_REVIEWER_ROLES as readonly string[]).includes(value)
+  );
+}
+
+export type AdmissionEligibilityCriteria = {
+  minimum_percentage?: number | null;
+  required_qualification?: string | null;
+  minimum_age?: number | null;
+  maximum_age?: number | null;
+  minimum_work_experience_years?: number | null;
+  requires_verified_documents?: boolean | null;
+  manual_review_required?: boolean | null;
+  notes?: string | null;
+};
+
+export type AdmissionEligibilityRule = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  category: AdmissionEligibilityRuleCategory;
+  criteria: AdmissionEligibilityCriteria;
+  is_mandatory: boolean;
+  display_order: number;
+  status: AdmissionEligibilityRuleStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionEligibilityReview = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  status: AdmissionEligibilityReviewStatus;
+  decision_reason: string | null;
+  conditions: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionEligibilityRuleResult = {
+  id: string;
+  institution_id: string;
+  eligibility_review_id: string;
+  eligibility_rule_id: string;
+  result_status: AdmissionEligibilityRuleResultStatus;
+  remarks: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  rule_code?: string;
+  rule_name?: string;
+  rule_category?: AdmissionEligibilityRuleCategory;
+  is_mandatory?: boolean;
+};
+
+export type AdmissionEligibilityEvent = {
+  id: string;
+  institution_id: string;
+  eligibility_review_id: string;
+  from_status: AdmissionEligibilityReviewStatus | null;
+  to_status: AdmissionEligibilityReviewStatus;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionEligibilityReviewDetail = {
+  review: AdmissionEligibilityReview | null;
+  rules: AdmissionEligibilityRule[];
+  results: AdmissionEligibilityRuleResult[];
+  events: AdmissionEligibilityEvent[];
+  documentCompleteness: AdmissionDocumentCompleteness;
+};
+
+export const ADMISSION_ASSESSMENT_TYPES = [
+  "MET",
+  "APTITUDE",
+  "WRITTEN_TEST",
+  "CUSTOM",
+] as const;
+export type AdmissionAssessmentType = (typeof ADMISSION_ASSESSMENT_TYPES)[number];
+
+export const ADMISSION_ASSESSMENT_TYPE_LABELS: Record<AdmissionAssessmentType, string> = {
+  MET: "MET",
+  APTITUDE: "Aptitude",
+  WRITTEN_TEST: "Written test",
+  CUSTOM: "Custom",
+};
+
+export const ADMISSION_ASSESSMENT_DEFINITION_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type AdmissionAssessmentDefinitionStatus =
+  (typeof ADMISSION_ASSESSMENT_DEFINITION_STATUSES)[number];
+
+export const ADMISSION_PROGRAM_ASSESSMENT_LEVELS = ["REQUIRED", "OPTIONAL"] as const;
+export type AdmissionProgramAssessmentLevel =
+  (typeof ADMISSION_PROGRAM_ASSESSMENT_LEVELS)[number];
+
+export const ADMISSION_PROGRAM_ASSESSMENT_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type AdmissionProgramAssessmentStatus =
+  (typeof ADMISSION_PROGRAM_ASSESSMENT_STATUSES)[number];
+
+export const ADMISSION_ASSESSMENT_ATTEMPT_STATUSES = [
+  "SCHEDULED",
+  "COMPLETED",
+  "CANCELLED",
+  "NO_SHOW",
+] as const;
+export type AdmissionAssessmentAttemptStatus =
+  (typeof ADMISSION_ASSESSMENT_ATTEMPT_STATUSES)[number];
+
+export const ADMISSION_ASSESSMENT_ATTEMPT_STATUS_LABELS: Record<
+  AdmissionAssessmentAttemptStatus,
+  string
+> = {
+  SCHEDULED: "Scheduled",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+  NO_SHOW: "No show",
+};
+
+export const ADMISSION_ASSESSMENT_RESULTS = ["PENDING", "PASS", "FAIL"] as const;
+export type AdmissionAssessmentResult = (typeof ADMISSION_ASSESSMENT_RESULTS)[number];
+
+export const ADMISSION_ASSESSMENT_RESULT_LABELS: Record<AdmissionAssessmentResult, string> = {
+  PENDING: "Pending",
+  PASS: "Pass",
+  FAIL: "Fail",
+};
+
+export const ADMISSION_ASSESSMENT_MODES = ["OFFLINE", "ONLINE"] as const;
+export type AdmissionAssessmentMode = (typeof ADMISSION_ASSESSMENT_MODES)[number];
+
+export type AdmissionAssessmentDefinition = {
+  id: string;
+  institution_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  assessment_type: AdmissionAssessmentType;
+  maximum_marks: number;
+  pass_marks: number;
+  duration_minutes: number | null;
+  status: AdmissionAssessmentDefinitionStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionProgramAssessment = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  assessment_definition_id: string;
+  requirement_level: AdmissionProgramAssessmentLevel;
+  maximum_attempts: number;
+  pass_marks_override: number | null;
+  instructions: string | null;
+  status: AdmissionProgramAssessmentStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  assessment_code?: string;
+  assessment_name?: string;
+  assessment_type?: AdmissionAssessmentType;
+  maximum_marks?: number;
+  pass_marks?: number;
+  duration_minutes?: number | null;
+};
+
+export type AdmissionAssessmentAttempt = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  program_assessment_id: string;
+  assessment_definition_id: string;
+  attempt_number: number;
+  scheduled_at: string | null;
+  mode: AdmissionAssessmentMode;
+  venue_or_link: string | null;
+  attempt_status: AdmissionAssessmentAttemptStatus;
+  maximum_marks: number;
+  pass_marks: number;
+  score: number | null;
+  result: AdmissionAssessmentResult;
+  evaluated_by: string | null;
+  evaluated_at: string | null;
+  remarks: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  assessment_code?: string;
+  assessment_name?: string;
+};
+
+export type AdmissionApplicationAssessmentPanel = {
+  mappings: AdmissionProgramAssessment[];
+  attempts: AdmissionAssessmentAttempt[];
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  canSchedule: boolean;
+};
+
+export function deriveAdmissionAssessmentResult(
+  score: number,
+  passMarks: number,
+): Exclude<AdmissionAssessmentResult, "PENDING"> {
+  return score >= passMarks ? "PASS" : "FAIL";
+}
+
+export function isEligibilityGateOpenForAssessment(
+  status: AdmissionEligibilityReviewStatus | null | undefined,
+) {
+  return status === "ELIGIBLE" || status === "CONDITIONALLY_ELIGIBLE";
+}
+

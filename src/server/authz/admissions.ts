@@ -3,16 +3,22 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
+  assertCanEvaluateAdmissionsAssessments,
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
+  assertCanReviewAdmissionsEligibility,
+  assertCanScheduleAdmissionsAssessments,
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
+  canEvaluateAdmissionsAssessments,
   canManageAdmissionsApplications,
   canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
+  canReviewAdmissionsEligibility,
+  canScheduleAdmissionsAssessments,
   canUploadAdmissionsDocuments,
   canVerifyAdmissionsDocuments,
   isAdmissionsAdminRoles,
@@ -38,23 +44,51 @@ export type AdmissionsAccessContext = {
   canManageLeads: boolean;
   canUploadDocuments: boolean;
   canVerifyDocuments: boolean;
+  canReviewEligibility: boolean;
+  canScheduleAssessments: boolean;
+  canEvaluateAssessments: boolean;
 };
 
 export {
+  assertCanEvaluateAdmissionsAssessments,
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
+  assertCanReviewAdmissionsEligibility,
+  assertCanScheduleAdmissionsAssessments,
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
   canAccessAdmissionsStaff,
+  canEvaluateAdmissionsAssessments,
   canManageAdmissionsApplications,
   canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
+  canReviewAdmissionsEligibility,
+  canScheduleAdmissionsAssessments,
   canUploadAdmissionsDocuments,
   canVerifyAdmissionsDocuments,
 } from "@/lib/admissions/access";
+
+function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsAccessContext {
+  return {
+    session,
+    membership: null,
+    admissionsRole: isGlobalSuperAdminRole(session.roles)
+      ? "GLOBAL_SUPER_ADMIN"
+      : "MODULE_ADMIN",
+    canManageTeam,
+    canManageSetup: true,
+    canManageApplications: true,
+    canManageLeads: true,
+    canUploadDocuments: true,
+    canVerifyDocuments: true,
+    canReviewEligibility: true,
+    canScheduleAssessments: true,
+    canEvaluateAssessments: true,
+  };
+}
 
 export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
   const session = await requireModule("ADMISSIONS");
@@ -64,19 +98,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     session.moduleRoles,
   );
   if (isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
-    return {
-      session,
-      membership: null,
-      admissionsRole: isGlobalSuperAdminRole(session.roles)
-        ? "GLOBAL_SUPER_ADMIN"
-        : "MODULE_ADMIN",
-      canManageTeam,
-      canManageSetup: true,
-      canManageApplications: true,
-      canManageLeads: true,
-      canUploadDocuments: true,
-      canVerifyDocuments: true,
-    };
+    return adminContext(session, canManageTeam);
   }
 
   const supabase = await createAuthenticatedServerClient();
@@ -138,6 +160,24 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canReviewEligibility: canReviewAdmissionsEligibility(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canScheduleAssessments: canScheduleAdmissionsAssessments(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canEvaluateAssessments: canEvaluateAdmissionsAssessments(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -194,6 +234,24 @@ export async function requireAdmissionsDocumentsVerifier(): Promise<AdmissionsAc
   return ctx;
 }
 
+export async function requireAdmissionsEligibilityReviewer(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanReviewAdmissionsEligibility(ctx.canReviewEligibility);
+  return ctx;
+}
+
+export async function requireAdmissionsAssessmentScheduler(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanScheduleAdmissionsAssessments(ctx.canScheduleAssessments);
+  return ctx;
+}
+
+export async function requireAdmissionsAssessmentEvaluator(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanEvaluateAdmissionsAssessments(ctx.canEvaluateAssessments);
+  return ctx;
+}
+
 export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
@@ -222,21 +280,7 @@ export async function guardAdmissionsStaffRoute() {
   }
 }
 
-export async function guardAdmissionsApplicationsWriterRoute() {
-  try {
-    return await requireAdmissionsApplicationsWriter();
-  } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
-  }
-}
-
-export async function guardAdmissionsSuperAdminRoute() {
+export async function guardAdmissionsTeamRoute() {
   try {
     return await requireAdmissionsSuperAdmin();
   } catch (error) {

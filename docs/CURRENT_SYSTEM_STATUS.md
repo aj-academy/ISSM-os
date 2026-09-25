@@ -59,11 +59,11 @@ Login `requestedRole` is UX routing only — never authorization.
 *(No academic attendance / marks tables.)*
 
 ### ADMISSIONS
-`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`
+`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`
 
-**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE
+**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE
 
-**Next:** Eligibility Review + MET / Assessment (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table. Private bucket: `admission-documents`.
+**Next:** Interview Management (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table. Private bucket: `admission-documents`.
 
 ### PLACEMENTS (Phases 1–6)
 | Table | Purpose |
