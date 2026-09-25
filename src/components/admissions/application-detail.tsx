@@ -15,6 +15,8 @@ import { ApplicationDocumentsPanel } from "@/components/admissions/application-d
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
+import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
+import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -28,6 +30,8 @@ import {
   type AdmissionApplicationAssessmentPanel,
   type AdmissionApplicationDetail,
   type AdmissionApplicationInterviewPanel,
+  type AdmissionApplicationOfferPanel,
+  type AdmissionApplicationSelectionPanel,
   type AdmissionDocumentChecklistItem,
   type AdmissionDocumentCompleteness,
   type AdmissionEligibilityReviewDetail,
@@ -71,11 +75,15 @@ export function AdmissionsApplicationDetail({
   canEvaluateAssessments,
   canScheduleInterviews,
   canManageInterviews,
+  canManageSelection,
+  canManageOffers,
   documentChecklist,
   documentCompleteness,
   eligibilityDetail,
   assessmentPanel,
   interviewPanel,
+  selectionPanel,
+  offerPanel,
   eligiblePanelMembers,
   roleLabel,
 }: {
@@ -90,11 +98,15 @@ export function AdmissionsApplicationDetail({
   canEvaluateAssessments: boolean;
   canScheduleInterviews: boolean;
   canManageInterviews: boolean;
+  canManageSelection: boolean;
+  canManageOffers: boolean;
   documentChecklist: AdmissionDocumentChecklistItem[];
   documentCompleteness: AdmissionDocumentCompleteness;
   eligibilityDetail: AdmissionEligibilityReviewDetail;
   assessmentPanel: AdmissionApplicationAssessmentPanel;
   interviewPanel: AdmissionApplicationInterviewPanel;
+  selectionPanel: AdmissionApplicationSelectionPanel;
+  offerPanel: AdmissionApplicationOfferPanel;
   eligiblePanelMembers: EligiblePanelMember[];
   roleLabel: string;
 }) {
@@ -264,6 +276,20 @@ export function AdmissionsApplicationDetail({
         eligiblePanelMembers={eligiblePanelMembers}
         canSchedule={canScheduleInterviews}
         canManage={canManageInterviews}
+      />
+
+      <ApplicationSelectionPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={selectionPanel}
+        canManage={canManageSelection}
+      />
+
+      <ApplicationOfferPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={offerPanel}
+        canManage={canManageOffers}
       />
 
       {canManageApplications ? (

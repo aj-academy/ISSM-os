@@ -22,6 +22,8 @@ import {
   ADMISSION_INTERVIEW_MODES,
   ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS,
   ADMISSION_INTERVIEW_TYPES,
+  ADMISSION_OFFER_STATUSES,
+  ADMISSION_SELECTION_DECISIONS,
   ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCES,
@@ -1105,5 +1107,90 @@ export const admissionInterviewFinalizeSchema = z
     id: z.string().uuid("Select a valid interview."),
     recommendation: z.enum(ADMISSION_INTERVIEW_FINAL_RECOMMENDATIONS),
     remarks: optionalTrimmed(2000),
+  })
+  .strict();
+
+export const admissionSelectionDecisionSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    decision: z.enum(
+      ADMISSION_SELECTION_DECISIONS.filter((d) => d !== "PENDING") as [
+        "SELECTED",
+        "WAITLISTED",
+        "REJECTED",
+        "HOLD",
+      ],
+    ),
+    decisionReason: optionalTrimmed(1000),
+    remarks: optionalTrimmed(2000),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (
+      (value.decision === "REJECTED" || value.decision === "HOLD") &&
+      !value.decisionReason
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decisionReason"],
+        message: "Reason is required for this decision.",
+      });
+    }
+  });
+
+export const admissionOfferCreateSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    validUntil: z.string().min(1, "Validity date/time is required."),
+    conditionsText: optionalTrimmed(4000),
+    instructionsText: optionalTrimmed(4000),
+  })
+  .strict();
+
+export const admissionOfferIdSchema = z
+  .object({ id: z.string().uuid("Select a valid offer.") })
+  .strict();
+
+export const admissionOfferUpdateDraftSchema = z
+  .object({
+    id: z.string().uuid("Select a valid offer."),
+    validUntil: z.string().min(1, "Validity date/time is required."),
+    conditionsText: optionalTrimmed(4000),
+    instructionsText: optionalTrimmed(4000),
+  })
+  .strict();
+
+export const admissionOfferReasonSchema = z
+  .object({
+    id: z.string().uuid("Select a valid offer."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionOfferAcceptSchema = z
+  .object({
+    id: z.string().uuid("Select a valid offer."),
+    remarks: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionOfferReissueSchema = z
+  .object({
+    id: z.string().uuid("Select a valid offer."),
+    validUntil: z.string().min(1, "Validity date/time is required."),
+    conditionsText: optionalTrimmed(4000),
+    instructionsText: optionalTrimmed(4000),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionOfferListFilterSchema = z
+  .object({
+    status: z.enum(ADMISSION_OFFER_STATUSES).optional(),
+    search: optionalTrimmed(200),
+    expiringSoon: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => value === true || value === "true" || value === "on"),
   })
   .strict();

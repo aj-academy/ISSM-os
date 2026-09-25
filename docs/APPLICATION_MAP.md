@@ -117,15 +117,18 @@ Sidebar: Home · Timetable · Profile · Notifications.
 | `/admissions/applications/[applicationId]` | Active Admissions staff | FUNCTIONAL | Detail, documents, eligibility, assessment, interview |
 | `/admissions/interviews` | Active Admissions staff | FUNCTIONAL | Interview workspace; PANEL_MEMBER sees assigned only |
 | `/admissions/interviews/[interviewId]` | Managers / assigned panel | FUNCTIONAL | Scorecard, panel evals, finalize recommendation |
+| `/admissions/offers` | Active Admissions staff | FUNCTIONAL | Offer workspace (draft/issued/accepted/…) |
+| `/admissions/offers/[offerId]` | Managers | FUNCTIONAL | Offer detail + lifecycle actions |
+| `/admissions/offers/[offerId]/letter` | Managers | FUNCTIONAL | Durable printable offer letter (snapshot) |
 | `/admissions/applicants/[applicantId]` | Active Admissions staff | FUNCTIONAL | Applicant + applications |
 
-**Not in this repo yet:** Interview, offer, fees, student handover, applicant portal.
+**Not in this repo yet:** Admission confirmation, fees, student handover, applicant portal.
 
 **DB:** `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`.
 
 **Storage:** private bucket `admission-documents` with short-lived signed URLs.
 
-**Architecture:** Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview → (later Offer). Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. Interview recommendation ≠ final selection. No `admissions_students` table.
+**Architecture:** Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview → Selection → Offer → (later Confirmation). Application lifecycle stays DRAFT/SUBMITTED/CANCELLED; operational progress is modular. Interview recommendation ≠ selection ≠ offer acceptance ≠ admitted student. No `admissions_students` table.
 
 ---
 
