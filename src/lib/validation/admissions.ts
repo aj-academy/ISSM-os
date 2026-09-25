@@ -2,8 +2,14 @@ import { z } from "zod";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
+  ADMISSION_APPLICATION_DOCUMENT_STATUSES,
   ADMISSION_APPLICATION_STATUSES,
   ADMISSION_CYCLE_STATUSES,
+  ADMISSION_DEFAULT_ALLOWED_MIME_TYPES,
+  ADMISSION_DOCUMENT_CATEGORIES,
+  ADMISSION_DOCUMENT_REQUIREMENT_LEVELS,
+  ADMISSION_DOCUMENT_REQUIREMENT_STATUSES,
+  ADMISSION_DOCUMENT_TYPE_STATUSES,
   ADMISSION_INTAKE_STATUSES,
   ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
@@ -622,3 +628,96 @@ export const admissionsLeadsListQuerySchema = z
       queue,
     };
   });
+
+export const admissionDocumentTypeInputSchema = z
+  .object({
+    code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
+    name: requiredTrimmed(MAX_NAME, "Name"),
+    description: optionalTrimmed(500),
+    category: z.enum(ADMISSION_DOCUMENT_CATEGORIES),
+    allowedMimeTypes: z
+      .union([z.array(z.string()), z.string()])
+      .transform((value) => {
+        const list = Array.isArray(value)
+          ? value
+          : String(value)
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean);
+        return list.length > 0 ? list : [...ADMISSION_DEFAULT_ALLOWED_MIME_TYPES];
+      })
+      .refine(
+        (value) =>
+          value.every((mime) =>
+            (ADMISSION_DEFAULT_ALLOWED_MIME_TYPES as readonly string[]).includes(mime),
+          ),
+        "Only PDF, JPEG, and PNG are allowed.",
+      ),
+    maxFileSizeMb: z.coerce.number().int().min(1).max(25),
+  })
+  .strict();
+
+export const admissionDocumentTypeUpdateSchema = admissionDocumentTypeInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid document type.") }).strict(),
+);
+
+export const admissionDocumentTypeStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid document type."),
+    status: z.enum(ADMISSION_DOCUMENT_TYPE_STATUSES),
+  })
+  .strict();
+
+export const admissionDocumentRequirementInputSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    documentTypeId: z.string().uuid("Select a valid document type."),
+    requirementLevel: z.enum(ADMISSION_DOCUMENT_REQUIREMENT_LEVELS),
+    displayOrder: z.coerce.number().int().min(0).max(9999).default(100),
+    instructions: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionDocumentRequirementUpdateSchema = admissionDocumentRequirementInputSchema.and(
+  z.object({ id: z.string().uuid("Select a valid requirement.") }).strict(),
+);
+
+export const admissionDocumentRequirementStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid requirement."),
+    status: z.enum(ADMISSION_DOCUMENT_REQUIREMENT_STATUSES),
+  })
+  .strict();
+
+export const admissionDocumentVerifySchema = z
+  .object({
+    id: z.string().uuid("Select a valid document."),
+    toStatus: z.enum(ADMISSION_APPLICATION_DOCUMENT_STATUSES),
+    reason: optionalTrimmed(1000),
+    remarks: optionalTrimmed(1000),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.toStatus === "REJECTED" && !value.reason) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: "Rejection reason is required.",
+      });
+    }
+    if (!["UNDER_REVIEW", "VERIFIED", "REJECTED"].includes(value.toStatus)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["toStatus"],
+        message: "Invalid verification transition.",
+      });
+    }
+  });
+
+export const admissionDocumentUploadMetaSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    documentTypeId: z.string().uuid("Select a valid document type."),
+    documentRequirementId: optionalUuid,
+  })
+  .strict();

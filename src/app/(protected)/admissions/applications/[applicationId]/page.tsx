@@ -5,6 +5,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import {
   getApplication,
   listOpenOfferingsForApplications,
@@ -27,10 +28,23 @@ export default async function AdmissionsApplicationDetailPage({
 
   let application: Awaited<ReturnType<typeof getApplication>> | null = null;
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
+  let documentChecklist: Awaited<ReturnType<typeof getApplicationDocumentChecklist>> = {
+    items: [],
+    completeness: {
+      requiredTotal: 0,
+      requiredVerified: 0,
+      requiredMissing: 0,
+      requiredRejected: 0,
+      requiredUnderReview: 0,
+      state: "COMPLETE",
+      summary: "0 / 0 required verified",
+    },
+  };
   try {
-    [application, openOfferings] = await Promise.all([
+    [application, openOfferings, documentChecklist] = await Promise.all([
       getApplication(applicationId),
       listOpenOfferingsForApplications(),
+      getApplicationDocumentChecklist(applicationId),
     ]);
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
@@ -60,6 +74,10 @@ export default async function AdmissionsApplicationDetailPage({
         openOfferings={openOfferings}
         institutionId={ctx.session.user.institution_id}
         canManageApplications={ctx.canManageApplications}
+        canUploadDocuments={ctx.canUploadDocuments}
+        canVerifyDocuments={ctx.canVerifyDocuments}
+        documentChecklist={documentChecklist.items}
+        documentCompleteness={documentChecklist.completeness}
         roleLabel={roleLabel}
       />
     </DashboardShell>

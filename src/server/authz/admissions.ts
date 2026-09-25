@@ -7,10 +7,14 @@ import {
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
+  assertCanUploadAdmissionsDocuments,
+  assertCanVerifyAdmissionsDocuments,
   canManageAdmissionsApplications,
   canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
+  canUploadAdmissionsDocuments,
+  canVerifyAdmissionsDocuments,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
 import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
@@ -32,6 +36,8 @@ export type AdmissionsAccessContext = {
   canManageSetup: boolean;
   canManageApplications: boolean;
   canManageLeads: boolean;
+  canUploadDocuments: boolean;
+  canVerifyDocuments: boolean;
 };
 
 export {
@@ -39,11 +45,15 @@ export {
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsSetup,
   assertCanManageAdmissionsTeam,
+  assertCanUploadAdmissionsDocuments,
+  assertCanVerifyAdmissionsDocuments,
   canAccessAdmissionsStaff,
   canManageAdmissionsApplications,
   canManageAdmissionsLeads,
   canManageAdmissionsSetup,
   canManageAdmissionsTeam,
+  canUploadAdmissionsDocuments,
+  canVerifyAdmissionsDocuments,
 } from "@/lib/admissions/access";
 
 export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
@@ -64,6 +74,8 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       canManageSetup: true,
       canManageApplications: true,
       canManageLeads: true,
+      canUploadDocuments: true,
+      canVerifyDocuments: true,
     };
   }
 
@@ -114,6 +126,18 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canUploadDocuments: canUploadAdmissionsDocuments(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canVerifyDocuments: canVerifyAdmissionsDocuments(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -155,6 +179,18 @@ export async function requireAdmissionsApplicationsWriter(): Promise<AdmissionsA
 export async function requireAdmissionsLeadsWriter(): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionsLeads(ctx.canManageLeads);
+  return ctx;
+}
+
+export async function requireAdmissionsDocumentsUploader(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanUploadAdmissionsDocuments(ctx.canUploadDocuments);
+  return ctx;
+}
+
+export async function requireAdmissionsDocumentsVerifier(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanVerifyAdmissionsDocuments(ctx.canVerifyDocuments);
   return ctx;
 }
 

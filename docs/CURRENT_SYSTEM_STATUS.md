@@ -59,11 +59,11 @@ Login `requestedRole` is UX routing only — never authorization.
 *(No academic attendance / marks tables.)*
 
 ### ADMISSIONS
-`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`
+`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`
 
-**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE
+**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE
 
-**Next:** Documents + Verification (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table.
+**Next:** Eligibility Review + MET / Assessment (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table. Private bucket: `admission-documents`.
 
 ### PLACEMENTS (Phases 1–6)
 | Table | Purpose |
@@ -185,7 +185,7 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 ## 9. Known issues / technical debt
 
 1. GSA console mostly shells (except Users + static lists + hub).
-2. Admissions Phase 3B lead/enquiry CRM is live; documents/MET/offers not started.
+2. Admissions Phase 4 documents + verification is live; MET/interviews/offers not started.
 3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.
 4. Email sending intentionally disabled (`email.events` / DEC-08).
 5. Academic attendance reserved-only.
@@ -212,7 +212,8 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 | ADMISSIONS | MODULE_ADMIN | Admin page | SHELL |
 | ADMISSIONS | Active staff | Applications CRM (Phase 3A) | FUNCTIONAL |
 | ADMISSIONS | Active staff | Leads CRM (Phase 3B) | FUNCTIONAL |
-| ADMISSIONS | * | Documents / MET / offers | NOT STARTED |
+| ADMISSIONS | Active staff | Documents + verification (Phase 4) | FUNCTIONAL |
+| ADMISSIONS | * | MET / interviews / offers | NOT STARTED |
 | PLACEMENTS | Head / Coord | Phases 1–5 | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phase 6 assessments | PARTIAL (draft edit gap) |
 | PLACEMENTS | STUDENT | My drives + My assessments | FUNCTIONAL |

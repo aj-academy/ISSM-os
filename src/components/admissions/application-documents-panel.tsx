@@ -1,0 +1,321 @@
+"use client";
+
+import { useActionState, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  getSecureDocumentUrlAction,
+  markDocumentUnderReviewAction,
+  rejectApplicationDocumentAction,
+  uploadApplicationDocumentAction,
+  verifyApplicationDocumentAction,
+  type AdmissionsDocumentsActionResult,
+} from "@/server/actions/admissions-documents";
+import {
+  ADMISSION_APPLICATION_DOCUMENT_STATUS_LABELS,
+  type AdmissionDocumentChecklistItem,
+  type AdmissionDocumentCompleteness,
+} from "@/types/admissions";
+
+function statusLabel(item: AdmissionDocumentChecklistItem) {
+  if (item.checklist_status === "MISSING") return "Missing";
+  if (item.checklist_status === "OPTIONAL_MISSING") return "Optional — not submitted";
+  return ADMISSION_APPLICATION_DOCUMENT_STATUS_LABELS[item.checklist_status];
+}
+
+function formatBytes(value: number) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function ApplicationDocumentsPanel({
+  applicationId,
+  institutionId,
+  items,
+  completeness,
+  canUpload,
+  canVerify,
+}: {
+  applicationId: string;
+  institutionId: string;
+  items: AdmissionDocumentChecklistItem[];
+  completeness: AdmissionDocumentCompleteness;
+  canUpload: boolean;
+  canVerify: boolean;
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+
+  const [uploadResult, uploadAction, uploadPending] = useActionState(
+    async (_prev: AdmissionsDocumentsActionResult | null, formData: FormData) => {
+      const result = await uploadApplicationDocumentAction(formData);
+      if (result.ok) {
+        setError(null);
+        setMessage(result.message);
+        router.refresh();
+      } else {
+        setMessage(null);
+        setError(result.message);
+      }
+      return result;
+    },
+    null,
+  );
+
+  function runVerify(formData: FormData, action: (fd: FormData) => Promise<AdmissionsDocumentsActionResult>) {
+    startTransition(async () => {
+      const result = await action(formData);
+      if (result.ok) {
+        setError(null);
+        setMessage(result.message);
+        setRejectingId(null);
+        router.refresh();
+      } else {
+        setMessage(null);
+        setError(result.message);
+      }
+    });
+  }
+
+  async function openSecure(documentId: string) {
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.set("documentId", documentId);
+      const result = await getSecureDocumentUrlAction(fd);
+      if (!result.ok || !result.url) {
+        setError(result.message);
+        return;
+      }
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Documents</CardTitle>
+        <CardDescription>
+          {completeness.summary} · {completeness.state.replaceAll("_", " ")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
+        {error ? (
+          <p className="text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {uploadResult && !uploadResult.ok ? (
+          <p className="text-sm text-red-700" role="alert">
+            {uploadResult.message}
+          </p>
+        ) : null}
+
+        {items.length === 0 ? (
+          <p className="text-sm text-[var(--issm-muted)]">
+            No document requirements are configured for this programme offering. Configure them in
+            Admissions Setup.
+          </p>
+        ) : null}
+
+        <ul className="space-y-4">
+          {items.map((item) => {
+            const current = item.current_document;
+            const accept = item.allowed_mime_types
+              .map((mime) => {
+                if (mime === "application/pdf") return ".pdf";
+                if (mime === "image/jpeg") return ".jpg,.jpeg";
+                if (mime === "image/png") return ".png";
+                return "";
+              })
+              .filter(Boolean)
+              .join(",");
+            const canReplace =
+              canUpload &&
+              (!current ||
+                current.document_status === "REJECTED" ||
+                current.document_status === "UPLOADED");
+            const canStartReview =
+              canVerify && current && current.document_status === "UPLOADED";
+            const canDecide =
+              canVerify &&
+              current &&
+              (current.document_status === "UPLOADED" ||
+                current.document_status === "UNDER_REVIEW");
+
+            return (
+              <li
+                key={`${item.document_type_id}-${item.requirement_id ?? "adhoc"}`}
+                className="rounded border border-[var(--issm-border)] p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">
+                      {item.document_type_name}{" "}
+                      <span className="font-mono text-xs text-[var(--issm-muted)]">
+                        {item.document_type_code}
+                      </span>
+                    </p>
+                    <p className="text-xs uppercase tracking-wide text-[var(--issm-muted)]">
+                      {item.requirement_level === "REQUIRED"
+                        ? "Required"
+                        : item.requirement_level === "OPTIONAL"
+                          ? "Optional"
+                          : "Ad-hoc"}{" "}
+                      · {item.document_type_category} · {statusLabel(item)}
+                    </p>
+                    {item.instructions ? (
+                      <p className="mt-1 text-sm text-[var(--issm-muted)]">{item.instructions}</p>
+                    ) : null}
+                    {current ? (
+                      <p className="mt-2 text-sm">
+                        Version {current.version} · {current.original_file_name} ·{" "}
+                        {formatBytes(current.file_size_bytes)}
+                      </p>
+                    ) : null}
+                    {current?.rejection_reason ? (
+                      <p className="mt-2 text-sm text-red-800">
+                        Rejection reason: {current.rejection_reason}
+                      </p>
+                    ) : null}
+                    {item.versions.length > 1 ? (
+                      <p className="mt-1 text-xs text-[var(--issm-muted)]">
+                        {item.versions.length} versions retained
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {current ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() => openSecure(current.id)}
+                      >
+                        View / Download
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {canReplace ? (
+                  <form action={uploadAction} className="mt-3 flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="institutionId" value={institutionId} />
+                    <input type="hidden" name="applicationId" value={applicationId} />
+                    <input type="hidden" name="documentTypeId" value={item.document_type_id} />
+                    {item.requirement_id ? (
+                      <input
+                        type="hidden"
+                        name="documentRequirementId"
+                        value={item.requirement_id}
+                      />
+                    ) : null}
+                    <label className="text-xs font-semibold uppercase">
+                      {current ? "Replace / resubmit" : "Upload"}
+                      <input
+                        type="file"
+                        name="file"
+                        required
+                        accept={accept || ".pdf,.jpg,.jpeg,.png"}
+                        className="mt-1 block w-full text-sm"
+                      />
+                    </label>
+                    <Button type="submit" disabled={uploadPending}>
+                      {uploadPending ? "Uploading…" : current ? "Upload new version" : "Upload"}
+                    </Button>
+                  </form>
+                ) : null}
+
+                {canDecide ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {canStartReview ? (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          runVerify(new FormData(event.currentTarget), markDocumentUnderReviewAction);
+                        }}
+                      >
+                        <input type="hidden" name="institutionId" value={institutionId} />
+                        <input type="hidden" name="applicationId" value={applicationId} />
+                        <input type="hidden" name="id" value={current.id} />
+                        <input type="hidden" name="toStatus" value="UNDER_REVIEW" />
+                        <Button type="submit" variant="outline" disabled={pending}>
+                          Mark under review
+                        </Button>
+                      </form>
+                    ) : null}
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        runVerify(new FormData(event.currentTarget), verifyApplicationDocumentAction);
+                      }}
+                    >
+                      <input type="hidden" name="institutionId" value={institutionId} />
+                      <input type="hidden" name="applicationId" value={applicationId} />
+                      <input type="hidden" name="id" value={current.id} />
+                      <input type="hidden" name="toStatus" value="VERIFIED" />
+                      <Button type="submit" disabled={pending}>
+                        Verify
+                      </Button>
+                    </form>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={pending}
+                      onClick={() =>
+                        setRejectingId(rejectingId === current.id ? null : current.id)
+                      }
+                    >
+                      Reject / request resubmission
+                    </Button>
+                  </div>
+                ) : null}
+
+                {rejectingId === current?.id ? (
+                  <form
+                    className="mt-3 space-y-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      runVerify(new FormData(event.currentTarget), rejectApplicationDocumentAction);
+                    }}
+                  >
+                    <input type="hidden" name="institutionId" value={institutionId} />
+                    <input type="hidden" name="applicationId" value={applicationId} />
+                    <input type="hidden" name="id" value={current.id} />
+                    <input type="hidden" name="toStatus" value="REJECTED" />
+                    <label className="block text-xs font-semibold uppercase" htmlFor={`reason-${current.id}`}>
+                      Rejection reason
+                    </label>
+                    <textarea
+                      id={`reason-${current.id}`}
+                      name="reason"
+                      required
+                      minLength={3}
+                      rows={3}
+                      className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
+                      placeholder="Explain what must be corrected for resubmission."
+                    />
+                    <Button type="submit" disabled={pending}>
+                      Confirm rejection
+                    </Button>
+                  </form>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
