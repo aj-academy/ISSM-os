@@ -28,8 +28,10 @@ import type {
   AdmissionEligibilityReviewStatus,
   AdmissionOfferStatus,
   AdmissionSelectionDecisionStatus,
-  StudentHandoverReadiness,
+  AdmissionStudentHandoverReadiness,
+  AdmissionStudentHandoverStatus,
 } from "@/types/admissions";
+import { getStudentHandoverReadinessForApplication } from "@/server/services/admissions/student-handover";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -150,15 +152,29 @@ type ConfirmationJoinRow = AdmissionConfirmation & {
       }[]
     | null;
   admission_program_offerings?: { name: string } | { name: string }[] | null;
+  admission_student_handovers?:
+    | {
+        id: string;
+        status: AdmissionStudentHandoverStatus;
+        student_profile_id: string | null;
+      }
+    | {
+        id: string;
+        status: AdmissionStudentHandoverStatus;
+        student_profile_id: string | null;
+      }[]
+    | null;
 };
 
 function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationListItem {
   const application = one(row.admission_applications);
   const applicant = one(application?.admission_applicants);
   const offering = one(row.admission_program_offerings);
+  const handover = one(row.admission_student_handovers);
   const {
     admission_applications: _a,
     admission_program_offerings: _o,
+    admission_student_handovers: _h,
     ...rest
   } = row;
   return {
@@ -168,6 +184,9 @@ function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationList
     applicant_name:
       applicantDisplayName(applicant) || rest.snapshot_applicant_name || null,
     programme_name: offering?.name ?? rest.snapshot_programme_name ?? null,
+    handover_status: handover?.status ?? null,
+    handover_id: handover?.id ?? null,
+    student_profile_id: handover?.student_profile_id ?? null,
   };
 }
 
@@ -177,7 +196,8 @@ const CONFIRMATION_LIST_SELECT = `
     application_number,
     admission_applicants!inner (first_name, middle_name, last_name)
   ),
-  admission_program_offerings (name)
+  admission_program_offerings (name),
+  admission_student_handovers (id, status, student_profile_id)
 `;
 
 export async function getDetailedAdmissionConfirmationReadiness(
@@ -564,6 +584,12 @@ export async function listAdmissionConfirmations(
 
   let items = (rows ?? []).map((row) => mapConfirmationRow(row as ConfirmationJoinRow));
 
+  if (data.handoverStatus === "NONE") {
+    items = items.filter((item) => !item.handover_status);
+  } else if (data.handoverStatus) {
+    items = items.filter((item) => item.handover_status === data.handoverStatus);
+  }
+
   if (data.search) {
     const needle = data.search.toLowerCase();
     items = items.filter((item) => {
@@ -575,6 +601,7 @@ export async function listAdmissionConfirmations(
         item.snapshot_applicant_name,
         item.snapshot_application_number,
         item.snapshot_offer_number,
+        item.handover_status,
       ]
         .filter(Boolean)
         .join(" ")
@@ -642,83 +669,9 @@ export async function getApplicationConfirmationPanel(
   };
 }
 
+/** Delegates to Phase 9 student-handover service (by application → confirmed admission). */
 export async function getStudentHandoverReadiness(
   applicationId: string,
-): Promise<StudentHandoverReadiness> {
-  requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  const institutionId = ctx.session.user.institution_id;
-  const supabase = await createAuthenticatedServerClient();
-
-  const { data: application, error: appError } = await supabase
-    .from("admission_applications")
-    .select(
-      `
-      id,
-      institution_id,
-      applicant_id,
-      admission_program_offering_id,
-      admission_applicants!inner (email, mobile)
-    `,
-    )
-    .eq("id", applicationId)
-    .eq("institution_id", institutionId)
-    .maybeSingle();
-  if (appError) throw new AppError("INTERNAL_ERROR");
-  if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
-
-  const applicant = one(
-    application.admission_applicants as
-      | { email: string; mobile: string }
-      | { email: string; mobile: string }[]
-      | null,
-  );
-
-  const { data: confirmation } = await supabase
-    .from("admission_confirmations")
-    .select("id, admission_number, status")
-    .eq("institution_id", institutionId)
-    .eq("application_id", applicationId)
-    .eq("status", "CONFIRMED")
-    .maybeSingle();
-
-  const confirmationConfirmed = !!confirmation;
-  // Applicants are CRM identities — they do not have user_id linkage in Phase 8.
-  const linkedUserId: string | null = null;
-  // Do not query student_profiles from the admissions confirmation path.
-  // Phase 9 owns identity matching and student provisioning.
-  const existingStudentLikely = false;
-
-  const identityNotes = [
-    "Phase 9 must match the applicant email and mobile before creating a user account.",
-    "Phase 9 must create the linked user and student_profiles record after confirmation.",
-    "Admission confirmation does not create student records.",
-  ];
-
-  const ready = confirmationConfirmed && !!applicant?.email && !!applicant?.mobile;
-  let summary: string;
-  if (!confirmationConfirmed) {
-    summary = "Admission must be CONFIRMED before student handover.";
-  } else if (!applicant?.email || !applicant?.mobile) {
-    summary = "Applicant email and mobile are required for Phase 9 handover.";
-  } else {
-    summary =
-      "Confirmation is ready for Phase 9 student handover (email/mobile match; no student yet).";
-  }
-
-  return {
-    confirmationConfirmed,
-    confirmationId: confirmation?.id ?? null,
-    admissionNumber: confirmation?.admission_number ?? null,
-    applicantId: application.applicant_id,
-    applicantEmail: applicant?.email ?? null,
-    applicantMobile: applicant?.mobile ?? null,
-    linkedUserId,
-    programmeOfferingId: application.admission_program_offering_id,
-    institutionId: application.institution_id,
-    existingStudentLikely,
-    ready,
-    summary,
-    identityNotes,
-  };
+): Promise<AdmissionStudentHandoverReadiness> {
+  return getStudentHandoverReadinessForApplication(applicationId);
 }

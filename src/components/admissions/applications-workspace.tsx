@@ -120,6 +120,7 @@ export function AdmissionsApplicationsWorkspace({
         setSelectedApplicant({
           id: result.id,
           institution_id: institutionId,
+          user_id: null,
           first_name: String(formData.get("firstName") ?? ""),
           middle_name: String(formData.get("middleName") ?? "") || null,
           last_name: String(formData.get("lastName") ?? ""),
