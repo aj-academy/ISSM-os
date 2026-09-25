@@ -1194,3 +1194,52 @@ export const admissionOfferListFilterSchema = z
       .transform((value) => value === true || value === "true" || value === "on"),
   })
   .strict();
+
+export const admissionConfirmSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    remarks: optionalTrimmed(2000),
+  })
+  .strict();
+
+export const admissionConfirmationCancelSchema = z
+  .object({
+    id: z.string().uuid("Select a valid confirmation."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionConfirmationIdSchema = z
+  .object({ id: z.string().uuid("Select a valid confirmation.") })
+  .strict();
+
+export const admissionConfirmationListFilterSchema = z
+  .object({
+    status: z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional(),
+    handoverStatus: z
+      .enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NONE"])
+      .optional(),
+    search: optionalTrimmed(200),
+  })
+  .strict();
+
+export const admissionOfferingAcademicMappingSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    programmeId: z.string().uuid("Select a valid programme."),
+    batchId: z.string().uuid("Select a valid batch."),
+    semesterId: z.string().uuid("Select a valid semester."),
+    sectionId: z.string().uuid("Select a valid section."),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional().default("ACTIVE"),
+  })
+  .strict();
+
+export const handoverConfirmSchema = z
+  .object({
+    confirmationId: z.string().uuid("Select a valid confirmation."),
+  })
+  .strict();
+
+export const admissionStudentHandoverIdSchema = z
+  .object({ id: z.string().uuid("Select a valid handover.") })
+  .strict();

@@ -59,11 +59,21 @@ Login `requestedRole` is UX routing only — never authorization.
 *(No academic attendance / marks tables.)*
 
 ### ADMISSIONS
-`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants`, `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`
+`admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants` (+ optional `user_id`), `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`, `admission_interview_*` (Phase 6), `admission_selection_*` / `admission_offers` (Phase 7), `admission_confirmations`, `admission_confirmation_events`, `admission_number_counters` (Phase 8), `admission_offering_academic_mappings`, `admission_student_handovers`, `admission_student_handover_events` (Phase 9)
 
-**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE · Phase 6 COMPLETE · Phase 7 COMPLETE
+**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE · Phase 6 COMPLETE · Phase 7 COMPLETE · Phase 8 COMPLETE · Phase 9 COMPLETE
 
-**Next:** Admission Confirmation (not started). Lead ≠ Applicant ≠ Application ≠ Student. No `admissions_students` table. Private bucket: `admission-documents`. Interview recommendation ≠ selection ≠ offer acceptance ≠ admission confirmation.
+```
+Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview
+  → Selection → Offer → Confirmation (ISSM-ADMNO)
+  → Student Handover
+       ├─ users (provision / link)
+       ├─ student_profiles (ISSM-REG from ADMNO)
+       └─ student_academic_enrolments
+            (via admission_offering_academic_mappings → batches / semesters / sections)
+```
+
+No `admissions_students` / `academic_students` / `placement_students` tables. Handover does **not** create Placement records. Private bucket: `admission-documents`. Interview recommendation ≠ selection ≠ offer acceptance ≠ admission confirmation ≠ student. Confirmation allocates `ISSM-ADMNO-{YYYY}-{seq}`; handover derives `ISSM-REG-{YYYY}-{seq}`.
 
 ### PLACEMENTS (Phases 1–6)
 | Table | Purpose |
@@ -118,10 +128,10 @@ Login `requestedRole` is UX routing only — never authorization.
 1. Home 2. Timetable 3. Profile 4. Notifications
 
 ### ADMISSIONS ADMIN
-1. Admin 2. Dashboard 3. Leads 4. Applications 5. Interviews 6. Offers 7. Team Access 8. Admissions Setup
+1. Admin 2. Dashboard 3. Leads 4. Applications 5. Interviews 6. Offers 7. Confirmed 8. Team Access 9. Admissions Setup
 
 ### ADMISSIONS OFFICER / STAFF
-1. Dashboard 2. Leads 3. Applications
+1. Dashboard 2. Leads 3. Applications 4. Interviews 5. Offers 6. Confirmed
 *(Setup visible for Admissions Admin / Manager memberships.)*
 
 ### PLACEMENT HEAD
@@ -185,7 +195,7 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 ## 9. Known issues / technical debt
 
 1. GSA console mostly shells (except Users + static lists + hub).
-2. Admissions Phase 7 selection + offer management is live; admission confirmation not started.
+2. Admissions Phase 9 student handover is live (users + student_profiles + enrolments; no placement inserts).
 3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.
 4. Email sending intentionally disabled (`email.events` / DEC-08).
 5. Academic attendance reserved-only.
@@ -216,7 +226,8 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 | ADMISSIONS | Active staff | Eligibility + assessment (Phase 5) | FUNCTIONAL |
 | ADMISSIONS | Managers / schedulers / PANEL_MEMBER | Interviews (Phase 6) | FUNCTIONAL |
 | ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Selection + Offers (Phase 7) | FUNCTIONAL |
-| ADMISSIONS | * | Admission confirmation / student creation | NOT STARTED |
+| ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Admission confirmation (Phase 8) | FUNCTIONAL |
+| ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Student handover (Phase 9) | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phases 1–5 | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phase 6 assessments | PARTIAL (draft edit gap) |
 | PLACEMENTS | STUDENT | My drives + My assessments | FUNCTIONAL |

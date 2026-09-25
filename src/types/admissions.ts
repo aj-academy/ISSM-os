@@ -347,6 +347,7 @@ export function isAdmissionsApplicationsWriterRole(
 export type AdmissionApplicant = {
   id: string;
   institution_id: string;
+  user_id: string | null;
   first_name: string;
   middle_name: string | null;
   last_name: string;
@@ -1611,6 +1612,274 @@ export type AdmissionConfirmationReadiness = {
   summary: string;
   offerId: string | null;
   offerNumber: string | null;
+};
+
+export const ADMISSION_CONFIRMATION_STATUSES = ["CONFIRMED", "CANCELLED"] as const;
+export type AdmissionConfirmationStatus =
+  (typeof ADMISSION_CONFIRMATION_STATUSES)[number];
+
+export const ADMISSION_CONFIRMATION_STATUS_LABELS: Record<
+  AdmissionConfirmationStatus,
+  string
+> = {
+  CONFIRMED: "Confirmed",
+  CANCELLED: "Cancelled",
+};
+
+export type AdmissionConfirmation = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  applicant_id: string;
+  admission_program_offering_id: string;
+  selection_decision_id: string;
+  accepted_offer_id: string;
+  admission_number: string;
+  status: AdmissionConfirmationStatus;
+  confirmed_at: string;
+  confirmed_by: string;
+  confirmation_remarks: string | null;
+  outstanding_conditions: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  cancellation_reason: string | null;
+  snapshot_applicant_name: string;
+  snapshot_application_number: string;
+  snapshot_programme_name: string;
+  snapshot_intake_name: string | null;
+  snapshot_cycle_name: string | null;
+  snapshot_institution_name: string | null;
+  snapshot_offer_number: string;
+  snapshot_offer_version: number;
+  letter_html: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionConfirmationEvent = {
+  id: string;
+  institution_id: string;
+  confirmation_id: string;
+  event_type: string;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export type AdmissionConfirmationDetailedReadiness = {
+  applicationReady: boolean;
+  documentsReady: boolean;
+  eligibilityReady: boolean;
+  assessmentReady: boolean;
+  interviewReady: boolean;
+  selectionReady: boolean;
+  offerReady: boolean;
+  capacityReady: boolean;
+  ready: boolean;
+  applicationStatus: string | null;
+  documentsSummary: string;
+  eligibilityStatus: AdmissionEligibilityReviewStatus | null;
+  eligibilityCondition: string | null;
+  assessmentSummary: string;
+  interviewSummary: string;
+  selectionDecision: AdmissionSelectionDecisionStatus | null;
+  offerStatus: AdmissionOfferStatus | null;
+  offerId: string | null;
+  offerNumber: string | null;
+  seatCapacity: number | null;
+  confirmedSeats: number;
+  remainingSeats: number | null;
+  blockers: string[];
+};
+
+export const ADMISSION_STUDENT_HANDOVER_STATUSES = [
+  "PENDING",
+  "COMPLETED",
+  "FAILED",
+  "NEEDS_REVIEW",
+] as const;
+export type AdmissionStudentHandoverStatus =
+  (typeof ADMISSION_STUDENT_HANDOVER_STATUSES)[number];
+
+export const ADMISSION_STUDENT_HANDOVER_STATUS_LABELS: Record<
+  AdmissionStudentHandoverStatus,
+  string
+> = {
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+  NEEDS_REVIEW: "Needs review",
+};
+
+export type AdmissionStudentHandover = {
+  id: string;
+  institution_id: string;
+  admission_confirmation_id: string;
+  application_id: string;
+  applicant_id: string;
+  user_id: string | null;
+  student_profile_id: string | null;
+  admission_program_offering_id: string;
+  programme_id: string | null;
+  academic_batch_id: string | null;
+  academic_semester_id: string | null;
+  academic_section_id: string | null;
+  academic_enrollment_id: string | null;
+  status: AdmissionStudentHandoverStatus;
+  failure_code: string | null;
+  failure_reason: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  failed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionStudentHandoverEvent = {
+  id: string;
+  institution_id: string;
+  handover_id: string;
+  event_type: string;
+  reason: string | null;
+  remarks: string | null;
+  performed_by: string | null;
+  performed_at: string;
+};
+
+export const ADMISSION_OFFERING_ACADEMIC_MAPPING_STATUSES = [
+  "ACTIVE",
+  "INACTIVE",
+] as const;
+export type AdmissionOfferingAcademicMappingStatus =
+  (typeof ADMISSION_OFFERING_ACADEMIC_MAPPING_STATUSES)[number];
+
+export type AdmissionOfferingAcademicMapping = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  programme_id: string;
+  batch_id: string;
+  semester_id: string;
+  section_id: string;
+  status: AdmissionOfferingAcademicMappingStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export const ADMISSION_IDENTITY_RESOLUTION_STATUSES = [
+  "LINKED",
+  "UNIQUE_MATCH",
+  "NEW_USER_REQUIRED",
+  "AMBIGUOUS",
+  "CONFLICT",
+  "CROSS_INSTITUTION",
+] as const;
+export type AdmissionIdentityResolutionStatus =
+  (typeof ADMISSION_IDENTITY_RESOLUTION_STATUSES)[number];
+
+export const ADMISSION_IDENTITY_RESOLUTION_STATUS_LABELS: Record<
+  AdmissionIdentityResolutionStatus,
+  string
+> = {
+  LINKED: "Linked user",
+  UNIQUE_MATCH: "Unique match",
+  NEW_USER_REQUIRED: "New user required",
+  AMBIGUOUS: "Ambiguous",
+  CONFLICT: "Conflict",
+  CROSS_INSTITUTION: "Cross-institution",
+};
+
+export type AdmissionIdentityMatchedBy =
+  | "USER_LINK"
+  | "EMAIL"
+  | "PHONE"
+  | "EMAIL_AND_PHONE";
+
+export type AdmissionIdentityResolution = {
+  status: AdmissionIdentityResolutionStatus;
+  userId: string | null;
+  matchedBy: AdmissionIdentityMatchedBy | null;
+  candidateUserIds: string[];
+  notes: string[];
+};
+
+export const ADMISSION_STUDENT_HANDOVER_BLOCKER_CODES = [
+  "CONFIRMATION_NOT_CONFIRMED",
+  "APPLICANT_EMAIL_MISSING",
+  "APPLICANT_MOBILE_MISSING",
+  "IDENTITY_AMBIGUOUS",
+  "IDENTITY_CONFLICT",
+  "IDENTITY_CROSS_INSTITUTION",
+  "ACADEMIC_BATCH_MAPPING_MISSING",
+  "USER_INACTIVE",
+  "HANDOVER_NEEDS_REVIEW",
+] as const;
+export type AdmissionStudentHandoverBlockerCode =
+  (typeof ADMISSION_STUDENT_HANDOVER_BLOCKER_CODES)[number];
+
+export type AdmissionStudentHandoverBlocker = {
+  code: AdmissionStudentHandoverBlockerCode | string;
+  message: string;
+};
+
+/** Expanded Phase 9 readiness. Prefer this name; StudentHandoverReadiness is an alias. */
+export type AdmissionStudentHandoverReadiness = {
+  confirmationConfirmed: boolean;
+  confirmationId: string | null;
+  admissionNumber: string | null;
+  applicantId: string | null;
+  applicantEmail: string | null;
+  applicantMobile: string | null;
+  linkedUserId: string | null;
+  programmeOfferingId: string | null;
+  programmeId: string | null;
+  institutionId: string | null;
+  existingStudentLikely: boolean;
+  ready: boolean;
+  summary: string;
+  identityNotes: string[];
+  blockers: AdmissionStudentHandoverBlocker[];
+  identity: AdmissionIdentityResolution | null;
+  mappingPresent: boolean;
+  mappingId: string | null;
+  handover: AdmissionStudentHandover | null;
+  handoverStatus: AdmissionStudentHandoverStatus | null;
+  registerNumberPreview: string | null;
+  canExecute: boolean;
+};
+
+export type StudentHandoverReadiness = AdmissionStudentHandoverReadiness;
+
+export type AdmissionApplicationHandoverPanel = {
+  readiness: AdmissionStudentHandoverReadiness;
+  handover: AdmissionStudentHandover | null;
+  events: AdmissionStudentHandoverEvent[];
+  canExecute: boolean;
+};
+
+export type AdmissionApplicationConfirmationPanel = {
+  readiness: AdmissionConfirmationDetailedReadiness;
+  confirmation: AdmissionConfirmation | null;
+  events: AdmissionConfirmationEvent[];
+  canConfirm: boolean;
+};
+
+export type AdmissionConfirmationListItem = AdmissionConfirmation & {
+  applicant_name?: string | null;
+  application_number?: string | null;
+  programme_name?: string | null;
+  /** Present when filter status is READY (no confirmation row yet). */
+  ready_application?: boolean;
+  handover_status?: AdmissionStudentHandoverStatus | null;
+  handover_id?: string | null;
+  student_profile_id?: string | null;
 };
 
 export type AdmissionApplicationSelectionPanel = {

@@ -61,7 +61,8 @@
 | Eligibility + MET/Assessment (Phase 5) | COMPLETE | Human final eligibility; score-derived PASS/FAIL |
 | Interview Management (Phase 6) | COMPLETE | Rounds, scorecards, panel evals, recommendation |
 | Selection + Offers (Phase 7) | COMPLETE | Human selection; offer lifecycle + durable letter |
-| Admission confirmation | NOT STARTED | Later phases |
+| Admission confirmation (Phase 8) | COMPLETE | ISSM-ADMNO; gates; no student creation |
+| Student creation / handover (Phase 9) | COMPLETE | Email/mobile identity; users + student_profiles + enrolments; offering→batch/semester/section mapping |
 
 ---
 
