@@ -25,16 +25,10 @@ export default async function AdmissionsInterviewsPage({
 
   if (configured) {
     try {
-      interviews = await listInterviews({ mineOnly: filter === "mine" });
-      if (filter === "upcoming") {
-        const now = Date.now();
-        interviews = interviews.filter((row) => {
-          if (row.status === "IN_PROGRESS") return true;
-          if (row.status !== "SCHEDULED") return false;
-          const scheduled = new Date(row.scheduled_at).getTime();
-          return Number.isFinite(scheduled) ? scheduled >= now - 60 * 60 * 1000 : true;
-        });
-      }
+      interviews = await listInterviews({
+        mineOnly: filter === "mine",
+        upcomingOnly: filter === "upcoming",
+      });
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage

@@ -285,11 +285,15 @@ export async function getApplicationInterviewPanel(
   };
 }
 
-export async function listInterviews(input: { mineOnly?: boolean } = {}) {
+export async function listInterviews(
+  input: { mineOnly?: boolean; upcomingOnly?: boolean } = {},
+) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
+
+  let rows: AdmissionInterview[] = [];
 
   if (input.mineOnly) {
     const { data: assignments, error: assignmentError } = await supabase
@@ -309,16 +313,24 @@ export async function listInterviews(input: { mineOnly?: boolean } = {}) {
       .in("id", interviewIds)
       .order("scheduled_at", { ascending: false });
     if (error) throw new AppError("INTERNAL_ERROR");
-    return (data ?? []).map((row) => mapInterviewRow(row as InterviewJoinRow));
+    rows = (data ?? []).map((row) => mapInterviewRow(row as InterviewJoinRow));
+  } else {
+    const { data, error } = await supabase
+      .from("admission_interviews")
+      .select(INTERVIEW_LIST_SELECT)
+      .eq("institution_id", institutionId)
+      .order("scheduled_at", { ascending: false });
+    if (error) throw new AppError("INTERNAL_ERROR");
+    rows = (data ?? []).map((row) => mapInterviewRow(row as InterviewJoinRow));
   }
 
-  const { data, error } = await supabase
-    .from("admission_interviews")
-    .select(INTERVIEW_LIST_SELECT)
-    .eq("institution_id", institutionId)
-    .order("scheduled_at", { ascending: false });
-  if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []).map((row) => mapInterviewRow(row as InterviewJoinRow));
+  if (input.upcomingOnly) {
+    return rows.filter(
+      (row) => row.status === "SCHEDULED" || row.status === "IN_PROGRESS",
+    );
+  }
+
+  return rows;
 }
 
 export type AdmissionInterviewDetail = {

@@ -59,7 +59,8 @@
 | Leads / Enquiry CRM (Phase 3B) | COMPLETE | Follow-ups + conversion |
 | Documents + Verification (Phase 4) | COMPLETE | Private storage + checklist |
 | Eligibility + MET/Assessment (Phase 5) | COMPLETE | Human final eligibility; score-derived PASS/FAIL |
-| Interview / offers | NOT STARTED | Later phases |
+| Interview Management (Phase 6) | COMPLETE | Rounds, scorecards, panel evals, recommendation |
+| Selection / offers | NOT STARTED | Later phases |
 
 ---
 
