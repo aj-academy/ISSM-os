@@ -1216,6 +1216,30 @@ export const admissionConfirmationIdSchema = z
 export const admissionConfirmationListFilterSchema = z
   .object({
     status: z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional(),
+    handoverStatus: z
+      .enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NONE"])
+      .optional(),
     search: optionalTrimmed(200),
   })
+  .strict();
+
+export const admissionOfferingAcademicMappingSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    programmeId: z.string().uuid("Select a valid programme."),
+    batchId: z.string().uuid("Select a valid batch."),
+    semesterId: z.string().uuid("Select a valid semester."),
+    sectionId: z.string().uuid("Select a valid section."),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional().default("ACTIVE"),
+  })
+  .strict();
+
+export const handoverConfirmSchema = z
+  .object({
+    confirmationId: z.string().uuid("Select a valid confirmation."),
+  })
+  .strict();
+
+export const admissionStudentHandoverIdSchema = z
+  .object({ id: z.string().uuid("Select a valid handover.") })
   .strict();

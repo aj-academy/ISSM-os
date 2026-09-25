@@ -1,0 +1,670 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  admissionConfirmationIdSchema,
+  handoverConfirmSchema,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
+import {
+  requireAdmissionsConfirmationManager,
+  requireAdmissionsUser,
+} from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { getOfferingAcademicMapping } from "@/server/services/admissions/academic-handover-mapping";
+import { resolveApplicantIdentity } from "@/server/services/admissions/student-identity";
+import { provisionAuthUser } from "@/server/services/user-provisioning/provision";
+import { admissionNumberToRegisterNumber } from "@/lib/admissions/student-identity-match";
+import type {
+  AdmissionApplicationHandoverPanel,
+  AdmissionIdentityResolution,
+  AdmissionStudentHandover,
+  AdmissionStudentHandoverBlocker,
+  AdmissionStudentHandoverEvent,
+  AdmissionStudentHandoverReadiness,
+  AdmissionStudentHandoverStatus,
+} from "@/types/admissions";
+import { admissionApplicantDisplayName } from "@/types/admissions";
+
+export { admissionNumberToRegisterNumber } from "@/lib/admissions/student-identity-match";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function parseOrThrow<T>(
+  schema: {
+    safeParse: (
+      input: unknown,
+    ) => { success: true; data: T } | { success: false; error: import("zod").ZodError };
+  },
+  input: unknown,
+) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+function mapWriteError(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  if (message.includes("ADMISSIONS_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (message.includes("ADMISSIONS_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "Confirmation was not found.");
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    const cleaned =
+      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") ||
+      "Please check the submitted information.";
+    throw new AppError("VALIDATION_ERROR", cleaned);
+  }
+  logger.error("Admissions student handover mutation failed", {
+    code: error?.code ?? "UNKNOWN",
+  });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+function emptyReadiness(
+  partial: Partial<AdmissionStudentHandoverReadiness> = {},
+): AdmissionStudentHandoverReadiness {
+  return {
+    confirmationConfirmed: false,
+    confirmationId: null,
+    admissionNumber: null,
+    applicantId: null,
+    applicantEmail: null,
+    applicantMobile: null,
+    linkedUserId: null,
+    programmeOfferingId: null,
+    programmeId: null,
+    institutionId: null,
+    existingStudentLikely: false,
+    ready: false,
+    summary: "Admission must be CONFIRMED before student handover.",
+    identityNotes: [],
+    blockers: [
+      {
+        code: "CONFIRMATION_NOT_CONFIRMED",
+        message: "Admission must be CONFIRMED before student handover.",
+      },
+    ],
+    identity: null,
+    mappingPresent: false,
+    mappingId: null,
+    handover: null,
+    handoverStatus: null,
+    registerNumberPreview: null,
+    canExecute: false,
+    ...partial,
+  };
+}
+
+async function writeHandoverEvent(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    handoverId: string;
+    eventType: string;
+    reason?: string | null;
+    remarks?: string | null;
+    performedBy: string;
+  },
+) {
+  const { error } = await supabase.from("admission_student_handover_events").insert({
+    institution_id: input.institutionId,
+    handover_id: input.handoverId,
+    event_type: input.eventType,
+    reason: input.reason ?? null,
+    remarks: input.remarks ?? null,
+    performed_by: input.performedBy,
+  });
+  if (error) {
+    logger.error("Failed to write handover event", { code: error.code });
+  }
+}
+
+async function markHandoverFailed(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    handoverId: string;
+    failureCode: string;
+    failureReason: string;
+    actorUserId: string;
+  },
+) {
+  await supabase
+    .from("admission_student_handovers")
+    .update({
+      status: "FAILED",
+      failure_code: input.failureCode,
+      failure_reason: input.failureReason,
+      failed_at: new Date().toISOString(),
+      updated_by: input.actorUserId,
+    })
+    .eq("id", input.handoverId)
+    .eq("institution_id", input.institutionId);
+
+  await writeHandoverEvent(supabase, {
+    institutionId: input.institutionId,
+    handoverId: input.handoverId,
+    eventType: "HANDOVER_FAILED",
+    reason: input.failureCode,
+    remarks: input.failureReason,
+    performedBy: input.actorUserId,
+  });
+}
+
+export async function getStudentHandover(
+  confirmationId: string,
+): Promise<{
+  handover: AdmissionStudentHandover | null;
+  events: AdmissionStudentHandoverEvent[];
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const institutionId = ctx.session.user.institution_id;
+  parseOrThrow(admissionConfirmationIdSchema, { id: confirmationId });
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: handover, error } = await supabase
+    .from("admission_student_handovers")
+    .select("*")
+    .eq("institution_id", institutionId)
+    .eq("admission_confirmation_id", confirmationId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  if (!handover) {
+    return { handover: null, events: [] };
+  }
+
+  const { data: events, error: eventsError } = await supabase
+    .from("admission_student_handover_events")
+    .select("*")
+    .eq("institution_id", institutionId)
+    .eq("handover_id", handover.id)
+    .order("performed_at", { ascending: false });
+  if (eventsError) throw new AppError("INTERNAL_ERROR");
+
+  return {
+    handover: handover as AdmissionStudentHandover,
+    events: (events ?? []) as AdmissionStudentHandoverEvent[],
+  };
+}
+
+export async function listStudentHandoversByConfirmation(
+  confirmationId: string,
+): Promise<AdmissionStudentHandover[]> {
+  const { handover } = await getStudentHandover(confirmationId);
+  return handover ? [handover] : [];
+}
+
+export async function getStudentHandoverReadiness(
+  confirmationId: string,
+): Promise<AdmissionStudentHandoverReadiness> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const institutionId = ctx.session.user.institution_id;
+  parseOrThrow(admissionConfirmationIdSchema, { id: confirmationId });
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: confirmation, error } = await supabase
+    .from("admission_confirmations")
+    .select(
+      `
+      id,
+      institution_id,
+      status,
+      admission_number,
+      applicant_id,
+      application_id,
+      admission_program_offering_id,
+      admission_applicants!inner (
+        id, email, mobile, user_id, first_name, middle_name, last_name
+      ),
+      admission_program_offerings (
+        id, programme_id
+      )
+    `,
+    )
+    .eq("id", confirmationId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!confirmation) throw new AppError("NOT_FOUND", "Confirmation was not found.");
+
+  const applicantRaw = confirmation.admission_applicants as
+    | {
+        id: string;
+        email: string;
+        mobile: string;
+        user_id: string | null;
+        first_name: string;
+        middle_name: string | null;
+        last_name: string;
+      }
+    | {
+        id: string;
+        email: string;
+        mobile: string;
+        user_id: string | null;
+        first_name: string;
+        middle_name: string | null;
+        last_name: string;
+      }[]
+    | null;
+  const applicant = Array.isArray(applicantRaw) ? (applicantRaw[0] ?? null) : applicantRaw;
+  const offeringRaw = confirmation.admission_program_offerings as
+    | { id: string; programme_id: string }
+    | { id: string; programme_id: string }[]
+    | null;
+  const offering = Array.isArray(offeringRaw) ? (offeringRaw[0] ?? null) : offeringRaw;
+
+  const confirmationConfirmed = confirmation.status === "CONFIRMED";
+  const blockers: AdmissionStudentHandoverBlocker[] = [];
+  const identityNotes: string[] = [];
+
+  if (!confirmationConfirmed) {
+    blockers.push({
+      code: "CONFIRMATION_NOT_CONFIRMED",
+      message: "Admission must be CONFIRMED before student handover.",
+    });
+  }
+  if (!applicant?.email?.trim()) {
+    blockers.push({
+      code: "APPLICANT_EMAIL_MISSING",
+      message: "Applicant email is required for student handover.",
+    });
+  }
+  if (!applicant?.mobile?.trim()) {
+    blockers.push({
+      code: "APPLICANT_MOBILE_MISSING",
+      message: "Applicant mobile is required for student handover.",
+    });
+  }
+
+  let identity: AdmissionIdentityResolution | null = null;
+  if (applicant && confirmationConfirmed) {
+    identity = await resolveApplicantIdentity(applicant.id);
+    identityNotes.push(...identity.notes);
+    if (identity.status === "AMBIGUOUS") {
+      blockers.push({
+        code: "IDENTITY_AMBIGUOUS",
+        message: "Multiple users match this applicant; resolve identity before handover.",
+      });
+    } else if (identity.status === "CONFLICT") {
+      blockers.push({
+        code: "IDENTITY_CONFLICT",
+        message: "Applicant identity conflicts with an existing user.",
+      });
+    } else if (identity.status === "CROSS_INSTITUTION") {
+      blockers.push({
+        code: "IDENTITY_CROSS_INSTITUTION",
+        message: "Matched user belongs to another institution.",
+      });
+    }
+  }
+
+  const mapping = confirmationConfirmed
+    ? await getOfferingAcademicMapping(confirmation.admission_program_offering_id as string)
+    : null;
+  if (confirmationConfirmed && !mapping) {
+    blockers.push({
+      code: "ACADEMIC_BATCH_MAPPING_MISSING",
+      message:
+        "Configure an ACTIVE offering → batch/semester/section mapping in Admissions Setup.",
+    });
+  }
+
+  const { handover } = await getStudentHandover(confirmationId);
+  if (handover?.status === "NEEDS_REVIEW") {
+    blockers.push({
+      code: "HANDOVER_NEEDS_REVIEW",
+      message: "Handover needs review before it can continue.",
+    });
+  }
+
+  let existingStudentLikely = false;
+  if (identity?.userId) {
+    const { data: student } = await supabase
+      .from("student_profiles")
+      .select("id")
+      .eq("user_id", identity.userId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    existingStudentLikely = !!student;
+  }
+
+  const registerNumberPreview = confirmation.admission_number
+    ? admissionNumberToRegisterNumber(confirmation.admission_number as string)
+    : null;
+
+  const alreadyCompleted = handover?.status === "COMPLETED";
+  const ready =
+    confirmationConfirmed &&
+    blockers.length === 0 &&
+    !alreadyCompleted &&
+    !!identity &&
+    (identity.status === "LINKED" ||
+      identity.status === "UNIQUE_MATCH" ||
+      identity.status === "NEW_USER_REQUIRED") &&
+    !!mapping;
+
+  let summary: string;
+  if (alreadyCompleted) {
+    summary = "Student handover is already completed.";
+  } else if (!confirmationConfirmed) {
+    summary = "Admission must be CONFIRMED before student handover.";
+  } else if (blockers.length > 0) {
+    summary = blockers.map((b) => b.message).join(" ");
+  } else if (identity?.status === "NEW_USER_REQUIRED") {
+    summary = "Ready: will provision a new STUDENT user, then finalize handover.";
+  } else if (existingStudentLikely) {
+    summary = "Ready: will reuse the existing student profile and finalize handover.";
+  } else {
+    summary = "Ready for student handover.";
+  }
+
+  return {
+    confirmationConfirmed,
+    confirmationId: confirmation.id as string,
+    admissionNumber: (confirmation.admission_number as string) ?? null,
+    applicantId: applicant?.id ?? (confirmation.applicant_id as string),
+    applicantEmail: applicant?.email ?? null,
+    applicantMobile: applicant?.mobile ?? null,
+    linkedUserId: applicant?.user_id ?? identity?.userId ?? null,
+    programmeOfferingId: confirmation.admission_program_offering_id as string,
+    programmeId: offering?.programme_id ?? null,
+    institutionId: confirmation.institution_id as string,
+    existingStudentLikely,
+    ready,
+    summary,
+    identityNotes,
+    blockers,
+    identity,
+    mappingPresent: !!mapping,
+    mappingId: mapping?.id ?? null,
+    handover,
+    handoverStatus: (handover?.status as AdmissionStudentHandoverStatus | undefined) ?? null,
+    registerNumberPreview,
+    canExecute: ready && ctx.canManageConfirmations,
+  };
+}
+
+export async function getStudentHandoverReadinessForApplication(
+  applicationId: string,
+): Promise<AdmissionStudentHandoverReadiness> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: confirmation, error } = await supabase
+    .from("admission_confirmations")
+    .select("id, status")
+    .eq("institution_id", institutionId)
+    .eq("application_id", applicationId)
+    .eq("status", "CONFIRMED")
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  if (!confirmation) {
+    const { data: application } = await supabase
+      .from("admission_applications")
+      .select(
+        `
+        id,
+        institution_id,
+        applicant_id,
+        admission_program_offering_id,
+        admission_applicants!inner (email, mobile, user_id)
+      `,
+      )
+      .eq("id", applicationId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
+    const applicantRaw = application.admission_applicants as
+      | { email: string; mobile: string; user_id: string | null }
+      | { email: string; mobile: string; user_id: string | null }[]
+      | null;
+    const applicant = Array.isArray(applicantRaw) ? (applicantRaw[0] ?? null) : applicantRaw;
+    return emptyReadiness({
+      applicantId: application.applicant_id as string,
+      applicantEmail: applicant?.email ?? null,
+      applicantMobile: applicant?.mobile ?? null,
+      linkedUserId: applicant?.user_id ?? null,
+      programmeOfferingId: application.admission_program_offering_id as string,
+      institutionId: application.institution_id as string,
+      identityNotes: [
+        "Admission must be CONFIRMED before student handover.",
+        "Name-only matching is never used.",
+      ],
+    });
+  }
+
+  return getStudentHandoverReadiness(confirmation.id as string);
+}
+
+export async function getApplicationHandoverPanel(
+  applicationId: string,
+): Promise<AdmissionApplicationHandoverPanel> {
+  const readiness = await getStudentHandoverReadinessForApplication(applicationId);
+  const events =
+    readiness.confirmationId != null
+      ? (await getStudentHandover(readiness.confirmationId)).events
+      : [];
+  return {
+    readiness,
+    handover: readiness.handover,
+    events,
+    canExecute: readiness.canExecute,
+  };
+}
+
+export async function handoverConfirmedAdmission(
+  confirmationIdOrInput: unknown,
+  clientInstitutionId?: string,
+): Promise<AdmissionStudentHandover> {
+  requireConfigured();
+  const ctx = await requireAdmissionsConfirmationManager();
+  if (clientInstitutionId) {
+    resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  }
+
+  const confirmationId =
+    typeof confirmationIdOrInput === "string"
+      ? parseOrThrow(handoverConfirmSchema, { confirmationId: confirmationIdOrInput })
+          .confirmationId
+      : parseOrThrow(handoverConfirmSchema, {
+          confirmationId:
+            confirmationIdOrInput &&
+            typeof confirmationIdOrInput === "object" &&
+            "confirmationId" in confirmationIdOrInput
+              ? (confirmationIdOrInput as { confirmationId: unknown }).confirmationId
+              : undefined,
+        }).confirmationId;
+
+  const institutionId = ctx.session.user.institution_id;
+  const actorUserId = ctx.session.user.id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: confirmation, error: confError } = await supabase
+    .from("admission_confirmations")
+    .select(
+      `
+      id,
+      status,
+      admission_number,
+      application_id,
+      applicant_id,
+      admission_program_offering_id,
+      admission_applicants!inner (
+        id, email, mobile, user_id, first_name, middle_name, last_name
+      )
+    `,
+    )
+    .eq("id", confirmationId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (confError) throw new AppError("INTERNAL_ERROR");
+  if (!confirmation) throw new AppError("NOT_FOUND", "Confirmation was not found.");
+  if (confirmation.status !== "CONFIRMED") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Only CONFIRMED admissions can be handed over.",
+    );
+  }
+
+  const { handover: existingHandover } = await getStudentHandover(confirmationId);
+  if (existingHandover?.status === "COMPLETED") {
+    return existingHandover;
+  }
+
+  const applicantRaw = confirmation.admission_applicants as
+    | {
+        id: string;
+        email: string;
+        mobile: string;
+        user_id: string | null;
+        first_name: string;
+        middle_name: string | null;
+        last_name: string;
+      }
+    | {
+        id: string;
+        email: string;
+        mobile: string;
+        user_id: string | null;
+        first_name: string;
+        middle_name: string | null;
+        last_name: string;
+      }[]
+    | null;
+  const applicant = Array.isArray(applicantRaw) ? applicantRaw[0] : applicantRaw;
+  if (!applicant) {
+    throw new AppError("VALIDATION_ERROR", "Applicant was not found for confirmation.");
+  }
+
+  const identity = await resolveApplicantIdentity(applicant.id);
+  if (
+    identity.status === "AMBIGUOUS" ||
+    identity.status === "CONFLICT" ||
+    identity.status === "CROSS_INSTITUTION"
+  ) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      identity.notes[0] ?? `Identity resolution blocked: ${identity.status}.`,
+    );
+  }
+
+  let userId = identity.userId;
+  if (identity.status === "NEW_USER_REQUIRED") {
+    const fullName = admissionApplicantDisplayName(applicant);
+    const provisioned = await provisionAuthUser({
+      email: applicant.email,
+      fullName,
+      institutionId,
+      role: "STUDENT",
+      actorUserId,
+    });
+    userId = provisioned.id;
+  }
+
+  if (!userId) {
+    throw new AppError("VALIDATION_ERROR", "Could not resolve a user for handover.");
+  }
+
+  const registerNumber = admissionNumberToRegisterNumber(
+    confirmation.admission_number as string,
+  );
+
+  let handoverId = existingHandover?.id ?? null;
+  if (!handoverId) {
+    const { data: pending, error: insertError } = await supabase
+      .from("admission_student_handovers")
+      .insert({
+        institution_id: institutionId,
+        admission_confirmation_id: confirmationId,
+        application_id: confirmation.application_id,
+        applicant_id: confirmation.applicant_id,
+        admission_program_offering_id: confirmation.admission_program_offering_id,
+        user_id: userId,
+        status: "PENDING",
+        started_at: new Date().toISOString(),
+        created_by: actorUserId,
+        updated_by: actorUserId,
+      })
+      .select("*")
+      .single();
+    if (insertError) mapWriteError(insertError);
+    handoverId = (pending as AdmissionStudentHandover).id;
+    await writeHandoverEvent(supabase, {
+      institutionId,
+      handoverId,
+      eventType: "HANDOVER_PENDING_CREATED",
+      remarks: `register=${registerNumber}`,
+      performedBy: actorUserId,
+    });
+  } else if (existingHandover) {
+    await supabase
+      .from("admission_student_handovers")
+      .update({
+        user_id: userId,
+        status: "PENDING",
+        failure_code: null,
+        failure_reason: null,
+        failed_at: null,
+        started_at: existingHandover.started_at ?? new Date().toISOString(),
+        updated_by: actorUserId,
+      })
+      .eq("id", handoverId)
+      .eq("institution_id", institutionId);
+  }
+
+  try {
+    const { data: row, error: rpcError } = await supabase.rpc(
+      "finalize_admission_student_handover",
+      {
+        p_confirmation_id: confirmationId,
+        p_user_id: userId,
+        p_register_number: registerNumber,
+      },
+    );
+    if (rpcError) mapWriteError(rpcError);
+    return (Array.isArray(row) ? row[0] : row) as AdmissionStudentHandover;
+  } catch (error) {
+    const failureCode =
+      error instanceof AppError && error.code === "VALIDATION_ERROR"
+        ? String(error.safeMessage).split(":")[0]?.trim() || "HANDOVER_FAILED"
+        : "HANDOVER_FAILED";
+    const failureReason =
+      error instanceof AppError
+        ? error.safeMessage
+        : "Student handover could not be completed.";
+
+    if (handoverId) {
+      await markHandoverFailed(supabase, {
+        institutionId,
+        handoverId,
+        failureCode,
+        failureReason,
+        actorUserId,
+      });
+    }
+
+    if (error instanceof AppError) throw error;
+    throw new AppError("INTERNAL_ERROR", "Student handover could not be completed.");
+  }
+}
