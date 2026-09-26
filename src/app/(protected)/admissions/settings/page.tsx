@@ -4,6 +4,7 @@ import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-pan
 import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibility-assessment-setup-panel";
 import { InterviewSetupPanel } from "@/components/admissions/interview-setup-panel";
 import { AcademicHandoverMappingPanel } from "@/components/admissions/academic-handover-mapping-panel";
+import { AdmissionsLeadAssignmentSetupPanel } from "@/components/admissions/lead-assignment-setup-panel";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
@@ -31,6 +32,11 @@ import {
   listAdmissionProgramOfferings,
   listCanonicalProgrammeOptions,
 } from "@/server/services/admissions/masters";
+import {
+  getAssignmentSettings,
+  listEligibleCounsellors,
+  listProgrammeAssignmentRules,
+} from "@/server/services/admissions/lead-assignment";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +70,9 @@ export default async function AdmissionsSettingsPage({
   let batches: Awaited<ReturnType<typeof listBatchesForProgramme>> = [];
   let semesters: Awaited<ReturnType<typeof listSemestersForProgramme>> = [];
   let sections: Awaited<ReturnType<typeof listSectionsForBatchSemester>> = [];
+  let assignmentSettings: Awaited<ReturnType<typeof getAssignmentSettings>> | null = null;
+  let assignmentRules: Awaited<ReturnType<typeof listProgrammeAssignmentRules>> = [];
+  let eligibleCounsellors: Awaited<ReturnType<typeof listEligibleCounsellors>> = [];
 
   if (configured) {
     try {
@@ -104,6 +113,11 @@ export default async function AdmissionsSettingsPage({
       assessmentDefinitions = (
         await listAssessmentDefinitions({ page: 1, pageSize: 100, status: "ALL" })
       ).rows;
+      [assignmentSettings, assignmentRules, eligibleCounsellors] = await Promise.all([
+        getAssignmentSettings(),
+        listProgrammeAssignmentRules(),
+        listEligibleCounsellors(),
+      ]);
       const effectiveOfferingId =
         offeringId && offerings.some((offering) => offering.id === offeringId)
           ? offeringId
@@ -195,6 +209,19 @@ export default async function AdmissionsSettingsPage({
           loadError={loadError}
           roleLabel={roleLabel}
         />
+        {configured && !loadError && assignmentSettings ? (
+          <AdmissionsLeadAssignmentSetupPanel
+            settings={assignmentSettings}
+            rules={assignmentRules}
+            counsellors={eligibleCounsellors}
+            programmes={programmes}
+            offerings={filteredOfferings.map((offering) => ({
+              id: offering.id,
+              label: `${offering.programme_code} — ${offering.programme_name}`,
+            }))}
+            canManageLeadOps={ctx.canManageLeadOps}
+          />
+        ) : null}
         {configured && !loadError ? (
           <>
             <DocumentsSetupPanel

@@ -1,0 +1,87 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { canAssignAdmissionsCrmTask } from "@/lib/admissions/access";
+import { isCrmTaskOverdue } from "@/types/admissions";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const service = read("src/server/services/admissions/crm-tasks.ts");
+const actions = read("src/server/actions/admissions-crm.ts");
+const access = read("src/lib/admissions/access.ts");
+const migration = read("supabase/migrations/20260926120000_admissions_crm_operations.sql");
+
+describe("admissions CRM task contracts", () => {
+  it("creates tasks assignable to self, or to others only by a lead-ops manager", () => {
+    expect(service).toContain("export async function createCrmTask");
+    expect(service).toContain("canAssignAdmissionsCrmTask");
+    expect(access).toContain("export function canAssignAdmissionsCrmTask");
+  });
+
+  it("reassigning to another counsellor always requires canManageLeadOps", () => {
+    expect(service).toContain("export async function reassignCrmTask");
+    expect(service).toContain("Only a manager can reassign tasks.");
+  });
+
+  it("completes idempotently via RPC and cancels via status change", () => {
+    expect(service).toContain("export async function completeCrmTask");
+    expect(service).toContain('rpc("admissions_complete_crm_task"');
+    expect(service).toContain("export async function cancelCrmTask");
+    expect(migration).toContain("if v_row.status = 'COMPLETED' then");
+  });
+
+  it("lists tasks with mine/team scope filters", () => {
+    expect(service).toContain("export async function listCrmTasks");
+    expect(service).toContain("canManageLeadOps");
+  });
+
+  it("wires create/update/status/reassign/complete/cancel server actions", () => {
+    expect(actions).toContain("createCrmTaskAction");
+    expect(actions).toContain("updateCrmTaskAction");
+    expect(actions).toContain("completeCrmTaskAction");
+    expect(actions).toContain("cancelCrmTaskAction");
+    expect(actions).toContain("reassignCrmTaskAction");
+  });
+
+  it("does not hard-delete tasks", () => {
+    expect(service).not.toMatch(/\.delete\(/);
+  });
+});
+
+describe("canAssignAdmissionsCrmTask contract", () => {
+  it("allows assigning to yourself without manager rights", () => {
+    expect(canAssignAdmissionsCrmTask(false, "user-1", "user-1")).toBe(true);
+  });
+
+  it("blocks assigning to someone else without manager rights", () => {
+    expect(canAssignAdmissionsCrmTask(false, "user-2", "user-1")).toBe(false);
+  });
+
+  it("allows a lead-ops manager to assign to anyone", () => {
+    expect(canAssignAdmissionsCrmTask(true, "user-2", "user-1")).toBe(true);
+  });
+});
+
+describe("isCrmTaskOverdue contract", () => {
+  const now = Date.parse("2026-06-15T12:00:00.000Z");
+
+  it("is overdue only for OPEN/IN_PROGRESS tasks with a past due_at", () => {
+    expect(
+      isCrmTaskOverdue({ status: "OPEN", due_at: "2026-06-15T11:00:00.000Z" }, now),
+    ).toBe(true);
+    expect(
+      isCrmTaskOverdue({ status: "IN_PROGRESS", due_at: "2026-06-15T11:00:00.000Z" }, now),
+    ).toBe(true);
+  });
+
+  it("is never overdue once completed or cancelled", () => {
+    expect(
+      isCrmTaskOverdue({ status: "COMPLETED", due_at: "2020-01-01T00:00:00.000Z" }, now),
+    ).toBe(false);
+    expect(
+      isCrmTaskOverdue({ status: "CANCELLED", due_at: "2020-01-01T00:00:00.000Z" }, now),
+    ).toBe(false);
+  });
+});

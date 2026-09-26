@@ -1,0 +1,383 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  admissionLeadFollowupCancelSchema,
+  admissionLeadFollowupCompleteSchema,
+  admissionLeadFollowupRescheduleSchema,
+  admissionLeadScheduledFollowupInputSchema,
+  admissionWorkQueueQuerySchema,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import {
+  requireAdmissionsCrmWriter,
+  requireAdmissionsUser,
+  type AdmissionsAccessContext,
+} from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import type { AdmissionLeadFollowupRecord } from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function parseOrThrow<T>(
+  schema: {
+    safeParse: (
+      input: unknown,
+    ) => { success: true; data: T } | { success: false; error: import("zod").ZodError };
+  },
+  input: unknown,
+) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+function mapWriteError(error: { message?: string; code?: string } | null, conflictMessage: string) {
+  const message = error?.message ?? "";
+  if (error?.code === "23505") throw new AppError("CONFLICT", conflictMessage);
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions follow-up write failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+function mapRpcError(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  if (message.includes("ADMISSIONS_FORBIDDEN") || error?.code === "42501") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (message.includes("ADMISSIONS_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "Follow-up was not found.");
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^.*ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions follow-up RPC failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+async function audit(
+  session: AdmissionsAccessContext["session"],
+  action: string,
+  entityId: string,
+  before?: Record<string, unknown> | null,
+  after?: Record<string, unknown> | null,
+) {
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: (session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action,
+    entityType: "ADMISSION_LEAD_FOLLOWUP",
+    entityId,
+    before,
+    after,
+  });
+}
+
+function one<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function startOfUtcDay(date = new Date()) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function endOfUtcDay(date = new Date()) {
+  const start = startOfUtcDay(date);
+  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
+}
+
+const FOLLOWUP_SELECT = `
+  *,
+  admission_leads!inner (
+    lead_number, first_name, middle_name, last_name, assigned_to_user_id, programme_id,
+    programmes ( code, name )
+  )
+`;
+
+function mapFollowupRow(row: Record<string, unknown>): AdmissionLeadFollowupRecord {
+  const lead = one(
+    row.admission_leads as Record<string, unknown> | Record<string, unknown>[] | null,
+  );
+  const programme = lead
+    ? one(lead.programmes as Record<string, unknown> | Record<string, unknown>[] | null)
+    : null;
+  const { admission_leads: _l, ...rest } = row;
+  return {
+    ...(rest as AdmissionLeadFollowupRecord),
+    lead_number: lead?.lead_number as string | undefined,
+    lead_first_name: lead?.first_name as string | undefined,
+    lead_middle_name: (lead?.middle_name as string | null | undefined) ?? null,
+    lead_last_name: lead?.last_name as string | undefined,
+    assigned_to_user_id: (lead?.assigned_to_user_id as string | null | undefined) ?? null,
+    programme_id: (lead?.programme_id as string | null | undefined) ?? null,
+    programme_code: (programme?.code as string | null | undefined) ?? null,
+    programme_name: (programme?.name as string | null | undefined) ?? null,
+  };
+}
+
+/** Creates a scheduled OPEN follow-up. due_at is required. */
+export async function createScheduledFollowup(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsCrmWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadScheduledFollowupInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("id, status")
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  if (["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
+    throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be scheduled on terminal leads.");
+  }
+
+  const dueAt = new Date(data.dueAt).toISOString();
+  const { data: row, error } = await supabase
+    .from("admission_lead_followups")
+    .insert({
+      institution_id: ctx.session.user.institution_id,
+      lead_id: data.leadId,
+      follow_up_type: data.followUpType,
+      summary: data.summary,
+      status: "OPEN",
+      due_at: dueAt,
+      created_by: ctx.session.user.id,
+      updated_by: ctx.session.user.id,
+    })
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to schedule follow-up.");
+
+  await audit(ctx.session, "FOLLOWUP_SCHEDULED", row!.id, null, {
+    lead_id: data.leadId,
+    follow_up_type: data.followUpType,
+    due_at: dueAt,
+  });
+  return row as AdmissionLeadFollowupRecord;
+}
+
+export async function completeFollowup(input: unknown) {
+  requireConfigured();
+  const ctx = await requireAdmissionsCrmWriter();
+  const data = parseOrThrow(admissionLeadFollowupCompleteSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: row, error } = await supabase.rpc("admissions_complete_lead_followup", {
+    p_followup_id: data.id,
+    p_outcome: data.outcome,
+    p_remarks: data.remarks,
+  });
+  if (error) mapRpcError(error);
+
+  await audit(ctx.session, "FOLLOWUP_COMPLETED", data.id, null, {
+    outcome: data.outcome,
+  });
+  return row as AdmissionLeadFollowupRecord;
+}
+
+export async function rescheduleFollowup(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsCrmWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadFollowupRescheduleSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_lead_followups")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Follow-up was not found.");
+  if (before.status !== "OPEN") {
+    throw new AppError("VALIDATION_ERROR", "Only open follow-ups can be rescheduled.");
+  }
+
+  const dueAt = new Date(data.dueAt).toISOString();
+  const { data: row, error } = await supabase
+    .from("admission_lead_followups")
+    .update({ due_at: dueAt, updated_by: ctx.session.user.id, updated_at: new Date().toISOString() })
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to reschedule follow-up.");
+
+  await audit(ctx.session, "FOLLOWUP_RESCHEDULED", row!.id, { due_at: before.due_at }, {
+    due_at: dueAt,
+  });
+  return row as AdmissionLeadFollowupRecord;
+}
+
+export async function cancelFollowup(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsCrmWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadFollowupCancelSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_lead_followups")
+    .select("*")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Follow-up was not found.");
+  if (before.status !== "OPEN") {
+    throw new AppError("VALIDATION_ERROR", "Only open follow-ups can be cancelled.");
+  }
+
+  const { data: row, error } = await supabase
+    .from("admission_lead_followups")
+    .update({
+      status: "CANCELLED",
+      cancelled_at: new Date().toISOString(),
+      cancelled_by: ctx.session.user.id,
+      updated_by: ctx.session.user.id,
+      updated_at: new Date().toISOString(),
+      outcome: data.reason,
+    })
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to cancel follow-up.");
+
+  await audit(ctx.session, "FOLLOWUP_CANCELLED", row!.id, null, { reason: data.reason });
+  return row as AdmissionLeadFollowupRecord;
+}
+
+export async function listLeadFollowupsRecords(leadId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_followups")
+    .select("*, users!admission_lead_followups_created_by_fkey ( full_name )")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("lead_id", leadId)
+    .order("due_at", { ascending: false, nullsFirst: false })
+    .order("occurred_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? []).map((row) => {
+    const user = one(row.users as { full_name: string } | { full_name: string }[] | null);
+    const { users: _u, ...rest } = row as Record<string, unknown>;
+    return {
+      ...(rest as AdmissionLeadFollowupRecord),
+      created_by_name: user?.full_name ?? null,
+    };
+  });
+}
+
+/**
+ * Lists scheduled follow-ups with bucket (today/overdue/upcoming/completed) and
+ * scope (mine/team) filters. Overdue = status OPEN and due_at < now; completed
+ * follow-ups are never considered overdue.
+ */
+export async function listFollowups(input: unknown) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
+  if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+
+  let request = supabase
+    .from("admission_lead_followups")
+    .select(FOLLOWUP_SELECT)
+    .eq("institution_id", institutionId);
+
+  if (query.scope === "MY") {
+    request = request.eq("admission_leads.assigned_to_user_id", ctx.session.user.id);
+  } else if (query.counsellorId) {
+    request = request.eq("admission_leads.assigned_to_user_id", query.counsellorId);
+  }
+  if (query.programmeId) {
+    request = request.eq("admission_leads.programme_id", query.programmeId);
+  }
+
+  const now = new Date();
+  const todayStart = startOfUtcDay(query.date ? new Date(query.date) : now).toISOString();
+  const todayEnd = endOfUtcDay(query.date ? new Date(query.date) : now).toISOString();
+
+  if (query.bucket === "COMPLETED") {
+    request = request.eq("status", "COMPLETED").order("completed_at", { ascending: false });
+  } else if (query.bucket === "OVERDUE") {
+    request = request
+      .eq("status", "OPEN")
+      .not("due_at", "is", null)
+      .lt("due_at", now.toISOString())
+      .order("due_at", { ascending: true });
+  } else if (query.bucket === "UPCOMING") {
+    request = request
+      .eq("status", "OPEN")
+      .not("due_at", "is", null)
+      .gt("due_at", todayEnd)
+      .order("due_at", { ascending: true });
+  } else {
+    request = request
+      .eq("status", "OPEN")
+      .not("due_at", "is", null)
+      .gte("due_at", todayStart)
+      .lte("due_at", todayEnd)
+      .order("due_at", { ascending: true });
+  }
+
+  const { data, error } = await request;
+  if (error) {
+    logger.error("Admissions follow-up list failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []).map((row) => mapFollowupRow(row as Record<string, unknown>));
+}
+
+export async function getFollowupWorkQueueCounts(scope: "MY" | "TEAM", counsellorId?: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  const [today, overdue, upcoming, completed] = await Promise.all([
+    listFollowups({ scope, bucket: "TODAY", counsellorId }),
+    listFollowups({ scope, bucket: "OVERDUE", counsellorId }),
+    listFollowups({ scope, bucket: "UPCOMING", counsellorId }),
+    listFollowups({ scope, bucket: "COMPLETED", counsellorId }),
+  ]);
+  return {
+    TODAY: today.length,
+    OVERDUE: overdue.length,
+    UPCOMING: upcoming.length,
+    COMPLETED: completed.length,
+  };
+}

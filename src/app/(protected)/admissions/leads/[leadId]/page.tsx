@@ -6,12 +6,15 @@ import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
+import { listAssignmentEvents } from "@/server/services/admissions/lead-assignment";
 import {
   getLead,
   listAssignableLeadStaff,
   listLeadFollowups,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import { listCallsForLead } from "@/server/services/admissions/lead-calls";
+import { listTasksForLead } from "@/server/services/admissions/crm-tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -29,22 +32,32 @@ export default async function AdmissionsLeadDetailPage({
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let matchingApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let assignmentEvents: Awaited<ReturnType<typeof listAssignmentEvents>> = [];
+  let calls: Awaited<ReturnType<typeof listCallsForLead>> = [];
+  let tasks: Awaited<ReturnType<typeof listTasksForLead>> = [];
 
   try {
     lead = await getLead(leadId);
-    const [followupRows, staff, offerings, duplicates] = await Promise.all([
-      listLeadFollowups(leadId),
-      listAssignableLeadStaff(),
-      listOpenOfferingsForApplications(),
-      searchLeadDuplicates({
-        mobile: lead.mobile,
-        email: lead.email,
-      }),
-    ]);
+    const [followupRows, staff, offerings, duplicates, events, callRows, taskRows] =
+      await Promise.all([
+        listLeadFollowups(leadId),
+        listAssignableLeadStaff(),
+        listOpenOfferingsForApplications(),
+        searchLeadDuplicates({
+          mobile: lead.mobile,
+          email: lead.email,
+        }),
+        listAssignmentEvents(leadId),
+        listCallsForLead({ leadId }),
+        listTasksForLead(leadId),
+      ]);
     followups = followupRows;
     staffOptions = staff;
     openOfferings = offerings;
     matchingApplicants = duplicates.applicants;
+    assignmentEvents = events;
+    calls = callRows;
+    tasks = taskRows;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -71,12 +84,16 @@ export default async function AdmissionsLeadDetailPage({
       <AdmissionsLeadDetail
         lead={lead}
         followups={followups}
+        calls={calls}
+        tasks={tasks}
         matchingApplicants={matchingApplicants}
         staffOptions={staffOptions}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
         institutionId={ctx.session.user.institution_id}
         canManageLeads={ctx.canManageLeads}
         canManageApplications={ctx.canManageApplications}
+        canManageLeadOps={ctx.canManageLeadOps}
+        assignmentEvents={assignmentEvents}
         roleLabel={roleLabel}
       />
     </DashboardShell>

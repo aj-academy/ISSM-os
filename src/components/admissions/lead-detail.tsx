@@ -18,6 +18,7 @@ import {
   AdmissionsStatusBadge,
   AdmissionsTimeline,
   toneForLeadStatus,
+  type TimelineItem,
 } from "@/components/admissions/ui";
 import {
   addLeadFollowupAction,
@@ -27,6 +28,26 @@ import {
   type AdmissionsLeadsActionResult,
 } from "@/server/actions/admissions-leads";
 import {
+  reassignLeadAction,
+  type AdmissionsLeadAssignmentActionResult,
+} from "@/server/actions/admissions-lead-assignment";
+import {
+  cancelCrmTaskAction,
+  cancelFollowupAction,
+  completeCrmTaskAction,
+  completeFollowupAction,
+  createCrmTaskAction,
+  createScheduledFollowupAction,
+  logCallAction,
+  rescheduleFollowupAction,
+  type AdmissionsCrmActionResult,
+} from "@/server/actions/admissions-crm";
+import {
+  ADMISSION_CRM_TASK_STATUS_LABELS,
+  ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOMES,
+  ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS,
   ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCE_LABELS,
@@ -34,7 +55,10 @@ import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadDisplayName,
   type AdmissionApplicant,
-  type AdmissionLeadFollowup,
+  type AdmissionCrmTask,
+  type AdmissionLeadAssignmentEvent,
+  type AdmissionLeadCall,
+  type AdmissionLeadFollowupRecord,
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
 } from "@/types/admissions";
@@ -55,25 +79,41 @@ function formatDateTime(value: string | null) {
   });
 }
 
+function isFollowupOpenDue(followup: AdmissionLeadFollowupRecord) {
+  return followup.status === "OPEN" && Boolean(followup.due_at);
+}
+
+function isFollowupHistoryLog(followup: AdmissionLeadFollowupRecord) {
+  return followup.status !== "OPEN" || !followup.due_at;
+}
+
 export function AdmissionsLeadDetail({
   lead,
   followups,
+  calls,
+  tasks,
   matchingApplicants,
   staffOptions,
   openOfferings,
   institutionId,
   canManageLeads,
   canManageApplications,
+  canManageLeadOps = false,
+  assignmentEvents = [],
   roleLabel,
 }: {
   lead: AdmissionLeadListItem;
-  followups: AdmissionLeadFollowup[];
+  followups: AdmissionLeadFollowupRecord[];
+  calls: AdmissionLeadCall[];
+  tasks: AdmissionCrmTask[];
   matchingApplicants: AdmissionApplicant[];
   staffOptions: StaffOption[];
   openOfferings: OfferingOption[];
   institutionId: string;
   canManageLeads: boolean;
   canManageApplications: boolean;
+  canManageLeadOps?: boolean;
+  assignmentEvents?: AdmissionLeadAssignmentEvent[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -81,6 +121,7 @@ export function AdmissionsLeadDetail({
     matchingApplicants.length > 0 ? "EXISTING" : "NEW",
   );
   const allowed = ADMISSION_LEAD_TRANSITIONS[lead.status];
+  const leadIsTerminal = ["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsLeadsActionResult | null, formData: FormData) => {
@@ -124,6 +165,150 @@ export function AdmissionsLeadDetail({
     null,
   );
 
+  const [reassignResult, reassignAction, reassignPending] = useActionState(
+    async (_prev: AdmissionsLeadAssignmentActionResult | null, formData: FormData) => {
+      const result = await reassignLeadAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [scheduleResult, scheduleAction, schedulePending] = useActionState(
+    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
+      const result = await createScheduledFollowupAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [callResult, callAction, callPending] = useActionState(
+    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
+      const result = await logCallAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [taskResult, taskAction, taskPending] = useActionState(
+    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
+      const result = await createCrmTaskAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [, followupQuickAction, followupQuickPending] = useActionState(
+    async (
+      _prev: AdmissionsCrmActionResult | null,
+      formData: FormData,
+    ): Promise<AdmissionsCrmActionResult> => {
+      const intent = String(formData.get("intent") ?? "");
+      let result: AdmissionsCrmActionResult;
+      if (intent === "complete") result = await completeFollowupAction(formData);
+      else if (intent === "reschedule") result = await rescheduleFollowupAction(formData);
+      else result = await cancelFollowupAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [, taskQuickAction, taskQuickPending] = useActionState(
+    async (
+      _prev: AdmissionsCrmActionResult | null,
+      formData: FormData,
+    ): Promise<AdmissionsCrmActionResult> => {
+      const intent = String(formData.get("intent") ?? "");
+      const result =
+        intent === "complete"
+          ? await completeCrmTaskAction(formData)
+          : await cancelCrmTaskAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const openFollowups = followups.filter(isFollowupOpenDue);
+  const historyFollowups = followups.filter(isFollowupHistoryLog);
+  const openTasks = tasks.filter((t) => t.status === "OPEN" || t.status === "IN_PROGRESS");
+  const closedTasks = tasks.filter((t) => t.status === "COMPLETED" || t.status === "CANCELLED");
+
+  const timelineItems: TimelineItem[] = [
+    ...assignmentEvents.map((event) => ({
+      id: `assign-${event.id}`,
+      title: `${event.event_type.replaceAll("_", " ")}${
+        event.new_owner_name ? ` → ${event.new_owner_name}` : ""
+      }`,
+      detail: [
+        event.previous_owner_name ? `From: ${event.previous_owner_name}` : null,
+        event.assignment_mode
+          ? `Mode: ${ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS[event.assignment_mode]}`
+          : null,
+        event.reason,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      meta: `${formatDateTime(event.performed_at)}${
+        event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+      }`,
+      tone: "neutral" as const,
+      time: event.performed_at,
+    })),
+    ...followups.map((item) => ({
+      id: `followup-${item.id}`,
+      title:
+        item.status === "OPEN"
+          ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} scheduled · ${item.summary}`
+          : `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ${
+              item.status === "CANCELLED" ? "cancelled" : "completed"
+            } · ${item.summary}`,
+      detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
+      meta: `${formatDateTime(item.due_at ?? item.occurred_at)}${
+        item.created_by_name ? ` · ${item.created_by_name}` : ""
+      }`,
+      tone:
+        item.status === "COMPLETED"
+          ? ("success" as const)
+          : item.status === "CANCELLED"
+            ? ("danger" as const)
+            : ("neutral" as const),
+      time: item.due_at ?? item.occurred_at,
+    })),
+    ...calls.map((call) => ({
+      id: `call-${call.id}`,
+      title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}`,
+      detail: call.remarks ?? undefined,
+      meta: `${formatDateTime(call.called_at)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
+      tone:
+        call.outcome === "CONNECTED"
+          ? ("success" as const)
+          : call.outcome === "NO_ANSWER" || call.outcome === "BUSY"
+            ? ("warning" as const)
+            : ("neutral" as const),
+      time: call.called_at,
+    })),
+    ...tasks.map((task) => ({
+      id: `task-${task.id}`,
+      title: `Task ${ADMISSION_CRM_TASK_STATUS_LABELS[task.status].toLowerCase()} · ${task.title}`,
+      detail: task.assigned_to_name ? `Owner: ${task.assigned_to_name}` : undefined,
+      meta: formatDateTime(task.due_at ?? task.created_at),
+      tone:
+        task.status === "COMPLETED"
+          ? ("success" as const)
+          : task.status === "CANCELLED"
+            ? ("danger" as const)
+            : ("neutral" as const),
+      time: task.due_at ?? task.created_at,
+    })),
+  ]
+    .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
+    .map(({ time: _time, ...rest }) => rest);
+
   return (
     <div className="space-y-5">
       <AdmissionsPageHeader
@@ -140,9 +325,14 @@ export function AdmissionsLeadDetail({
           </div>
         }
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admissions/leads">Back to leads</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admissions/work">My Work</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admissions/leads">Back to leads</Link>
+            </Button>
+          </div>
         }
       />
 
@@ -205,21 +395,64 @@ export function AdmissionsLeadDetail({
 
       <AdmissionsSectionCard
         title="Activity timeline"
-        description="Lead follow-up history. Call logging arrives in the CRM Operations phase."
+        description="Assignment history, follow-up, call, and task activity, merged chronologically."
       >
-        <AdmissionsTimeline
-          items={followups.map((item) => ({
-            id: item.id,
-            title: `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} · ${item.summary}`,
-            detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
-            meta: `${formatDateTime(item.occurred_at)}${item.created_by_name ? ` · ${item.created_by_name}` : ""}`,
-          }))}
-          empty="No follow-up activity recorded yet."
-        />
-        <p className="mt-3 rounded border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
-          Call Activity — Coming in CRM Operations Phase
-        </p>
+        <AdmissionsTimeline items={timelineItems} empty="No activity recorded yet." />
       </AdmissionsSectionCard>
+
+      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Reassign lead</CardTitle>
+            <CardDescription>
+              Reassigning a lead that already has an owner requires a reason for the audit trail.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form action={reassignAction} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="leadId" value={lead.id} />
+              <div className="space-y-1">
+                <label htmlFor="newAssigneeUserId" className="text-xs font-semibold uppercase">
+                  New assignee
+                </label>
+                <select
+                  id="newAssigneeUserId"
+                  name="newAssigneeUserId"
+                  required
+                  className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                  defaultValue=""
+                >
+                  <option value="" disabled>
+                    Select counsellor
+                  </option>
+                  {staffOptions.map((staff) => (
+                    <option key={staff.id} value={staff.id}>
+                      {staff.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-[240px] flex-1 space-y-1">
+                <label htmlFor="reassignReason" className="text-xs font-semibold uppercase">
+                  Reason
+                </label>
+                <Input id="reassignReason" name="reason" required />
+              </div>
+              <Button type="submit" disabled={reassignPending}>
+                {reassignPending ? "Reassigning…" : "Reassign"}
+              </Button>
+              {reassignResult && !reassignResult.ok ? (
+                <p className="w-full text-sm text-red-700" role="alert">
+                  {reassignResult.message}
+                </p>
+              ) : null}
+              {reassignResult && reassignResult.ok ? (
+                <p className="w-full text-sm text-[var(--issm-green)]">{reassignResult.message}</p>
+              ) : null}
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {lead.status === "CONVERTED" ? (
         <AdmissionsSectionCard
@@ -248,41 +481,181 @@ export function AdmissionsLeadDetail({
       <Card>
         <CardHeader>
           <CardTitle>Follow-ups</CardTitle>
+          <CardDescription>
+            Scheduled follow-ups (with due dates) and the historical interaction log.
+          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {followups.length === 0 ? (
-            <p className="text-sm text-[var(--issm-muted)]">No follow-ups yet.</p>
-          ) : (
-            <ul className="space-y-3">
-              {followups.map((item) => (
-                <li
-                  key={item.id}
-                  className="rounded border border-[var(--issm-border)] px-3 py-2 text-sm"
-                >
-                  <p className="font-semibold">
-                    {formatDateTime(item.occurred_at)} ·{" "}
-                    {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]}
-                  </p>
-                  <p>{item.summary}</p>
-                  {item.outcome ? (
-                    <p className="text-[var(--issm-muted)]">Outcome: {item.outcome}</p>
-                  ) : null}
-                  {item.next_follow_up_at ? (
-                    <p className="text-[var(--issm-muted)]">
-                      Next: {formatDateTime(item.next_follow_up_at)}
+        <CardContent className="space-y-5">
+          <div>
+            <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+              Scheduled
+            </h4>
+            {openFollowups.length === 0 ? (
+              <p className="text-sm text-[var(--issm-muted)]">No scheduled follow-ups.</p>
+            ) : (
+              <ul className="space-y-2">
+                {openFollowups.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded border border-[var(--issm-border)] px-3 py-2 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="m-0 font-semibold">
+                        {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ·{" "}
+                        {item.summary}
+                      </p>
+                      <AdmissionsStatusBadge
+                        label={ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS[item.status]}
+                        tone="info"
+                      />
+                    </div>
+                    <p className="m-0 text-[var(--issm-muted)]">
+                      Due: {formatDateTime(item.due_at)}
                     </p>
-                  ) : null}
-                  {item.created_by_name ? (
-                    <p className="text-xs text-[var(--issm-muted)]">By {item.created_by_name}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+                    {canManageLeads ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <form action={followupQuickAction} className="flex items-end gap-2">
+                          <input type="hidden" name="id" value={item.id} />
+                          <input type="hidden" name="leadId" value={lead.id} />
+                          <input type="hidden" name="intent" value="complete" />
+                          <Input name="outcome" placeholder="Outcome" className="h-8 w-40" />
+                          <Button type="submit" size="sm" disabled={followupQuickPending}>
+                            Complete
+                          </Button>
+                        </form>
+                        <form action={followupQuickAction} className="flex items-end gap-2">
+                          <input type="hidden" name="id" value={item.id} />
+                          <input type="hidden" name="leadId" value={lead.id} />
+                          <input type="hidden" name="institutionId" value={institutionId} />
+                          <input type="hidden" name="intent" value="reschedule" />
+                          <Input
+                            name="dueAt"
+                            type="datetime-local"
+                            required
+                            className="h-8"
+                          />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            variant="outline"
+                            disabled={followupQuickPending}
+                          >
+                            Reschedule
+                          </Button>
+                        </form>
+                        <form action={followupQuickAction} className="flex items-end gap-2">
+                          <input type="hidden" name="id" value={item.id} />
+                          <input type="hidden" name="leadId" value={lead.id} />
+                          <input type="hidden" name="institutionId" value={institutionId} />
+                          <input type="hidden" name="intent" value="cancel" />
+                          <Input name="reason" placeholder="Cancel reason" required className="h-8 w-40" />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            variant="outline"
+                            disabled={followupQuickPending}
+                          >
+                            Cancel
+                          </Button>
+                        </form>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
-          {canManageLeads &&
-          !["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status) ? (
-            <form action={followupAction} className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2">
+          {canManageLeads && !leadIsTerminal ? (
+            <form
+              action={scheduleAction}
+              className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2"
+            >
+              <input type="hidden" name="institutionId" value={institutionId} />
+              <input type="hidden" name="leadId" value={lead.id} />
+              <div className="space-y-1">
+                <label htmlFor="scheduleFollowUpType" className="text-xs font-semibold uppercase">
+                  Type
+                </label>
+                <select
+                  id="scheduleFollowUpType"
+                  name="followUpType"
+                  required
+                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                  defaultValue="CALL"
+                >
+                  {ADMISSION_LEAD_FOLLOWUP_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[type]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="scheduleDueAt" className="text-xs font-semibold uppercase">
+                  Due
+                </label>
+                <Input id="scheduleDueAt" name="dueAt" type="datetime-local" required />
+              </div>
+              <div className="space-y-1 md:col-span-2">
+                <label htmlFor="scheduleSummary" className="text-xs font-semibold uppercase">
+                  Summary
+                </label>
+                <Input id="scheduleSummary" name="summary" required />
+              </div>
+              {scheduleResult && !scheduleResult.ok ? (
+                <p className="md:col-span-2 text-sm text-red-700" role="alert">
+                  {scheduleResult.message}
+                </p>
+              ) : null}
+              <div className="md:col-span-2">
+                <Button type="submit" disabled={schedulePending}>
+                  {schedulePending ? "Scheduling…" : "Schedule follow-up"}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          <div>
+            <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+              History log
+            </h4>
+            {historyFollowups.length === 0 ? (
+              <p className="text-sm text-[var(--issm-muted)]">No follow-up history yet.</p>
+            ) : (
+              <ul className="space-y-3">
+                {historyFollowups.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded border border-[var(--issm-border)] px-3 py-2 text-sm"
+                  >
+                    <p className="font-semibold">
+                      {formatDateTime(item.occurred_at)} ·{" "}
+                      {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]}
+                    </p>
+                    <p>{item.summary}</p>
+                    {item.outcome ? (
+                      <p className="text-[var(--issm-muted)]">Outcome: {item.outcome}</p>
+                    ) : null}
+                    {item.next_follow_up_at ? (
+                      <p className="text-[var(--issm-muted)]">
+                        Next: {formatDateTime(item.next_follow_up_at)}
+                      </p>
+                    ) : null}
+                    {item.created_by_name ? (
+                      <p className="text-xs text-[var(--issm-muted)]">By {item.created_by_name}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {canManageLeads && !leadIsTerminal ? (
+            <form
+              action={followupAction}
+              className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2"
+            >
               <input type="hidden" name="institutionId" value={institutionId} />
               <input type="hidden" name="leadId" value={lead.id} />
               <div className="space-y-1">
@@ -335,6 +708,224 @@ export function AdmissionsLeadDetail({
               <div className="md:col-span-2">
                 <Button type="submit" disabled={followupPending}>
                   {followupPending ? "Saving…" : "Add follow-up"}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Calls</CardTitle>
+          <CardDescription>Call outcomes for this lead. No telephony integration.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {calls.length === 0 ? (
+            <p className="text-sm text-[var(--issm-muted)]">No calls logged yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {calls.map((call) => (
+                <li
+                  key={call.id}
+                  className="rounded border border-[var(--issm-border)] px-3 py-2 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="m-0 font-semibold">
+                      {formatDateTime(call.called_at)} ·{" "}
+                      {ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}
+                    </p>
+                    {call.duration_seconds != null ? (
+                      <span className="text-xs text-[var(--issm-muted)]">
+                        {call.duration_seconds}s
+                      </span>
+                    ) : null}
+                  </div>
+                  {call.remarks ? <p className="m-0">{call.remarks}</p> : null}
+                  {call.staff_name ? (
+                    <p className="m-0 text-xs text-[var(--issm-muted)]">By {call.staff_name}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {canManageLeads ? (
+            <form action={callAction} className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2">
+              <input type="hidden" name="institutionId" value={institutionId} />
+              <input type="hidden" name="leadId" value={lead.id} />
+              <div className="space-y-1">
+                <label htmlFor="callOutcome" className="text-xs font-semibold uppercase">
+                  Outcome
+                </label>
+                <select
+                  id="callOutcome"
+                  name="outcome"
+                  required
+                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                  defaultValue="CONNECTED"
+                >
+                  {ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => (
+                    <option key={outcome} value={outcome}>
+                      {ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="callDuration" className="text-xs font-semibold uppercase">
+                  Duration (seconds)
+                </label>
+                <Input id="callDuration" name="durationSeconds" type="number" min={0} />
+              </div>
+              <div className="space-y-1 md:col-span-2">
+                <label htmlFor="callRemarks" className="text-xs font-semibold uppercase">
+                  Remarks
+                </label>
+                <Input id="callRemarks" name="remarks" />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="createFollowupAfterCall"
+                  name="createFollowupAfterCall"
+                  type="checkbox"
+                  value="true"
+                  className="h-4 w-4"
+                />
+                <label htmlFor="createFollowupAfterCall" className="text-xs font-semibold uppercase">
+                  Schedule callback follow-up
+                </label>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="followupDueAt" className="text-xs font-semibold uppercase">
+                  Callback due
+                </label>
+                <Input id="followupDueAt" name="followupDueAt" type="datetime-local" />
+              </div>
+              {callResult && !callResult.ok ? (
+                <p className="md:col-span-2 text-sm text-red-700" role="alert">
+                  {callResult.message}
+                </p>
+              ) : null}
+              <div className="md:col-span-2">
+                <Button type="submit" disabled={callPending}>
+                  {callPending ? "Logging…" : "Log call"}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Tasks</CardTitle>
+          <CardDescription>Lightweight follow-through tasks tied to this lead.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {openTasks.length === 0 && closedTasks.length === 0 ? (
+            <p className="text-sm text-[var(--issm-muted)]">No tasks yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {[...openTasks, ...closedTasks].map((task) => (
+                <li
+                  key={task.id}
+                  className="rounded border border-[var(--issm-border)] px-3 py-2 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="m-0 font-semibold">{task.title}</p>
+                    <AdmissionsStatusBadge
+                      label={ADMISSION_CRM_TASK_STATUS_LABELS[task.status]}
+                      tone={
+                        task.status === "COMPLETED"
+                          ? "success"
+                          : task.status === "CANCELLED"
+                            ? "danger"
+                            : "info"
+                      }
+                    />
+                  </div>
+                  {task.description ? <p className="m-0">{task.description}</p> : null}
+                  <p className="m-0 text-[var(--issm-muted)]">
+                    Owner: {task.assigned_to_name ?? "—"} · Due: {formatDateTime(task.due_at)}
+                  </p>
+                  {(task.status === "OPEN" || task.status === "IN_PROGRESS") &&
+                  canManageLeads ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <form action={taskQuickAction}>
+                        <input type="hidden" name="id" value={task.id} />
+                        <input type="hidden" name="leadId" value={lead.id} />
+                        <input type="hidden" name="intent" value="complete" />
+                        <Button type="submit" size="sm" disabled={taskQuickPending}>
+                          Complete
+                        </Button>
+                      </form>
+                      <form action={taskQuickAction}>
+                        <input type="hidden" name="id" value={task.id} />
+                        <input type="hidden" name="leadId" value={lead.id} />
+                        <input type="hidden" name="institutionId" value={institutionId} />
+                        <input type="hidden" name="intent" value="cancel" />
+                        <Button type="submit" size="sm" variant="outline" disabled={taskQuickPending}>
+                          Cancel
+                        </Button>
+                      </form>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {canManageLeads ? (
+            <form action={taskAction} className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2">
+              <input type="hidden" name="institutionId" value={institutionId} />
+              <input type="hidden" name="leadId" value={lead.id} />
+              <div className="space-y-1 md:col-span-2">
+                <label htmlFor="taskTitle" className="text-xs font-semibold uppercase">
+                  Title
+                </label>
+                <Input id="taskTitle" name="title" required />
+              </div>
+              <div className="space-y-1 md:col-span-2">
+                <label htmlFor="taskDescription" className="text-xs font-semibold uppercase">
+                  Description
+                </label>
+                <Input id="taskDescription" name="description" />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="taskAssignee" className="text-xs font-semibold uppercase">
+                  Assign to
+                </label>
+                <select
+                  id="taskAssignee"
+                  name="assignedToUserId"
+                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                  defaultValue=""
+                >
+                  <option value="">Myself</option>
+                  {canManageLeadOps
+                    ? staffOptions.map((staff) => (
+                        <option key={staff.id} value={staff.id}>
+                          {staff.full_name}
+                        </option>
+                      ))
+                    : null}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="taskDueAt" className="text-xs font-semibold uppercase">
+                  Due
+                </label>
+                <Input id="taskDueAt" name="dueAt" type="datetime-local" />
+              </div>
+              {taskResult && !taskResult.ok ? (
+                <p className="md:col-span-2 text-sm text-red-700" role="alert">
+                  {taskResult.message}
+                </p>
+              ) : null}
+              <div className="md:col-span-2">
+                <Button type="submit" disabled={taskPending}>
+                  {taskPending ? "Creating…" : "Create task"}
                 </Button>
               </div>
             </form>
