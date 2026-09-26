@@ -28,6 +28,7 @@ import {
   type AdmissionsStaffMembershipListItem,
   type AdmissionsStaffRole,
 } from "@/types/admissions";
+import { AdmissionsStatusBadge } from "@/components/admissions/ui";
 
 const BASE = "/admissions/team";
 
@@ -300,11 +301,24 @@ export function AdmissionsTeamWorkspace({
   );
 }
 
+function toneForMembershipStatus(status: AdmissionsMembershipStatus) {
+  switch (status) {
+    case "ACTIVE":
+      return "success" as const;
+    case "SUSPENDED":
+      return "danger" as const;
+    case "INACTIVE":
+    default:
+      return "neutral" as const;
+  }
+}
+
 function StatusBadge({ status }: { status: AdmissionsMembershipStatus }) {
   return (
-    <span className="rounded-full border px-2 py-0.5 text-[11px] font-bold">
-      {ADMISSIONS_MEMBERSHIP_STATUS_LABELS[status]}
-    </span>
+    <AdmissionsStatusBadge
+      label={ADMISSIONS_MEMBERSHIP_STATUS_LABELS[status]}
+      tone={toneForMembershipStatus(status)}
+    />
   );
 }
 

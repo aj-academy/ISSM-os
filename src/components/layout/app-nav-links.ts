@@ -23,6 +23,12 @@ export const coordinatorNavLinks: NavLink[] = [
     icon: "▦",
   },
   {
+    href: academicsPath("/academics/coordinator/attendance"),
+    label: "Attendance",
+    key: "attendance",
+    icon: "✓",
+  },
+  {
     href: academicsPath("/academics/coordinator/notifications"),
     label: "Notifications",
     key: "notifications",
@@ -38,6 +44,12 @@ export const facultyNavLinks: NavLink[] = [
     label: "My Timetable",
     key: "timetable",
     icon: "▦",
+  },
+  {
+    href: academicsPath("/academics/faculty/attendance"),
+    label: "My Attendance",
+    key: "attendance",
+    icon: "✓",
   },
   { href: academicsPath("/academics/faculty/profile"), label: "My Profile", key: "profile", icon: "◉" },
   {
@@ -55,6 +67,12 @@ export const studentNavLinks: NavLink[] = [
     label: "My Timetable",
     key: "timetable",
     icon: "▦",
+  },
+  {
+    href: academicsPath("/academics/student/attendance"),
+    label: "My Attendance",
+    key: "attendance",
+    icon: "✓",
   },
   { href: academicsPath("/academics/student/profile"), label: "My Profile", key: "profile", icon: "◉" },
   {
