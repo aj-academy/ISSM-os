@@ -24,4 +24,12 @@ describe("controlled user provisioning", () => {
     expect(source).not.toContain('module: "ADMISSIONS"');
     expect(source).not.toContain('module: "PLACEMENTS"');
   });
+
+  it("reuses existing Auth/app users instead of inviting twice", () => {
+    expect(source).toContain("existingUserId");
+    expect(source).toContain("findAuthUserIdByEmail");
+    expect(source).toContain("findAppUserByEmail");
+    expect(source).toContain("reused");
+    expect(source).toMatch(/already|email_exists/);
+  });
 });

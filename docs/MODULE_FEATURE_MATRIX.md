@@ -64,6 +64,7 @@
 | Admission confirmation (Phase 8) | COMPLETE | ISSM-ADMNO; gates; no student creation |
 | Student creation / handover (Phase 9) | COMPLETE | Email/mobile identity; users + student_profiles + enrolments; offering→batch/semester/section mapping |
 | Post-handover cancellation | COMPLETE | Soft-cancel + CLOSE ACTIVE enrolment; preserve user/student/handover; no deletes |
+| Auth provisioning hardening | COMPLETE | Resumable handover; idempotent invite; orphan Auth recovery; Retry UI |
 
 ---
 

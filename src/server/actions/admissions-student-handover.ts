@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { upsertOfferingAcademicMapping } from "@/server/services/admissions/academic-handover-mapping";
-import { handoverConfirmedAdmission } from "@/server/services/admissions/student-handover";
+import { handoverConfirmedAdmission, retryStudentHandover } from "@/server/services/admissions/student-handover";
 
 export type AdmissionsStudentHandoverActionResult =
   | { ok: true; message: string; id?: string }
@@ -54,6 +54,18 @@ export async function handoverConfirmedAdmissionAction(formData: FormData) {
     "Student handover completed.",
     () =>
       handoverConfirmedAdmission(
+        formObject(formData),
+        String(formData.get("institutionId") ?? ""),
+      ),
+    handoverPaths(formData),
+  );
+}
+
+export async function retryStudentHandoverAction(formData: FormData) {
+  return run(
+    "Student handover retry completed.",
+    () =>
+      retryStudentHandover(
         formObject(formData),
         String(formData.get("institutionId") ?? ""),
       ),
