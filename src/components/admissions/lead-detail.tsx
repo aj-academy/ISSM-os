@@ -390,18 +390,38 @@ export function AdmissionsLeadDetail({
         </AdmissionsSectionCard>
 
         <AdmissionsSectionCard title="Source / Attribution">
-          <dl className="grid gap-2 text-sm">
+          <dl className="grid gap-2 text-sm md:grid-cols-2">
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Source
+                Primary source
               </dt>
               <dd className="m-0 font-semibold">{ADMISSION_LEAD_SOURCE_LABELS[lead.source]}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Created
+                Received at
               </dt>
-              <dd className="m-0">{formatDateTime(lead.created_at)}</dd>
+              <dd className="m-0">
+                {formatDateTime(lead.intake_received_at ?? lead.created_at)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                External provider
+              </dt>
+              <dd className="m-0">{lead.external_provider ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Form / Campaign
+              </dt>
+              <dd className="m-0">{lead.external_form_or_campaign ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                External lead id
+              </dt>
+              <dd className="m-0 font-mono text-xs">{lead.external_lead_id ?? "—"}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">

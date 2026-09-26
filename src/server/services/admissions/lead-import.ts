@@ -16,10 +16,8 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { parseImportFile } from "@/server/services/imports/parse-file";
-import { applyAssignmentToLead, getAssignmentSettings } from "@/server/services/admissions/lead-assignment";
 import {
   ADMISSION_LEAD_SOURCES,
-  type AdmissionLead,
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
@@ -97,15 +95,39 @@ export function getLeadImportTemplateCsv(): string {
         "Shah",
         "",
         "9876543210",
-        "riya@example.com",
+        "riya.sample@example.com",
         "MBA",
         "FALL26:MBA",
-        "WEBSITE",
+        "MANUAL_IMPORT",
         "counsellor@example.com",
-        "Interested in the evening MBA cohort.",
+        "SAMPLE DATA — interested in evening MBA.",
       ],
     ],
   );
+}
+
+/** XLSX sample template matching the same canonical headers. */
+export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    [...TEMPLATE_HEADERS],
+    [
+      "Riya",
+      "Shah",
+      "",
+      "9876543210",
+      "riya.sample@example.com",
+      "MBA",
+      "FALL26:MBA",
+      "MANUAL_IMPORT",
+      "counsellor@example.com",
+      "SAMPLE DATA — interested in evening MBA.",
+    ],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, "Leads");
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  return new Uint8Array(buffer);
 }
 
 const MOBILE_DIGITS_MIN = 10;
@@ -478,7 +500,6 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const settings = await getAssignmentSettings();
   let acceptedCount = 0;
 
   for (const row of rows ?? []) {
@@ -488,56 +509,71 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
         throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
       }
 
-      const { data: leadRow, error: createError } = await supabase.rpc("create_admission_lead", {
-        p_first_name: normalized.firstName,
-        p_middle_name: normalized.middleName ?? null,
-        p_last_name: normalized.lastName,
-        p_email: normalized.email ?? null,
-        p_mobile: normalized.mobile,
-        p_alternate_mobile: null,
-        p_programme_id: normalized.programmeId ?? null,
-        p_admission_program_offering_id: normalized.admissionProgramOfferingId ?? null,
-        p_source: normalized.source,
-        p_enquiry_summary: normalized.enquirySummary ?? null,
-        p_assigned_to_user_id: null,
-        p_next_follow_up_at: null,
+      // Route through the common intake engine so imports share duplicate /
+      // idempotency / assignment / audit behaviour with Meta/Google/Website.
+      const { processAdmissionLeadIntake } = await import(
+        "@/server/services/admissions/lead-intake"
+      );
+      const intake = await processAdmissionLeadIntake({
+        institutionId,
+        provider: "MANUAL_IMPORT",
+        idempotencyKey: `import:${batch.id}:${row.row_number}`,
+        externalLeadId: `import:${batch.id}:${row.row_number}`,
+        formOrCampaign: batch.source_filename,
+        source: normalized.source,
+        firstName: normalized.firstName,
+        middleName: normalized.middleName ?? null,
+        lastName: normalized.lastName,
+        mobile: normalized.mobile,
+        email: normalized.email ?? null,
+        programmeId: normalized.programmeId ?? null,
+        admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
+        enquirySummary: normalized.enquirySummary ?? null,
+        preferredAssigneeId: normalized.counsellorUserId ?? null,
+        receivedAt: new Date().toISOString(),
       });
-      if (createError || !leadRow) {
-        throw new Error(createError?.message ?? "Lead creation failed.");
-      }
-      const createdLead = leadRow as AdmissionLead;
 
-      let assignedTo: string | null = null;
-      try {
-        const assignmentResult = await applyAssignmentToLead(createdLead.id, settings.mode, {
-          preferredAssigneeId: normalized.counsellorUserId ?? null,
-          importBatchId: batch.id,
-        });
-        assignedTo = assignmentResult?.assigned_to_user_id ?? null;
-      } catch (assignError) {
-        logger.warn("Lead import assignment engine failed for a row", {
-          leadId: createdLead.id,
-          message: assignError instanceof Error ? assignError.message : "unknown",
-        });
+      if (intake.result === "DUPLICATE") {
+        await supabase
+          .from("admission_lead_import_rows")
+          .update({
+            status: "SKIPPED",
+            validation_reason: intake.reason ?? "DUPLICATE",
+            created_lead_id: intake.existingLeadId,
+          })
+          .eq("id", row.id)
+          .eq("institution_id", institutionId);
+        continue;
+      }
+      if (intake.result !== "CREATED" || !intake.leadId) {
+        await supabase
+          .from("admission_lead_import_rows")
+          .update({
+            status: "SKIPPED",
+            validation_reason: intake.reason ?? intake.result,
+          })
+          .eq("id", row.id)
+          .eq("institution_id", institutionId);
+        continue;
       }
 
       await supabase
         .from("admission_lead_import_rows")
         .update({
           status: "ACCEPTED",
-          created_lead_id: createdLead.id,
-          assigned_to_user_id: assignedTo,
+          created_lead_id: intake.leadId,
+          assigned_to_user_id: intake.assignedToUserId,
         })
         .eq("id", row.id)
         .eq("institution_id", institutionId);
 
       await supabase.from("admission_lead_assignment_events").insert({
         institution_id: institutionId,
-        lead_id: createdLead.id,
+        lead_id: intake.leadId,
         event_type: "LEAD_IMPORTED",
         previous_owner_user_id: null,
-        new_owner_user_id: assignedTo,
-        assignment_mode: assignedTo ? settings.mode : null,
+        new_owner_user_id: intake.assignedToUserId,
+        assignment_mode: intake.assignmentMode,
         reason: `Imported from batch ${batch.source_filename}.`,
         import_batch_id: batch.id,
         performed_by: ctx.session.user.id,

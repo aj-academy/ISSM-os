@@ -514,6 +514,10 @@ export const ADMISSION_LEAD_SOURCES = [
   "REFERRAL",
   "SOCIAL_MEDIA",
   "CAMPAIGN",
+  "META_LEAD_ADS",
+  "GOOGLE_ADS",
+  "GOOGLE_SHEETS",
+  "MANUAL_IMPORT",
   "OTHER",
 ] as const;
 export type AdmissionLeadSource = (typeof ADMISSION_LEAD_SOURCES)[number];
@@ -528,6 +532,10 @@ export const ADMISSION_LEAD_SOURCE_LABELS: Record<AdmissionLeadSource, string> =
   REFERRAL: "Referral",
   SOCIAL_MEDIA: "Social media",
   CAMPAIGN: "Campaign",
+  META_LEAD_ADS: "Meta Lead Ads",
+  GOOGLE_ADS: "Google Ads",
+  GOOGLE_SHEETS: "Google Sheets",
+  MANUAL_IMPORT: "Manual Import",
   OTHER: "Other",
 };
 
@@ -590,6 +598,14 @@ export type AdmissionLead = {
   converted_applicant_id: string | null;
   converted_application_id: string | null;
   converted_at: string | null;
+  /** Integration provider key when created via intake (non-secret). */
+  external_provider?: string | null;
+  /** Provider-side lead id for idempotency (non-secret). */
+  external_lead_id?: string | null;
+  /** Form / campaign reference when provided by the source. */
+  external_form_or_campaign?: string | null;
+  /** When the intake request was received. */
+  intake_received_at?: string | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -2322,3 +2338,129 @@ export function isCrmTaskOverdue(
   return Number.isFinite(due) && due < nowMs;
 }
 
+
+// ---------------------------------------------------------------------------
+// Lead Source Integrations
+// ---------------------------------------------------------------------------
+
+export const ADMISSION_INTEGRATION_PROVIDERS = [
+  "META_LEAD_ADS",
+  "GOOGLE_ADS_LEAD_FORMS",
+  "GOOGLE_SHEETS",
+  "WEBSITE_API",
+] as const;
+export type AdmissionIntegrationProvider = (typeof ADMISSION_INTEGRATION_PROVIDERS)[number];
+
+export const ADMISSION_INTEGRATION_PROVIDER_LABELS: Record<AdmissionIntegrationProvider, string> = {
+  META_LEAD_ADS: "Meta Lead Ads",
+  GOOGLE_ADS_LEAD_FORMS: "Google Ads Lead Forms",
+  GOOGLE_SHEETS: "Google Sheets",
+  WEBSITE_API: "Website / API",
+};
+
+export const ADMISSION_INTEGRATION_STATUSES = [
+  "CONNECTED",
+  "DISCONNECTED",
+  "ERROR",
+  "DISABLED",
+] as const;
+export type AdmissionIntegrationStatus = (typeof ADMISSION_INTEGRATION_STATUSES)[number];
+
+export const ADMISSION_INTAKE_RESULTS = [
+  "CREATED",
+  "DUPLICATE",
+  "INVALID",
+  "FAILED",
+  "SUCCESS_BATCH",
+] as const;
+export type AdmissionIntakeResultCode = (typeof ADMISSION_INTAKE_RESULTS)[number];
+
+export const ADMISSION_INTAKE_ERROR_CATEGORIES = [
+  "INVALID_DATA",
+  "AUTH_ERROR",
+  "PROVIDER_ERROR",
+  "RATE_LIMITED",
+  "INTERNAL_ERROR",
+  "DUPLICATE",
+  "SUCCESS",
+] as const;
+export type AdmissionIntakeErrorCategory = (typeof ADMISSION_INTAKE_ERROR_CATEGORIES)[number];
+
+export type AdmissionLeadIntakePayload = {
+  institutionId: string;
+  provider: AdmissionIntegrationProvider | "MANUAL_IMPORT";
+  integrationId?: string | null;
+  idempotencyKey: string;
+  externalLeadId?: string | null;
+  formOrCampaign?: string | null;
+  source: AdmissionLeadSource;
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  mobile: string;
+  email?: string | null;
+  programmeId?: string | null;
+  admissionProgramOfferingId?: string | null;
+  programmeCode?: string | null;
+  offeringCode?: string | null;
+  enquirySummary?: string | null;
+  preferredAssigneeId?: string | null;
+  receivedAt?: string | null;
+  /** Safe non-PII metadata only (form id, campaign id). Never tokens. */
+  metadata?: Record<string, string | number | boolean | null> | null;
+};
+
+export type AdmissionLeadIntakeResult = {
+  result: AdmissionIntakeResultCode;
+  leadId: string | null;
+  existingLeadId: string | null;
+  reason: string | null;
+  errorCategory: AdmissionIntakeErrorCategory | null;
+  source: AdmissionLeadSource | null;
+  externalLeadId: string | null;
+  intakeEventId: string | null;
+  assignmentMode: string | null;
+  assignedToUserId: string | null;
+};
+
+export type AdmissionIntegration = {
+  id: string;
+  institution_id: string;
+  provider: AdmissionIntegrationProvider;
+  display_name: string;
+  status: AdmissionIntegrationStatus;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  secrets_configured: boolean;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_error_category: string | null;
+  last_error_summary: string | null;
+  received_count: number;
+  created_count: number;
+  duplicate_count: number;
+  invalid_count: number;
+  failed_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionIntegrationIntakeEvent = {
+  id: string;
+  institution_id: string;
+  integration_id: string | null;
+  provider: string;
+  external_lead_id: string | null;
+  idempotency_key: string;
+  result: AdmissionIntakeResultCode;
+  error_category: string | null;
+  error_summary: string | null;
+  lead_id: string | null;
+  existing_lead_id: string | null;
+  form_or_campaign: string | null;
+  source: string | null;
+  assignment_mode: string | null;
+  assigned_to_user_id: string | null;
+  received_at: string;
+  processed_at: string;
+};

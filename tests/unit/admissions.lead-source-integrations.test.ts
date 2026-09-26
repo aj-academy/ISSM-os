@@ -1,0 +1,216 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  ADMISSION_INTEGRATION_PROVIDERS,
+  ADMISSION_INTAKE_ERROR_CATEGORIES,
+  ADMISSION_INTAKE_RESULTS,
+  ADMISSION_LEAD_SOURCES,
+} from "@/types/admissions";
+import { toCsv, parseCsv } from "@/lib/imports/csv";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const intake = read("src/server/services/admissions/lead-intake.ts");
+const integrations = read("src/server/services/admissions/integrations.ts");
+const meta = read("src/server/services/admissions/providers/meta-lead-ads.ts");
+const googleAds = read("src/server/services/admissions/providers/google-ads.ts");
+const sheets = read("src/server/services/admissions/providers/google-sheets.ts");
+const website = read("src/server/services/admissions/providers/website-api.ts");
+const migration = read(
+  "supabase/migrations/20260926140000_admissions_lead_source_integrations.sql",
+);
+const parseFile = read("src/server/services/imports/parse-file.ts");
+const leadImport = read("src/server/services/admissions/lead-import.ts");
+const types = read("src/types/admissions.ts");
+
+describe("admissions common lead intake engine", () => {
+  it("exports processAdmissionLeadIntake as the authoritative intake entry point", () => {
+    expect(intake).toContain("export async function processAdmissionLeadIntake");
+    expect(intake).toContain("export function applyFieldMappings");
+    expect(intake).toContain("create_admission_lead_via_intake");
+  });
+
+  it("validates name, mobile, email, and source before create", () => {
+    expect(intake).toContain("MISSING_NAME");
+    expect(intake).toContain("INVALID_MOBILE");
+    expect(intake).toContain("INVALID_EMAIL");
+    expect(intake).toContain("INVALID_SOURCE");
+    expect(intake).toContain("UNKNOWN_PROGRAMME");
+    expect(intake).toContain("UNKNOWN_OFFERING");
+  });
+
+  it("deduplicates by normalized mobile/email and external lead id without overwriting primary source", () => {
+    expect(intake).toContain("DUPLICATE_MOBILE_OR_EMAIL");
+    expect(intake).toContain("DUPLICATE_EXTERNAL_LEAD_ID");
+    expect(intake).toContain("primary source preserved");
+    expect(intake).toContain("INTEGRATION_DUPLICATE");
+    expect(intake).not.toMatch(/source:\s*payload\.source.*update/);
+  });
+
+  it("uses durable idempotency keys and returns CREATED/DUPLICATE/INVALID/FAILED", () => {
+    expect(intake).toContain("idempotency_key");
+    expect(intake).toContain("IDEMPOTENT_REPLAY");
+    for (const result of ["CREATED", "DUPLICATE", "INVALID", "FAILED"]) {
+      expect(ADMISSION_INTAKE_RESULTS).toContain(result);
+    }
+  });
+
+  it("integrates assignment modes without re-assigning duplicates", () => {
+    expect(intake).toContain("ROUND_ROBIN");
+    expect(intake).toContain("LOAD_BALANCED");
+    expect(intake).toContain("PROGRAMME_BASED");
+    expect(intake).toContain("admissions_next_round_robin_assignee_intake");
+    // Duplicate branch returns before assignment.
+    expect(intake.indexOf("DUPLICATE_MOBILE_OR_EMAIL")).toBeLessThan(
+      intake.indexOf("assignCreatedIntakeLead"),
+    );
+  });
+});
+
+describe("admissions integration configuration + secrets", () => {
+  it("defines providers and never grants secrets to authenticated", () => {
+    expect(ADMISSION_INTEGRATION_PROVIDERS).toEqual([
+      "META_LEAD_ADS",
+      "GOOGLE_ADS_LEAD_FORMS",
+      "GOOGLE_SHEETS",
+      "WEBSITE_API",
+    ]);
+    expect(migration).toContain("admission_integration_secrets");
+    expect(migration).toContain(
+      "revoke all on table public.admission_integration_secrets from public, anon, authenticated",
+    );
+    expect(integrations).toContain("secrets_status");
+    expect(integrations).toContain("Configured");
+    expect(integrations).toContain("Not Configured");
+  });
+
+  it("stores secrets via service role and strips secret keys from client config", () => {
+    expect(integrations).toContain("createServiceRoleClient");
+    expect(integrations).toContain("upsertIntegrationSecrets");
+    expect(integrations).toContain("/token|secret|password|api[_-]?key|access[_-]?token/i");
+    expect(integrations).toContain("requireAdmissionsLeadOpsManager");
+  });
+
+  it("enables RLS + institution isolation on integration tables", () => {
+    for (const table of [
+      "admission_integrations",
+      "admission_integration_field_mappings",
+      "admission_integration_programme_mappings",
+      "admission_integration_intake_events",
+      "admission_integration_sheet_cursors",
+    ]) {
+      expect(migration).toContain(`alter table public.${table} enable row level security`);
+      expect(migration).toContain(`alter table public.${table} force row level security`);
+    }
+  });
+});
+
+describe("provider adapters — Meta / Google / Sheets / Website", () => {
+  it("verifies Meta webhook challenge and X-Hub-Signature-256", () => {
+    expect(meta).toContain("verifyMetaWebhookChallenge");
+    expect(meta).toContain("verifyMetaSignature");
+    expect(meta).toContain("x-hub-signature-256");
+    expect(meta).toContain("processAdmissionLeadIntake");
+    expect(meta).toContain("idempotencyKey: `meta:");
+  });
+
+  it("authenticates Google Ads with webhook key and is retry-safe", () => {
+    expect(googleAds).toContain("webhook_key");
+    expect(googleAds).toContain("Invalid authentication");
+    expect(googleAds).toContain("idempotencyKey: `google_ads:");
+    expect(googleAds).toContain("processAdmissionLeadIntake");
+  });
+
+  it("syncs Google Sheets with a durable cursor and skips already-processed rows", () => {
+    expect(sheets).toContain("admission_integration_sheet_cursors");
+    expect(sheets).toContain("last_processed_row");
+    expect(sheets).toContain("syncGoogleSheetsIntegration");
+    expect(sheets).toContain("LIVE GOOGLE SHEETS CONNECTION NOT VERIFIED");
+    expect(sheets).toContain("processAdmissionLeadIntake");
+  });
+
+  it("protects Website API with API key, rate limit, payload size, and forced WEBSITE source", () => {
+    expect(website).toContain("RATE_LIMITED");
+    expect(website).toContain("PAYLOAD_TOO_LARGE");
+    expect(website).toContain("UNAUTHORIZED");
+    expect(website).toContain('defaultSourceForProvider("WEBSITE_API")');
+    expect(website).not.toContain("SUPABASE_SECRET_KEY");
+    expect(website).toContain("processAdmissionLeadIntake");
+  });
+});
+
+describe("manual excel/csv + mapping aliases", () => {
+  it("accepts csv/xlsx/xls and maps vendor headers onto ISSM fields", () => {
+    expect(parseFile).toContain('".xls"');
+    expect(parseFile).toContain("applyHeaderAliases");
+    expect(parseFile).toContain("email_id");
+    expect(parseFile).toContain("source_name");
+    expect(parseFile).toContain("course");
+  });
+
+  it("provides sample CSV and XLSX templates from the canonical schema", () => {
+    expect(leadImport).toContain("getLeadImportTemplateCsv");
+    expect(leadImport).toContain("getLeadImportTemplateXlsx");
+    expect(leadImport).toContain("SAMPLE DATA");
+    expect(leadImport).toContain("MANUAL_IMPORT");
+    const csv = toCsv(
+      [
+        "first_name",
+        "last_name",
+        "middle_name",
+        "mobile",
+        "email",
+        "programme_code",
+        "offering_code",
+        "source",
+        "counsellor_email",
+        "enquiry_summary",
+      ],
+      [
+        [
+          "Riya",
+          "Shah",
+          "",
+          "9876543210",
+          "riya.sample@example.com",
+          "MBA",
+          "FALL26:MBA",
+          "MANUAL_IMPORT",
+          "counsellor@example.com",
+          "SAMPLE DATA",
+        ],
+      ],
+    );
+    expect(parseCsv(csv)[0].source).toBe("MANUAL_IMPORT");
+  });
+
+  it("extends lead sources for integrations without inventing city/campaign/priority columns", () => {
+    for (const source of [
+      "META_LEAD_ADS",
+      "GOOGLE_ADS",
+      "GOOGLE_SHEETS",
+      "MANUAL_IMPORT",
+    ]) {
+      expect(ADMISSION_LEAD_SOURCES).toContain(source);
+    }
+    expect(types).toContain("external_form_or_campaign");
+    expect(types).not.toMatch(/priority.*AdmissionLead[^]*city/);
+  });
+});
+
+describe("intake error categories", () => {
+  it("covers the documented error taxonomy", () => {
+    expect(ADMISSION_INTAKE_ERROR_CATEGORIES).toEqual([
+      "INVALID_DATA",
+      "AUTH_ERROR",
+      "PROVIDER_ERROR",
+      "RATE_LIMITED",
+      "INTERNAL_ERROR",
+      "DUPLICATE",
+      "SUCCESS",
+    ]);
+  });
+});
