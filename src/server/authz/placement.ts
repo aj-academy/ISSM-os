@@ -496,3 +496,35 @@ export function assertCanViewOwnPlacementJoining(roles: RoleCode[]) {
     throw new AppError("FORBIDDEN", "Only a student can view their own placement joinings.");
   }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 12 — Placement Reports / Analytics (read-only)
+// ---------------------------------------------------------------------------
+
+/** Staff analytics/reports: Placement Head / Coordinator / GSA — not module access alone. */
+export function canViewPlacementReports(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "PLACEMENTS") ||
+    roles.includes("PLACEMENT_COORDINATOR") ||
+    moduleRoles.some(
+      (row) => row.module.toUpperCase() === "PLACEMENTS" && row.role === "PLACEMENT_COORDINATOR",
+    )
+  );
+}
+
+export function assertCanViewPlacementReports(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canViewPlacementReports(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can view placement reports.",
+    );
+  }
+}
