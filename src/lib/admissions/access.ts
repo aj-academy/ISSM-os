@@ -378,3 +378,40 @@ export function assertCanManageAdmissionsLeadOps(canManageLeadOps: boolean) {
     );
   }
 }
+
+/**
+ * CRM Operations (follow-ups, calls, tasks) reuses the leads writer capability:
+ * anyone who can work leads can log calls, schedule/complete follow-ups, and
+ * create tasks. Viewing another counsellor's work queue ("Team Work") requires
+ * canManageAdmissionsLeadOps.
+ */
+export function canManageAdmissionsCrmOperations(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canManageAdmissionsLeads(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}
+
+export function assertCanManageAdmissionsCrmOperations(canManageCrmOperations: boolean) {
+  if (!canManageCrmOperations) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to manage Admissions follow-ups, calls, or tasks.",
+    );
+  }
+}
+
+/**
+ * A CRM task may be assigned to yourself, or (for managers/admins) to any
+ * counsellor on the team. Reassigning to someone else always requires
+ * canManageAdmissionsLeadOps.
+ */
+export function canAssignAdmissionsCrmTask(
+  canManageLeadOps: boolean,
+  assigneeUserId: string,
+  actingUserId: string,
+) {
+  return canManageLeadOps || assigneeUserId === actingUserId;
+}

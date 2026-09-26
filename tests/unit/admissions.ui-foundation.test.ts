@@ -26,8 +26,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toEqual([
       "dashboard",
       "leads",
-      "follow-ups",
-      "activities",
+      "work",
       "imports",
       "applications",
       "interviews",
@@ -93,12 +92,12 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(workspace).not.toMatch(/Last Contact/);
   });
 
-  it("polishes lead detail with timeline and CRM phase placeholder", () => {
+  it("polishes lead detail with a real merged timeline (no CRM phase placeholder)", () => {
     const detail = read("src/components/admissions/lead-detail.tsx");
     expect(detail).toContain("Activity timeline");
-    expect(detail).toContain("Coming in CRM Operations Phase");
+    expect(detail).not.toContain("Coming in CRM Operations Phase");
     expect(detail).toContain("Source / Attribution");
-    expect(detail).toContain("Add follow-up");
+    expect(detail).toContain("Log call");
   });
 
   it("renders interview, offer, and confirmed tables", () => {
