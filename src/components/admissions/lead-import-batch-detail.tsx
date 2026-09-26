@@ -222,6 +222,7 @@ export function AdmissionsLeadImportBatchDetail({
                 <th className="px-2 py-2 font-semibold">Name / Mobile</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
                 <th className="px-2 py-2 font-semibold">Reason</th>
+                <th className="px-2 py-2 font-semibold">Lead</th>
                 <th className="px-2 py-2 font-semibold">Assigned To</th>
               </tr>
             </thead>
@@ -241,6 +242,25 @@ export function AdmissionsLeadImportBatchDetail({
                         : row.status === "SKIPPED"
                           ? row.validation_reason ?? "—"
                           : "—"}
+                  </td>
+                  <td className="px-2 py-3">
+                    {row.status === "DUPLICATE" && row.existing_lead_id ? (
+                      <Link
+                        className="text-[var(--issm-blue)] underline"
+                        href={`/admissions/leads/${row.existing_lead_id}`}
+                      >
+                        View existing lead
+                      </Link>
+                    ) : row.created_lead_id ? (
+                      <Link
+                        className="text-[var(--issm-blue)] underline"
+                        href={`/admissions/leads/${row.created_lead_id}`}
+                      >
+                        View created lead
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                   <td className="px-2 py-3">
                     {row.assigned_to_user_id

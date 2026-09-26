@@ -31,6 +31,11 @@ const ADMIN_LINKS: Array<{
     href: "/admissions/leads",
   },
   {
+    title: "Imports",
+    description: "Bulk lead intake — upload CSV/XLSX, review, and confirm.",
+    href: "/admissions/imports",
+  },
+  {
     title: "Applications",
     description: "Review and manage applicant applications end to end.",
     href: "/admissions/applications",
