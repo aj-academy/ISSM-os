@@ -28,6 +28,7 @@ describe("admissions UI foundation — navigation", () => {
       "leads",
       "follow-ups",
       "activities",
+      "imports",
       "applications",
       "interviews",
       "offers",
