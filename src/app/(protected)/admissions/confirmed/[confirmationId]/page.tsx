@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,10 @@ import {
   ADMISSIONS_STAFF_ROLE_LABELS,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { getAdmissionConfirmation } from "@/server/services/admissions/admission-confirmations";
+import {
+  getAdmissionCancellationContext,
+  getAdmissionConfirmation,
+} from "@/server/services/admissions/admission-confirmations";
 import {
   getStudentHandover,
   getStudentHandoverReadiness,
@@ -53,11 +57,13 @@ export default async function AdmissionsConfirmationDetailPage({
 
   let detail: Awaited<ReturnType<typeof getAdmissionConfirmation>>;
   let readiness: Awaited<ReturnType<typeof getStudentHandoverReadiness>>;
+  let cancellationContext: Awaited<ReturnType<typeof getAdmissionCancellationContext>>;
   let handoverEvents: Awaited<ReturnType<typeof getStudentHandover>>["events"] = [];
   try {
-    [detail, readiness] = await Promise.all([
+    [detail, readiness, cancellationContext] = await Promise.all([
       getAdmissionConfirmation(confirmationId),
       getStudentHandoverReadiness(confirmationId),
+      getAdmissionCancellationContext(confirmationId),
     ]);
     handoverEvents = (await getStudentHandover(confirmationId)).events;
   } catch (error) {
@@ -179,6 +185,26 @@ export default async function AdmissionsConfirmationDetailPage({
           panel={handoverPanel}
           canManage={ctx.canManageConfirmations}
         />
+
+        {ctx.canManageConfirmations && confirmation.status === "CONFIRMED" ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Cancel admission</CardTitle>
+              <CardDescription>
+                Soft-cancels this confirmation. After student handover, Academic Enrollment is
+                closed explicitly while Student identity and history are preserved.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <AdmissionCancellationForm
+                confirmationId={confirmation.id}
+                applicationId={confirmation.application_id}
+                institutionId={ctx.session.user.institution_id}
+                context={cancellationContext}
+              />
+            </CardContent>
+          </Card>
+        ) : null}
 
         <Card>
           <CardHeader>
