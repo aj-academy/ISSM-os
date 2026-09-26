@@ -62,11 +62,13 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "Dashboard",
       "Companies",
       "Drives",
+      "Reports",
     ]);
     expect(resolveSidebarLinks("Placement Coordinator", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",
       "Companies",
       "Drives",
+      "Reports",
     ]);
     expect(resolveSidebarLinks("Student", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",

@@ -1,0 +1,656 @@
+import "server-only";
+
+import {
+  buildCompanyReportRows,
+  buildDashboardSummary,
+  buildDriveReportRows,
+  buildStudentJourneyRows,
+  paginateRows,
+  type PlacementReportFacts,
+  type ReportAssessmentResultFact,
+  type ReportAttendanceFact,
+  type ReportCompanyFact,
+  type ReportDriveFact,
+  type ReportEligibilityGenerationFact,
+  type ReportEligibilitySnapshotFact,
+  type ReportFinalSelectionHeaderFact,
+  type ReportFinalSelectionResultFact,
+  type ReportJoiningFact,
+  type ReportOfferFact,
+  type ReportRegistrationFact,
+  type ReportSelectionDecisionFact,
+  type ReportStudentProfileFact,
+} from "@/lib/placement/reports-aggregate";
+import {
+  civilDateRangeToInstants,
+  isCivilDate,
+  isReportDateRangeInverted,
+  parsePlacementReportQuery,
+  placementReportOffset,
+} from "@/lib/placement/reports-query";
+import {
+  civilDateTimeToUtcIso,
+  isValidIanaTimeZone,
+} from "@/lib/placement/institution-datetime";
+import type {
+  PlacementCompanyReportRow,
+  PlacementDriveReportRow,
+  PlacementReportDashboardSummary,
+  PlacementReportFilterOptions,
+  PlacementReportFilters,
+  PlacementReportPaginated,
+  PlacementStudentJourneyRow,
+} from "@/lib/placement/reports-types";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { assertCanViewPlacementReports } from "@/server/authz/placement";
+import { requirePlacementOperator } from "@/server/authz/modules";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
+import type {
+  PlacementAssessmentOutcome,
+  PlacementCompanyStatus,
+  PlacementDriveStatus,
+  PlacementJoiningStatus,
+  PlacementOfferStatus,
+} from "@/types/placement";
+
+type Authed = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+const FILTER_OPTION_LIMIT = 500;
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+async function requireReporter() {
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  assertCanViewPlacementReports(session.roles, session.moduleRoles);
+  return session;
+}
+
+function parseFilters(input: unknown): PlacementReportFilters {
+  try {
+    return parsePlacementReportQuery(
+      input && typeof input === "object" ? (input as Record<string, unknown>) : {},
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message === "PLACEMENT_REPORT_INSTITUTION_CLIENT_FORBIDDEN") {
+      throw new AppError(
+        "FORBIDDEN",
+        "Institution scope is derived from your session and cannot be supplied by the client.",
+      );
+    }
+    throw new AppError("VALIDATION_ERROR", "Invalid report filters.");
+  }
+}
+
+async function resolveReportDateBounds(
+  filters: PlacementReportFilters,
+  institutionId: string,
+): Promise<PlacementReportFilters> {
+  if (!filters.dateFrom && !filters.dateTo) return filters;
+  if (isReportDateRangeInverted(filters.dateFrom, filters.dateTo)) {
+    throw new AppError("VALIDATION_ERROR", "Drive date from must be on or before drive date to.");
+  }
+  const needsZone = isCivilDate(filters.dateFrom) || isCivilDate(filters.dateTo);
+  const timeZone = needsZone ? await getInstitutionTimezone(institutionId) : null;
+  const toUtcIso =
+    timeZone && isValidIanaTimeZone(timeZone)
+      ? (civil: string) => civilDateTimeToUtcIso(civil, timeZone)
+      : null;
+  return { ...filters, ...civilDateRangeToInstants(filters, toUtcIso) };
+}
+
+async function loadCompanies(
+  supabase: Authed,
+  institutionId: string,
+): Promise<ReportCompanyFact[]> {
+  const { data, error } = await supabase
+    .from("placement_companies")
+    .select("id, company_name, status, institution_id")
+    .eq("institution_id", institutionId);
+  if (error) {
+    logger.error("Placement report companies load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    company_name: String(row.company_name),
+    status: row.status as PlacementCompanyStatus,
+    institution_id: String(row.institution_id),
+  }));
+}
+
+async function loadDrives(
+  supabase: Authed,
+  institutionId: string,
+  filters: PlacementReportFilters,
+): Promise<ReportDriveFact[]> {
+  let request = supabase
+    .from("placement_drives")
+    .select(
+      "id, institution_id, company_id, drive_code, title, job_role, job_location, status, drive_start_at, created_at, updated_at",
+    )
+    .eq("institution_id", institutionId);
+
+  if (filters.companyId) request = request.eq("company_id", filters.companyId);
+  if (filters.driveId) request = request.eq("id", filters.driveId);
+  if (filters.driveStatus !== "ALL") request = request.eq("status", filters.driveStatus);
+
+  const { data, error } = await request;
+  if (error) {
+    logger.error("Placement report drives load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    institution_id: String(row.institution_id),
+    company_id: String(row.company_id),
+    drive_code: String(row.drive_code),
+    title: String(row.title),
+    job_role: String(row.job_role ?? ""),
+    job_location: String(row.job_location ?? ""),
+    status: row.status as PlacementDriveStatus,
+    drive_start_at: row.drive_start_at ? String(row.drive_start_at) : null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  }));
+}
+
+async function loadEligibility(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<{
+  generations: ReportEligibilityGenerationFact[];
+  snapshots: ReportEligibilitySnapshotFact[];
+}> {
+  if (driveIds.length === 0) return { generations: [], snapshots: [] };
+
+  const { data: generations, error: genError } = await supabase
+    .from("placement_eligibility_generations")
+    .select("drive_id, rule_version")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (genError) {
+    logger.error("Placement report eligibility generations load failed", { code: genError.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+
+  const mappedGens = (generations ?? []).map((row) => ({
+    drive_id: String(row.drive_id),
+    rule_version: Number(row.rule_version),
+  }));
+
+  const latestByDrive = new Map<string, number>();
+  for (const row of mappedGens) {
+    const prev = latestByDrive.get(row.drive_id);
+    if (prev === undefined || row.rule_version > prev) {
+      latestByDrive.set(row.drive_id, row.rule_version);
+    }
+  }
+
+  // Load snapshots for all drives; aggregation keeps latest version only.
+  const { data: snapshots, error: snapError } = await supabase
+    .from("placement_eligibility_snapshots")
+    .select("drive_id, student_id, rule_version, eligible")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (snapError) {
+    logger.error("Placement report eligibility snapshots load failed", { code: snapError.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+
+  return {
+    generations: mappedGens,
+    snapshots: (snapshots ?? []).map((row) => ({
+      drive_id: String(row.drive_id),
+      student_id: String(row.student_id),
+      rule_version: Number(row.rule_version),
+      eligible: Boolean(row.eligible),
+    })),
+  };
+}
+
+async function loadRegistrations(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<ReportRegistrationFact[]> {
+  if (driveIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("placement_registrations")
+    .select("drive_id, student_id, status")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (error) {
+    logger.error("Placement report registrations load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    drive_id: String(row.drive_id),
+    student_id: String(row.student_id),
+    status: row.status as ReportRegistrationFact["status"],
+  }));
+}
+
+async function loadAttendance(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<ReportAttendanceFact[]> {
+  if (driveIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("placement_drive_attendance")
+    .select("drive_id, student_id, status")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (error) {
+    logger.error("Placement report attendance load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    drive_id: String(row.drive_id),
+    student_id: String(row.student_id),
+    status: row.status as ReportAttendanceFact["status"],
+  }));
+}
+
+async function loadFinalSelection(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<{
+  headers: ReportFinalSelectionHeaderFact[];
+  results: ReportFinalSelectionResultFact[];
+}> {
+  if (driveIds.length === 0) return { headers: [], results: [] };
+
+  const { data: headers, error: headerError } = await supabase
+    .from("placement_final_selections")
+    .select("id, drive_id, status")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (headerError) {
+    logger.error("Placement report final selection headers load failed", {
+      code: headerError.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+
+  const mappedHeaders = (headers ?? []).map((row) => ({
+    id: String(row.id),
+    drive_id: String(row.drive_id),
+    status: row.status as ReportFinalSelectionHeaderFact["status"],
+  }));
+
+  const { data: results, error: resultError } = await supabase
+    .from("placement_final_selection_results")
+    .select("final_selection_id, drive_id, student_id, status")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (resultError) {
+    logger.error("Placement report final selection results load failed", {
+      code: resultError.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+
+  return {
+    headers: mappedHeaders,
+    results: (results ?? []).map((row) => ({
+      final_selection_id: String(row.final_selection_id),
+      drive_id: String(row.drive_id),
+      student_id: String(row.student_id),
+      status: row.status as ReportFinalSelectionResultFact["status"],
+    })),
+  };
+}
+
+async function loadOffers(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<ReportOfferFact[]> {
+  if (driveIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("placement_offers")
+    .select(
+      "id, drive_id, company_id, student_id, status, published_at, offer_date, expected_joining_date",
+    )
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (error) {
+    logger.error("Placement report offers load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    drive_id: String(row.drive_id),
+    company_id: String(row.company_id),
+    student_id: String(row.student_id),
+    status: row.status as PlacementOfferStatus,
+    published_at: row.published_at ? String(row.published_at) : null,
+    offer_date: row.offer_date ? String(row.offer_date) : null,
+    expected_joining_date: row.expected_joining_date
+      ? String(row.expected_joining_date)
+      : null,
+  }));
+}
+
+async function loadJoinings(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<ReportJoiningFact[]> {
+  if (driveIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("placement_joinings")
+    .select(
+      "id, offer_id, drive_id, company_id, student_id, status, actual_joining_date, finalized_at",
+    )
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (error) {
+    logger.error("Placement report joinings load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    offer_id: String(row.offer_id),
+    drive_id: String(row.drive_id),
+    company_id: String(row.company_id),
+    student_id: String(row.student_id),
+    status: row.status as PlacementJoiningStatus,
+    actual_joining_date: row.actual_joining_date ? String(row.actual_joining_date) : null,
+    finalized_at: row.finalized_at ? String(row.finalized_at) : null,
+  }));
+}
+
+async function loadAssessmentResults(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<ReportAssessmentResultFact[]> {
+  if (driveIds.length === 0) return [];
+  const { data: assessments, error: assessmentError } = await supabase
+    .from("placement_assessments")
+    .select("id, drive_id, status, updated_at")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (assessmentError) {
+    logger.error("Placement report assessments load failed", { code: assessmentError.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  const assessmentIds = (assessments ?? []).map((row) => String(row.id));
+  if (assessmentIds.length === 0) return [];
+
+  const assessmentMeta = new Map(
+    (assessments ?? []).map((row) => [
+      String(row.id),
+      {
+        drive_id: String(row.drive_id),
+        status: String(row.status),
+        updated_at: String(row.updated_at),
+      },
+    ]),
+  );
+
+  const { data: results, error: resultError } = await supabase
+    .from("placement_assessment_results")
+    .select("assessment_id, student_id, outcome, updated_at")
+    .in("assessment_id", assessmentIds);
+  if (resultError) {
+    logger.error("Placement report assessment results load failed", { code: resultError.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+
+  return (results ?? [])
+    .map((row) => {
+      const meta = assessmentMeta.get(String(row.assessment_id));
+      if (!meta) return null;
+      return {
+        drive_id: meta.drive_id,
+        student_id: String(row.student_id),
+        outcome: row.outcome as PlacementAssessmentOutcome,
+        assessment_status: meta.status,
+        updated_at: row.updated_at ? String(row.updated_at) : meta.updated_at,
+      };
+    })
+    .filter((row): row is ReportAssessmentResultFact => row !== null);
+}
+
+async function loadSelectionDecisions(
+  supabase: Authed,
+  institutionId: string,
+  driveIds: string[],
+): Promise<ReportSelectionDecisionFact[]> {
+  if (driveIds.length === 0) return [];
+  const { data: stages, error: stageError } = await supabase
+    .from("placement_selection_stages")
+    .select("id, drive_id, sequence_no, status")
+    .eq("institution_id", institutionId)
+    .in("drive_id", driveIds);
+  if (stageError) {
+    logger.error("Placement report selection stages load failed", { code: stageError.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  const stageIds = (stages ?? []).map((row) => String(row.id));
+  if (stageIds.length === 0) return [];
+
+  const stageMeta = new Map(
+    (stages ?? []).map((row) => [
+      String(row.id),
+      {
+        drive_id: String(row.drive_id),
+        sequence_no: Number(row.sequence_no),
+        status: String(row.status),
+      },
+    ]),
+  );
+
+  const { data: decisions, error: decisionError } = await supabase
+    .from("placement_selection_decisions")
+    .select("stage_id, student_id, decision")
+    .in("stage_id", stageIds);
+  if (decisionError) {
+    logger.error("Placement report selection decisions load failed", {
+      code: decisionError.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+
+  return (decisions ?? [])
+    .map((row) => {
+      const meta = stageMeta.get(String(row.stage_id));
+      if (!meta) return null;
+      return {
+        drive_id: meta.drive_id,
+        student_id: String(row.student_id),
+        decision: String(row.decision),
+        stage_sequence: meta.sequence_no,
+        stage_status: meta.status,
+      };
+    })
+    .filter((row): row is ReportSelectionDecisionFact => row !== null);
+}
+
+async function loadStudents(
+  supabase: Authed,
+  institutionId: string,
+  studentIds: string[],
+): Promise<ReportStudentProfileFact[]> {
+  if (studentIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("student_profiles")
+    .select("id, full_name, register_number, institution_id")
+    .eq("institution_id", institutionId)
+    .in("id", studentIds);
+  if (error) {
+    logger.error("Placement report students load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  }
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    full_name: String(row.full_name),
+    register_number: String(row.register_number),
+    institution_id: String(row.institution_id),
+  }));
+}
+
+async function loadInstitutionFacts(
+  institutionId: string,
+  filters: PlacementReportFilters,
+  options: { includeJourneyDetails: boolean },
+): Promise<PlacementReportFacts> {
+  const supabase = await createAuthenticatedServerClient();
+  const companies = await loadCompanies(supabase, institutionId);
+  const drives = await loadDrives(supabase, institutionId, filters);
+  const driveIds = drives.map((d) => d.id);
+
+  const [
+    eligibility,
+    registrations,
+    attendance,
+    finalSelection,
+    offers,
+    joinings,
+    assessmentResults,
+    selectionDecisions,
+  ] = await Promise.all([
+    loadEligibility(supabase, institutionId, driveIds),
+    loadRegistrations(supabase, institutionId, driveIds),
+    loadAttendance(supabase, institutionId, driveIds),
+    loadFinalSelection(supabase, institutionId, driveIds),
+    loadOffers(supabase, institutionId, driveIds),
+    loadJoinings(supabase, institutionId, driveIds),
+    options.includeJourneyDetails
+      ? loadAssessmentResults(supabase, institutionId, driveIds)
+      : Promise.resolve([] as ReportAssessmentResultFact[]),
+    options.includeJourneyDetails
+      ? loadSelectionDecisions(supabase, institutionId, driveIds)
+      : Promise.resolve([] as ReportSelectionDecisionFact[]),
+  ]);
+
+  const studentIds = new Set<string>();
+  for (const row of eligibility.snapshots) studentIds.add(row.student_id);
+  for (const row of registrations) studentIds.add(row.student_id);
+  for (const row of attendance) studentIds.add(row.student_id);
+  for (const row of finalSelection.results) studentIds.add(row.student_id);
+  for (const row of offers) studentIds.add(row.student_id);
+  for (const row of joinings) studentIds.add(row.student_id);
+  for (const row of assessmentResults) studentIds.add(row.student_id);
+  for (const row of selectionDecisions) studentIds.add(row.student_id);
+
+  const students = options.includeJourneyDetails
+    ? await loadStudents(supabase, institutionId, [...studentIds])
+    : [];
+
+  return {
+    companies,
+    drives,
+    eligibilityGenerations: eligibility.generations,
+    eligibilitySnapshots: eligibility.snapshots,
+    registrations,
+    attendance,
+    finalSelectionHeaders: finalSelection.headers,
+    finalSelectionResults: finalSelection.results,
+    offers,
+    joinings,
+    assessmentResults,
+    selectionDecisions,
+    students,
+  };
+}
+
+export async function getPlacementReportDashboardSummary(): Promise<PlacementReportDashboardSummary> {
+  const session = await requireReporter();
+  const facts = await loadInstitutionFacts(session.user.institution_id, parseFilters({}), {
+    includeJourneyDetails: false,
+  });
+  return buildDashboardSummary(facts);
+}
+
+export async function listPlacementCompanyReport(
+  input: unknown = {},
+): Promise<PlacementReportPaginated<PlacementCompanyReportRow>> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+    includeJourneyDetails: false,
+  });
+  const rows = buildCompanyReportRows(facts, filters);
+  return paginateRows(rows, filters.page, filters.pageSize);
+}
+
+export async function listPlacementDriveReport(
+  input: unknown = {},
+): Promise<PlacementReportPaginated<PlacementDriveReportRow>> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+    includeJourneyDetails: false,
+  });
+  const rows = buildDriveReportRows(facts, filters);
+  return paginateRows(rows, filters.page, filters.pageSize);
+}
+
+export async function listPlacementStudentJourneyReport(
+  input: unknown = {},
+): Promise<PlacementReportPaginated<PlacementStudentJourneyRow>> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+    includeJourneyDetails: true,
+  });
+  const rows = buildStudentJourneyRows(facts, filters);
+  return paginateRows(rows, filters.page, filters.pageSize);
+}
+
+/** Company/drive choices for report filters, scoped to the caller's institution. */
+export async function listPlacementReportFilterOptions(): Promise<PlacementReportFilterOptions> {
+  const session = await requireReporter();
+  const institutionId = session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const [companiesResult, drivesResult] = await Promise.all([
+    supabase
+      .from("placement_companies")
+      .select("id, company_name")
+      .eq("institution_id", institutionId)
+      .order("company_name", { ascending: true })
+      .limit(FILTER_OPTION_LIMIT),
+    supabase
+      .from("placement_drives")
+      .select("id, drive_code, title, company_id")
+      .eq("institution_id", institutionId)
+      .order("drive_start_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(FILTER_OPTION_LIMIT),
+  ]);
+  if (companiesResult.error || drivesResult.error) {
+    logger.error("Placement report filter options load failed", {
+      code: companiesResult.error?.code ?? drivesResult.error?.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Report filters could not be loaded.");
+  }
+  return {
+    companies: (companiesResult.data ?? []).map((row) => ({
+      id: String(row.id),
+      name: String(row.company_name),
+    })),
+    drives: (drivesResult.data ?? []).map((row) => ({
+      id: String(row.id),
+      code: String(row.drive_code),
+      title: String(row.title),
+      company_id: String(row.company_id),
+    })),
+  };
+}
+
+/** Exported for Step 5 CSV reuse — same filters, no UI. */
+export { parseFilters as parsePlacementReportFiltersForExport, placementReportOffset };

@@ -8,6 +8,7 @@ import {
   PLACEMENTS_MY_DRIVES,
   PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
+  PLACEMENTS_REPORTS,
 } from "@/lib/placement/paths";
 
 export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = canManageTeam): NavLink[] {
@@ -111,12 +112,14 @@ export const placementsAdminNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },
+  { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "▦" },
 ];
 
 export const placementsCoordinatorNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },
+  { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "▦" },
 ];
 
 export const placementsStudentNavLinks: NavLink[] = [

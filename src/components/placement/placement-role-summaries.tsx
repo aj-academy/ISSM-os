@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { PLACEMENTS_COMPANIES, PLACEMENTS_DRIVES } from "@/lib/placement/paths";
+import type { PlacementReportRate } from "@/lib/placement/reports-types";
 import type { PlacementStaffSummary } from "@/server/services/placement/dashboard-summary";
 
 const PALETTE = {
@@ -27,9 +28,9 @@ const paletteStyle = {
   "--staff-muted": PALETTE.muted,
 } as CSSProperties;
 
-function ratio(part: number, total: number) {
-  if (total <= 0) return 0;
-  return Math.max(0, Math.min(100, Math.round((part / total) * 100)));
+function formatRate(rate: PlacementReportRate) {
+  if (rate === null) return "N/A";
+  return `${rate}%`;
 }
 
 function Surface({ children }: { children: ReactNode }) {
@@ -73,6 +74,18 @@ function RailStat({
   );
 }
 
+function PipelineRow({ label, value, hint }: { label: string; value: number; hint?: string }) {
+  return (
+    <li className="flex items-center justify-between gap-3 border-b border-[var(--staff-border)] py-2.5 last:border-b-0">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-[var(--staff-navy)]">{label}</p>
+        {hint ? <p className="text-[11px] text-[var(--staff-muted)]">{hint}</p> : null}
+      </div>
+      <p className="shrink-0 text-lg font-semibold text-[var(--staff-blue)]">{value}</p>
+    </li>
+  );
+}
+
 export function PlacementStaffSummaryCards({
   summary,
   variant,
@@ -80,7 +93,7 @@ export function PlacementStaffSummaryCards({
   summary: PlacementStaffSummary;
   variant: "head" | "coordinator";
 }) {
-  const driveTotal =
+  const driveLifecycleTotal =
     summary.drivesOpen +
     summary.drivesInProgress +
     summary.drivesRegistrationClosed +
@@ -101,27 +114,6 @@ export function PlacementStaffSummaryCards({
       ? { href: `${PLACEMENTS_DRIVES}?status=IN_PROGRESS`, label: "View active drives" }
       : { href: PLACEMENTS_DRIVES, label: "View drives" };
 
-  const progress = [
-    {
-      label: "Active companies",
-      value: ratio(summary.companyActive, summary.companyTotal),
-      detail:
-        summary.companyTotal > 0
-          ? `${summary.companyActive} of ${summary.companyTotal}`
-          : "None yet",
-    },
-    {
-      label: "Open drives",
-      value: ratio(summary.drivesOpen, driveTotal),
-      detail: driveTotal > 0 ? `${summary.drivesOpen} of ${driveTotal}` : "None yet",
-    },
-    {
-      label: "In progress",
-      value: ratio(summary.drivesInProgress, driveTotal),
-      detail: driveTotal > 0 ? `${summary.drivesInProgress} of ${driveTotal}` : "None yet",
-    },
-  ];
-
   const comparison = [
     { label: "Open", value: summary.drivesOpen },
     { label: "In progress", value: summary.drivesInProgress },
@@ -130,12 +122,20 @@ export function PlacementStaffSummaryCards({
   ];
   const comparisonMax = Math.max(1, ...comparison.map((item) => item.value));
 
+  const rates = [
+    { label: "Registration participation", value: summary.rates.registrationParticipationRate },
+    { label: "Attendance participation", value: summary.rates.attendanceParticipationRate },
+    { label: "Final selection conversion", value: summary.rates.finalSelectionConversionRate },
+    { label: "Offer acceptance", value: summary.rates.offerAcceptanceRate },
+    { label: "Joining conversion", value: summary.rates.joiningConversionRate },
+  ];
+
   return (
     <div className="space-y-5 text-[var(--staff-navy)]" style={paletteStyle}>
       <div>
         <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Overview</h2>
         <p className="mt-1 text-sm text-[var(--staff-muted)]">
-          Current companies and drive lifecycle counts for this institution
+          Institution companies, drive lifecycle, and Placement Pipeline from P1–P11 source data
           {variant === "coordinator" ? ", ready for coordinator follow-up." : "."}
         </p>
       </div>
@@ -161,7 +161,7 @@ export function PlacementStaffSummaryCards({
           <p className="relative mt-2 max-w-lg text-sm text-[var(--staff-blue-soft)]">
             {needsAttention
               ? "Review open and in-progress drives to keep the institution pipeline moving."
-              : "Company and drive counts stay here so you can open the next workspace quickly."}
+              : "Company, drive, and pipeline counts stay here so you can open the next workspace quickly."}
           </p>
           <div className="relative mt-5">
             <Link
@@ -177,8 +177,8 @@ export function PlacementStaffSummaryCards({
           <RailStat label="Companies" value={summary.companyTotal} />
           <RailStat label="Active companies" value={summary.companyActive} />
           <RailStat
-            label="Open drives"
-            value={summary.drivesOpen}
+            label="Drives"
+            value={summary.drivesTotal}
             emphasize={summary.drivesOpen > 0}
           />
         </div>
@@ -186,20 +186,57 @@ export function PlacementStaffSummaryCards({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Surface>
-          <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Pipeline progress</h3>
-          <ul className="mt-5 space-y-4">
-            {progress.map((item) => (
-              <li key={item.label}>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="font-medium text-[var(--staff-navy)]">{item.label}</span>
-                  <span className="text-[var(--staff-muted)]">{item.detail}</span>
-                </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--staff-blue-soft)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--staff-blue)]"
-                    style={{ width: `${item.value}%` }}
-                  />
-                </div>
+          <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Placement Pipeline</h3>
+          <p className="mt-1 text-xs text-[var(--staff-muted)]">
+            Participation stages use student×drive counts; offers and joining use row counts.
+          </p>
+          <ul className="mt-3">
+            <PipelineRow
+              label="Eligible"
+              value={summary.eligibleParticipation}
+              hint="Student × drive participation"
+            />
+            <PipelineRow
+              label="Registered"
+              value={summary.registeredParticipation}
+              hint="Student × drive participation"
+            />
+            <PipelineRow
+              label="Present"
+              value={summary.presentParticipation}
+              hint="Student × drive participation"
+            />
+            <PipelineRow
+              label="Final selected"
+              value={summary.finalSelectedParticipation}
+              hint="Student × drive participation"
+            />
+            <PipelineRow
+              label="Offers issued"
+              value={summary.offersIssued}
+              hint="Offer rows (published_at set)"
+            />
+            <PipelineRow
+              label="Accepted"
+              value={summary.acceptedOffers}
+              hint="Offer rows"
+            />
+            <PipelineRow
+              label="Joined"
+              value={summary.joined}
+              hint="Joining rows"
+            />
+          </ul>
+          <ul className="mt-4 space-y-2 border-t border-[var(--staff-border)] pt-4">
+            {rates.map((item) => (
+              <li
+                key={item.label}
+                className="flex items-center justify-between gap-3 text-sm"
+              >
+                <span className="text-[var(--staff-muted)]">{item.label}</span>
+                <span className="font-semibold text-[var(--staff-navy)]">
+                  {formatRate(item.value)}
+                </span>
               </li>
             ))}
           </ul>
@@ -226,54 +263,89 @@ export function PlacementStaffSummaryCards({
         </Surface>
       </div>
 
-      <Surface>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Workspaces</h3>
-            <p className="mt-1 text-sm text-[var(--staff-muted)]">
-              Open the same company and drive lists this dashboard is counted from.
-            </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Surface>
+          <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Joining outcomes</h3>
+          <p className="mt-1 text-xs text-[var(--staff-muted)]">
+            Joining rows are distinct from accepted offers. Unique Students Joined is labelled
+            separately.
+          </p>
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            <RailStat label="Awaiting joining" value={summary.awaitingJoining} />
+            <RailStat label="Joined" value={summary.joined} />
+            <RailStat label="Not joined" value={summary.notJoined} />
           </div>
-        </div>
-        <ul className="mt-5 grid gap-3 sm:grid-cols-3">
-          <li className="rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4">
-            <p className="text-sm font-semibold text-[var(--staff-navy)]">Companies</p>
-            <p className="mt-1 text-xs text-[var(--staff-muted)]">
-              {summary.companyActive} active of {summary.companyTotal}
-            </p>
-            <Link
-              href={PLACEMENTS_COMPANIES}
-              className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)] hover:underline"
-            >
-              View companies
-            </Link>
-          </li>
-          <li className="rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4">
-            <p className="text-sm font-semibold text-[var(--staff-navy)]">All drives</p>
-            <p className="mt-1 text-xs text-[var(--staff-muted)]">
-              {driveTotal} in the current lifecycle
-            </p>
-            <Link
-              href={PLACEMENTS_DRIVES}
-              className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)] hover:underline"
-            >
-              View drives
-            </Link>
-          </li>
-          <li className="rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4">
-            <p className="text-sm font-semibold text-[var(--staff-navy)]">Active drives</p>
-            <p className="mt-1 text-xs text-[var(--staff-muted)]">
-              {summary.drivesInProgress} in progress
-            </p>
-            <Link
-              href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}
-              className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)] hover:underline"
-            >
-              View active drives
-            </Link>
-          </li>
-        </ul>
-      </Surface>
+          <dl className="mt-4 space-y-2 border-t border-[var(--staff-border)] pt-4 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-[var(--staff-muted)]">Unique students with accepted offers</dt>
+              <dd className="font-semibold text-[var(--staff-navy)]">
+                {summary.uniqueStudentsWithAcceptedOffers}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-[var(--staff-muted)]">Unique students joined</dt>
+              <dd className="font-semibold text-[var(--staff-navy)]">
+                {summary.uniqueStudentsJoined}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-[var(--staff-muted)]">Unique student joining rate</dt>
+              <dd className="font-semibold text-[var(--staff-navy)]">
+                {formatRate(summary.rates.uniqueStudentJoiningRate)}
+              </dd>
+            </div>
+          </dl>
+        </Surface>
+
+        <Surface>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Workspaces</h3>
+              <p className="mt-1 text-sm text-[var(--staff-muted)]">
+                Open the same company and drive lists this dashboard is counted from.
+              </p>
+            </div>
+          </div>
+          <ul className="mt-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+            <li className="rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4">
+              <p className="text-sm font-semibold text-[var(--staff-navy)]">Companies</p>
+              <p className="mt-1 text-xs text-[var(--staff-muted)]">
+                {summary.companyActive} active of {summary.companyTotal}
+              </p>
+              <Link
+                href={PLACEMENTS_COMPANIES}
+                className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)] hover:underline"
+              >
+                View companies
+              </Link>
+            </li>
+            <li className="rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4">
+              <p className="text-sm font-semibold text-[var(--staff-navy)]">All drives</p>
+              <p className="mt-1 text-xs text-[var(--staff-muted)]">
+                {summary.drivesTotal} total · {driveLifecycleTotal} in tracked statuses
+              </p>
+              <Link
+                href={PLACEMENTS_DRIVES}
+                className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)] hover:underline"
+              >
+                View drives
+              </Link>
+            </li>
+            <li className="rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4">
+              <p className="text-sm font-semibold text-[var(--staff-navy)]">Active drives</p>
+              <p className="mt-1 text-xs text-[var(--staff-muted)]">
+                {summary.drivesInProgress} in progress
+              </p>
+              <Link
+                href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}
+                className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)] hover:underline"
+              >
+                View active drives
+              </Link>
+            </li>
+          </ul>
+        </Surface>
+      </div>
     </div>
   );
 }
