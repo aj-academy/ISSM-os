@@ -12,6 +12,7 @@ const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
 const detailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
 const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
+const commandCenter = read("src/components/admissions/command-center.tsx");
 
 describe("admissions leads UI contracts", () => {
   it("supports create flow with duplicate awareness and operational queues", () => {
@@ -37,6 +38,6 @@ describe("admissions leads UI contracts", () => {
     expect(nav).toContain('href: "/admissions/leads"');
     expect(nav).toContain('label: "Leads"');
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
-    expect(dashboard).toContain("/admissions/leads");
+    expect(commandCenter).toContain("/admissions/leads");
   });
 });

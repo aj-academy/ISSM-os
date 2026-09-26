@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
@@ -56,12 +56,10 @@ export function IssmAppShell({
   /** Placement outer shell density matches Academics sidebar/content padding without table compaction. */
   const placementsShell = module === "PLACEMENTS" && academicAdminChrome;
 
-  const [navOpen, setNavOpen] = useState(false);
+  const [openForRoute, setOpenForRoute] = useState<string | null>(null);
+  const routeKey = `${sidebarCurrent}:${pageTitle}`;
+  const navOpen = openForRoute === routeKey;
   const navId = useId();
-
-  useEffect(() => {
-    setNavOpen(false);
-  }, [sidebarCurrent, pageTitle]);
 
   const institutionText = institutionLabel
     ? institutionShortName
@@ -85,7 +83,7 @@ export function IssmAppShell({
           className="issm-nav-toggle"
           aria-expanded={navOpen}
           aria-controls={navId}
-          onClick={() => setNavOpen((open) => !open)}
+          onClick={() => setOpenForRoute(navOpen ? null : routeKey)}
         >
           {navOpen ? "Close menu" : "Menu"}
         </button>
@@ -95,7 +93,7 @@ export function IssmAppShell({
           type="button"
           className="issm-nav-backdrop"
           aria-label="Close navigation"
-          onClick={() => setNavOpen(false)}
+          onClick={() => setOpenForRoute(null)}
         />
       ) : null}
       <aside id={navId} className="issm-sidebar scrollbar-hidden">

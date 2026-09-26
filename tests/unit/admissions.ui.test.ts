@@ -9,6 +9,7 @@ function read(file: string) {
 }
 
 const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
+const commandCenter = read("src/components/admissions/command-center.tsx");
 const team = read("src/app/(protected)/admissions/team/page.tsx");
 const workspace = read("src/components/admissions/team-workspace.tsx");
 const placementsDash = read("src/app/(protected)/placements/dashboard/page.tsx");
@@ -20,7 +21,7 @@ describe("admissions UI and routing", () => {
     expect(dashboard).toContain("guardAdmissionsStaffRoute");
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
-    expect(dashboard).toContain("/admissions/applications");
+    expect(commandCenter).toContain("/admissions/applications");
     expect(dashboard).not.toMatch(/payment|fee|receipt|refund|finance/i);
     expect(dashboard).not.toMatch(/fake|mock data|localStorage/i);
     expect(dashboard).toContain("ctx.canManageTeam");
