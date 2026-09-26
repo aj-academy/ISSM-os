@@ -62,6 +62,9 @@ export function AdmissionsCommandCenter({
               <Link href="/admissions/leads">Leads</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/work">My Work</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
               <Link href="/admissions/applications">Applications</Link>
             </Button>
             {canManageTeam ? (
@@ -126,7 +129,7 @@ export function AdmissionsCommandCenter({
           title="Operational queues"
           action={
             <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/leads?queue=NEEDS_FOLLOW_UP">Open follow-ups</Link>
+              <Link href="/admissions/work">Open My Work</Link>
             </Button>
           }
         >
@@ -135,12 +138,12 @@ export function AdmissionsCommandCenter({
               {
                 label: "Today's Follow-ups",
                 value: queues.followUpsToday,
-                href: "/admissions/leads?queue=NEEDS_FOLLOW_UP",
+                href: "/admissions/work?bucket=TODAY&activityType=FOLLOW_UP",
               },
               {
                 label: "Overdue Follow-ups",
                 value: queues.overdueFollowUps,
-                href: "/admissions/leads?queue=OVERDUE",
+                href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
               },
               {
                 label: "Unassigned Leads",
@@ -161,6 +164,21 @@ export function AdmissionsCommandCenter({
                 label: "Recent Confirmations",
                 value: queues.recentConfirmations,
                 href: "/admissions/confirmed",
+              },
+              {
+                label: "Open Tasks",
+                value: queues.openTasks,
+                href: "/admissions/work?activityType=TASK&bucket=TODAY",
+              },
+              {
+                label: "Tasks Due Today",
+                value: queues.tasksDueToday,
+                href: "/admissions/work?activityType=TASK&bucket=TODAY",
+              },
+              {
+                label: "Callbacks Due",
+                value: queues.callbacksDue,
+                href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY",
               },
             ].map((item) => (
               <li key={item.label} className="list-none">

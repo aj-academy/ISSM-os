@@ -24,10 +24,18 @@ import {
   ADMISSION_INTERVIEW_TYPES,
   ADMISSION_OFFER_STATUSES,
   ADMISSION_SELECTION_DECISIONS,
+  ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES,
+  ADMISSION_LEAD_ASSIGNMENT_MODES,
+  ADMISSION_LEAD_ASSIGNMENT_PROGRAMME_RULE_STATUSES,
+  ADMISSION_CRM_TASK_STATUSES,
+  ADMISSION_LEAD_CALL_OUTCOMES,
   ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUSES,
+  ADMISSION_WORK_QUEUE_ACTIVITY_TYPES,
+  ADMISSION_WORK_QUEUE_BUCKETS,
+  ADMISSION_WORK_QUEUE_SCOPES,
   ADMISSION_PROGRAM_ASSESSMENT_LEVELS,
   ADMISSION_PROGRAM_ASSESSMENT_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
@@ -620,7 +628,7 @@ export const admissionsLeadsListQuerySchema = z
       input.mine === "yes";
     const queueRaw = typeof input.queue === "string" ? input.queue : "ALL";
     const queue = (
-      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED"] as const
+      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED", "UNASSIGNED"] as const
     ).includes(queueRaw as "ALL")
       ? (queueRaw as
           | "ALL"
@@ -628,7 +636,8 @@ export const admissionsLeadsListQuerySchema = z
           | "NEEDS_FOLLOW_UP"
           | "OVERDUE"
           | "QUALIFIED"
-          | "CONVERTED")
+          | "CONVERTED"
+          | "UNASSIGNED")
       : "ALL";
     return {
       page,
@@ -643,6 +652,106 @@ export const admissionsLeadsListQuerySchema = z
       queue,
     };
   });
+
+export const admissionsLeadAssignmentSettingsUpdateSchema = z
+  .object({
+    mode: z.enum(ADMISSION_LEAD_ASSIGNMENT_MODES),
+    fallbackMode: z.enum(ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES),
+  })
+  .strict();
+
+export const admissionsLeadAssignmentProgrammeRuleInputSchema = z
+  .object({
+    id: z.string().uuid("Select a valid rule.").optional(),
+    programmeId: optionalUuid,
+    admissionProgramOfferingId: optionalUuid,
+    assigneeUserId: z.string().uuid("Select a valid assignee."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.programmeId && !value.admissionProgramOfferingId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["programmeId"],
+        message: "Select a programme or a programme offering.",
+      });
+    }
+    if (value.programmeId && value.admissionProgramOfferingId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["admissionProgramOfferingId"],
+        message: "Choose either a programme or a specific offering, not both.",
+      });
+    }
+  });
+
+export const admissionsLeadAssignmentProgrammeRuleStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid rule."),
+    status: z.enum(ADMISSION_LEAD_ASSIGNMENT_PROGRAMME_RULE_STATUSES),
+  })
+  .strict();
+
+export const admissionLeadReassignSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    newAssigneeUserId: z.string().uuid("Select a valid assignee."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionLeadBulkAssignSchema = z
+  .object({
+    leadIds: z
+      .union([z.array(z.string().uuid()), z.string()])
+      .transform((value) => {
+        const list = Array.isArray(value)
+          ? value
+          : String(value)
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean);
+        return list.filter((id) => z.string().uuid().safeParse(id).success);
+      })
+      .refine((value) => value.length > 0, "Select at least one lead.")
+      .refine((value) => value.length <= 500, "You can assign at most 500 leads at a time."),
+    assigneeUserId: optionalUuid,
+    useEngine: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => value === true || value === "true" || value === "on"),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.assigneeUserId && !value.useEngine) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["assigneeUserId"],
+        message: "Select an assignee or use the assignment engine.",
+      });
+    }
+  });
+
+export const admissionLeadImportPreviewMetaSchema = z
+  .object({
+    fixedSource: z
+      .union([z.enum(ADMISSION_LEAD_SOURCES), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
+  })
+  .strict();
+
+export const admissionLeadImportConfirmSchema = z
+  .object({
+    batchId: z.string().uuid("Select a valid import batch."),
+  })
+  .strict();
+
+export const admissionLeadImportBatchIdSchema = z
+  .object({
+    id: z.string().uuid("Select a valid import batch."),
+  })
+  .strict();
 
 export const admissionDocumentTypeInputSchema = z
   .object({
@@ -1251,3 +1360,187 @@ export const handoverConfirmSchema = z
 export const admissionStudentHandoverIdSchema = z
   .object({ id: z.string().uuid("Select a valid handover.") })
   .strict();
+
+// ---------------------------------------------------------------------------
+// CRM Operations: Follow-up lifecycle + Calls + Tasks + Work Queue
+// ---------------------------------------------------------------------------
+
+export const admissionLeadScheduledFollowupInputSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    followUpType: z.enum(ADMISSION_LEAD_FOLLOWUP_TYPES),
+    summary: requiredTrimmed(1000, "Summary"),
+    dueAt: z.string().min(1, "Due date/time is required.").refine(
+      (value) => Number.isFinite(Date.parse(value)),
+      "Enter a valid due date and time.",
+    ),
+  })
+  .strict();
+
+export const admissionLeadFollowupCompleteSchema = z
+  .object({
+    id: z.string().uuid("Select a valid follow-up."),
+    outcome: optionalTrimmed(500),
+    remarks: optionalTrimmed(1000),
+  })
+  .strict();
+
+export const admissionLeadFollowupRescheduleSchema = z
+  .object({
+    id: z.string().uuid("Select a valid follow-up."),
+    dueAt: z.string().min(1, "Due date/time is required.").refine(
+      (value) => Number.isFinite(Date.parse(value)),
+      "Enter a valid due date and time.",
+    ),
+  })
+  .strict();
+
+export const admissionLeadFollowupCancelSchema = z
+  .object({
+    id: z.string().uuid("Select a valid follow-up."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionLeadCallLogSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    outcome: z.enum(ADMISSION_LEAD_CALL_OUTCOMES),
+    calledAt: optionalDateTime,
+    durationSeconds: z
+      .union([z.coerce.number().int().min(0).max(86400), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value === "" || value == null ? null : value)),
+    remarks: optionalTrimmed(1000),
+    createFollowupAfterCall: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => value === true || value === "true" || value === "on"),
+    followupDueAt: optionalDateTime,
+    followupSummary: optionalTrimmed(1000),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.createFollowupAfterCall && !value.followupDueAt) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["followupDueAt"],
+        message: "Follow-up due date/time is required.",
+      });
+    }
+  });
+
+export const admissionLeadCallsListForLeadSchema = z
+  .object({ leadId: z.string().uuid("Select a valid lead.") })
+  .strict();
+
+export const admissionCrmTaskInputSchema = z
+  .object({
+    leadId: optionalUuid,
+    title: requiredTrimmed(200, "Title"),
+    description: optionalTrimmed(2000),
+    assignedToUserId: z.string().uuid("Select a valid assignee.").optional(),
+    dueAt: optionalDateTime,
+  })
+  .strict();
+
+export const admissionCrmTaskUpdateSchema = z
+  .object({
+    id: z.string().uuid("Select a valid task."),
+    title: requiredTrimmed(200, "Title"),
+    description: optionalTrimmed(2000),
+    dueAt: optionalDateTime,
+  })
+  .strict();
+
+export const admissionCrmTaskStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid task."),
+    status: z.enum(ADMISSION_CRM_TASK_STATUSES),
+  })
+  .strict();
+
+export const admissionCrmTaskReassignSchema = z
+  .object({
+    id: z.string().uuid("Select a valid task."),
+    assignedToUserId: z.string().uuid("Select a valid assignee."),
+  })
+  .strict();
+
+export const admissionCrmTaskIdSchema = z
+  .object({ id: z.string().uuid("Select a valid task.") })
+  .strict();
+
+export const admissionCrmTaskListQuerySchema = z
+  .object({
+    scope: z.unknown().optional(),
+    status: z.unknown().optional(),
+    leadId: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const scope =
+      typeof input.scope === "string" &&
+      (ADMISSION_WORK_QUEUE_SCOPES as readonly string[]).includes(input.scope)
+        ? input.scope
+        : "MY";
+    const status =
+      typeof input.status === "string" &&
+      (ADMISSION_CRM_TASK_STATUSES as readonly string[]).includes(input.status)
+        ? input.status
+        : "ALL";
+    const leadId =
+      typeof input.leadId === "string" && z.string().uuid().safeParse(input.leadId).success
+        ? input.leadId
+        : "";
+    return { scope: scope as "MY" | "TEAM", status, leadId };
+  });
+
+export const admissionWorkQueueQuerySchema = z
+  .object({
+    scope: z.unknown().optional(),
+    bucket: z.unknown().optional(),
+    counsellorId: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    activityType: z.unknown().optional(),
+    status: z.unknown().optional(),
+    date: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const scope =
+      typeof input.scope === "string" &&
+      (ADMISSION_WORK_QUEUE_SCOPES as readonly string[]).includes(input.scope)
+        ? input.scope
+        : "MY";
+    const bucket =
+      typeof input.bucket === "string" &&
+      (ADMISSION_WORK_QUEUE_BUCKETS as readonly string[]).includes(input.bucket)
+        ? input.bucket
+        : "TODAY";
+    const counsellorId =
+      typeof input.counsellorId === "string" &&
+      z.string().uuid().safeParse(input.counsellorId).success
+        ? input.counsellorId
+        : "";
+    const programmeId =
+      typeof input.programmeId === "string" &&
+      z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+    const activityType =
+      typeof input.activityType === "string" &&
+      (ADMISSION_WORK_QUEUE_ACTIVITY_TYPES as readonly string[]).includes(input.activityType)
+        ? input.activityType
+        : "ALL";
+    const status = typeof input.status === "string" ? input.status : "ALL";
+    const date =
+      typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : "";
+    return {
+      scope: scope as "MY" | "TEAM",
+      bucket: bucket as "TODAY" | "OVERDUE" | "UPCOMING" | "COMPLETED",
+      counsellorId,
+      programmeId,
+      activityType: activityType as "FOLLOW_UP" | "TASK" | "ALL",
+      status,
+      date,
+    };
+  });

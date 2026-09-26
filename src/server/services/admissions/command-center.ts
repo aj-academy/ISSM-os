@@ -48,6 +48,9 @@ export type AdmissionsCommandCenterMetrics = {
     upcomingInterviews: number;
     pendingOffers: number;
     recentConfirmations: number;
+    openTasks: number;
+    tasksDueToday: number;
+    callbacksDue: number;
   };
   funnel: AdmissionsFunnelStage[];
   performancePlaceholders: Array<{
@@ -86,6 +89,9 @@ export async function getAdmissionsCommandCenterMetrics(): Promise<AdmissionsCom
     { count: interviewed },
     { count: offersTotal },
     { count: pendingDocuments },
+    { count: openTasks },
+    { count: tasksDueToday },
+    { count: callbacksDue },
   ] = await Promise.all([
     supabase
       .from("admission_leads")
@@ -183,6 +189,29 @@ export async function getAdmissionsCommandCenterMetrics(): Promise<AdmissionsCom
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .in("status", ["UPLOADED", "UNDER_REVIEW"]),
+    // CRM Operations: open tasks (not yet completed/cancelled).
+    supabase
+      .from("admission_crm_tasks")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", ["OPEN", "IN_PROGRESS"]),
+    // CRM Operations: tasks due today.
+    supabase
+      .from("admission_crm_tasks")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", ["OPEN", "IN_PROGRESS"])
+      .gte("due_at", todayStart)
+      .lte("due_at", todayEnd),
+    // CRM Operations: callbacks due — OPEN scheduled CALL follow-ups due today.
+    supabase
+      .from("admission_lead_followups")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "OPEN")
+      .eq("follow_up_type", "CALL")
+      .gte("due_at", todayStart)
+      .lte("due_at", todayEnd),
   ]);
 
   const funnelCounts = {
@@ -239,6 +268,9 @@ export async function getAdmissionsCommandCenterMetrics(): Promise<AdmissionsCom
       upcomingInterviews: upcomingInterviews ?? 0,
       pendingOffers: pendingOffers ?? 0,
       recentConfirmations: recentConfirmations ?? 0,
+      openTasks: openTasks ?? 0,
+      tasksDueToday: tasksDueToday ?? 0,
+      callbacksDue: callbacksDue ?? 0,
     },
     funnel,
     performancePlaceholders: [
@@ -257,7 +289,8 @@ export async function getAdmissionsCommandCenterMetrics(): Promise<AdmissionsCom
       },
       {
         title: "Recent Activity",
-        reason: "Cross-entity activity feed is planned for the CRM Operations phase.",
+        reason:
+          "Follow-up/call/task activity now lives on the lead timeline and My Work queue; a cross-module (applications, interviews, offers) activity feed is not yet built.",
       },
     ],
   };

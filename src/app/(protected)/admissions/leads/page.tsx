@@ -118,6 +118,7 @@ export default async function AdmissionsLeadsPage({
         duplicateApplicants={duplicateApplicants}
         institutionId={ctx.session.user.institution_id}
         canManageLeads={ctx.canManageLeads}
+        canManageLeadOps={ctx.canManageLeadOps}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}

@@ -30,6 +30,7 @@ import {
   type AdmissionApplicant,
   type AdmissionLead,
   type AdmissionLeadFollowup,
+  type AdmissionLeadFollowupRecord,
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
 } from "@/types/admissions";
@@ -250,14 +251,19 @@ export async function listLeads(input: unknown) {
 
   if (query.queue === "MY" || query.mine) {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);
+  } else if (query.queue === "UNASSIGNED") {
+    request = request.is("assigned_to_user_id", null);
   } else if (query.assignedToUserId) {
     request = request.eq("assigned_to_user_id", query.assignedToUserId);
   }
 
+  const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   if (query.queue === "QUALIFIED") {
     request = request.eq("status", "QUALIFIED");
   } else if (query.queue === "CONVERTED") {
     request = request.eq("status", "CONVERTED");
+  } else if (query.queue === "UNASSIGNED") {
+    request = request.in("status", openStatusesForQueue);
   } else if (query.status !== "ALL") {
     request = request.eq("status", query.status);
   }
@@ -558,7 +564,7 @@ export async function listLeadFollowups(leadId: string) {
     );
     const { users: _u, ...rest } = row as Record<string, unknown>;
     return {
-      ...(rest as AdmissionLeadFollowup),
+      ...(rest as AdmissionLeadFollowupRecord),
       created_by_name: user?.full_name ?? null,
     };
   });
@@ -601,6 +607,13 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
       occurred_at: occurredAt,
       next_follow_up_at: nextFollowUpAt,
       created_by: ctx.session.user.id,
+      // addLeadFollowup logs a completed interaction (historical activity log),
+      // distinct from createScheduledFollowup which creates OPEN scheduled work.
+      status: "COMPLETED",
+      due_at: occurredAt,
+      completed_at: occurredAt,
+      completed_by: ctx.session.user.id,
+      updated_by: ctx.session.user.id,
     })
     .select("*")
     .single();
