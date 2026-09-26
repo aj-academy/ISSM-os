@@ -33,6 +33,13 @@ function safeAuthFailure(): ActionResult {
   return { ok: false, message: "Invalid email or password." };
 }
 
+function safeModuleAccessFailure(): ActionResult {
+  return {
+    ok: false,
+    message: "Invalid credentials or you do not have access to this module.",
+  };
+}
+
 function parseLoginModule(value: FormDataEntryValue | null): OsModule | "GLOBAL" | null {
   if (value == null || value === "") return null;
   const raw = String(value).trim().toUpperCase();
@@ -83,7 +90,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     if (requestedModule === "GLOBAL") {
       if (!isGsa) {
         await supabase.auth.signOut();
-        return { ok: false, message: "You do not have access to the selected role." };
+        return safeModuleAccessFailure();
       }
       await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
       const nextPath = safeAppPath(String(formData.get("next") || ""), "");
@@ -104,13 +111,13 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     const modules = await listAuthorizedModules(session.user.id);
     if (!isGsa && !modules.includes(moduleCode)) {
       await supabase.auth.signOut();
-      return { ok: false, message: "You do not have access to this ISSM module." };
+      return safeModuleAccessFailure();
     }
 
     const hasRole = await userHasRequestedModuleRole(session, moduleCode, requestedRole);
     if (!hasRole) {
       await supabase.auth.signOut();
-      return { ok: false, message: "You do not have access to the selected role." };
+      return safeModuleAccessFailure();
     }
 
     await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
