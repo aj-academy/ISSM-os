@@ -45,15 +45,19 @@ describe("placement offers staff workspace UI (Phase 10 Step 2)", () => {
     expect(existsSync(path.resolve(process.cwd(), workspacePath))).toBe(true);
   });
 
-  it("does not add Offers to global staff sidebar or start Student My Offers", () => {
+  it("does not add Offers to global staff sidebar", () => {
     const moduleLinks = read("src/lib/navigation/module-links.ts");
-    expect(moduleLinks).not.toMatch(/My Offers|Offer Letter/i);
-    expect(moduleLinks).not.toMatch(/\/placements\/offers\b/);
-    expect(moduleLinks).not.toMatch(/\/placements\/my-offers\b/);
-    expect(existsSync(path.resolve(process.cwd(), "src/app/(protected)/placements/my-offers"))).toBe(
-      false,
+    const adminBlock = moduleLinks.slice(
+      moduleLinks.indexOf("placementsAdminNavLinks"),
+      moduleLinks.indexOf("placementsCoordinatorNavLinks"),
     );
-    expect(actions).not.toContain("PLACEMENTS_MY_OFFERS");
+    const coordinatorBlock = moduleLinks.slice(
+      moduleLinks.indexOf("placementsCoordinatorNavLinks"),
+      moduleLinks.indexOf("placementsStudentNavLinks"),
+    );
+    expect(adminBlock).not.toMatch(/offer/i);
+    expect(coordinatorBlock).not.toMatch(/offer/i);
+    expect(moduleLinks).not.toMatch(/Offer Letter/i);
     expect(actions).toContain('placementDriveChildPaths(driveId, "offers")');
   });
 

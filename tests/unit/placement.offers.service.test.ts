@@ -108,9 +108,10 @@ describe("placement offers service contracts", () => {
     expect(nav).toMatch(/segment:\s*["']offers["']/);
   });
 
-  it("no my-offers page route exists in the placements directory", () => {
+  it("student accept/decline actions revalidate My Offers", () => {
     const actions2 = read("src/server/actions/placement.ts");
-    expect(actions2).not.toContain("my-offers");
-    expect(actions2).not.toContain("PLACEMENTS_MY_OFFERS");
+    expect(actions2).toContain("PLACEMENTS_MY_OFFERS");
+    expect(actions2).toContain("acceptOwnPlacementOfferAction");
+    expect(actions2).toContain("declineOwnPlacementOfferAction");
   });
 });

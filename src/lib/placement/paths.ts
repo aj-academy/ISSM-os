@@ -6,6 +6,7 @@ export const PLACEMENTS_DRIVES = "/placements/drives";
 export const PLACEMENTS_MY_DRIVES = "/placements/my-drives";
 export const PLACEMENTS_MY_ASSESSMENTS = "/placements/my-assessments";
 export const PLACEMENTS_MY_SELECTION_STATUS = "/placements/my-selection-status";
+export const PLACEMENTS_MY_OFFERS = "/placements/my-offers";
 export const PLACEMENTS_DASHBOARD = "/placements/dashboard";
 
 export function placementCompaniesPaths() {

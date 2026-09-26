@@ -6,6 +6,7 @@ import {
   PLACEMENTS_DRIVES,
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
+  PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 
@@ -56,4 +57,5 @@ export const placementsStudentNavLinks: NavLink[] = [
     key: "my-selection-status",
     icon: "▶",
   },
+  { href: PLACEMENTS_MY_OFFERS, label: "My offers", key: "my-offers", icon: "✦" },
 ];

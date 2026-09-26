@@ -11,8 +11,9 @@ const dashboardPage = read("src/app/(protected)/placements/dashboard/page.tsx");
 const drives = read("src/components/placement/student-my-drives-workspace.tsx");
 const assessments = read("src/components/placement/student-my-assessments-workspace.tsx");
 const selection = read("src/components/placement/student-my-selection-status-workspace.tsx");
+const offers = read("src/components/placement/student-my-offers-workspace.tsx");
 const journey = read("src/components/placement/student-journey.tsx");
-const studentFiles = [dashboard, dashboardPage, drives, assessments, selection, journey];
+const studentFiles = [dashboard, dashboardPage, drives, assessments, selection, offers, journey];
 
 describe("placement UI-4 student journey", () => {
   it("uses the ISSM red, blue and white student palette", () => {
@@ -29,15 +30,17 @@ describe("placement UI-4 student journey", () => {
     expect(dashboard).not.toMatch(/#22c55e|#8b5cf6|#facc15|#118347/i);
   });
 
-  it("connects dashboard, drives, assessments, and selection status", () => {
+  it("connects dashboard, drives, assessments, selection status, and offers", () => {
     expect(dashboardPage).toContain("StudentPlacementDashboard");
     expect(dashboard).toContain("PLACEMENTS_MY_DRIVES");
     expect(dashboard).toContain("PLACEMENTS_MY_ASSESSMENTS");
     expect(dashboard).toContain("PLACEMENTS_MY_SELECTION_STATUS");
     expect(journey).toContain("StudentJourneyNav");
+    expect(journey).toContain("PLACEMENTS_MY_OFFERS");
     expect(drives).toContain('current="my-drives"');
     expect(assessments).toContain('current="my-assessments"');
     expect(selection).toContain('current="my-selection-status"');
+    expect(offers).toContain('current="my-offers"');
   });
 
   it("uses student-friendly empty states", () => {
@@ -48,6 +51,7 @@ describe("placement UI-4 student journey", () => {
     expect(dashboard + selection).toContain(
       "Your selection-stage updates will appear here when published.",
     );
+    expect(offers).toContain("No offers available yet.");
   });
 
   it("keeps registration on the existing student RPC action with confirmation", () => {

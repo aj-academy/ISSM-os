@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
+  PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ export const STUDENT_JOURNEY_LINKS = [
     label: "My selection status",
     key: "my-selection-status",
   },
+  { href: PLACEMENTS_MY_OFFERS, label: "My offers", key: "my-offers" },
 ] as const;
 
 export type StudentJourneyKey = (typeof STUDENT_JOURNEY_LINKS)[number]["key"];
