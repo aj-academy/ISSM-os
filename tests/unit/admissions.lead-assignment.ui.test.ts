@@ -1,0 +1,61 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
+const panel = read("src/components/admissions/lead-assignment-setup-panel.tsx");
+const leadsWorkspace = read("src/components/admissions/leads-workspace.tsx");
+const leadsPage = read("src/app/(protected)/admissions/leads/page.tsx");
+const detail = read("src/components/admissions/lead-detail.tsx");
+const detailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
+const authz = read("src/server/authz/admissions.ts");
+
+describe("admissions lead assignment UI contracts", () => {
+  it("wires the assignment setup panel into settings with real settings and rules", () => {
+    expect(settingsPage).toContain("AdmissionsLeadAssignmentSetupPanel");
+    expect(settingsPage).toContain("getAssignmentSettings");
+    expect(settingsPage).toContain("listProgrammeAssignmentRules");
+    expect(settingsPage).toContain("listEligibleCounsellors");
+    expect(settingsPage).toContain("canManageLeadOps");
+  });
+
+  it("exposes canManageLeadOps on the setup route guard context", () => {
+    expect(authz).toContain("canManageLeadOps");
+    expect(authz).toContain("guardAdmissionsSetupRoute");
+  });
+
+  it("supports mode selection, fallback mode, and programme routing rules", () => {
+    expect(panel).toContain("ADMISSION_LEAD_ASSIGNMENT_MODES");
+    expect(panel).toContain("ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES");
+    expect(panel).toContain("Assignment mode");
+    expect(panel).toContain("Fallback mode");
+    expect(panel).toContain("Programme routing rules");
+    expect(panel).toContain("updateAssignmentSettingsAction");
+    expect(panel).toContain("upsertProgrammeAssignmentRuleAction");
+    expect(panel).toContain("deactivateProgrammeAssignmentRuleAction");
+    expect(panel).toContain("canManageLeadOps");
+    expect(panel).not.toMatch(/dummy|mock data|fake counsellor/i);
+  });
+
+  it("adds an UNASSIGNED queue chip and bulk assignment for lead-ops managers", () => {
+    expect(leadsWorkspace).toContain("UNASSIGNED");
+    expect(leadsWorkspace).toContain("bulkAssignLeadsAction");
+    expect(leadsWorkspace).toContain("useEngine");
+    expect(leadsWorkspace).toContain("Unassigned");
+  });
+
+  it("passes canManageLeadOps from the leads page context", () => {
+    expect(leadsPage).toContain("ctx.canManageLeadOps");
+  });
+
+  it("shows lead assignment history and a reassign form gated by canManageLeadOps", () => {
+    expect(detail).toContain("Assignment history");
+    expect(detail).toContain("reassignLeadAction");
+    expect(detail).toContain("canManageLeadOps");
+    expect(detailPage).toContain("listAssignmentEvents");
+  });
+});
