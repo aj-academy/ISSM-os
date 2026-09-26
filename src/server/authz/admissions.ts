@@ -6,6 +6,7 @@ import {
   assertCanEvaluateAdmissionsAssessments,
   assertCanEvaluateAssignedAdmissionsInterviews,
   assertCanManageAdmissionsApplications,
+  assertCanManageAdmissionsCrmOperations,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
   assertCanManageAdmissionsLeads,
@@ -23,6 +24,7 @@ import {
   canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionsApplications,
   canManageAdmissionsConfirmations,
+  canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
   canManageAdmissionsLeads,
@@ -68,6 +70,7 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
+  canManageCrmOperations: boolean;
 };
 
 export {
@@ -75,6 +78,7 @@ export {
   assertCanEvaluateAssignedAdmissionsInterviews,
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsConfirmations,
+  assertCanManageAdmissionsCrmOperations,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
   assertCanManageAdmissionsLeads,
@@ -88,10 +92,12 @@ export {
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
   canAccessAdmissionsStaff,
+  canAssignAdmissionsCrmTask,
   canEvaluateAdmissionsAssessments,
   canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionsApplications,
   canManageAdmissionsConfirmations,
+  canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
   canManageAdmissionsLeads,
@@ -129,6 +135,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageOffers: true,
     canManageConfirmations: true,
     canManageLeadOps: true,
+    canManageCrmOperations: true,
   };
 }
 
@@ -262,6 +269,12 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canManageCrmOperations: canManageAdmissionsCrmOperations(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -375,6 +388,12 @@ export async function requireAdmissionsConfirmationManager(): Promise<Admissions
 export async function requireAdmissionsLeadOpsManager(): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
+  return ctx;
+}
+
+export async function requireAdmissionsCrmWriter(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsCrmOperations(ctx.canManageCrmOperations);
   return ctx;
 }
 

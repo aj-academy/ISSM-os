@@ -2146,3 +2146,179 @@ export type AdmissionLeadEligibleCounsellor = {
   role_code: string;
 };
 
+// ---------------------------------------------------------------------------
+// CRM Operations: Follow-up lifecycle + Calls + Tasks + Work Queue
+// ---------------------------------------------------------------------------
+
+export const ADMISSION_LEAD_FOLLOWUP_STATUSES = ["OPEN", "COMPLETED", "CANCELLED"] as const;
+export type AdmissionLeadFollowupStatus = (typeof ADMISSION_LEAD_FOLLOWUP_STATUSES)[number];
+
+export const ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS: Record<
+  AdmissionLeadFollowupStatus,
+  string
+> = {
+  OPEN: "Open",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+export const ADMISSION_LEAD_CALL_OUTCOMES = [
+  "ATTEMPTED",
+  "CONNECTED",
+  "NO_ANSWER",
+  "BUSY",
+  "CALLBACK_REQUESTED",
+] as const;
+export type AdmissionLeadCallOutcome = (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number];
+
+export const ADMISSION_LEAD_CALL_OUTCOME_LABELS: Record<AdmissionLeadCallOutcome, string> = {
+  ATTEMPTED: "Attempted",
+  CONNECTED: "Connected",
+  NO_ANSWER: "No answer",
+  BUSY: "Busy",
+  CALLBACK_REQUESTED: "Callback requested",
+};
+
+export const ADMISSION_CRM_TASK_STATUSES = [
+  "OPEN",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
+export type AdmissionCrmTaskStatus = (typeof ADMISSION_CRM_TASK_STATUSES)[number];
+
+export const ADMISSION_CRM_TASK_STATUS_LABELS: Record<AdmissionCrmTaskStatus, string> = {
+  OPEN: "Open",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+export const ADMISSION_CRM_TASK_OPEN_STATUSES: AdmissionCrmTaskStatus[] = [
+  "OPEN",
+  "IN_PROGRESS",
+];
+
+export type AdmissionLeadFollowupRecord = AdmissionLeadFollowup & {
+  status: AdmissionLeadFollowupStatus;
+  due_at: string | null;
+  completed_at: string | null;
+  completed_by: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
+  updated_at: string;
+  updated_by: string | null;
+  lead_first_name?: string;
+  lead_middle_name?: string | null;
+  lead_last_name?: string;
+  lead_number?: string;
+  assigned_to_user_id?: string | null;
+  assigned_to_name?: string | null;
+  programme_id?: string | null;
+  programme_code?: string | null;
+  programme_name?: string | null;
+};
+
+export type AdmissionLeadCall = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  staff_user_id: string;
+  called_at: string;
+  outcome: AdmissionLeadCallOutcome;
+  duration_seconds: number | null;
+  remarks: string | null;
+  created_by: string | null;
+  created_at: string;
+  staff_name?: string | null;
+  lead_first_name?: string;
+  lead_middle_name?: string | null;
+  lead_last_name?: string;
+  lead_number?: string;
+};
+
+export type AdmissionCrmTask = {
+  id: string;
+  institution_id: string;
+  lead_id: string | null;
+  title: string;
+  description: string | null;
+  assigned_to_user_id: string;
+  due_at: string | null;
+  status: AdmissionCrmTaskStatus;
+  completed_at: string | null;
+  completed_by: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  updated_by: string | null;
+  assigned_to_name?: string | null;
+  assigned_to_email?: string | null;
+  lead_first_name?: string | null;
+  lead_middle_name?: string | null;
+  lead_last_name?: string | null;
+  lead_number?: string | null;
+};
+
+export const ADMISSION_WORK_QUEUE_SCOPES = ["MY", "TEAM"] as const;
+export type AdmissionWorkQueueScope = (typeof ADMISSION_WORK_QUEUE_SCOPES)[number];
+
+export const ADMISSION_WORK_QUEUE_BUCKETS = ["TODAY", "OVERDUE", "UPCOMING", "COMPLETED"] as const;
+export type AdmissionWorkQueueBucket = (typeof ADMISSION_WORK_QUEUE_BUCKETS)[number];
+
+export const ADMISSION_WORK_QUEUE_ACTIVITY_TYPES = ["FOLLOW_UP", "TASK"] as const;
+export type AdmissionWorkQueueActivityType = (typeof ADMISSION_WORK_QUEUE_ACTIVITY_TYPES)[number];
+
+export type AdmissionWorkQueueItem = {
+  id: string;
+  activityType: AdmissionWorkQueueActivityType;
+  followUpType: AdmissionLeadFollowupType | null;
+  title: string;
+  status: AdmissionLeadFollowupStatus | AdmissionCrmTaskStatus;
+  dueAt: string | null;
+  leadId: string | null;
+  leadNumber: string | null;
+  leadName: string | null;
+  programmeCode: string | null;
+  programmeName: string | null;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  createdAt: string;
+};
+
+export type AdmissionWorkQueueQuery = {
+  scope: AdmissionWorkQueueScope;
+  bucket: AdmissionWorkQueueBucket;
+  counsellorId: string;
+  programmeId: string;
+  activityType: AdmissionWorkQueueActivityType | "ALL";
+  status: string;
+  date: string;
+};
+
+export type AdmissionWorkQueueCounts = Record<AdmissionWorkQueueBucket, number>;
+
+/**
+ * Overdue = status OPEN and due_at strictly before now. Completed/cancelled items
+ * are never considered overdue, regardless of due_at.
+ */
+export function isFollowupOverdue(
+  row: Pick<AdmissionLeadFollowupRecord, "status" | "due_at">,
+  nowMs = Date.now(),
+) {
+  if (row.status !== "OPEN") return false;
+  if (!row.due_at) return false;
+  const due = new Date(row.due_at).getTime();
+  return Number.isFinite(due) && due < nowMs;
+}
+
+export function isCrmTaskOverdue(
+  row: Pick<AdmissionCrmTask, "status" | "due_at">,
+  nowMs = Date.now(),
+) {
+  if (!ADMISSION_CRM_TASK_OPEN_STATUSES.includes(row.status)) return false;
+  if (!row.due_at) return false;
+  const due = new Date(row.due_at).getTime();
+  return Number.isFinite(due) && due < nowMs;
+}
+

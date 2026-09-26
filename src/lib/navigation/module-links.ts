@@ -26,17 +26,10 @@ export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = c
       group: "CRM",
     },
     {
-      href: "/admissions/leads?queue=NEEDS_FOLLOW_UP",
-      label: "Follow-ups",
-      key: "follow-ups",
-      icon: "↻",
-      group: "CRM",
-    },
-    {
-      href: "/admissions/activities",
-      label: "Calls / Activities",
-      key: "activities",
-      icon: "◎",
+      href: "/admissions/work",
+      label: "My Work",
+      key: "work",
+      icon: "✓",
       group: "CRM",
     },
     {
