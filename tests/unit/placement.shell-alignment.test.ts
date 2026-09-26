@@ -73,12 +73,11 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "My drives",
       "My assessments",
       "My selection status",
+      "My offers",
     ]);
     expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
     expect(placementsCoordinatorNavLinks.some((l) => /^Coordinator$/i.test(l.label))).toBe(false);
-    expect(placementsStudentNavLinks.some((l) => /Final Selection|Offer/i.test(l.label))).toBe(
-      false,
-    );
+    expect(placementsStudentNavLinks.some((l) => /Final Selection/i.test(l.label))).toBe(false);
   });
 
   it("14-15. Drive children stay in Drive Workspace; student Final Selection stays under My Selection Status", () => {
@@ -91,9 +90,11 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "selection-stages",
       "interviews",
       "final-selection",
+      "offers",
     ]);
     expect(driveNav).toContain('key: "final-selection"');
-    expect(moduleLinks).not.toMatch(/My Final Selection|My Offers|Offer Letter/i);
+    expect(driveNav).toContain('key: "offers"');
+    expect(moduleLinks).not.toMatch(/My Final Selection|Offer Letter/i);
     const selectionPage = read(
       "src/app/(protected)/placements/my-selection-status/page.tsx",
     );
@@ -101,17 +102,17 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(studentSelection).toContain("DriveFinalSelectionSection");
   });
 
-  it("16. no Offer navigation", () => {
-    const placementNavSource = [
+  it("16. staff sidebar has no Offers item; student has My offers only", () => {
+    const placementStaffNavSource = [
       ...placementsNavLinks,
       ...placementsAdminNavLinks,
       ...placementsCoordinatorNavLinks,
-      ...placementsStudentNavLinks,
     ]
       .map((l) => `${l.href} ${l.label} ${l.key}`)
       .join("\n");
-    expect(placementNavSource).not.toMatch(/\bOffers?\b/i);
-    expect(placementsStudentNavLinks.some((l) => /offer/i.test(l.href + l.label))).toBe(false);
+    expect(placementStaffNavSource).not.toMatch(/\bOffers?\b/i);
+    expect(placementsStudentNavLinks.some((l) => l.key === "my-offers")).toBe(true);
+    expect(placementsStudentNavLinks.some((l) => l.label === "Offers")).toBe(false);
   });
 
   it("17-19. Head / Coordinator / Student dashboard internals preserved", () => {

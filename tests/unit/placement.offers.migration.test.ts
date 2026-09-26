@@ -127,12 +127,16 @@ describe("placement offers migration", () => {
 
   it("implements lazy expiry (PLACEMENT_OFFER_EXPIRED + DEADLINE_PASSED) without a background scheduler", () => {
     const migration = read(migrationPath);
+    const followUp = read("supabase/migrations/20260926120000_placement_offers_lazy_expiry.sql");
     expect(migration).toContain("PLACEMENT_OFFER_EXPIRED");
     expect(migration).toContain("PLACEMENT_OFFER_DEADLINE_PASSED");
     expect(migration).toContain("acceptance_deadline");
     expect(migration).toContain("EXPIRED");
-    // Must be inside accept or decline, not a cron job
+    expect(followUp).toContain("expire_placement_offer_if_due");
+    expect(followUp).toContain("PLACEMENT_OFFER_EXPIRED");
+    // Must be inside accept/decline/expire helpers, not a cron job
     expect(migration).not.toContain("pg_cron");
+    expect(followUp).not.toContain("pg_cron");
     expect(migration).not.toContain("schedule(");
   });
 

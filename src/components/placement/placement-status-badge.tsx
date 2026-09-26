@@ -6,6 +6,7 @@ import {
   PLACEMENT_DRIVE_STATUS_LABELS,
   PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS,
   PLACEMENT_FINAL_SELECTION_STATUS_LABELS,
+  PLACEMENT_OFFER_STATUS_LABELS,
   PLACEMENT_INTERVIEW_APPOINTMENT_STATUS_LABELS,
   PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS,
   PLACEMENT_INTERVIEW_SESSION_STATUS_LABELS,
@@ -18,6 +19,7 @@ import {
   type PlacementDriveStatus,
   type PlacementFinalSelectionResultStatus,
   type PlacementFinalSelectionStatus,
+  type PlacementOfferStatus,
   type PlacementInterviewAppointmentStatus,
   type PlacementInterviewRecommendation,
   type PlacementInterviewSessionStatus,
@@ -436,4 +438,35 @@ export function PlacementFinalSelectionResultBadge({
       className={className}
     />
   );
+}
+
+function offerTone(status: string): Tone {
+  switch (status) {
+    case "DRAFT":
+    case "READY_TO_PUBLISH":
+      return "info";
+    case "PUBLISHED":
+    case "ACCEPTED":
+      return "success";
+    case "DECLINED":
+    case "EXPIRED":
+      return "warning";
+    case "WITHDRAWN":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+export function PlacementOfferStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_OFFER_STATUS_LABELS[status as PlacementOfferStatus] ??
+    status.replaceAll("_", " ");
+  return <PlacementStatusBadge label={label} tone={offerTone(status)} className={className} />;
 }

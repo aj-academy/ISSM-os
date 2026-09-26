@@ -93,7 +93,7 @@ test.describe("Phase 9 final selection workspace E2E", () => {
       timeout: 30_000,
     });
     await expect(page.getByRole("navigation", { name: /Student placement journey/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /My Final Selection|My Offers/i })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /My Final Selection/i })).toHaveCount(0);
     const body = await page.locator("body").innerText();
     expect(body).not.toMatch(/Accept Offer|Decline Offer|Offered CTC|View Offer|Download Offer/i);
     expect(body).not.toMatch(/correction reason|corrected by|staff remarks/i);

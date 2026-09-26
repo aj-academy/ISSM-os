@@ -9,6 +9,7 @@ import {
   placementDrivesPaths,
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
+  PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 import {
@@ -645,12 +646,10 @@ export async function correctPlacementFinalSelectionResultAction(formData: FormD
 
 // ---------------------------------------------------------------------------
 // Phase 10 — Placement Offer actions
-// Revalidate final-selection paths (no separate offers route yet).
-// For student accept/decline also revalidate my-selection-status.
 // ---------------------------------------------------------------------------
 
 function offerPaths(driveId: string) {
-  return placementDriveChildPaths(driveId, "final-selection");
+  return placementDriveChildPaths(driveId, "offers");
 }
 
 export async function createPlacementOfferAction(formData: FormData) {
@@ -699,7 +698,7 @@ export async function acceptOwnPlacementOfferAction(formData: FormData) {
   const offerId = String(formData.get("offerId") ?? "");
   try {
     await acceptOwnPlacementOffer(offerId);
-    revalidateAll([PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
+    revalidateAll([PLACEMENTS_MY_OFFERS, PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
     return { ok: true as const, message: "Offer accepted." };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -713,7 +712,7 @@ export async function acceptOwnPlacementOfferAction(formData: FormData) {
 export async function declineOwnPlacementOfferAction(formData: FormData) {
   try {
     await declineOwnPlacementOffer(formObject(formData));
-    revalidateAll([PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
+    revalidateAll([PLACEMENTS_MY_OFFERS, PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
     return { ok: true as const, message: "Offer declined." };
   } catch (error) {
     const safe = toSafeClientError(error);
