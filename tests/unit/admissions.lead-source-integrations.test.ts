@@ -46,9 +46,12 @@ describe("admissions common lead intake engine", () => {
   });
 
   it("deduplicates by normalized mobile/email and external lead id without overwriting primary source", () => {
-    expect(intake).toContain("DUPLICATE_MOBILE");
-    expect(intake).toContain("DUPLICATE_EMAIL");
-    expect(intake).toContain("DUPLICATE_EXTERNAL_LEAD_ID");
+    const hardening = read(
+      "supabase/migrations/20260926150000_admissions_integrations_hardening.sql",
+    );
+    expect(hardening).toContain("DUPLICATE_MOBILE");
+    expect(hardening).toContain("DUPLICATE_EMAIL");
+    expect(hardening).toContain("DUPLICATE_EXTERNAL_LEAD_ID");
     expect(intake).toContain("primary source preserved");
     expect(intake).toContain("INTEGRATION_DUPLICATE");
     expect(intake).not.toMatch(/source:\s*payload\.source.*update/);
@@ -185,7 +188,7 @@ describe("manual excel/csv + mapping aliases", () => {
         ],
       ],
     );
-    expect(parseCsv(csv)[0]["Lead Source"]).toBe("MANUAL_IMPORT");
+    expect(parseCsv(csv)[0].lead_source).toBe("MANUAL_IMPORT");
   });
 
   it("extends lead sources for integrations without inventing city/campaign/priority columns", () => {

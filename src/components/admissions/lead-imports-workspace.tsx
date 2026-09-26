@@ -311,7 +311,7 @@ export function AdmissionsLeadImportsWorkspace({
               {batches.map((batch) => (
                 <tr key={batch.id} className="border-b border-[var(--issm-line)]">
                   <td className="px-2 py-3">{batch.source_filename}</td>
-                  <td className="px-2 py-3">{formatDateTime(batch.created_at)}</td>
+                  <td className="px-2 py-3">{formatDateTime(batch.uploaded_at)}</td>
                   <td className="px-2 py-3">
                     {staffNamesById[batch.uploaded_by ?? ""] ?? batch.uploaded_by?.slice(0, 8) ?? "—"}
                   </td>

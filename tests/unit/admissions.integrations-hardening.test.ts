@@ -76,10 +76,11 @@ describe("concurrency contract — mandatory scenarios encoded", () => {
   it("documents assignment only on CREATED path (not duplicates)", () => {
     const ambiguousIdx = intake.indexOf('result: "AMBIGUOUS_DUPLICATE"');
     const dupIdx = intake.lastIndexOf('result: "DUPLICATE"');
-    const assignIdx = intake.indexOf("assignCreatedIntakeLead");
+    const callIdx = intake.indexOf("assignedToUserId = await assignCreatedIntakeLead");
     expect(ambiguousIdx).toBeGreaterThan(-1);
     expect(dupIdx).toBeGreaterThan(-1);
-    expect(assignIdx).toBeGreaterThan(dupIdx);
+    expect(callIdx).toBeGreaterThan(dupIdx);
+    expect(callIdx).toBeGreaterThan(ambiguousIdx);
   });
 });
 

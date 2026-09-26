@@ -130,7 +130,7 @@ export async function parseImportFile(
   file: File,
   options: { columnMapping?: ImportColumnMapping | null } = {},
 ) {
-  const { headers, rows } = await readWorkbookRows(file);
+  const { rows } = await readWorkbookRows(file);
   if (options.columnMapping && Object.keys(options.columnMapping).length > 0) {
     return rows.map((row) => applyImportColumnMapping(row, options.columnMapping!));
   }
