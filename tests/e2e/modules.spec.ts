@@ -154,7 +154,7 @@ test.describe("authenticated module boundaries", () => {
         });
       } else {
         await page.goto("/admissions/dashboard");
-        await expect(page.getByRole("heading", { name: "Admissions foundation" })).toBeVisible({
+        await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible({
           timeout: 30_000,
         });
         await expect(page.getByRole("link", { name: "Team Access" })).toHaveCount(0);

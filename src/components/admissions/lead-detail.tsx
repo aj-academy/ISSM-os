@@ -13,6 +13,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  AdmissionsPageHeader,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  AdmissionsTimeline,
+  toneForLeadStatus,
+} from "@/components/admissions/ui";
+import {
   addLeadFollowupAction,
   assignLeadAction,
   changeLeadStatusAction,
@@ -118,67 +125,108 @@ export function AdmissionsLeadDetail({
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-mono text-sm text-[var(--issm-muted)]">{lead.lead_number}</p>
-          <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/admissions/leads">Back to leads</Link>
-        </Button>
+    <div className="space-y-5">
+      <AdmissionsPageHeader
+        title={admissionLeadDisplayName(lead)}
+        description={`${lead.lead_number} · ${ADMISSION_LEAD_SOURCE_LABELS[lead.source]}`}
+        meta={
+          <div className="flex flex-wrap items-center gap-2">
+            <AdmissionsStatusBadge
+              label={ADMISSION_LEAD_STATUS_LABELS[lead.status]}
+              tone={toneForLeadStatus(lead.status)}
+            />
+            <span>{roleLabel}</span>
+            <span>Assigned: {lead.assigned_to_name ?? "Unassigned"}</span>
+          </div>
+        }
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link href="/admissions/leads">Back to leads</Link>
+          </Button>
+        }
+      />
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <AdmissionsSectionCard title="Overview" className="lg:col-span-2">
+          <div className="grid gap-3 text-sm md:grid-cols-2">
+            <p>
+              <span className="font-semibold">Mobile:</span> {lead.mobile}
+            </p>
+            <p>
+              <span className="font-semibold">Email:</span> {lead.email ?? "—"}
+            </p>
+            <p>
+              <span className="font-semibold">Alternate mobile:</span>{" "}
+              {lead.alternate_mobile ?? "—"}
+            </p>
+            <p>
+              <span className="font-semibold">Programme interest:</span>{" "}
+              {lead.programme_code
+                ? `${lead.programme_code} — ${lead.programme_name}`
+                : "Undecided"}
+            </p>
+            <p>
+              <span className="font-semibold">Offering:</span> {lead.offering_label ?? "—"}
+            </p>
+            <p>
+              <span className="font-semibold">Next follow-up:</span>{" "}
+              {formatDateTime(lead.next_follow_up_at)}
+            </p>
+            <p className="md:col-span-2">
+              <span className="font-semibold">Enquiry / notes:</span>{" "}
+              {lead.enquiry_summary ?? "—"}
+            </p>
+          </div>
+        </AdmissionsSectionCard>
+
+        <AdmissionsSectionCard title="Source / Attribution">
+          <dl className="grid gap-2 text-sm">
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Source
+              </dt>
+              <dd className="m-0 font-semibold">{ADMISSION_LEAD_SOURCE_LABELS[lead.source]}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Created
+              </dt>
+              <dd className="m-0">{formatDateTime(lead.created_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Updated
+              </dt>
+              <dd className="m-0">{formatDateTime(lead.updated_at)}</dd>
+            </div>
+          </dl>
+        </AdmissionsSectionCard>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{admissionLeadDisplayName(lead)}</CardTitle>
-          <CardDescription>
-            {ADMISSION_LEAD_STATUS_LABELS[lead.status]} ·{" "}
-            {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-          <p>
-            <span className="font-semibold">Mobile:</span> {lead.mobile}
-          </p>
-          <p>
-            <span className="font-semibold">Email:</span> {lead.email ?? "—"}
-          </p>
-          <p>
-            <span className="font-semibold">Alternate mobile:</span>{" "}
-            {lead.alternate_mobile ?? "—"}
-          </p>
-          <p>
-            <span className="font-semibold">Programme interest:</span>{" "}
-            {lead.programme_code
-              ? `${lead.programme_code} — ${lead.programme_name}`
-              : "Undecided"}
-          </p>
-          <p>
-            <span className="font-semibold">Offering:</span> {lead.offering_label ?? "—"}
-          </p>
-          <p>
-            <span className="font-semibold">Assigned:</span> {lead.assigned_to_name ?? "—"}
-          </p>
-          <p>
-            <span className="font-semibold">Next follow-up:</span>{" "}
-            {formatDateTime(lead.next_follow_up_at)}
-          </p>
-          <p className="md:col-span-2">
-            <span className="font-semibold">Enquiry:</span> {lead.enquiry_summary ?? "—"}
-          </p>
-        </CardContent>
-      </Card>
+      <AdmissionsSectionCard
+        title="Activity timeline"
+        description="Lead follow-up history. Call logging arrives in the CRM Operations phase."
+      >
+        <AdmissionsTimeline
+          items={followups.map((item) => ({
+            id: item.id,
+            title: `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} · ${item.summary}`,
+            detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
+            meta: `${formatDateTime(item.occurred_at)}${item.created_by_name ? ` · ${item.created_by_name}` : ""}`,
+          }))}
+          empty="No follow-up activity recorded yet."
+        />
+        <p className="mt-3 rounded border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
+          Call Activity — Coming in CRM Operations Phase
+        </p>
+      </AdmissionsSectionCard>
 
       {lead.status === "CONVERTED" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Conversion</CardTitle>
-            <CardDescription>
-              Converted {formatDateTime(lead.converted_at)}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
+        <AdmissionsSectionCard
+          title="Application link"
+          description={`Converted ${formatDateTime(lead.converted_at)}`}
+        >
+          <div className="flex flex-wrap gap-3">
             {lead.converted_applicant_id ? (
               <Button asChild variant="outline">
                 <Link href={`/admissions/applicants/${lead.converted_applicant_id}`}>
@@ -193,13 +241,13 @@ export function AdmissionsLeadDetail({
                 </Link>
               </Button>
             ) : null}
-          </CardContent>
-        </Card>
+          </div>
+        </AdmissionsSectionCard>
       ) : null}
 
       <Card>
         <CardHeader>
-          <CardTitle>Follow-up history</CardTitle>
+          <CardTitle>Follow-ups</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {followups.length === 0 ? (

@@ -93,9 +93,9 @@ export default async function AdmissionsLeadsPage({
       title="Leads"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent="leads"
+      sidebarCurrent={query.queue === "NEEDS_FOLLOW_UP" ? "follow-ups" : "leads"}
       module="ADMISSIONS"
-      pageSubtitle="Enquiry CRM"
+      pageSubtitle={query.queue === "NEEDS_FOLLOW_UP" ? "Follow-ups due today" : "Enquiry CRM"}
     >
       <AdmissionsLeadsWorkspace
         leads={leads.rows}

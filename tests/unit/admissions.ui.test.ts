@@ -18,14 +18,11 @@ const academicDash = read("src/server/services/dashboard/super-admin-dashboard.t
 describe("admissions UI and routing", () => {
   it("protects the Admissions dashboard with the Admissions staff helper", () => {
     expect(dashboard).toContain("guardAdmissionsStaffRoute");
-    expect(dashboard).toContain("Admissions foundation");
-    expect(dashboard).toContain(
-      "Staff access, setup masters, and the applicant/application CRM foundation are live.",
-    );
+    expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
+    expect(dashboard).toContain("AdmissionsCommandCenter");
     expect(dashboard).toContain("/admissions/applications");
     expect(dashboard).not.toMatch(/payment|fee|receipt|refund|finance/i);
-    expect(dashboard).not.toMatch(/Total leads|Applications received|fake/i);
-    expect(dashboard).toContain("/admissions/team");
+    expect(dashboard).not.toMatch(/fake|mock data|localStorage/i);
     expect(dashboard).toContain("ctx.canManageTeam");
   });
 

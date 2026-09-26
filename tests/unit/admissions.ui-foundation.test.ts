@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import { getAdmissionsNavLinks } from "@/lib/navigation/module-links";
+import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
+import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
+import type {
+  AdmissionApplicationAssessmentPanel,
+  AdmissionApplicationConfirmationPanel,
+  AdmissionApplicationDetail,
+  AdmissionApplicationHandoverPanel,
+  AdmissionApplicationInterviewPanel,
+  AdmissionApplicationOfferPanel,
+  AdmissionApplicationSelectionPanel,
+  AdmissionDocumentCompleteness,
+  AdmissionEligibilityReviewDetail,
+} from "@/types/admissions";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("admissions UI foundation — navigation", () => {
+  it("groups Admissions sidebar links and hides management by role", () => {
+    const staff = getAdmissionsNavLinks(false, false);
+    expect(staff.map((l) => l.key)).toEqual([
+      "dashboard",
+      "leads",
+      "follow-ups",
+      "activities",
+      "applications",
+      "interviews",
+      "offers",
+      "confirmed",
+    ]);
+    expect(staff.every((l) => Boolean(l.group))).toBe(true);
+    expect(staff.some((l) => l.key === "team")).toBe(false);
+    expect(staff.some((l) => l.key === "admin")).toBe(false);
+    expect(staff.some((l) => l.key === "settings")).toBe(false);
+
+    const admin = getAdmissionsNavLinks(true, true);
+    expect(admin.some((l) => l.key === "team")).toBe(true);
+    expect(admin.some((l) => l.key === "settings")).toBe(true);
+    expect(admin.some((l) => l.key === "admin")).toBe(true);
+
+    expect(resolveSidebarLinks("Counsellor", "ADMISSIONS").some((l) => l.key === "team")).toBe(
+      false,
+    );
+    expect(resolveSidebarLinks("Super Admin", "ADMISSIONS").some((l) => l.key === "admin")).toBe(
+      true,
+    );
+    expect(
+      resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "settings"),
+    ).toBe(true);
+  });
+
+  it("supports responsive admissions shell chrome", () => {
+    const shell = read("src/components/layout/issm-app-shell.tsx");
+    const css = read("src/app/globals.css");
+    expect(shell).toContain("issm-shell-admissions");
+    expect(shell).toContain("issm-nav-toggle");
+    expect(css).toContain(".issm-shell-admissions");
+    expect(css).toContain("issm-nav-toggle");
+  });
+});
+
+describe("admissions UI foundation — command center", () => {
+  it("loads real command center metrics on the dashboard", () => {
+    const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
+    const commandCenter = read("src/components/admissions/command-center.tsx");
+    const service = read("src/server/services/admissions/command-center.ts");
+    expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
+    expect(dashboard).toContain("AdmissionsCommandCenter");
+    expect(commandCenter).toContain("Total Leads");
+    expect(commandCenter).toContain("Conversion funnel");
+    expect(commandCenter).toContain("Operational queues");
+    expect(service).toContain("admission_leads");
+    expect(service).toContain("admission_confirmations");
+    expect(service).not.toMatch(/localStorage|fake|mock data/i);
+  });
+});
+
+describe("admissions UI foundation — lists and detail", () => {
+  it("renders lead table with schema-backed columns and filters", () => {
+    const workspace = read("src/components/admissions/leads-workspace.tsx");
+    expect(workspace).toContain("AdmissionsDataTable");
+    expect(workspace).toContain("AdmissionsStatusBadge");
+    expect(workspace).toContain("Student");
+    expect(workspace).toContain("Assigned To");
+    expect(workspace).toContain("Next Follow-up");
+    expect(workspace).not.toMatch(/\bPriority\b/);
+    expect(workspace).not.toMatch(/Last Contact/);
+  });
+
+  it("polishes lead detail with timeline and CRM phase placeholder", () => {
+    const detail = read("src/components/admissions/lead-detail.tsx");
+    expect(detail).toContain("Activity timeline");
+    expect(detail).toContain("Coming in CRM Operations Phase");
+    expect(detail).toContain("Source / Attribution");
+    expect(detail).toContain("Add follow-up");
+  });
+
+  it("renders interview, offer, and confirmed tables", () => {
+    const interviews = read("src/components/admissions/interviews-workspace.tsx");
+    const offers = read("src/components/admissions/offers-workspace.tsx");
+    const confirmed = read("src/components/admissions/confirmed-admissions-workspace.tsx");
+    expect(interviews).toContain("AdmissionsDataTable");
+    expect(interviews).toContain("final_score");
+    expect(offers).toContain("AdmissionsDataTable");
+    expect(offers).toContain("offer_number");
+    expect(confirmed).toContain("AdmissionsDataTable");
+    expect(confirmed).toContain("handover_status");
+  });
+
+  it("builds application lifecycle stages from real panel state", () => {
+    const application = {
+      id: "a1",
+      institution_id: "i1",
+      applicant_id: "p1",
+      admission_program_offering_id: "o1",
+      application_number: "APP-1",
+      status: "SUBMITTED",
+      submitted_at: "2026-01-01T00:00:00.000Z",
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      created_by: null,
+      updated_by: null,
+      applicant_first_name: "Ada",
+      applicant_middle_name: null,
+      applicant_last_name: "Lovelace",
+      applicant_email: "ada@example.com",
+      applicant_mobile: "9999999999",
+      applicant_alternate_mobile: null,
+      applicant_date_of_birth: null,
+      programme_id: "pr1",
+      programme_code: "MBA",
+      programme_name: "MBA",
+      intake_id: "in1",
+      intake_name: "Fall",
+      cycle_id: "c1",
+      cycle_name: "2026",
+      offering_status: "OPEN",
+    } as AdmissionApplicationDetail;
+
+    const documentCompleteness: AdmissionDocumentCompleteness = {
+      requiredTotal: 2,
+      requiredVerified: 2,
+      requiredMissing: 0,
+      requiredRejected: 0,
+      requiredUnderReview: 0,
+      state: "COMPLETE",
+      summary: "2 / 2 required verified",
+    };
+
+    const eligibilityDetail = {
+      review: { status: "ELIGIBLE" },
+      rules: [],
+      results: [],
+      events: [],
+      documentCompleteness,
+    } as unknown as AdmissionEligibilityReviewDetail;
+
+    const assessmentPanel = {
+      mappings: [],
+      attempts: [],
+      eligibilityStatus: "ELIGIBLE",
+      canSchedule: false,
+    } as AdmissionApplicationAssessmentPanel;
+
+    const interviewPanel = {
+      rounds: [],
+      interviews: [],
+      eligibilityStatus: "ELIGIBLE",
+      assessmentReady: true,
+      canSchedule: false,
+    } as AdmissionApplicationInterviewPanel;
+
+    const selectionPanel = {
+      readiness: {
+        applicationReady: true,
+        documentsReady: true,
+        eligibilityReady: true,
+        assessmentReady: true,
+        interviewReady: true,
+        ready: true,
+        applicationStatus: "SUBMITTED",
+        documentsSummary: "",
+        eligibilityStatus: "ELIGIBLE",
+        eligibilityCondition: null,
+        assessmentSummary: "",
+        interviewSummary: "",
+        interviewRecommendation: null,
+        blockers: [],
+      },
+      decision: { decision: "SELECTED" },
+      events: [],
+      interviewRecommendation: null,
+    } as unknown as AdmissionApplicationSelectionPanel;
+
+    const offerPanel = {
+      offers: [{ status: "ACCEPTED", offer_number: "OFF-1" }],
+      confirmation: {
+        selectionSelected: true,
+        hasActiveOrAcceptedOffer: true,
+        offerAccepted: true,
+        ready: true,
+      },
+      selectionDecision: "SELECTED",
+    } as unknown as AdmissionApplicationOfferPanel;
+
+    const confirmationPanel = {
+      readiness: {},
+      confirmation: { status: "CONFIRMED", admission_number: "ADM-1" },
+      events: [],
+      canConfirm: false,
+    } as unknown as AdmissionApplicationConfirmationPanel;
+
+    const handoverPanel = {
+      readiness: {},
+      handover: { status: "COMPLETED" },
+      events: [],
+      canExecute: false,
+    } as unknown as AdmissionApplicationHandoverPanel;
+
+    const stages = deriveApplicationLifecycleStages({
+      application,
+      documentCompleteness,
+      eligibilityDetail,
+      assessmentPanel,
+      interviewPanel,
+      selectionPanel,
+      offerPanel,
+      confirmationPanel,
+      handoverPanel,
+    });
+
+    expect(stages.map((s) => s.id)).toEqual([
+      "application",
+      "documents",
+      "eligibility",
+      "assessment",
+      "interview",
+      "selection",
+      "offer",
+      "confirmation",
+      "handover",
+    ]);
+    expect(stages.find((s) => s.id === "application")?.state).toBe("completed");
+    expect(stages.find((s) => s.id === "documents")?.state).toBe("completed");
+    expect(stages.find((s) => s.id === "selection")?.state).toBe("completed");
+    expect(stages.find((s) => s.id === "handover")?.state).toBe("completed");
+    expect(stages.find((s) => s.id === "assessment")?.state).toBe("not_required");
+  });
+
+  it("wires application detail with lifecycle stepper and tabs", () => {
+    const detail = read("src/components/admissions/application-detail.tsx");
+    expect(detail).toContain("AdmissionsLifecycleStepper");
+    expect(detail).toContain("AdmissionsTabs");
+    expect(detail).toContain("deriveApplicationLifecycleStages");
+    expect(detail).toContain('id: "history"');
+    expect(detail).toContain("ApplicationDocumentsPanel");
+  });
+});
