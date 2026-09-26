@@ -11,8 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
 import {
-  cancelAdmissionConfirmationAction,
   confirmAdmissionAction,
   type AdmissionsConfirmationActionResult,
 } from "@/server/actions/admissions-confirmations";
@@ -51,7 +51,7 @@ export function ApplicationAdmissionPanel({
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { readiness, confirmation, events } = panel;
+  const { readiness, confirmation, events, cancellationContext } = panel;
   const activeConfirmed = confirmation?.status === "CONFIRMED";
 
   const refreshOnOk = async (
@@ -73,12 +73,6 @@ export function ApplicationAdmissionPanel({
   const [confirmResult, confirmAction, confirmPending] = useActionState(
     async (_prev: AdmissionsConfirmationActionResult | null, formData: FormData) =>
       refreshOnOk(confirmAdmissionAction, formData),
-    null,
-  );
-
-  const [cancelResult, cancelAction, cancelPending] = useActionState(
-    async (_prev: AdmissionsConfirmationActionResult | null, formData: FormData) =>
-      refreshOnOk(cancelAdmissionConfirmationAction, formData),
     null,
   );
 
@@ -154,11 +148,9 @@ export function ApplicationAdmissionPanel({
       </CardHeader>
       <CardContent className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
-        {error ||
-        (confirmResult && !confirmResult.ok) ||
-        (cancelResult && !cancelResult.ok) ? (
+        {error || (confirmResult && !confirmResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
-            {error ?? confirmResult?.message ?? cancelResult?.message}
+            {error ?? confirmResult?.message}
           </p>
         ) : null}
 
@@ -253,23 +245,13 @@ export function ApplicationAdmissionPanel({
         ) : null}
 
         {canManage && activeConfirmed && confirmation ? (
-          <form action={cancelAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
-            <input type="hidden" name="institutionId" value={institutionId} />
-            <input type="hidden" name="applicationId" value={applicationId} />
-            <input type="hidden" name="id" value={confirmation.id} />
-            <p className="text-sm font-semibold">Cancel confirmation</p>
-            <label className="block text-xs font-semibold uppercase">
-              Reason
-              <input
-                name="reason"
-                required
-                className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-              />
-            </label>
-            <Button type="submit" variant="outline" disabled={cancelPending}>
-              {cancelPending ? "Cancelling…" : "Cancel confirmation"}
-            </Button>
-          </form>
+          <AdmissionCancellationForm
+            confirmationId={confirmation.id}
+            applicationId={applicationId}
+            institutionId={institutionId}
+            context={cancellationContext ?? null}
+            compact
+          />
         ) : null}
 
         {events.length > 0 ? (

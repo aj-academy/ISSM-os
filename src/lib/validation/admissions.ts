@@ -1206,6 +1206,14 @@ export const admissionConfirmationCancelSchema = z
   .object({
     id: z.string().uuid("Select a valid confirmation."),
     reason: requiredTrimmed(1000, "Reason"),
+    acknowledgeAcademicImpact: z
+      .union([z.boolean(), z.literal("true"), z.literal("on"), z.literal("1")])
+      .optional()
+      .transform((value) => value === true || value === "true" || value === "on" || value === "1"),
+    academicImpact: z
+      .enum(["CLOSE_ACTIVE_ENROLMENT", "NONE"])
+      .optional()
+      .nullable(),
   })
   .strict();
 

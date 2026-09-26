@@ -27,7 +27,7 @@ describe("admissions confirmation UI contracts", () => {
     expect(panel).toContain("ApplicationAdmissionPanel");
     expect(panel).toMatch(/Confirmation readiness/i);
     expect(panel).toContain("Confirm admission");
-    expect(panel).toContain("Cancel confirmation");
+    expect(panel).toContain("AdmissionCancellationForm");
     expect(panel).toContain("ISSM-ADMNO");
   });
 
@@ -47,6 +47,7 @@ describe("admissions confirmation UI contracts", () => {
     expect(workspace).toContain("admission_number");
     expect(workspace).toContain("Ready to confirm");
     expect(detailPage).toContain("admission_number");
+    expect(detailPage).toContain("AdmissionCancellationForm");
     expect(letterPage).toMatch(/letter/i);
   });
 

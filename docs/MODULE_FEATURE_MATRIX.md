@@ -63,6 +63,7 @@
 | Selection + Offers (Phase 7) | COMPLETE | Human selection; offer lifecycle + durable letter |
 | Admission confirmation (Phase 8) | COMPLETE | ISSM-ADMNO; gates; no student creation |
 | Student creation / handover (Phase 9) | COMPLETE | Email/mobile identity; users + student_profiles + enrolments; offering→batch/semester/section mapping |
+| Post-handover cancellation | COMPLETE | Soft-cancel + CLOSE ACTIVE enrolment; preserve user/student/handover; no deletes |
 
 ---
 

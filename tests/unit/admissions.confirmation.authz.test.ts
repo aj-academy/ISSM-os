@@ -31,4 +31,14 @@ describe("admissions confirmation authz", () => {
 
     expect(() => assertCanManageAdmissionsConfirmations(false)).toThrow(AppError);
   });
+
+  it("blocks counsellor and panel member from post-handover cancellation path", () => {
+    // Cancel RPC uses is_admissions_confirmation_manager — same gate as confirmation write.
+    expect(
+      canManageAdmissionsConfirmations(["STUDENT"], true, [], "COUNSELLOR"),
+    ).toBe(false);
+    expect(
+      canManageAdmissionsConfirmations(["STUDENT"], true, [], "PANEL_MEMBER"),
+    ).toBe(false);
+  });
 });
