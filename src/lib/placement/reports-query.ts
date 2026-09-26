@@ -154,6 +154,52 @@ export function isDateInRange(
   return true;
 }
 
+const CIVIL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Strict YYYY-MM-DD that is a real calendar date. */
+export function isCivilDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = CIVIL_DATE_RE.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day
+  );
+}
+
+function nextCivilDate(value: string): string {
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Expand civil report dates into inclusive instant bounds. With a timezone, a day
+ * spans local midnight to local midnight; without one it falls back to UTC days.
+ */
+export function civilDateRangeToInstants(
+  range: { dateFrom: string | null; dateTo: string | null },
+  toUtcIso: ((civil: string) => string) | null,
+): { dateFrom: string | null; dateTo: string | null } {
+  const startOf = (civil: string) =>
+    toUtcIso ? toUtcIso(`${civil}T00:00`) : `${civil}T00:00:00.000Z`;
+  const dateFrom = range.dateFrom && isCivilDate(range.dateFrom) ? startOf(range.dateFrom) : range.dateFrom;
+  const dateTo =
+    range.dateTo && isCivilDate(range.dateTo)
+      ? new Date(Date.parse(startOf(nextCivilDate(range.dateTo))) - 1).toISOString()
+      : range.dateTo;
+  return { dateFrom, dateTo };
+}
+
+export function isReportDateRangeInverted(dateFrom: string | null, dateTo: string | null) {
+  if (!dateFrom || !dateTo) return false;
+  const fromMs = Date.parse(dateFrom);
+  const toMs = Date.parse(dateTo);
+  return Number.isFinite(fromMs) && Number.isFinite(toMs) && fromMs > toMs;
+}
+
 export function isOfferIssued(offer: { published_at: string | null | undefined }): boolean {
   return Boolean(offer.published_at);
 }

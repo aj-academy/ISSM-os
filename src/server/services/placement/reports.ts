@@ -22,13 +22,21 @@ import {
   type ReportStudentProfileFact,
 } from "@/lib/placement/reports-aggregate";
 import {
+  civilDateRangeToInstants,
+  isCivilDate,
+  isReportDateRangeInverted,
   parsePlacementReportQuery,
   placementReportOffset,
 } from "@/lib/placement/reports-query";
+import {
+  civilDateTimeToUtcIso,
+  isValidIanaTimeZone,
+} from "@/lib/placement/institution-datetime";
 import type {
   PlacementCompanyReportRow,
   PlacementDriveReportRow,
   PlacementReportDashboardSummary,
+  PlacementReportFilterOptions,
   PlacementReportFilters,
   PlacementReportPaginated,
   PlacementStudentJourneyRow,
@@ -39,6 +47,7 @@ import { logger } from "@/lib/logger/logger";
 import { assertCanViewPlacementReports } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
   PlacementAssessmentOutcome,
   PlacementCompanyStatus,
@@ -48,6 +57,8 @@ import type {
 } from "@/types/placement";
 
 type Authed = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+const FILTER_OPTION_LIMIT = 500;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -76,6 +87,23 @@ function parseFilters(input: unknown): PlacementReportFilters {
     }
     throw new AppError("VALIDATION_ERROR", "Invalid report filters.");
   }
+}
+
+async function resolveReportDateBounds(
+  filters: PlacementReportFilters,
+  institutionId: string,
+): Promise<PlacementReportFilters> {
+  if (!filters.dateFrom && !filters.dateTo) return filters;
+  if (isReportDateRangeInverted(filters.dateFrom, filters.dateTo)) {
+    throw new AppError("VALIDATION_ERROR", "Drive date from must be on or before drive date to.");
+  }
+  const needsZone = isCivilDate(filters.dateFrom) || isCivilDate(filters.dateTo);
+  const timeZone = needsZone ? await getInstitutionTimezone(institutionId) : null;
+  const toUtcIso =
+    timeZone && isValidIanaTimeZone(timeZone)
+      ? (civil: string) => civilDateTimeToUtcIso(civil, timeZone)
+      : null;
+  return { ...filters, ...civilDateRangeToInstants(filters, toUtcIso) };
 }
 
 async function loadCompanies(
@@ -552,7 +580,7 @@ export async function listPlacementCompanyReport(
   input: unknown = {},
 ): Promise<PlacementReportPaginated<PlacementCompanyReportRow>> {
   const session = await requireReporter();
-  const filters = parseFilters(input);
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
   const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
     includeJourneyDetails: false,
   });
@@ -564,7 +592,7 @@ export async function listPlacementDriveReport(
   input: unknown = {},
 ): Promise<PlacementReportPaginated<PlacementDriveReportRow>> {
   const session = await requireReporter();
-  const filters = parseFilters(input);
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
   const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
     includeJourneyDetails: false,
   });
@@ -576,12 +604,52 @@ export async function listPlacementStudentJourneyReport(
   input: unknown = {},
 ): Promise<PlacementReportPaginated<PlacementStudentJourneyRow>> {
   const session = await requireReporter();
-  const filters = parseFilters(input);
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
   const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
     includeJourneyDetails: true,
   });
   const rows = buildStudentJourneyRows(facts, filters);
   return paginateRows(rows, filters.page, filters.pageSize);
+}
+
+/** Company/drive choices for report filters, scoped to the caller's institution. */
+export async function listPlacementReportFilterOptions(): Promise<PlacementReportFilterOptions> {
+  const session = await requireReporter();
+  const institutionId = session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const [companiesResult, drivesResult] = await Promise.all([
+    supabase
+      .from("placement_companies")
+      .select("id, company_name")
+      .eq("institution_id", institutionId)
+      .order("company_name", { ascending: true })
+      .limit(FILTER_OPTION_LIMIT),
+    supabase
+      .from("placement_drives")
+      .select("id, drive_code, title, company_id")
+      .eq("institution_id", institutionId)
+      .order("drive_start_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(FILTER_OPTION_LIMIT),
+  ]);
+  if (companiesResult.error || drivesResult.error) {
+    logger.error("Placement report filter options load failed", {
+      code: companiesResult.error?.code ?? drivesResult.error?.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Report filters could not be loaded.");
+  }
+  return {
+    companies: (companiesResult.data ?? []).map((row) => ({
+      id: String(row.id),
+      name: String(row.company_name),
+    })),
+    drives: (drivesResult.data ?? []).map((row) => ({
+      id: String(row.id),
+      code: String(row.drive_code),
+      title: String(row.title),
+      company_id: String(row.company_id),
+    })),
+  };
 }
 
 /** Exported for Step 5 CSV reuse — same filters, no UI. */

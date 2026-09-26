@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useState } from "react";
 import {
   PlacementAssessmentOutcomeBadge,
   PlacementAttendanceStatusBadge,
@@ -17,6 +18,8 @@ import { PlacementModal } from "@/components/placement/placement-modal";
 import {
   PlacementTable,
   PlacementTablePagination,
+  PLACEMENT_FILTER_SELECT,
+  PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -32,19 +35,37 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
+  hasActivePlacementReportFilters,
+  PLACEMENT_REPORT_DATE_RANGE_ERROR,
+  PLACEMENT_REPORT_SEARCH_MAX_LENGTH,
   PLACEMENT_REPORT_TYPE_LABELS,
+  type PlacementReportsPageFilters,
+  type PlacementReportsPageQuery,
   type PlacementReportType,
+  placementCompanyDrivesHref,
+  placementDriveStudentsHref,
+  placementReportClearHref,
   placementReportsHref,
+  placementReportSwitchHref,
 } from "@/lib/placement/reports-page-query";
 import type {
   PlacementCompanyReportRow,
   PlacementDriveReportRow,
   PlacementJourneyOfferSummary,
+  PlacementReportFilterOptions,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
 import {
   PLACEMENT_COMPANY_STATUS_LABELS,
+  PLACEMENT_COMPANY_STATUSES,
+  PLACEMENT_DRIVE_STATUS_LABELS,
+  PLACEMENT_DRIVE_STATUSES,
+  PLACEMENT_JOINING_STATUS_LABELS,
+  PLACEMENT_JOINING_STATUSES,
+  PLACEMENT_OFFER_STATUS_LABELS,
+  PLACEMENT_OFFER_STATUSES,
   type PlacementCompanyStatus,
 } from "@/types/placement";
 
@@ -61,38 +82,35 @@ function NumericHead({ children }: { children: string }) {
 }
 
 export function ReportsWorkspace({
-  report,
-  page,
-  pageSize,
+  query,
   total,
   companyRows,
   driveRows,
   studentRows,
+  filterOptions,
   configured,
   loadError,
   basePath,
 }: {
-  report: PlacementReportType;
-  page: number;
-  pageSize: number;
+  query: PlacementReportsPageQuery;
   total: number;
   companyRows: PlacementCompanyReportRow[];
   driveRows: PlacementDriveReportRow[];
   studentRows: PlacementStudentJourneyRow[];
+  filterOptions: PlacementReportFilterOptions;
   configured: boolean;
   loadError?: string;
   basePath: string;
 }) {
+  const { report, page, pageSize } = query;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const [offerDetail, setOfferDetail] = useState<PlacementStudentJourneyRow | null>(null);
+  const filtered = hasActivePlacementReportFilters(report, query);
+  const clearHref = placementReportClearHref({ report, pageSize, basePath });
+  const canRender = configured && !loadError && !query.dateError;
 
-  function hrefFor(next: { report?: PlacementReportType; page?: number }) {
-    return placementReportsHref({
-      basePath,
-      report: next.report ?? report,
-      page: next.page ?? page,
-      pageSize,
-    });
+  function pageHref(nextPage: number) {
+    return placementReportsHref({ basePath, report, page: nextPage, pageSize, filters: query });
   }
 
   return (
@@ -116,7 +134,13 @@ export function ReportsWorkspace({
               key={key}
               role="tab"
               aria-selected={selected}
-              href={hrefFor({ report: key, page: 1 })}
+              href={placementReportSwitchHref({
+                from: report,
+                to: key,
+                filters: query,
+                pageSize,
+                basePath,
+              })}
               className={
                 selected
                   ? "inline-flex h-9 items-center rounded-md bg-[var(--issm-brand)] px-3 text-sm font-semibold text-white"
@@ -140,7 +164,27 @@ export function ReportsWorkspace({
         </Card>
       ) : null}
 
-      {configured && loadError ? (
+      {configured ? (
+        <ReportFilterBar
+          key={pageHref(1)}
+          query={query}
+          filterOptions={filterOptions}
+          clearHref={clearHref}
+          filtered={filtered}
+          basePath={basePath}
+        />
+      ) : null}
+
+      {configured && query.dateError ? (
+        <Card role="alert">
+          <CardHeader>
+            <CardTitle>Invalid drive date range</CardTitle>
+            <CardDescription>{query.dateError}</CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+
+      {configured && !query.dateError && loadError ? (
         <Card>
           <CardHeader>
             <CardTitle>Unable to load report</CardTitle>
@@ -149,23 +193,48 @@ export function ReportsWorkspace({
         </Card>
       ) : null}
 
-      {configured && !loadError && report === "companies" ? (
-        <CompanyReportTable rows={companyRows} />
+      {canRender && filtered && total === 0 ? (
+        <FilteredEmptyState clearHref={clearHref} />
       ) : null}
-      {configured && !loadError && report === "drives" ? (
-        <DriveReportTable rows={driveRows} />
+
+      {canRender && !(filtered && total === 0) && report === "companies" ? (
+        <CompanyReportTable
+          rows={companyRows}
+          drivesHrefFor={(companyId) =>
+            placementCompanyDrivesHref({
+              basePath,
+              companyId,
+              dateFrom: query.dateFrom,
+              dateTo: query.dateTo,
+              pageSize,
+            })
+          }
+        />
       ) : null}
-      {configured && !loadError && report === "students" ? (
+      {canRender && !(filtered && total === 0) && report === "drives" ? (
+        <DriveReportTable
+          rows={driveRows}
+          studentsHrefFor={(row) =>
+            placementDriveStudentsHref({
+              basePath,
+              driveId: row.drive_id,
+              companyId: row.company_id,
+              pageSize,
+            })
+          }
+        />
+      ) : null}
+      {canRender && !(filtered && total === 0) && report === "students" ? (
         <StudentJourneyTable rows={studentRows} onOpenOffers={setOfferDetail} />
       ) : null}
 
-      {configured && !loadError ? (
+      {canRender ? (
         <PlacementTablePagination
           total={total}
           page={page}
           pageCount={pageCount}
-          prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-          nextHref={hrefFor({ page: page + 1 })}
+          prevHref={pageHref(Math.max(1, page - 1))}
+          nextHref={pageHref(page + 1)}
         />
       ) : null}
 
@@ -176,7 +245,291 @@ export function ReportsWorkspace({
   );
 }
 
-function CompanyReportTable({ rows }: { rows: PlacementCompanyReportRow[] }) {
+/** Wide report tables scroll horizontally; keep drill-down actions reachable. */
+const STICKY_ACTION_TH = `${PLACEMENT_TH_LAST} sticky right-0 bg-white pl-3 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]`;
+const STICKY_ACTION_TD = `${PLACEMENT_TD_LAST} sticky right-0 bg-white pl-3 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]`;
+
+const FILTER_FIELD = "flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]";
+
+const SEARCH_PLACEHOLDERS: Record<PlacementReportType, string> = {
+  companies: "Company name",
+  drives: "Drive, company, or job role",
+  students: "Student name or register number",
+};
+
+function formValue(form: FormData, key: string) {
+  const value = form.get(key);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function ReportFilterBar({
+  query,
+  filterOptions,
+  clearHref,
+  filtered,
+  basePath,
+}: {
+  query: PlacementReportsPageQuery;
+  filterOptions: PlacementReportFilterOptions;
+  clearHref: string;
+  filtered: boolean;
+  basePath: string;
+}) {
+  const router = useRouter();
+  const { report } = query;
+  const [companyId, setCompanyId] = useState(query.companyId ?? "");
+  const [driveId, setDriveId] = useState(query.driveId ?? "");
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  const companyOptions = withSelectedFallback(
+    filterOptions.companies.map((company) => ({ id: company.id, label: company.name })),
+    query.companyId,
+    "Selected company (unavailable)",
+  );
+  const driveOptions = withSelectedFallback(
+    filterOptions.drives
+      .filter((drive) => !companyId || drive.company_id === companyId)
+      .map((drive) => ({ id: drive.id, label: `${drive.title} (${drive.code})` })),
+    query.driveId && driveId === query.driveId ? query.driveId : null,
+    "Selected drive (unavailable)",
+  );
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const dateFrom = formValue(form, "dateFrom") || null;
+    const dateTo = formValue(form, "dateTo") || null;
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      setDateError(PLACEMENT_REPORT_DATE_RANGE_ERROR);
+      return;
+    }
+    setDateError(null);
+    router.push(
+      placementReportsHref({
+        basePath,
+        report,
+        page: 1,
+        pageSize: query.pageSize,
+        filters: {
+          search: formValue(form, "search"),
+          companyStatus: (formValue(form, "companyStatus") || "ALL") as PlacementReportsPageFilters["companyStatus"],
+          companyId: companyId || null,
+          driveId: driveId || null,
+          driveStatus: (formValue(form, "driveStatus") || "ALL") as PlacementReportsPageFilters["driveStatus"],
+          offerStatus: (formValue(form, "offerStatus") || "ALL") as PlacementReportsPageFilters["offerStatus"],
+          joiningStatus: (formValue(form, "joiningStatus") || "ALL") as PlacementReportsPageFilters["joiningStatus"],
+          dateFrom,
+          dateTo,
+        },
+      }),
+    );
+  }
+
+  return (
+    <form
+      role="search"
+      aria-label={`${PLACEMENT_REPORT_TYPE_LABELS[report]} report filters`}
+      className="rounded-lg border border-[var(--issm-line)] bg-white p-4"
+      onSubmit={submit}
+    >
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(auto-fit,minmax(160px,1fr))]">
+        <label className={FILTER_FIELD}>
+          Search
+          <Input
+            name="search"
+            type="search"
+            defaultValue={query.search}
+            maxLength={PLACEMENT_REPORT_SEARCH_MAX_LENGTH}
+            placeholder={SEARCH_PLACEHOLDERS[report]}
+          />
+        </label>
+
+        {report === "companies" ? (
+          <label className={FILTER_FIELD}>
+            Company status
+            <select name="companyStatus" defaultValue={query.companyStatus} className={PLACEMENT_FILTER_SELECT}>
+              <option value="ALL">All statuses</option>
+              {PLACEMENT_COMPANY_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {PLACEMENT_COMPANY_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {report !== "companies" ? (
+          <label className={FILTER_FIELD}>
+            Company
+            <select
+              name="companyId"
+              value={companyId}
+              onChange={(event) => {
+                const next = event.target.value;
+                setCompanyId(next);
+                const drive = filterOptions.drives.find((item) => item.id === driveId);
+                if (next && drive && drive.company_id !== next) setDriveId("");
+              }}
+              className={PLACEMENT_FILTER_SELECT}
+            >
+              <option value="">All companies</option>
+              {companyOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {report === "students" ? (
+          <label className={FILTER_FIELD}>
+            Drive
+            <select
+              name="driveId"
+              value={driveId}
+              onChange={(event) => setDriveId(event.target.value)}
+              className={PLACEMENT_FILTER_SELECT}
+            >
+              <option value="">All drives</option>
+              {driveOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {report === "drives" ? (
+          <label className={FILTER_FIELD}>
+            Drive status
+            <select name="driveStatus" defaultValue={query.driveStatus} className={PLACEMENT_FILTER_SELECT}>
+              <option value="ALL">All statuses</option>
+              {PLACEMENT_DRIVE_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {PLACEMENT_DRIVE_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {report === "students" ? (
+          <>
+            <label className={FILTER_FIELD}>
+              Offer status
+              <select name="offerStatus" defaultValue={query.offerStatus} className={PLACEMENT_FILTER_SELECT}>
+                <option value="ALL">All offer statuses</option>
+                {PLACEMENT_OFFER_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {PLACEMENT_OFFER_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={FILTER_FIELD}>
+              Joining status
+              <select name="joiningStatus" defaultValue={query.joiningStatus} className={PLACEMENT_FILTER_SELECT}>
+                <option value="ALL">All joining statuses</option>
+                {PLACEMENT_JOINING_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {PLACEMENT_JOINING_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : null}
+
+        {report !== "students" ? (
+          <>
+            <label className={FILTER_FIELD}>
+              Drive date from
+              <Input
+                name="dateFrom"
+                type="date"
+                defaultValue={query.dateFrom ?? ""}
+                aria-invalid={Boolean(dateError || query.dateError)}
+              />
+            </label>
+            <label className={FILTER_FIELD}>
+              Drive date to
+              <Input
+                name="dateTo"
+                type="date"
+                defaultValue={query.dateTo ?? ""}
+                aria-invalid={Boolean(dateError || query.dateError)}
+              />
+            </label>
+          </>
+        ) : null}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-[var(--issm-muted)]">
+          {report === "students"
+            ? "Offer and joining filters match a row when any of its offers match; all offers stay visible."
+            : "Drive date uses the drive start date, or the created date when no start date is set."}
+        </p>
+        <div className="flex items-center gap-2">
+          {filtered ? (
+            <Link
+              href={clearHref}
+              className="inline-flex h-9 items-center rounded-md px-3 text-sm font-medium text-[var(--issm-brand)] hover:underline"
+            >
+              Clear filters
+            </Link>
+          ) : null}
+          <Button type="submit" variant="secondary">
+            Search
+          </Button>
+        </div>
+      </div>
+      {dateError ? (
+        <p role="alert" className="mt-2 text-sm font-medium text-[var(--issm-danger)]">
+          {dateError}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function withSelectedFallback(
+  options: { id: string; label: string }[],
+  selectedId: string | null,
+  fallbackLabel: string,
+) {
+  if (!selectedId || options.some((option) => option.id === selectedId)) return options;
+  return [{ id: selectedId, label: fallbackLabel }, ...options];
+}
+
+function FilteredEmptyState({ clearHref }: { clearHref: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>No results match the current filters.</CardTitle>
+        <CardDescription>Adjust the filters or clear them to see the full report.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Link
+          href={clearHref}
+          className="inline-flex h-9 items-center rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm font-medium text-[var(--issm-navy)] hover:bg-[var(--issm-bg)]"
+        >
+          Clear filters
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CompanyReportTable({
+  rows,
+  drivesHrefFor,
+}: {
+  rows: PlacementCompanyReportRow[];
+  drivesHrefFor: (companyId: string) => string;
+}) {
   if (rows.length === 0) {
     return (
       <Card>
@@ -198,7 +551,7 @@ function CompanyReportTable({ rows }: { rows: PlacementCompanyReportRow[] }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <PlacementTable minWidth={1100}>
+        <PlacementTable minWidth={1220}>
           <thead>
             <tr className={PLACEMENT_TR_HEAD}>
               <th className={PLACEMENT_TH}>Company</th>
@@ -212,7 +565,8 @@ function CompanyReportTable({ rows }: { rows: PlacementCompanyReportRow[] }) {
               <NumericHead>Accepted</NumericHead>
               <NumericHead>Awaiting</NumericHead>
               <NumericHead>Joined</NumericHead>
-              <th className={`${PLACEMENT_TH_LAST} text-right`}>Not Joined</th>
+              <NumericHead>Not Joined</NumericHead>
+              <th className={STICKY_ACTION_TH}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -236,7 +590,14 @@ function CompanyReportTable({ rows }: { rows: PlacementCompanyReportRow[] }) {
                 <NumericCell value={row.offers_accepted} />
                 <NumericCell value={row.awaiting_joining} />
                 <NumericCell value={row.joined} />
-                <td className={`${PLACEMENT_TD_LAST} text-right tabular-nums`}>{row.not_joined}</td>
+                <NumericCell value={row.not_joined} />
+                <td className={STICKY_ACTION_TD}>
+                  <RowActionLink
+                    href={drivesHrefFor(row.company_id)}
+                    label="View Drives"
+                    srContext={row.company_name}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -246,7 +607,24 @@ function CompanyReportTable({ rows }: { rows: PlacementCompanyReportRow[] }) {
   );
 }
 
-function DriveReportTable({ rows }: { rows: PlacementDriveReportRow[] }) {
+function RowActionLink({ href, label, srContext }: { href: string; label: string; srContext: string }) {
+  return (
+    <Button asChild size="sm" variant="outline" className={PLACEMENT_ROW_ACTION}>
+      <Link href={href}>
+        {label}
+        <span className="sr-only"> for {srContext}</span>
+      </Link>
+    </Button>
+  );
+}
+
+function DriveReportTable({
+  rows,
+  studentsHrefFor,
+}: {
+  rows: PlacementDriveReportRow[];
+  studentsHrefFor: (row: PlacementDriveReportRow) => string;
+}) {
   if (rows.length === 0) {
     return (
       <Card>
@@ -268,7 +646,7 @@ function DriveReportTable({ rows }: { rows: PlacementDriveReportRow[] }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <PlacementTable minWidth={1280}>
+        <PlacementTable minWidth={1400}>
           <thead>
             <tr className={PLACEMENT_TR_HEAD}>
               <th className={PLACEMENT_TH}>Drive</th>
@@ -284,7 +662,8 @@ function DriveReportTable({ rows }: { rows: PlacementDriveReportRow[] }) {
               <NumericHead>Accepted</NumericHead>
               <NumericHead>Awaiting</NumericHead>
               <NumericHead>Joined</NumericHead>
-              <th className={`${PLACEMENT_TH_LAST} text-right`}>Not Joined</th>
+              <NumericHead>Not Joined</NumericHead>
+              <th className={STICKY_ACTION_TH}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -308,7 +687,14 @@ function DriveReportTable({ rows }: { rows: PlacementDriveReportRow[] }) {
                 <NumericCell value={row.offers_accepted} />
                 <NumericCell value={row.awaiting_joining} />
                 <NumericCell value={row.joined} />
-                <td className={`${PLACEMENT_TD_LAST} text-right tabular-nums`}>{row.not_joined}</td>
+                <NumericCell value={row.not_joined} />
+                <td className={STICKY_ACTION_TD}>
+                  <RowActionLink
+                    href={studentsHrefFor(row)}
+                    label="View Students"
+                    srContext={row.drive_title}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>

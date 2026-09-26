@@ -124,6 +124,11 @@ export type PlacementReportPaginated<T> = {
   pageSize: number;
 };
 
+export type PlacementReportFilterOptions = {
+  companies: { id: string; name: string }[];
+  drives: { id: string; code: string; title: string; company_id: string }[];
+};
+
 export type PlacementReportFilters = {
   dateFrom: string | null;
   dateTo: string | null;

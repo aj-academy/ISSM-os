@@ -117,8 +117,7 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(workspace).toContain("PlacementTablePagination");
     expect(workspace).toContain("prevHref");
     expect(workspace).toContain("nextHref");
-    expect(page).toContain("page: query.page");
-    expect(page).toContain("pageSize: query.pageSize");
+    expect(page).toContain("placementReportServiceInput(query)");
     expect(workspace).toContain("No companies available for this report.");
     expect(workspace).toContain("No placement drives available.");
     expect(workspace).toContain("No student placement journeys found.");
@@ -126,18 +125,39 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(page).toContain("loadError");
   });
 
-  it("keeps Step 3 boundaries: no CSV, no advanced filters, no dashboard redesign, no DB work", () => {
+  it("keeps boundaries: no CSV, no dashboard redesign, no DB work", () => {
     expect(workspace).not.toContain("Export CSV");
     expect(workspace).not.toContain("Download CSV");
-    expect(workspace).not.toContain("dateFrom");
-    expect(workspace).not.toContain("offerStatus");
-    expect(workspace).not.toContain("joiningStatus");
-    expect(workspace).not.toContain("companyId");
-    expect(page).not.toContain("dateFrom");
+    expect(workspace).not.toMatch(/text\/csv/);
+    expect(page).not.toMatch(/text\/csv/);
     expect(dashboardCards).toContain("Placement Pipeline");
     expect(dashboardSummary).toContain("getPlacementReportDashboardSummary");
     expect(page).not.toContain('.insert(');
     expect(workspace).not.toContain('.insert(');
+  });
+
+  it("step 4: labelled URL-backed filters, clear action, filtered empty state, drill-downs", () => {
+    expect(workspace).toContain('role="search"');
+    expect(workspace).toContain("Drive date from");
+    expect(workspace).toContain("Drive date to");
+    expect(workspace).toContain("Company status");
+    expect(workspace).toContain("Offer status");
+    expect(workspace).toContain("Joining status");
+    expect(workspace).toContain('type="submit"');
+    expect(workspace).toContain("router.push");
+    expect(workspace).toContain("page: 1");
+    expect(workspace).toContain("Clear filters");
+    expect(workspace).toContain("No results match the current filters.");
+    expect(workspace).toContain("View Drives");
+    expect(workspace).toContain("View Students");
+    expect(workspace).toContain("PLACEMENT_ROW_ACTION");
+    expect(workspace).toContain("placementReportSwitchHref");
+    expect(workspace).toContain("Invalid drive date range");
+    expect(workspace).not.toContain("institutionId");
+    expect(page).not.toContain("institutionId");
+    expect(page).toContain("listPlacementReportFilterOptions");
+    expect(page).toContain("query.dateError");
+    expect(workspace).not.toMatch(/\.sort\(/);
   });
 
   it("uses accessible report tabs and existing status badges", () => {
