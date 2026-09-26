@@ -158,6 +158,7 @@ export default async function AdmissionsApplicationDetailPage({
       handoverStatus: null,
       registerNumberPreview: null,
       canExecute: false,
+      reconciliation: null,
     },
     handover: null,
     events: [],

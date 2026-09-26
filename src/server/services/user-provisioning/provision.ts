@@ -8,13 +8,31 @@ import type { RoleCode } from "@/types/roles";
 
 export { userStatusForFaculty, userStatusForStudent } from "@/lib/people/account-status";
 
+export type ProvisionedAuthUser = {
+  id: string;
+  email: string;
+  reused: boolean;
+  provisioned: boolean;
+};
+
+function normalizeEmail(email: string) {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * Idempotent Auth provisioning for Students / Faculty.
+ * Never creates default passwords. Never invites twice when an account already exists.
+ * Reuses public.users when present; reconciles auth.users → public.users when needed.
+ */
 export async function provisionAuthUser(input: {
   email: string;
   fullName: string;
   institutionId: string;
   role: RoleCode;
   actorUserId: string;
-}) {
+  /** Skip invite and reconcile this known Auth/app user id (orphan recovery). */
+  existingUserId?: string | null;
+}): Promise<ProvisionedAuthUser> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
       "INTERNAL_ERROR",
@@ -22,19 +40,90 @@ export async function provisionAuthUser(input: {
     );
   }
 
+  const email = normalizeEmail(input.email);
+  if (!email) {
+    throw new AppError("VALIDATION_ERROR", "Email is required to provision an account.");
+  }
+
+  // 1) Resume from a previously resolved Auth user id (post-invite / orphan path).
+  if (input.existingUserId) {
+    await waitForAppUser(input.existingUserId, {
+      failureCode: "AUTH_USER_SYNC_PENDING",
+    });
+    await assignRole(input.existingUserId, input.role, input.actorUserId);
+    await grantAcademicsModule(input.existingUserId, input.institutionId, input.actorUserId);
+    return {
+      id: input.existingUserId,
+      email,
+      reused: true,
+      provisioned: false,
+    };
+  }
+
+  // 2) Reuse canonical public.users by email within the institution.
+  const existingApp = await findAppUserByEmail(input.institutionId, email);
+  if (existingApp) {
+    await assignRole(existingApp.id, input.role, input.actorUserId);
+    await grantAcademicsModule(existingApp.id, input.institutionId, input.actorUserId);
+    return {
+      id: existingApp.id,
+      email: existingApp.email,
+      reused: true,
+      provisioned: false,
+    };
+  }
+
+  // 3) Auth user may already exist from a prior failed attempt (orphan).
+  const existingAuthId = await findAuthUserIdByEmail(email);
+  if (existingAuthId) {
+    await waitForAppUser(existingAuthId, {
+      failureCode: "AUTH_USER_SYNC_PENDING",
+    });
+    const synced = await findAppUserByEmail(input.institutionId, email);
+    if (synced && synced.id !== existingAuthId) {
+      throw new AppError(
+        "CONFLICT",
+        "An account already exists for this email in a conflicting identity state.",
+      );
+    }
+    await assignRole(existingAuthId, input.role, input.actorUserId);
+    await grantAcademicsModule(existingAuthId, input.institutionId, input.actorUserId);
+    return {
+      id: existingAuthId,
+      email,
+      reused: true,
+      provisioned: false,
+    };
+  }
+
+  // 4) Invite once. No passwords.
   const supabase = createServiceRoleClient();
-  const { data, error } = await supabase.auth.admin.inviteUserByEmail(input.email, {
+  const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
     data: { full_name: input.fullName },
   });
 
   if (error || !data.user) {
     logger.error("Auth invite failed", { code: error?.code ?? "invite" });
-    if (error?.message?.toLowerCase().includes("already")) {
-      const existing = await findUserByEmail(input.institutionId, input.email);
-      if (existing) {
-        await assignRole(existing.id, input.role, input.actorUserId);
-        await grantAcademicsModule(existing.id, input.institutionId, input.actorUserId);
-        return existing;
+    const already =
+      error?.message?.toLowerCase().includes("already") ||
+      error?.code === "email_exists" ||
+      error?.status === 422;
+
+    if (already) {
+      // Race / prior orphan: locate Auth or public user and reuse — never invite again.
+      const recoveredId =
+        (await findAppUserByEmail(input.institutionId, email))?.id ??
+        (await findAuthUserIdByEmail(email));
+      if (recoveredId) {
+        await waitForAppUser(recoveredId, { failureCode: "AUTH_USER_SYNC_PENDING" });
+        await assignRole(recoveredId, input.role, input.actorUserId);
+        await grantAcademicsModule(recoveredId, input.institutionId, input.actorUserId);
+        return {
+          id: recoveredId,
+          email,
+          reused: true,
+          provisioned: false,
+        };
       }
       throw new AppError("CONFLICT", "An account already exists for this email.");
     }
@@ -42,31 +131,85 @@ export async function provisionAuthUser(input: {
   }
 
   const userId = data.user.id;
-  await waitForAppUser(userId);
+  try {
+    await waitForAppUser(userId, { failureCode: "AUTH_USER_SYNC_PENDING" });
+  } catch (waitError) {
+    // Invite succeeded; surface the auth user id so callers can persist and retry without re-invite.
+    if (waitError instanceof AppError) {
+      throw new AppError(waitError.code, waitError.safeMessage, {
+        fieldErrors: {
+          ...(waitError.fieldErrors ?? {}),
+          resolvedUserId: userId,
+          authProvisioned: "true",
+        },
+        cause: waitError,
+      });
+    }
+    throw waitError;
+  }
+
   await assignRole(userId, input.role, input.actorUserId);
   await grantAcademicsModule(userId, input.institutionId, input.actorUserId);
-  return { id: userId, email: input.email };
+  return { id: userId, email, reused: false, provisioned: true };
 }
 
-async function waitForAppUser(userId: string) {
+async function waitForAppUser(
+  userId: string,
+  options?: { failureCode?: string; attempts?: number; delayMs?: number },
+) {
   const supabase = createServiceRoleClient();
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  const attempts = options?.attempts ?? 8;
+  const delayMs = options?.delayMs ?? 200;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const { data } = await supabase.from("users").select("id").eq("id", userId).maybeSingle();
     if (data) return;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
-  throw new AppError("INTERNAL_ERROR", "The application user record was not created.");
+  throw new AppError(
+    "INTERNAL_ERROR",
+    options?.failureCode === "AUTH_USER_SYNC_PENDING"
+      ? "AUTH_USER_SYNC_PENDING: Auth user exists but the application user record is not ready yet. Retry shortly."
+      : "The application user record was not created.",
+    options?.failureCode
+      ? { fieldErrors: { failureCode: options.failureCode, resolvedUserId: userId } }
+      : undefined,
+  );
 }
 
-async function findUserByEmail(institutionId: string, email: string) {
+async function findAppUserByEmail(institutionId: string, email: string) {
   const supabase = createServiceRoleClient();
+  const normalized = normalizeEmail(email);
   const { data } = await supabase
     .from("users")
-    .select("id, email")
+    .select("id, email, institution_id")
     .eq("institution_id", institutionId)
-    .ilike("email", email)
-    .maybeSingle();
-  return data;
+    .ilike("email", normalized);
+  const match = (data ?? []).find(
+    (row) => normalizeEmail(String(row.email ?? "")) === normalized,
+  );
+  return match
+    ? { id: String(match.id), email: String(match.email), institutionId: String(match.institution_id) }
+    : null;
+}
+
+/** Bounded Auth admin scan for orphan recovery. Prefer public.users when present. */
+async function findAuthUserIdByEmail(email: string): Promise<string | null> {
+  const supabase = createServiceRoleClient();
+  const normalized = normalizeEmail(email);
+  const maxPages = 5;
+  const perPage = 200;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
+    if (error) {
+      logger.error("Auth user lookup failed", { code: error.code ?? "listUsers" });
+      return null;
+    }
+    const users = data?.users ?? [];
+    const match = users.find((user) => normalizeEmail(user.email ?? "") === normalized);
+    if (match?.id) return match.id;
+    if (users.length < perPage) break;
+  }
+  return null;
 }
 
 export async function assignRole(userId: string, role: RoleCode, actorUserId: string) {
