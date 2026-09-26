@@ -29,8 +29,11 @@ const types = read("src/types/admissions.ts");
 describe("admissions common lead intake engine", () => {
   it("exports processAdmissionLeadIntake as the authoritative intake entry point", () => {
     expect(intake).toContain("export async function processAdmissionLeadIntake");
-    expect(intake).toContain("export function applyFieldMappings");
+    expect(intake).toContain("applyFieldMappings");
     expect(intake).toContain("create_admission_lead_via_intake");
+    expect(read("src/lib/admissions/lead-intake-helpers.ts")).toContain(
+      "export function applyFieldMappings",
+    );
   });
 
   it("validates name, mobile, email, and source before create", () => {
@@ -63,10 +66,11 @@ describe("admissions common lead intake engine", () => {
     expect(intake).toContain("LOAD_BALANCED");
     expect(intake).toContain("PROGRAMME_BASED");
     expect(intake).toContain("admissions_next_round_robin_assignee_intake");
-    // Duplicate branch returns before assignment.
-    expect(intake.indexOf("DUPLICATE_MOBILE_OR_EMAIL")).toBeLessThan(
-      intake.indexOf("assignCreatedIntakeLead"),
-    );
+    // Duplicate CRM branch returns before the create/assign try block.
+    const dupIdx = intake.lastIndexOf('result: "DUPLICATE"');
+    const createIdx = intake.indexOf("create_admission_lead_via_intake");
+    expect(dupIdx).toBeGreaterThan(-1);
+    expect(createIdx).toBeGreaterThan(dupIdx);
   });
 });
 
@@ -112,7 +116,9 @@ describe("provider adapters — Meta / Google / Sheets / Website", () => {
   it("verifies Meta webhook challenge and X-Hub-Signature-256", () => {
     expect(meta).toContain("verifyMetaWebhookChallenge");
     expect(meta).toContain("verifyMetaSignature");
-    expect(meta).toContain("x-hub-signature-256");
+    expect(read("src/app/api/webhooks/admissions/meta/[institutionId]/route.ts")).toContain(
+      "x-hub-signature-256",
+    );
     expect(meta).toContain("processAdmissionLeadIntake");
     expect(meta).toContain("idempotencyKey: `meta:");
   });
