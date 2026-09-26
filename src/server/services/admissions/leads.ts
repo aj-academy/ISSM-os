@@ -250,14 +250,19 @@ export async function listLeads(input: unknown) {
 
   if (query.queue === "MY" || query.mine) {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);
+  } else if (query.queue === "UNASSIGNED") {
+    request = request.is("assigned_to_user_id", null);
   } else if (query.assignedToUserId) {
     request = request.eq("assigned_to_user_id", query.assignedToUserId);
   }
 
+  const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   if (query.queue === "QUALIFIED") {
     request = request.eq("status", "QUALIFIED");
   } else if (query.queue === "CONVERTED") {
     request = request.eq("status", "CONVERTED");
+  } else if (query.queue === "UNASSIGNED") {
+    request = request.in("status", openStatusesForQueue);
   } else if (query.status !== "ALL") {
     request = request.eq("status", query.status);
   }

@@ -7,6 +7,7 @@ import {
   assertCanEvaluateAssignedAdmissionsInterviews,
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsInterviews,
+  assertCanManageAdmissionsLeadOps,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsConfirmations,
@@ -23,6 +24,7 @@ import {
   canManageAdmissionsApplications,
   canManageAdmissionsConfirmations,
   canManageAdmissionsInterviews,
+  canManageAdmissionsLeadOps,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
   canManageAdmissionsSelection,
@@ -65,6 +67,7 @@ export type AdmissionsAccessContext = {
   canManageSelection: boolean;
   canManageOffers: boolean;
   canManageConfirmations: boolean;
+  canManageLeadOps: boolean;
 };
 
 export {
@@ -73,6 +76,7 @@ export {
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsConfirmations,
   assertCanManageAdmissionsInterviews,
+  assertCanManageAdmissionsLeadOps,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsSelection,
@@ -89,6 +93,7 @@ export {
   canManageAdmissionsApplications,
   canManageAdmissionsConfirmations,
   canManageAdmissionsInterviews,
+  canManageAdmissionsLeadOps,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
   canManageAdmissionsSelection,
@@ -123,6 +128,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageSelection: true,
     canManageOffers: true,
     canManageConfirmations: true,
+    canManageLeadOps: true,
   };
 }
 
@@ -250,6 +256,12 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canManageLeadOps: canManageAdmissionsLeadOps(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -357,6 +369,12 @@ export async function requireAdmissionsOfferManager(): Promise<AdmissionsAccessC
 export async function requireAdmissionsConfirmationManager(): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionsConfirmations(ctx.canManageConfirmations);
+  return ctx;
+}
+
+export async function requireAdmissionsLeadOpsManager(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
   return ctx;
 }
 

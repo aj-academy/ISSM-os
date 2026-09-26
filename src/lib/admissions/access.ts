@@ -351,3 +351,30 @@ export function assertCanManageAdmissionsConfirmations(canManageConfirmations: b
     );
   }
 }
+
+/**
+ * Bulk lead import + assignment configuration is a manager/admin capability.
+ * Counsellors can work leads assigned to them but cannot import batches,
+ * configure assignment routing, or reassign other counsellors' leads.
+ */
+export function canManageAdmissionsLeadOps(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
+}
+
+export function assertCanManageAdmissionsLeadOps(canManageLeadOps: boolean) {
+  if (!canManageLeadOps) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Global Super Admin, Admissions Admin, or Admissions Manager can manage lead import and assignment settings.",
+    );
+  }
+}
