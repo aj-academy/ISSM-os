@@ -26,6 +26,7 @@ describe("placement offers service contracts", () => {
     expect(service).toContain('rpc("correct_placement_offer"');
     expect(service).toContain('rpc("accept_own_placement_offer"');
     expect(service).toContain('rpc("decline_own_placement_offer"');
+    expect(service).toContain('rpc("expire_placement_offer_if_due"');
     expect(service).toContain('rpc("list_placement_offers_for_drive"');
     expect(service).toContain('rpc("list_own_placement_offers"');
     expect(service).toContain('rpc("list_placement_offer_identifiers"');

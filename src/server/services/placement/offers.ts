@@ -384,6 +384,11 @@ export async function acceptOwnPlacementOffer(offerId: string) {
   assertCanDecideOwnPlacementOffer(session.roles);
   assertUuid(offerId, "Offer was not found.");
   const supabase = await createAuthenticatedServerClient();
+  // Separate RPC so EXPIRED can commit before accept rejects past-deadline rows.
+  const { error: expireError } = await supabase.rpc("expire_placement_offer_if_due", {
+    p_offer_id: offerId,
+  });
+  if (expireError) mapOfferRpcError(expireError);
   const { data, error } = await supabase.rpc("accept_own_placement_offer", {
     p_offer_id: offerId,
   });
@@ -402,6 +407,10 @@ export async function declineOwnPlacementOffer(input: unknown) {
     });
   }
   const supabase = await createAuthenticatedServerClient();
+  const { error: expireError } = await supabase.rpc("expire_placement_offer_if_due", {
+    p_offer_id: parsed.data.offerId,
+  });
+  if (expireError) mapOfferRpcError(expireError);
   const { data, error } = await supabase.rpc("decline_own_placement_offer", {
     p_offer_id: parsed.data.offerId,
     p_decline_reason_code: parsed.data.declineReasonCode,
