@@ -1,0 +1,233 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  requestAttendanceCorrectionSchema,
+  reviewAttendanceCorrectionSchema,
+  zodFieldErrors,
+} from "@/lib/validation/attendance";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import {
+  requireAttendanceCorrectionReviewer,
+  requireAttendanceMarker,
+} from "@/server/authz/attendance-access";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type { AcademicAttendanceCorrectionRequest } from "@/types/attendance";
+import type { z } from "zod";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+export async function requestAttendanceCorrection(
+  input: z.infer<typeof requestAttendanceCorrectionSchema>,
+) {
+  requireConfigured();
+  const parsed = requestAttendanceCorrectionSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Invalid correction request.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  const actor = await requireAttendanceMarker();
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: entry, error: entryError } = await supabase
+    .from("academic_attendance_entries")
+    .select("*, academic_attendance_sessions!inner(id, status, programme_id, batch_id, semester_id, section_id)")
+    .eq("id", parsed.data.entryId)
+    .maybeSingle();
+
+  if (entryError) {
+    logger.error("Correction entry load failed", { code: entryError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!entry) {
+    throw new AppError("NOT_FOUND", "Attendance entry was not found.");
+  }
+
+  const attendanceSession = entry.academic_attendance_sessions as {
+    status: string;
+  };
+  if (!["SUBMITTED", "LOCKED"].includes(attendanceSession.status)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Corrections are only required after attendance is submitted. Edit the draft instead.",
+    );
+  }
+  if (entry.status === parsed.data.requestedStatus) {
+    throw new AppError("VALIDATION_ERROR", "Requested status must differ from the current status.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_attendance_correction_requests")
+    .insert({
+      institution_id: actor.user.institution_id,
+      attendance_entry_id: entry.id,
+      original_status: entry.status,
+      requested_status: parsed.data.requestedStatus,
+      reason: parsed.data.reason.trim(),
+      requested_by: actor.user.id,
+      status: "PENDING",
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError("CONFLICT", "A pending correction already exists for this entry.");
+    }
+    logger.error("Correction request create failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  await writeAuditLog({
+    institutionId: actor.user.institution_id,
+    actorUserId: actor.user.id,
+    actorRole: actor.roles[0] ?? null,
+    action: "ATTENDANCE_CORRECTION_REQUESTED",
+    entityType: "ACADEMIC_ATTENDANCE_CORRECTION_REQUEST",
+    entityId: data.id,
+    after: data as Record<string, unknown>,
+    reason: parsed.data.reason.trim(),
+  });
+
+  return data as AcademicAttendanceCorrectionRequest;
+}
+
+export async function approveAttendanceCorrection(
+  input: z.infer<typeof reviewAttendanceCorrectionSchema>,
+) {
+  requireConfigured();
+  const parsed = reviewAttendanceCorrectionSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Invalid correction review.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  const actor = await requireAttendanceCorrectionReviewer();
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before } = await supabase
+    .from("academic_attendance_correction_requests")
+    .select("*")
+    .eq("id", parsed.data.requestId)
+    .maybeSingle();
+
+  if (before && before.requested_by === actor.user.id) {
+    const { isAcademicAdminSession } = await import("@/server/authz/attendance-access");
+    if (!isAcademicAdminSession(actor)) {
+      throw new AppError("FORBIDDEN", "You cannot approve your own attendance correction.");
+    }
+  }
+
+  const { data, error } = await supabase.rpc("apply_academic_attendance_correction", {
+    p_request_id: parsed.data.requestId,
+    p_review_comment: parsed.data.reviewComment ?? null,
+  });
+
+  if (error) {
+    const message = error.message ?? "";
+    if (message.includes("FORBIDDEN")) {
+      throw new AppError("FORBIDDEN");
+    }
+    if (message.includes("ATTENDANCE_CORRECTION_NOT_PENDING")) {
+      throw new AppError("CONFLICT", "This correction is no longer pending.");
+    }
+    if (message.includes("ATTENDANCE_CORRECTION_STALE")) {
+      throw new AppError("CONFLICT", "Attendance changed since this correction was requested.");
+    }
+    logger.error("Correction approve failed", { code: error.code, message: error.message });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as AcademicAttendanceCorrectionRequest;
+
+  await writeAuditLog({
+    institutionId: actor.user.institution_id,
+    actorUserId: actor.user.id,
+    actorRole: actor.roles[0] ?? null,
+    action: "ATTENDANCE_CORRECTION_APPROVED",
+    entityType: "ACADEMIC_ATTENDANCE_CORRECTION_REQUEST",
+    entityId: row.id,
+    before: (before as Record<string, unknown> | null) ?? null,
+    after: row as unknown as Record<string, unknown>,
+    reason: parsed.data.reviewComment ?? null,
+  });
+
+  await writeAuditLog({
+    institutionId: actor.user.institution_id,
+    actorUserId: actor.user.id,
+    actorRole: actor.roles[0] ?? null,
+    action: "ATTENDANCE_CORRECTED",
+    entityType: "ACADEMIC_ATTENDANCE_ENTRY",
+    entityId: row.attendance_entry_id,
+    metadata: {
+      correctionRequestId: row.id,
+      from: row.original_status,
+      to: row.requested_status,
+    },
+  });
+
+  return row;
+}
+
+export async function rejectAttendanceCorrection(
+  input: z.infer<typeof reviewAttendanceCorrectionSchema>,
+) {
+  requireConfigured();
+  const parsed = reviewAttendanceCorrectionSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Invalid correction review.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  const actor = await requireAttendanceCorrectionReviewer();
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before } = await supabase
+    .from("academic_attendance_correction_requests")
+    .select("*")
+    .eq("id", parsed.data.requestId)
+    .maybeSingle();
+
+  const { data, error } = await supabase.rpc("reject_academic_attendance_correction", {
+    p_request_id: parsed.data.requestId,
+    p_review_comment: parsed.data.reviewComment ?? null,
+  });
+
+  if (error) {
+    const message = error.message ?? "";
+    if (message.includes("FORBIDDEN")) {
+      throw new AppError("FORBIDDEN");
+    }
+    if (message.includes("ATTENDANCE_CORRECTION_NOT_PENDING")) {
+      throw new AppError("CONFLICT", "This correction is no longer pending.");
+    }
+    logger.error("Correction reject failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as AcademicAttendanceCorrectionRequest;
+
+  await writeAuditLog({
+    institutionId: actor.user.institution_id,
+    actorUserId: actor.user.id,
+    actorRole: actor.roles[0] ?? null,
+    action: "ATTENDANCE_CORRECTION_REJECTED",
+    entityType: "ACADEMIC_ATTENDANCE_CORRECTION_REQUEST",
+    entityId: row.id,
+    before: (before as Record<string, unknown> | null) ?? null,
+    after: row as unknown as Record<string, unknown>,
+    reason: parsed.data.reviewComment ?? null,
+  });
+
+  return row;
+}

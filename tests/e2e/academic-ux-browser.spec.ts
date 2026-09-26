@@ -67,6 +67,7 @@ test.describe("Academics final UX browser verification", () => {
       "Pending Assignments",
       "Access Scope",
       "Timetable",
+      "Attendance",
       "Notifications",
       "Notification Delivery",
       "Email Status",
@@ -252,7 +253,7 @@ test.describe("Academics final UX browser verification", () => {
     await expect(page).toHaveURL(/\/academics\/coordinator/, { timeout: 60_000 });
 
     const sidebar = page.locator(".issm-sidebar");
-    for (const label of ["Dashboard", "Students", "Academic Mapping", "Timetable", "Notifications"]) {
+    for (const label of ["Dashboard", "Students", "Academic Mapping", "Timetable", "Attendance", "Notifications"]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await expect(sidebar.getByRole("link", { name: "Academic Setup", exact: true })).toHaveCount(0);
@@ -297,7 +298,7 @@ test.describe("Academics final UX browser verification", () => {
     await expect(page).toHaveURL(/\/academics\/faculty/, { timeout: 60_000 });
 
     const sidebar = page.locator(".issm-sidebar");
-    for (const label of ["Dashboard", "My Classes", "My Timetable", "My Profile", "Notifications"]) {
+    for (const label of ["Dashboard", "My Classes", "My Timetable", "My Attendance", "My Profile", "Notifications"]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await expect(sidebar.getByRole("link", { name: "Students", exact: true })).toHaveCount(0);
@@ -329,7 +330,7 @@ test.describe("Academics final UX browser verification", () => {
     await expect(page).toHaveURL(/\/academics\/student/, { timeout: 60_000 });
 
     const sidebar = page.locator(".issm-sidebar");
-    for (const label of ["Home", "My Timetable", "My Profile", "Notifications"]) {
+    for (const label of ["Home", "My Timetable", "My Attendance", "My Profile", "Notifications"]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
