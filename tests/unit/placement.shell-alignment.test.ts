@@ -91,9 +91,11 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "interviews",
       "final-selection",
       "offers",
+      "joining",
     ]);
     expect(driveNav).toContain('key: "final-selection"');
     expect(driveNav).toContain('key: "offers"');
+    expect(driveNav).toContain('key: "joining"');
     expect(moduleLinks).not.toMatch(/My Final Selection|Offer Letter/i);
     const selectionPage = read(
       "src/app/(protected)/placements/my-selection-status/page.tsx",
@@ -102,7 +104,7 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(studentSelection).toContain("DriveFinalSelectionSection");
   });
 
-  it("16. staff sidebar has no Offers item; student has My offers only", () => {
+  it("16. staff sidebar has no Offers/Joining item; student has My offers only", () => {
     const placementStaffNavSource = [
       ...placementsNavLinks,
       ...placementsAdminNavLinks,
@@ -111,8 +113,11 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       .map((l) => `${l.href} ${l.label} ${l.key}`)
       .join("\n");
     expect(placementStaffNavSource).not.toMatch(/\bOffers?\b/i);
+    expect(placementStaffNavSource).not.toMatch(/\bJoining\b/i);
     expect(placementsStudentNavLinks.some((l) => l.key === "my-offers")).toBe(true);
     expect(placementsStudentNavLinks.some((l) => l.label === "Offers")).toBe(false);
+    expect(placementsStudentNavLinks.some((l) => /joining/i.test(l.key))).toBe(false);
+    expect(placementsStudentNavLinks.some((l) => /joining/i.test(l.label))).toBe(false);
   });
 
   it("17-19. Head / Coordinator / Student dashboard internals preserved", () => {

@@ -26,7 +26,7 @@ describe("placement drive workspace foundation (UI-1)", () => {
     );
   });
 
-  it("exposes P1–P10 workspace tabs including Final Selection and Offers", () => {
+  it("exposes P1–P11 workspace tabs including Final Selection, Offers, and Joining", () => {
     const keys = DRIVE_WORKSPACE_TABS.map((tab) => tab.key);
     expect(keys).toEqual([
       "overview",
@@ -38,6 +38,7 @@ describe("placement drive workspace foundation (UI-1)", () => {
       "interviews",
       "final-selection",
       "offers",
+      "joining",
     ]);
     expect(driveWorkspaceTabs("abc").some((tab) => tab.key === "interviews")).toBe(true);
     expect(driveWorkspaceHref("abc", "interviews")).toBe("/placements/drives/abc/interviews");
@@ -47,6 +48,8 @@ describe("placement drive workspace foundation (UI-1)", () => {
     );
     expect(driveWorkspaceTabs("abc").some((tab) => tab.key === "offers")).toBe(true);
     expect(driveWorkspaceHref("abc", "offers")).toBe("/placements/drives/abc/offers");
+    expect(driveWorkspaceTabs("abc").some((tab) => tab.key === "joining")).toBe(true);
+    expect(driveWorkspaceHref("abc", "joining")).toBe("/placements/drives/abc/joining");
   });
 
   it("gives Assessments and Selection Stages separate Link targets in the drive list actions", () => {
@@ -79,7 +82,7 @@ describe("placement drive workspace foundation (UI-1)", () => {
     expect(overview).not.toMatch(/Interview/i);
   });
 
-  it("applies drive workspace chrome to all P3–P10 child pages", () => {
+  it("applies drive workspace chrome to all P3–P11 child pages", () => {
     const children = [
       "eligibility",
       "registrations",
@@ -89,6 +92,7 @@ describe("placement drive workspace foundation (UI-1)", () => {
       "interviews",
       "final-selection",
       "offers",
+      "joining",
     ] as const;
     for (const child of children) {
       const page = read(

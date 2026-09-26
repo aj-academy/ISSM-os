@@ -1427,9 +1427,9 @@ export const PLACEMENT_JOINING_STATUSES = [
 export type PlacementJoiningStatus = (typeof PLACEMENT_JOINING_STATUSES)[number];
 
 export const PLACEMENT_JOINING_STATUS_LABELS: Record<PlacementJoiningStatus, string> = {
-  AWAITING_JOINING: "Awaiting joining",
+  AWAITING_JOINING: "Awaiting Joining",
   JOINED: "Joined",
-  NOT_JOINED: "Not joined",
+  NOT_JOINED: "Not Joined",
 };
 
 export const PLACEMENT_NOT_JOINED_REASONS = [
@@ -1492,6 +1492,7 @@ export type PlacementJoining = {
   full_name?: string;
   company_name?: string;
   drive_title?: string;
+  offered_role?: string;
 };
 
 /** Student-safe joining projection — excludes finalized_by, corrected_*, created_by, updated_by, remarks. */
