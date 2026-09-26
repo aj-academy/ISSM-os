@@ -20,6 +20,7 @@ export const academicsAdminNavLinks: NavLink[] = [
   },
   { href: academicsPath("/academics/admin/scopes"), label: "Access Scope", key: "scopes", icon: "◈" },
   { href: academicsPath("/academics/admin/timetable"), label: "Timetable", key: "timetable", icon: "▦" },
+  { href: academicsPath("/academics/admin/attendance"), label: "Attendance", key: "attendance", icon: "✓" },
   { href: academicsPath("/academics/admin/notifications"), label: "Notifications", key: "notifications", icon: "✉" },
   {
     href: academicsPath("/academics/admin/delivery"),

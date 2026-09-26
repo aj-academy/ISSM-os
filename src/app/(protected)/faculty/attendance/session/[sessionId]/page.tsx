@@ -1,0 +1,93 @@
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { FacultyAttendanceMarkingWorkspace } from "@/components/attendance/faculty-attendance-marking-workspace";
+import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isAppError } from "@/lib/errors/app-error";
+import { displayConductOrLifecycle, TWICE_DAILY_SLOT_DEFAULTS } from "@/lib/attendance/policy";
+import { guardRoleRoute } from "@/server/authz/guard-route";
+import {
+  getAttendanceWorkspace,
+  listAttendanceCorrectionsForSession,
+} from "@/server/services/attendance";
+
+export const dynamic = "force-dynamic";
+
+export default async function FacultyAttendanceSessionPage({
+  params,
+}: {
+  params: Promise<{ sessionId: string }>;
+}) {
+  const userSession = await guardRoleRoute(["FACULTY"]);
+  const { sessionId } = await params;
+  const configured = isPublicSupabaseConfigured();
+
+  let loadError: string | undefined;
+  let workspace: Awaited<ReturnType<typeof getAttendanceWorkspace>> | null = null;
+  let pendingCorrectionEntryIds: string[] = [];
+
+  if (configured) {
+    try {
+      workspace = await getAttendanceWorkspace(sessionId);
+      if (workspace.allowCorrections) {
+        const corrections = await listAttendanceCorrectionsForSession(sessionId);
+        pendingCorrectionEntryIds = corrections
+          .filter((row) => row.status === "PENDING")
+          .map((row) => row.attendanceEntryId);
+      }
+    } catch (error) {
+      loadError = isAppError(error) ? error.safeMessage : "This attendance session is not available.";
+    }
+  }
+
+  const session = workspace?.session;
+  const subtitle = session
+    ? session.mode === "TWICE_DAILY"
+      ? `${session.daily_slot === "AFTERNOON" ? "Afternoon" : "Morning"} · ${
+          session.daily_slot === "AFTERNOON"
+            ? TWICE_DAILY_SLOT_DEFAULTS.AFTERNOON.localTime
+            : TWICE_DAILY_SLOT_DEFAULTS.MORNING.localTime
+        } · ${session.attendance_date}`
+      : `Period-wise · ${session.attendance_date}`
+    : null;
+
+  const statusLabel = session
+    ? displayConductOrLifecycle({
+        lifecycleStatus: session.status,
+        conductStatus: session.conduct_status,
+        collegeLeave: workspace?.collegeLeave,
+      }) === "Submitted"
+      ? "Submitted & Locked"
+      : displayConductOrLifecycle({
+          lifecycleStatus: session.status,
+          conductStatus: session.conduct_status,
+          collegeLeave: workspace?.collegeLeave,
+        })
+    : "Attendance";
+
+  return (
+    <DashboardShell
+      title="My Attendance"
+      roleLabel="Faculty"
+      userName={userSession.user.full_name}
+      sidebarCurrent="attendance"
+    >
+      <div className="space-y-3">
+        <AcademicBackLink href="/academics/faculty/attendance" label="Back to My Attendance" />
+        {subtitle ? <p className="text-[13px] text-[var(--issm-muted)]">{subtitle}</p> : null}
+        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {loadError ? <p className="text-destructive">{loadError}</p> : null}
+        {workspace ? (
+          <FacultyAttendanceMarkingWorkspace
+            sessionId={workspace.session.id}
+            initialRoster={workspace.roster}
+            readOnly={workspace.readOnly}
+            allowCorrections={workspace.allowCorrections}
+            sessionStatusLabel={statusLabel}
+            submittedAt={workspace.session.submitted_at}
+            pendingCorrectionEntryIds={pendingCorrectionEntryIds}
+          />
+        ) : null}
+      </div>
+    </DashboardShell>
+  );
+}
