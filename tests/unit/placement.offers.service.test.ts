@@ -82,6 +82,7 @@ describe("placement offers service contracts", () => {
     expect(service).toContain("PLACEMENT_OFFER_CONFLICT");
     expect(service).toContain("PLACEMENT_OFFER_INVALID_TRANSITION");
     expect(service).toContain("PLACEMENT_OFFER_DUPLICATE");
+    expect(service).toContain("PLACEMENT_OFFER_JOINING_EXISTS");
     expect(service).toContain("PLACEMENT_OFFER_DEADLINE_PASSED");
   });
 

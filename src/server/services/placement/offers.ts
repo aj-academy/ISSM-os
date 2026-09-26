@@ -137,6 +137,12 @@ function mapOfferRpcError(error: { message?: string; code?: string } | null): ne
   if (message.includes("PLACEMENT_OFFER_DUPLICATE")) {
     throw new AppError("CONFLICT", "A placement offer already exists for this selection result.");
   }
+  if (message.includes("PLACEMENT_OFFER_JOINING_EXISTS")) {
+    throw new AppError(
+      "CONFLICT",
+      "This offer cannot be withdrawn because a joining record already exists.",
+    );
+  }
   if (message.includes("PLACEMENT_OFFER_CONFLICT")) {
     throw new AppError(
       "CONFLICT",
