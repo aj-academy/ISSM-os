@@ -6,9 +6,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import {
   ADMISSION_CONFIRMATION_STATUS_LABELS,
@@ -17,6 +14,15 @@ import {
   type AdmissionConfirmationStatus,
   type AdmissionStudentHandoverStatus,
 } from "@/types/admissions";
+import {
+  AdmissionsDataTable,
+  AdmissionsEmptyState,
+  AdmissionsFilterBar,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  toneForConfirmationStatus,
+  toneForHandoverStatus,
+} from "@/components/admissions/ui";
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -89,31 +95,34 @@ export function ConfirmedAdmissionsWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
-        <div className="flex flex-wrap gap-2">
-          {filters.map((filter) => (
-            <Button
-              key={filter.label}
-              type="button"
-              variant={status === filter.value ? "default" : "outline"}
-              onClick={() =>
-                setFilters({
-                  status: filter.value,
-                  handoverStatus,
-                  search,
-                })
-              }
-            >
-              {filter.label}
-            </Button>
-          ))}
-        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <AdmissionsFilterBar>
+        {filters.map((filter) => (
+          <Button
+            key={filter.label}
+            type="button"
+            size="sm"
+            variant={status === filter.value ? "default" : "outline"}
+            onClick={() =>
+              setFilters({
+                status: filter.value,
+                handoverStatus,
+                search,
+              })
+            }
+          >
+            {filter.label}
+          </Button>
+        ))}
+      </AdmissionsFilterBar>
+
+      <AdmissionsFilterBar>
         {handoverFilters.map((filter) => (
           <Button
             key={filter.label}
             type="button"
+            size="sm"
             variant={handoverStatus === filter.value ? "default" : "outline"}
             onClick={() =>
               setFilters({
@@ -126,7 +135,7 @@ export function ConfirmedAdmissionsWorkspace({
             {filter.label}
           </Button>
         ))}
-      </div>
+      </AdmissionsFilterBar>
 
       <form
         className="flex flex-wrap gap-2"
@@ -144,7 +153,7 @@ export function ConfirmedAdmissionsWorkspace({
           name="search"
           defaultValue={search ?? ""}
           placeholder="Search admission number, applicant, application"
-          className="h-10 min-w-[16rem] flex-1 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+          className="h-10 min-w-[16rem] flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm"
         />
         <Button type="submit" variant="outline">
           Search
@@ -165,87 +174,108 @@ export function ConfirmedAdmissionsWorkspace({
         </p>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Confirmed admissions</CardTitle>
-          <CardDescription>
-            {status === "READY"
-              ? "Applications with accepted offers ready for confirmation."
-              : status
-                ? `${ADMISSION_CONFIRMATION_STATUS_LABELS[status]} admission confirmations.`
-                : "Admission confirmations for this institution."}
-            {handoverStatus
-              ? ` · Handover filter: ${
-                  handoverStatus === "NONE"
-                    ? "Not handed over"
-                    : ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[handoverStatus]
-                }`
-              : ""}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y divide-[var(--issm-border)] border border-[var(--issm-border)]">
-            {items.map((item) => {
-              const ready = !!item.ready_application;
-              const href = ready
-                ? `/admissions/applications/${item.application_id}`
-                : `/admissions/confirmed/${item.id}`;
-              return (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm"
-                >
-                  <div>
-                    <p className="font-semibold">
-                      {item.applicant_name || item.snapshot_applicant_name || "Applicant"}{" "}
-                      <span className="font-mono text-xs text-[var(--issm-muted)]">
-                        {ready
-                          ? item.snapshot_offer_number || "Ready"
-                          : item.admission_number}
-                      </span>
-                    </p>
-                    <p className="text-xs uppercase tracking-wide text-[var(--issm-muted)]">
-                      {ready
-                        ? "Ready to confirm"
-                        : ADMISSION_CONFIRMATION_STATUS_LABELS[item.status]}{" "}
-                      ·{" "}
-                      {item.application_number ||
-                        item.snapshot_application_number ||
-                        "Application"}{" "}
-                      · {item.programme_name || item.snapshot_programme_name || "Programme"}
-                      {!ready ? ` · ${formatDateTime(item.confirmed_at)}` : ""}
-                      {!ready
-                        ? ` · Handover ${
+      <AdmissionsSectionCard
+        title="Confirmed admissions"
+        description={
+          (status === "READY"
+            ? "Applications with accepted offers ready for confirmation."
+            : status
+              ? `${ADMISSION_CONFIRMATION_STATUS_LABELS[status]} admission confirmations.`
+              : "Admission confirmations for this institution.") +
+          (handoverStatus
+            ? ` · Handover filter: ${
+                handoverStatus === "NONE"
+                  ? "Not handed over"
+                  : ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[handoverStatus]
+              }`
+            : "")
+        }
+      >
+        {items.length === 0 ? (
+          <AdmissionsEmptyState
+            title="No confirmed admissions match this filter"
+            description="Try a different filter or confirm a ready application."
+          />
+        ) : (
+          <AdmissionsDataTable>
+            <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
+              <tr>
+                <th className="px-2 py-2 font-semibold">Admission No.</th>
+                <th className="px-2 py-2 font-semibold">Student</th>
+                <th className="px-2 py-2 font-semibold">Programme</th>
+                <th className="px-2 py-2 font-semibold">Confirmed Date</th>
+                <th className="px-2 py-2 font-semibold">Handover Status</th>
+                <th className="px-2 py-2 font-semibold">Academic Enrollment</th>
+                <th className="px-2 py-2 font-semibold">Status</th>
+                <th className="px-2 py-2 font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const ready = !!item.ready_application;
+                const href = ready
+                  ? `/admissions/applications/${item.application_id}`
+                  : `/admissions/confirmed/${item.id}`;
+                return (
+                  <tr key={item.id} className="border-b border-[var(--issm-line)]">
+                    <td className="px-2 py-3 font-mono text-xs">
+                      {ready ? "—" : item.admission_number}
+                    </td>
+                    <td className="px-2 py-3 font-semibold">
+                      {item.applicant_name || item.snapshot_applicant_name || "Applicant"}
+                    </td>
+                    <td className="px-2 py-3">
+                      {item.programme_name || item.snapshot_programme_name || "—"}
+                    </td>
+                    <td className="px-2 py-3">{ready ? "—" : formatDateTime(item.confirmed_at)}</td>
+                    <td className="px-2 py-3">
+                      {ready ? (
+                        "—"
+                      ) : (
+                        <AdmissionsStatusBadge
+                          label={
                             item.handover_status
                               ? ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[item.handover_status]
-                              : "not started"
-                          }`
-                        : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {item.student_profile_id ? (
-                      <Button asChild variant="outline">
-                        <Link href={`/academics/admin/students/${item.student_profile_id}`}>
-                          Student
+                              : "Not started"
+                          }
+                          tone={toneForHandoverStatus(item.handover_status)}
+                        />
+                      )}
+                    </td>
+                    <td className="px-2 py-3">
+                      {item.student_profile_id ? (
+                        <Link
+                          href={`/academics/admin/students/${item.student_profile_id}`}
+                          className="font-semibold text-[var(--issm-brand-dark)] hover:underline"
+                        >
+                          View student
                         </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-2 py-3">
+                      {ready ? (
+                        <AdmissionsStatusBadge label="Ready to confirm" tone="info" />
+                      ) : (
+                        <AdmissionsStatusBadge
+                          label={ADMISSION_CONFIRMATION_STATUS_LABELS[item.status]}
+                          tone={toneForConfirmationStatus(item.status)}
+                        />
+                      )}
+                    </td>
+                    <td className="px-2 py-3">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={href}>{ready ? "Open application" : "Open"}</Link>
                       </Button>
-                    ) : null}
-                    <Button asChild variant="outline">
-                      <Link href={href}>{ready ? "Open application" : "Open"}</Link>
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-            {items.length === 0 ? (
-              <li className="p-4 text-sm text-[var(--issm-muted)]">
-                No confirmed admissions match this filter.
-              </li>
-            ) : null}
-          </ul>
-        </CardContent>
-      </Card>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </AdmissionsDataTable>
+        )}
+      </AdmissionsSectionCard>
     </div>
   );
 }

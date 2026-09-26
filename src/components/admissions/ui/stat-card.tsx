@@ -1,0 +1,83 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+export function AdmissionsStatCard({
+  label,
+  value,
+  href,
+  hint,
+  tone = "default",
+  className,
+}: {
+  label: string;
+  value: number | string;
+  href?: string;
+  hint?: string;
+  tone?: "default" | "brand" | "success" | "warning" | "danger";
+  className?: string;
+}) {
+  const toneBorder =
+    tone === "brand"
+      ? "border-l-[var(--issm-brand)]"
+      : tone === "success"
+        ? "border-l-[var(--issm-green)]"
+        : tone === "warning"
+          ? "border-l-[var(--issm-amber)]"
+          : tone === "danger"
+            ? "border-l-[var(--issm-danger)]"
+            : "border-l-[var(--issm-navy)]";
+
+  const body = (
+    <div
+      className={cn(
+        "rounded-lg border border-[var(--issm-line)] border-l-4 bg-white px-3 py-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        toneBorder,
+        href && "transition hover:border-[var(--issm-brand)]/40",
+        className,
+      )}
+    >
+      <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        {label}
+      </p>
+      <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">{value}</p>
+      {hint ? <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{hint}</p> : null}
+    </div>
+  );
+
+  if (href) {
+    return (
+      <Link href={href} className="block no-underline">
+        {body}
+      </Link>
+    );
+  }
+  return body;
+}
+
+export function AdmissionsMetricCard({
+  title,
+  children,
+  action,
+  className,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={cn(
+        "rounded-lg border border-[var(--issm-line)] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        className,
+      )}
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="m-0 text-sm font-bold text-[var(--issm-ink)]">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
