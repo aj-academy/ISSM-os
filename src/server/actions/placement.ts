@@ -645,12 +645,10 @@ export async function correctPlacementFinalSelectionResultAction(formData: FormD
 
 // ---------------------------------------------------------------------------
 // Phase 10 — Placement Offer actions
-// Revalidate final-selection paths (no separate offers route yet).
-// For student accept/decline also revalidate my-selection-status.
 // ---------------------------------------------------------------------------
 
 function offerPaths(driveId: string) {
-  return placementDriveChildPaths(driveId, "final-selection");
+  return placementDriveChildPaths(driveId, "offers");
 }
 
 export async function createPlacementOfferAction(formData: FormData) {

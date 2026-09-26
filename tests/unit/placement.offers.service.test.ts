@@ -102,10 +102,10 @@ describe("placement offers service contracts", () => {
     expect(actions).toContain("declineOwnPlacementOfferAction");
   });
 
-  it("drive-workspace-nav does NOT contain an offers tab key", () => {
-    expect(nav).not.toContain('"offers"');
-    expect(nav).not.toMatch(/key:\s*["']offers["']/);
-    expect(nav).not.toMatch(/segment:\s*["']offers["']/);
+  it("drive-workspace-nav contains the Offers tab for Phase 10 staff UI", () => {
+    expect(nav).toContain('"offers"');
+    expect(nav).toMatch(/key:\s*["']offers["']/);
+    expect(nav).toMatch(/segment:\s*["']offers["']/);
   });
 
   it("no my-offers page route exists in the placements directory", () => {

@@ -91,8 +91,10 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "selection-stages",
       "interviews",
       "final-selection",
+      "offers",
     ]);
     expect(driveNav).toContain('key: "final-selection"');
+    expect(driveNav).toContain('key: "offers"');
     expect(moduleLinks).not.toMatch(/My Final Selection|My Offers|Offer Letter/i);
     const selectionPage = read(
       "src/app/(protected)/placements/my-selection-status/page.tsx",
