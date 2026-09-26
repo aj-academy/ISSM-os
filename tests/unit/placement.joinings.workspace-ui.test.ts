@@ -231,8 +231,9 @@ describe("placement joinings staff workspace UI (Phase 11 Step 3)", () => {
     expect(offersPage).toContain("OffersWorkspace");
     expect(offersWorkspace).toContain("Create Offer");
     expect(myOffers).not.toContain("createPlacementJoining");
-    expect(myOffers).not.toContain("listStudentOwnPlacementJoinings");
-    expect(myOffers).not.toContain("PlacementJoiningStatusBadge");
+    expect(myOffers).not.toContain("createPlacementJoiningAction");
+    expect(myOffers).not.toContain("Mark Joined");
+    expect(myOffers).not.toContain("finalizePlacementJoiningJoinedAction");
     expect(workspace).not.toContain("listStudentOwnPlacementJoinings");
     expect(workspace).not.toContain("Phase 12");
     expect(existsSync(path.resolve(process.cwd(), "src/app/(protected)/placements/my-joinings"))).toBe(

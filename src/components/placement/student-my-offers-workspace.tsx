@@ -1,7 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { PlacementOfferStatusBadge } from "@/components/placement/placement-status-badge";
+import { useActionState, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  PlacementJoiningStatusBadge,
+  PlacementOfferStatusBadge,
+} from "@/components/placement/placement-status-badge";
 import {
   PlacementModal,
   PlacementModalFooter,
@@ -25,10 +28,12 @@ import {
   type PlacementActionResult,
 } from "@/server/actions/placement";
 import {
+  PLACEMENT_NOT_JOINED_REASON_LABELS,
   PLACEMENT_OFFER_DECLINE_REASON_CODE_LABELS,
   PLACEMENT_OFFER_DECLINE_REASON_CODES,
   PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS,
   type PlacementOfferDeclineReasonCode,
+  type PlacementStudentJoiningItem,
   type PlacementStudentOfferItem,
 } from "@/types/placement";
 
@@ -260,23 +265,122 @@ function OfferActions({
   );
 }
 
+function OfferJoiningSection({
+  offer,
+  joining,
+  joiningLoadError,
+}: {
+  offer: PlacementStudentOfferItem;
+  joining: PlacementStudentJoiningItem | null;
+  joiningLoadError?: string;
+}) {
+  if (offer.status !== "ACCEPTED") return null;
+
+  if (joiningLoadError) {
+    return (
+      <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-3 py-3">
+        <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+          Joining
+        </p>
+        <p className="mt-1 text-sm text-[var(--issm-muted)]">
+          Joining details are temporarily unavailable.
+        </p>
+      </div>
+    );
+  }
+
+  const items: Array<{ label: string; value: ReactNode }> = [
+    {
+      label: "Expected joining date",
+      value: formatStudentDate(
+        joining?.expected_joining_date ?? offer.expected_joining_date,
+      ),
+    },
+  ];
+
+  if (!joining) {
+    items.push({
+      label: "Joining status",
+      value: "Awaiting Joining Process",
+    });
+  } else if (joining.status === "AWAITING_JOINING") {
+    items.push({
+      label: "Joining status",
+      value: <PlacementJoiningStatusBadge status="AWAITING_JOINING" />,
+    });
+  } else if (joining.status === "JOINED") {
+    items.push({
+      label: "Joining status",
+      value: <PlacementJoiningStatusBadge status="JOINED" />,
+    });
+    items.push({
+      label: "Actual joining date",
+      value: formatStudentDate(joining.actual_joining_date),
+    });
+    if (joining.employee_id) {
+      items.push({ label: "Employee ID", value: joining.employee_id });
+    }
+    if (joining.joining_reference) {
+      items.push({ label: "Joining reference", value: joining.joining_reference });
+    }
+  } else if (joining.status === "NOT_JOINED") {
+    items.push({
+      label: "Joining status",
+      value: <PlacementJoiningStatusBadge status="NOT_JOINED" />,
+    });
+    if (joining.not_joined_reason) {
+      items.push({
+        label: "Reason",
+        value: PLACEMENT_NOT_JOINED_REASON_LABELS[joining.not_joined_reason],
+      });
+    }
+    if (joining.not_joined_reason === "OTHER" && joining.not_joined_reason_text) {
+      items.push({
+        label: "Explanation",
+        value: joining.not_joined_reason_text,
+      });
+    }
+  }
+
+  return (
+    <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-3 py-3">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+        Joining
+      </p>
+      <StudentMetaList items={items} />
+    </div>
+  );
+}
+
 export function StudentMyOffersWorkspace({
   rows,
+  joinings = [],
   configured,
   loadError,
+  joiningLoadError,
 }: {
   rows: PlacementStudentOfferItem[];
+  joinings?: PlacementStudentJoiningItem[];
   configured: boolean;
   loadError?: string;
+  joiningLoadError?: string;
 }) {
   const [feedback, setFeedback] = useState<{ message: string; ok: boolean } | null>(null);
+  const joiningByOfferId = useMemo(() => {
+    const map = new Map<string, PlacementStudentJoiningItem>();
+    for (const row of joinings) {
+      map.set(row.offer_id, row);
+    }
+    return map;
+  }, [joinings]);
 
   return (
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentPageIntro>
           Review published placement offers and accept or decline before the acceptance deadline.
-          Each offer is independent.
+          Each offer is independent. After you accept, joining status appears when placement staff
+          record it.
         </StudentPageIntro>
         <StudentJourneyNav current="my-offers" />
       </div>
@@ -313,6 +417,7 @@ export function StudentMyOffersWorkspace({
 
       {rows.map((offer) => {
         const actionable = offer.status === "PUBLISHED";
+        const joining = joiningByOfferId.get(offer.id) ?? null;
         const payItems = compensationItems(offer);
         const metaItems: Array<{ label: string; value: string }> = [
           { label: "Offered role", value: offer.offered_role },
@@ -391,10 +496,19 @@ export function StudentMyOffersWorkspace({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <PlacementOfferStatusBadge status={offer.status} />
+                {offer.status === "ACCEPTED" && joining ? (
+                  <PlacementJoiningStatusBadge status={joining.status} />
+                ) : null}
               </div>
             </div>
 
             <StudentMetaList items={metaItems} />
+
+            <OfferJoiningSection
+              offer={offer}
+              joining={joining}
+              joiningLoadError={joiningLoadError}
+            />
 
             {actionable ? (
               <OfferActions
