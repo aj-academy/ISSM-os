@@ -40,6 +40,37 @@ describe("admissions reporting service: exposes all 14 reports plus the dashboar
     expect(reportingService).toContain('SOURCE: "Primary Lead Source Performance"');
   });
 
+  it("attributes counsellor assigned leads via assignment events (preferred) plus current owner", () => {
+    expect(reportingService).toContain("admission_lead_assignment_events");
+    expect(reportingService).toContain("LEAD_ASSIGNED");
+    expect(reportingService).toContain("ASSIGNMENT_ENGINE_APPLIED");
+    expect(reportingService).toContain("converted_application_id");
+  });
+
+  it("includes overdue follow-ups and confirmed admissions on counsellor performance", () => {
+    expect(reportingService).toContain('label: "Overdue Follow-ups"');
+    expect(reportingService).toContain('label: "Confirmed Admissions"');
+    expect(reportingService).toContain('label: "Lead → Admission %"');
+  });
+
+  it("aggregates primary-source duplicates from durable import batches", () => {
+    expect(reportingService).toContain("duplicate_rows");
+    expect(reportingService).toContain("fixed_source");
+    expect(reportingService).toContain('label: "Duplicates"');
+  });
+
+  it("resolves application pipeline stages from real lifecycle tables only", () => {
+    expect(reportingService).toContain("admission_application_documents");
+    expect(reportingService).toContain("admission_eligibility_reviews");
+    expect(reportingService).toContain("admission_assessment_attempts");
+    expect(reportingService).toContain("admission_student_handovers");
+    expect(reportingService).toContain('label: "Current Stage"');
+  });
+
+  it("links unassigned dashboard queue to leads?queue=UNASSIGNED", () => {
+    expect(dashboardComponent).toContain("/admissions/leads?queue=UNASSIGNED");
+  });
+
   it("gates every report behind requireAdmissionsReportsViewer (auth by default)", () => {
     expect(reportingService).toContain("requireAdmissionsReportsViewer");
   });

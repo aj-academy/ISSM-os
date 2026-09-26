@@ -148,7 +148,7 @@ export function AdmissionsCommandCenter({
               {
                 label: "Unassigned Leads",
                 value: queues.unassignedLeads,
-                href: "/admissions/leads",
+                href: "/admissions/leads?queue=UNASSIGNED",
               },
               {
                 label: "Upcoming Interviews",
@@ -158,12 +158,17 @@ export function AdmissionsCommandCenter({
               {
                 label: "Pending Offers",
                 value: queues.pendingOffers,
-                href: "/admissions/offers",
+                href: "/admissions/offers?status=ISSUED",
               },
               {
                 label: "Recent Confirmations",
                 value: queues.recentConfirmations,
                 href: "/admissions/confirmed",
+              },
+              {
+                label: "Counsellor Performance",
+                value: performance.topCounsellors.length,
+                href: "/admissions/reports?report=COUNSELLOR",
               },
               {
                 label: "Open Tasks",

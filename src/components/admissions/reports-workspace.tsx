@@ -79,6 +79,7 @@ export function AdmissionsReportsWorkspace({
     if (merged.source) params.set("source", merged.source);
     if (merged.leadStatus) params.set("leadStatus", merged.leadStatus);
     if (merged.applicationStatus) params.set("applicationStatus", merged.applicationStatus);
+    if (merged.assignedState) params.set("assignedState", merged.assignedState);
     return `${BASE}?${params.toString()}`;
   }
 
@@ -96,6 +97,7 @@ export function AdmissionsReportsWorkspace({
     if (filters.source) params.set("source", filters.source);
     if (filters.leadStatus) params.set("leadStatus", filters.leadStatus);
     if (filters.applicationStatus) params.set("applicationStatus", filters.applicationStatus);
+    if (filters.assignedState) params.set("assignedState", filters.assignedState);
     return `${BASE}/export?${params.toString()}`;
   }
 
@@ -166,6 +168,10 @@ export function AdmissionsReportsWorkspace({
                 programmeId: String(formData.get("programmeId") ?? "") || null,
                 counsellorUserId: String(formData.get("counsellorUserId") ?? "") || null,
                 source: String(formData.get("source") ?? "") || null,
+                assignedState: (() => {
+                  const raw = String(formData.get("assignedState") ?? "");
+                  return raw === "ASSIGNED" || raw === "UNASSIGNED" ? raw : null;
+                })(),
               }),
             );
           }}
@@ -243,10 +249,37 @@ export function AdmissionsReportsWorkspace({
             </label>
             <Input id="source" name="source" defaultValue={filters.source ?? ""} placeholder="e.g. WEBSITE" />
           </div>
+          {reportId === "LEAD" ? (
+            <div className="space-y-1">
+              <label htmlFor="assignedState" className="text-xs font-semibold uppercase">
+                Assigned / Unassigned
+              </label>
+              <select
+                id="assignedState"
+                name="assignedState"
+                defaultValue={filters.assignedState ?? ""}
+                className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+              >
+                <option value="">All</option>
+                <option value="ASSIGNED">Assigned</option>
+                <option value="UNASSIGNED">Unassigned</option>
+              </select>
+            </div>
+          ) : null}
           <div className="flex items-end gap-2">
             <Button type="submit">Apply filters</Button>
             <Button asChild type="button" variant="outline">
-              <Link href={hrefFor({ datePreset: "LAST_30_DAYS", from: null, to: null, programmeId: null, counsellorUserId: null, source: null })}>
+              <Link
+                href={hrefFor({
+                  datePreset: "LAST_30_DAYS",
+                  from: null,
+                  to: null,
+                  programmeId: null,
+                  counsellorUserId: null,
+                  source: null,
+                  assignedState: null,
+                })}
+              >
                 Reset
               </Link>
             </Button>
