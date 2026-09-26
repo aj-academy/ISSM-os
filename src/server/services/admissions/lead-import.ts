@@ -15,7 +15,11 @@ import {
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { parseImportFile } from "@/server/services/imports/parse-file";
+import { parseImportFile, inspectImportFile } from "@/server/services/imports/parse-file";
+import {
+  validateImportColumnMapping,
+  type ImportColumnMapping,
+} from "@/lib/admissions/import-column-mapping";
 import {
   ADMISSION_LEAD_SOURCES,
   type AdmissionLeadImportBatch,
@@ -26,17 +30,15 @@ import {
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
-const TEMPLATE_HEADERS = [
-  "first_name",
-  "last_name",
-  "middle_name",
-  "mobile",
-  "email",
-  "programme_code",
-  "offering_code",
-  "source",
-  "counsellor_email",
-  "enquiry_summary",
+const FRIENDLY_TEMPLATE_HEADERS = [
+  "Student Name",
+  "Mobile Number",
+  "Email",
+  "Programme",
+  "Offering",
+  "Lead Source",
+  "Counsellor Email",
+  "Enquiry Summary",
 ] as const;
 
 const OPEN_LEAD_STATUSES_EXCLUDED = ["CLOSED", "NOT_INTERESTED"] as const;
@@ -82,18 +84,15 @@ async function audit(
 }
 
 /**
- * CSV template for bulk lead import. `student_name` is accepted as an
- * alternate to `first_name`/`last_name` (split on the first space at
- * preview time) but is not part of the canonical template.
+ * CSV template for bulk lead import using human-friendly headers.
+ * Interactive mapping + aliases accept vendor headers at upload time.
  */
 export function getLeadImportTemplateCsv(): string {
   return toCsv(
-    [...TEMPLATE_HEADERS],
+    [...FRIENDLY_TEMPLATE_HEADERS],
     [
       [
-        "Riya",
-        "Shah",
-        "",
+        "Riya Shah",
         "9876543210",
         "riya.sample@example.com",
         "MBA",
@@ -106,16 +105,14 @@ export function getLeadImportTemplateCsv(): string {
   );
 }
 
-/** XLSX sample template matching the same canonical headers. */
+/** XLSX sample template with the same friendly headers. */
 export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
   const XLSX = await import("xlsx");
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
-    [...TEMPLATE_HEADERS],
+    [...FRIENDLY_TEMPLATE_HEADERS],
     [
-      "Riya",
-      "Shah",
-      "",
+      "Riya Shah",
       "9876543210",
       "riya.sample@example.com",
       "MBA",
@@ -305,14 +302,33 @@ function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSour
   return { status: "VALID", reason: null, normalized };
 }
 
+export async function inspectLeadImportFile(file: File) {
+  requireConfigured();
+  await requireAdmissionsLeadOpsManager();
+  return inspectImportFile(file);
+}
+
 export async function previewLeadImport(
   file: File,
-  options: { fixedSource?: AdmissionLeadSource | null } = {},
+  options: {
+    fixedSource?: AdmissionLeadSource | null;
+    columnMapping?: ImportColumnMapping | null;
+  } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
-  const rows = await parseImportFile(file);
+
+  if (options.columnMapping && Object.keys(options.columnMapping).length > 0) {
+    const mappingError = validateImportColumnMapping(options.columnMapping, {
+      requireSource: !options.fixedSource,
+    });
+    if (mappingError) {
+      throw new AppError("VALIDATION_ERROR", mappingError);
+    }
+  }
+
+  const rows = await parseImportFile(file, { columnMapping: options.columnMapping });
   if (rows.length === 0) {
     throw new AppError("VALIDATION_ERROR", "The file has no data rows.");
   }
@@ -342,24 +358,35 @@ export async function previewLeadImport(
 
   const existingLeadsByMobile = new Map<string, { id: string }>();
   const existingLeadsByEmail = new Map<string, { id: string }>();
-  if (validMobiles.size > 0 || validEmails.size > 0) {
-    const filters: string[] = [];
-    if (validMobiles.size > 0) {
-      filters.push(`mobile.in.(${[...validMobiles].join(",")})`);
-    }
-    if (validEmails.size > 0) {
-      filters.push(`email.in.(${[...validEmails].join(",")})`);
-    }
+  // Indexed normalized lookups — no table-wide open-lead scan, no arbitrary row limit.
+  if (validMobiles.size > 0) {
     const { data, error } = await supabase
       .from("admission_leads")
-      .select("id, mobile, email, status")
+      .select("id, mobile_normalized")
       .eq("institution_id", institutionId)
-      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`)
-      .or(filters.join(","));
+      .in("mobile_normalized", [...validMobiles])
+      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) throw new AppError("INTERNAL_ERROR");
     for (const lead of data ?? []) {
-      if (lead.mobile) existingLeadsByMobile.set(normalizeMobileForCheck(lead.mobile), { id: lead.id });
-      if (lead.email) existingLeadsByEmail.set(lead.email.toLowerCase(), { id: lead.id });
+      const key = (lead.mobile_normalized as string | null) ?? "";
+      if (key && !existingLeadsByMobile.has(key)) {
+        existingLeadsByMobile.set(key, { id: lead.id as string });
+      }
+    }
+  }
+  if (validEmails.size > 0) {
+    const { data, error } = await supabase
+      .from("admission_leads")
+      .select("id, email_normalized")
+      .eq("institution_id", institutionId)
+      .in("email_normalized", [...validEmails])
+      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    for (const lead of data ?? []) {
+      const key = (lead.email_normalized as string | null) ?? "";
+      if (key && !existingLeadsByEmail.has(key)) {
+        existingLeadsByEmail.set(key, { id: lead.id as string });
+      }
     }
   }
 
@@ -383,7 +410,16 @@ export async function previewLeadImport(
       const seenMobileAt = mobileDigits ? seenMobiles.get(mobileDigits) : undefined;
       const seenEmailAt = email ? seenEmails.get(email) : undefined;
 
-      if (existingByMobile || existingByEmail) {
+      if (
+        existingByMobile &&
+        existingByEmail &&
+        existingByMobile.id !== existingByEmail.id
+      ) {
+        status = "DUPLICATE";
+        existingLeadId = existingByMobile.id;
+        matchReason =
+          "AMBIGUOUS_DUPLICATE: mobile matches one open lead and email matches another — needs review.";
+      } else if (existingByMobile || existingByEmail) {
         status = "DUPLICATE";
         existingLeadId = (existingByMobile ?? existingByEmail)?.id ?? null;
         matchReason = existingByMobile && existingByEmail
@@ -424,6 +460,7 @@ export async function previewLeadImport(
       institution_id: institutionId,
       source_filename: file.name,
       fixed_source: options.fixedSource ?? null,
+      column_mapping: options.columnMapping ?? {},
       status: "PREVIEWED",
       total_rows: totalRows,
       valid_rows: validCount,
@@ -664,13 +701,58 @@ export async function getLeadImportBatch(batchId: string): Promise<{
 }
 
 export async function exportLeadImportRejectedCsv(batchId: string): Promise<string> {
+  return exportLeadImportRowsCsv(batchId, "INVALID");
+}
+
+export async function exportLeadImportDuplicateCsv(batchId: string): Promise<string> {
+  return exportLeadImportRowsCsv(batchId, "DUPLICATE");
+}
+
+async function exportLeadImportRowsCsv(
+  batchId: string,
+  status: "INVALID" | "DUPLICATE",
+): Promise<string> {
   const { rows } = await getLeadImportBatch(batchId);
-  const rejected = rows.filter((row) => row.status === "INVALID" || row.status === "DUPLICATE");
-  const headers = [...TEMPLATE_HEADERS, "status", "reason"];
-  const csvRows = rejected.map((row) => {
-    const payload = row.sanitized_payload ?? {};
-    const reason = row.status === "INVALID" ? row.validation_reason ?? "" : row.match_reason ?? "";
-    return [...TEMPLATE_HEADERS.map((header) => payload[header] ?? ""), row.status, reason];
+  const filtered =
+    status === "INVALID"
+      ? rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED")
+      : rows.filter((row) => row.status === "DUPLICATE");
+  const headers = [
+    "Student Name",
+    "Mobile Number",
+    "Email",
+    "Programme",
+    "Offering",
+    "Lead Source",
+    "status",
+    "reason",
+    "existing_lead_id",
+  ];
+  const csvRows = filtered.map((row) => {
+    const normalized = (row.normalized_payload ?? {}) as Record<string, unknown>;
+    const sanitized = (row.sanitized_payload ?? {}) as Record<string, string>;
+    const first = String(normalized.firstName ?? sanitized.first_name ?? "");
+    const last = String(normalized.lastName ?? sanitized.last_name ?? "");
+    const studentName =
+      `${first} ${last}`.trim() ||
+      sanitized.student_name ||
+      sanitized["Student Name"] ||
+      "";
+    const reason =
+      status === "INVALID"
+        ? row.validation_reason ?? ""
+        : row.match_reason ?? "";
+    return [
+      studentName,
+      String(normalized.mobile ?? sanitized.mobile ?? sanitized["Mobile Number"] ?? ""),
+      String(normalized.email ?? sanitized.email ?? sanitized.Email ?? ""),
+      String(sanitized.programme_code ?? sanitized.Programme ?? ""),
+      String(sanitized.offering_code ?? sanitized.Offering ?? ""),
+      String(normalized.source ?? sanitized.source ?? sanitized["Lead Source"] ?? ""),
+      row.status,
+      reason,
+      row.existing_lead_id ?? "",
+    ];
   });
   return toCsv(headers, csvRows);
 }

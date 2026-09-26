@@ -30,7 +30,7 @@ describe("admissions common lead intake engine", () => {
   it("exports processAdmissionLeadIntake as the authoritative intake entry point", () => {
     expect(intake).toContain("export async function processAdmissionLeadIntake");
     expect(intake).toContain("applyFieldMappings");
-    expect(intake).toContain("create_admission_lead_via_intake");
+    expect(intake).toContain("admissions_intake_resolve_and_create_lead");
     expect(read("src/lib/admissions/lead-intake-helpers.ts")).toContain(
       "export function applyFieldMappings",
     );
@@ -46,7 +46,8 @@ describe("admissions common lead intake engine", () => {
   });
 
   it("deduplicates by normalized mobile/email and external lead id without overwriting primary source", () => {
-    expect(intake).toContain("DUPLICATE_MOBILE_OR_EMAIL");
+    expect(intake).toContain("DUPLICATE_MOBILE");
+    expect(intake).toContain("DUPLICATE_EMAIL");
     expect(intake).toContain("DUPLICATE_EXTERNAL_LEAD_ID");
     expect(intake).toContain("primary source preserved");
     expect(intake).toContain("INTEGRATION_DUPLICATE");
@@ -68,9 +69,10 @@ describe("admissions common lead intake engine", () => {
     expect(intake).toContain("admissions_next_round_robin_assignee_intake");
     // Duplicate CRM branch returns before the create/assign try block.
     const dupIdx = intake.lastIndexOf('result: "DUPLICATE"');
-    const createIdx = intake.indexOf("create_admission_lead_via_intake");
+    const createIdx = intake.indexOf("admissions_intake_resolve_and_create_lead");
     expect(dupIdx).toBeGreaterThan(-1);
-    expect(createIdx).toBeGreaterThan(dupIdx);
+    expect(createIdx).toBeGreaterThan(-1);
+    expect(intake).toContain("assignCreatedIntakeLead");
   });
 });
 
@@ -145,6 +147,7 @@ describe("provider adapters — Meta / Google / Sheets / Website", () => {
     expect(website).toContain('defaultSourceForProvider("WEBSITE_API")');
     expect(website).not.toContain("SUPABASE_SECRET_KEY");
     expect(website).toContain("processAdmissionLeadIntake");
+    expect(website).toContain("consumeAdmissionApiRateLimit");
   });
 });
 
@@ -162,35 +165,27 @@ describe("manual excel/csv + mapping aliases", () => {
     expect(leadImport).toContain("getLeadImportTemplateXlsx");
     expect(leadImport).toContain("SAMPLE DATA");
     expect(leadImport).toContain("MANUAL_IMPORT");
+    expect(leadImport).toContain("Student Name");
+    expect(leadImport).toContain("Mobile Number");
     const csv = toCsv(
       [
-        "first_name",
-        "last_name",
-        "middle_name",
-        "mobile",
-        "email",
-        "programme_code",
-        "offering_code",
-        "source",
-        "counsellor_email",
-        "enquiry_summary",
+        "Student Name",
+        "Mobile Number",
+        "Email",
+        "Programme",
+        "Lead Source",
       ],
       [
         [
-          "Riya",
-          "Shah",
-          "",
+          "Riya Shah",
           "9876543210",
           "riya.sample@example.com",
           "MBA",
-          "FALL26:MBA",
           "MANUAL_IMPORT",
-          "counsellor@example.com",
-          "SAMPLE DATA",
         ],
       ],
     );
-    expect(parseCsv(csv)[0].source).toBe("MANUAL_IMPORT");
+    expect(parseCsv(csv)[0]["Lead Source"]).toBe("MANUAL_IMPORT");
   });
 
   it("extends lead sources for integrations without inventing city/campaign/priority columns", () => {

@@ -187,3 +187,40 @@ export async function syncGoogleSheetsAction(
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }
+
+export async function retryIntakeEventAction(
+  formData: FormData,
+): Promise<AdmissionsIntegrationActionResult> {
+  const eventId = String(formData.get("eventId") ?? "");
+  try {
+    const { requireAdmissionsLeadOpsManager } = await import("@/server/authz/admissions");
+    const { retryAdmissionLeadIntakeEvent } = await import(
+      "@/server/services/admissions/lead-intake"
+    );
+    const ctx = await requireAdmissionsLeadOpsManager();
+    const result = await retryAdmissionLeadIntakeEvent({
+      institutionId: ctx.session.user.institution_id,
+      eventId,
+    });
+    revalidateIntegrationPaths();
+    if (result.reason === "RETRY_NOT_ALLOWED" || result.reason === "RETRY_CATEGORY_NOT_ALLOWED") {
+      return { ok: false, message: "This intake event cannot be retried." };
+    }
+    if (result.reason === "RETRY_EVENT_NOT_FOUND") {
+      return { ok: false, message: "Intake event was not found." };
+    }
+    if (result.reason === "RETRY_PAYLOAD_UNAVAILABLE") {
+      return {
+        ok: false,
+        message: "Retry payload is unavailable for this event. Re-sync from the provider instead.",
+      };
+    }
+    return {
+      ok: true,
+      message: `Retry finished with result ${result.result}${result.reason ? `: ${result.reason}` : ""}.`,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}

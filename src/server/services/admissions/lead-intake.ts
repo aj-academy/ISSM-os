@@ -29,7 +29,6 @@ export {
 
 const MOBILE_DIGITS_MIN = 10;
 const MOBILE_DIGITS_MAX = 15;
-const OPEN_STATUSES_EXCLUDED = ["CLOSED", "NOT_INTERESTED"] as const;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -146,41 +145,37 @@ async function resolveProgrammeIds(
   return { ok: true, programmeId, offeringId };
 }
 
-async function findDuplicateLead(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  institutionId: string,
-  mobile: string,
-  email: string | null,
-): Promise<{ id: string } | null> {
-  const { data: byMobile } = await supabase
-    .from("admission_leads")
-    .select("id, mobile, email, status")
-    .eq("institution_id", institutionId)
-    .not("status", "in", `(${OPEN_STATUSES_EXCLUDED.join(",")})`)
-    .limit(500);
-  for (const row of byMobile ?? []) {
-    if (normalizeIntakeMobile(row.mobile as string) === mobile) {
-      return { id: row.id as string };
-    }
-  }
-  if (email) {
-    for (const row of byMobile ?? []) {
-      const rowEmail = (row.email as string | null)?.toLowerCase() ?? null;
-      if (rowEmail && rowEmail === email) {
-        return { id: row.id as string };
-      }
-    }
-  }
-  return null;
-}
-
 async function recordIntakeEvent(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
   payload: AdmissionLeadIntakePayload,
   result: AdmissionLeadIntakeResult,
+  options: { attemptNumber?: number; retryOfEventId?: string | null } = {},
 ): Promise<string | null> {
+  const needsReview =
+    result.result === "AMBIGUOUS_DUPLICATE" || result.needsReview === true;
+  // Persist only non-secret fields needed for a safe manual retry.
+  const safeRetryPayload =
+    result.result === "FAILED"
+      ? {
+          firstName: payload.firstName,
+          middleName: payload.middleName ?? null,
+          lastName: payload.lastName,
+          mobile: payload.mobile,
+          email: payload.email ?? null,
+          source: payload.source,
+          programmeId: payload.programmeId ?? null,
+          admissionProgramOfferingId: payload.admissionProgramOfferingId ?? null,
+          programmeCode: payload.programmeCode ?? null,
+          offeringCode: payload.offeringCode ?? null,
+          enquirySummary: payload.enquirySummary ?? null,
+          formOrCampaign: payload.formOrCampaign ?? null,
+          preferredAssigneeId: payload.preferredAssigneeId ?? null,
+          externalLeadId: payload.externalLeadId ?? null,
+          integrationId: payload.integrationId ?? null,
+          provider: payload.provider,
+        }
+      : {};
   const { data, error } = await supabase
     .from("admission_integration_intake_events")
     .insert({
@@ -200,6 +195,10 @@ async function recordIntakeEvent(
       assigned_to_user_id: result.assignedToUserId,
       received_at: payload.receivedAt ?? new Date().toISOString(),
       processed_at: new Date().toISOString(),
+      attempt_number: options.attemptNumber ?? 1,
+      retry_of_event_id: options.retryOfEventId ?? null,
+      needs_review: needsReview,
+      safe_retry_payload: safeRetryPayload,
     })
     .select("id")
     .maybeSingle();
@@ -208,7 +207,9 @@ async function recordIntakeEvent(
     if (error.code === "23505") {
       const { data: existing } = await supabase
         .from("admission_integration_intake_events")
-        .select("id, result, lead_id, existing_lead_id, error_summary, source, assignment_mode, assigned_to_user_id, error_category")
+        .select(
+          "id, result, lead_id, existing_lead_id, error_summary, source, assignment_mode, assigned_to_user_id, error_category, needs_review",
+        )
         .eq("institution_id", payload.institutionId)
         .eq("provider", payload.provider)
         .eq("idempotency_key", payload.idempotencyKey)
@@ -251,9 +252,13 @@ async function bumpIntegrationCounters(
     patch.last_error_category = null;
     patch.last_error_summary = null;
     if (current.status !== "DISABLED") patch.status = "CONNECTED";
-  } else if (result === "DUPLICATE") {
+  } else if (result === "DUPLICATE" || result === "AMBIGUOUS_DUPLICATE") {
     patch.duplicate_count = ((current.duplicate_count as number) ?? 0) + 1;
     patch.last_success_at = new Date().toISOString();
+    if (result === "AMBIGUOUS_DUPLICATE") {
+      patch.last_error_category = "DUPLICATE";
+      patch.last_error_summary = errorSummary;
+    }
   } else if (result === "INVALID") {
     patch.invalid_count = ((current.invalid_count as number) ?? 0) + 1;
     patch.last_failure_at = new Date().toISOString();
@@ -505,43 +510,6 @@ export async function processAdmissionLeadIntake(
     };
   }
 
-  // External lead id uniqueness (second defense)
-  if (payload.externalLeadId && payload.provider !== "MANUAL_IMPORT") {
-    const { data: byExternal } = await supabase
-      .from("admission_leads")
-      .select("id")
-      .eq("institution_id", payload.institutionId)
-      .eq("external_provider", payload.provider)
-      .eq("external_lead_id", payload.externalLeadId)
-      .maybeSingle();
-    if (byExternal) {
-      const result: AdmissionLeadIntakeResult = {
-        ...base,
-        result: "DUPLICATE",
-        existingLeadId: byExternal.id as string,
-        reason: "DUPLICATE_EXTERNAL_LEAD_ID",
-        errorCategory: "DUPLICATE",
-      };
-      result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-      await bumpIntegrationCounters(
-        supabase,
-        payload.integrationId,
-        payload.institutionId,
-        "DUPLICATE",
-        "DUPLICATE",
-        result.reason,
-      );
-      await recordCrmTimeline(
-        supabase,
-        payload.institutionId,
-        byExternal.id as string,
-        "INTEGRATION_DUPLICATE",
-        `Duplicate external lead from ${payload.provider}`,
-      );
-      return result;
-    }
-  }
-
   const validated = validatePayload(payload);
   if (!validated.ok) {
     const result: AdmissionLeadIntakeResult = {
@@ -583,43 +551,10 @@ export async function processAdmissionLeadIntake(
     return result;
   }
 
-  const duplicate = await findDuplicateLead(
-    supabase,
-    payload.institutionId,
-    validated.mobile,
-    validated.email,
-  );
-  if (duplicate) {
-    const result: AdmissionLeadIntakeResult = {
-      ...base,
-      result: "DUPLICATE",
-      existingLeadId: duplicate.id,
-      reason: "DUPLICATE_MOBILE_OR_EMAIL",
-      errorCategory: "DUPLICATE",
-      source: validated.source,
-    };
-    result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-    await bumpIntegrationCounters(
-      supabase,
-      payload.integrationId,
-      payload.institutionId,
-      "DUPLICATE",
-      "DUPLICATE",
-      result.reason,
-    );
-    await recordCrmTimeline(
-      supabase,
-      payload.institutionId,
-      duplicate.id,
-      "INTEGRATION_DUPLICATE",
-      `Duplicate intake from ${payload.provider}; primary source preserved`,
-    );
-    return result;
-  }
-
   try {
-    const { data: leadRow, error: createError } = await supabase.rpc(
-      "create_admission_lead_via_intake",
+    // Concurrent-safe resolve+create: advisory locks + indexed normalized lookups.
+    const { data: resolveRaw, error: resolveError } = await supabase.rpc(
+      "admissions_intake_resolve_and_create_lead",
       {
         p_institution_id: payload.institutionId,
         p_first_name: validated.firstName,
@@ -637,10 +572,83 @@ export async function processAdmissionLeadIntake(
         p_intake_received_at: payload.receivedAt ?? new Date().toISOString(),
       },
     );
-    if (createError || !leadRow) {
-      throw new Error(createError?.message ?? "Lead creation failed");
+    if (resolveError || !resolveRaw) {
+      throw new Error(resolveError?.message ?? "Lead intake resolve failed");
     }
-    const created = leadRow as AdmissionLead;
+    const resolved = resolveRaw as {
+      outcome: string;
+      reason: string | null;
+      existing_lead_id: string | null;
+      email_match_lead_id?: string | null;
+      lead: AdmissionLead | null;
+    };
+
+    if (resolved.outcome === "AMBIGUOUS_DUPLICATE") {
+      const result: AdmissionLeadIntakeResult = {
+        ...base,
+        result: "AMBIGUOUS_DUPLICATE",
+        existingLeadId: resolved.existing_lead_id,
+        emailMatchLeadId: resolved.email_match_lead_id ?? null,
+        reason: resolved.reason ?? "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
+        errorCategory: "DUPLICATE",
+        source: validated.source,
+        needsReview: true,
+      };
+      result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
+      await bumpIntegrationCounters(
+        supabase,
+        payload.integrationId,
+        payload.institutionId,
+        "AMBIGUOUS_DUPLICATE",
+        "DUPLICATE",
+        result.reason,
+      );
+      if (resolved.existing_lead_id) {
+        await recordCrmTimeline(
+          supabase,
+          payload.institutionId,
+          resolved.existing_lead_id,
+          "INTEGRATION_DUPLICATE",
+          `Ambiguous duplicate from ${payload.provider}; needs review (email matched another lead)`,
+        );
+      }
+      return result;
+    }
+
+    if (resolved.outcome === "DUPLICATE") {
+      const result: AdmissionLeadIntakeResult = {
+        ...base,
+        result: "DUPLICATE",
+        existingLeadId: resolved.existing_lead_id,
+        reason: resolved.reason ?? "DUPLICATE",
+        errorCategory: "DUPLICATE",
+        source: validated.source,
+      };
+      result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
+      await bumpIntegrationCounters(
+        supabase,
+        payload.integrationId,
+        payload.institutionId,
+        "DUPLICATE",
+        "DUPLICATE",
+        result.reason,
+      );
+      if (resolved.existing_lead_id) {
+        await recordCrmTimeline(
+          supabase,
+          payload.institutionId,
+          resolved.existing_lead_id,
+          "INTEGRATION_DUPLICATE",
+          `Duplicate intake from ${payload.provider}; primary source preserved`,
+        );
+      }
+      return result;
+    }
+
+    if (resolved.outcome !== "CREATED" || !resolved.lead) {
+      throw new Error(resolved.reason ?? "Lead creation failed");
+    }
+    const created = resolved.lead;
 
     let assignmentMode: string | null = null;
     let assignedToUserId: string | null = null;
@@ -718,4 +726,158 @@ export async function processAdmissionLeadIntake(
     );
     return result;
   }
+}
+
+/** Categories that may be manually retried without creating duplicates. */
+export const ADMISSION_INTAKE_RETRYABLE_CATEGORIES = [
+  "AUTH_ERROR",
+  "PROVIDER_ERROR",
+  "RATE_LIMITED",
+  "INTERNAL_ERROR",
+] as const;
+
+/**
+ * Manual retry for a prior FAILED intake event. Reuses the original idempotency
+ * key when the prior result was FAILED so a successful prior CREATED cannot be
+ * duplicated. Non-retryable results are rejected.
+ */
+export async function retryAdmissionLeadIntakeEvent(input: {
+  institutionId: string;
+  eventId: string;
+  /** Fresh normalized payload for provider re-processing. Optional when safe_retry_payload exists. */
+  payload?: AdmissionLeadIntakePayload | null;
+}): Promise<AdmissionLeadIntakeResult> {
+  requireConfigured();
+  const supabase = createServiceRoleClient();
+  const { data: prior, error } = await supabase
+    .from("admission_integration_intake_events")
+    .select("*")
+    .eq("id", input.eventId)
+    .eq("institution_id", input.institutionId)
+    .maybeSingle();
+  if (error || !prior) {
+    return {
+      result: "FAILED",
+      leadId: null,
+      existingLeadId: null,
+      reason: "RETRY_EVENT_NOT_FOUND",
+      errorCategory: "INTERNAL_ERROR",
+      source: null,
+      externalLeadId: null,
+      intakeEventId: null,
+      assignmentMode: null,
+      assignedToUserId: null,
+    };
+  }
+  const category = (prior.error_category as string | null) ?? "";
+  const priorResult = prior.result as string;
+  if (
+    priorResult === "INVALID" ||
+    priorResult === "DUPLICATE" ||
+    priorResult === "AMBIGUOUS_DUPLICATE" ||
+    priorResult === "CREATED"
+  ) {
+    return {
+      result: priorResult as AdmissionLeadIntakeResult["result"],
+      leadId: (prior.lead_id as string | null) ?? null,
+      existingLeadId: (prior.existing_lead_id as string | null) ?? null,
+      reason: "RETRY_NOT_ALLOWED",
+      errorCategory: (prior.error_category as AdmissionIntakeErrorCategory | null) ?? null,
+      source: (prior.source as AdmissionLeadSource | null) ?? null,
+      externalLeadId: (prior.external_lead_id as string | null) ?? null,
+      intakeEventId: prior.id as string,
+      assignmentMode: (prior.assignment_mode as string | null) ?? null,
+      assignedToUserId: (prior.assigned_to_user_id as string | null) ?? null,
+    };
+  }
+  if (
+    !(ADMISSION_INTAKE_RETRYABLE_CATEGORIES as readonly string[]).includes(category) &&
+    priorResult !== "FAILED"
+  ) {
+    return {
+      result: "FAILED",
+      leadId: null,
+      existingLeadId: null,
+      reason: "RETRY_CATEGORY_NOT_ALLOWED",
+      errorCategory: "INTERNAL_ERROR",
+      source: null,
+      externalLeadId: null,
+      intakeEventId: prior.id as string,
+      assignmentMode: null,
+      assignedToUserId: null,
+    };
+  }
+
+  const stored = (prior.safe_retry_payload ?? {}) as Record<string, unknown>;
+  const basePayload: AdmissionLeadIntakePayload | null =
+    input.payload ??
+    (stored.firstName && stored.lastName && stored.mobile
+      ? {
+          institutionId: input.institutionId,
+          provider: (stored.provider as AdmissionLeadIntakePayload["provider"]) ??
+            (prior.provider as AdmissionLeadIntakePayload["provider"]),
+          integrationId:
+            (stored.integrationId as string | null) ??
+            (prior.integration_id as string | null) ??
+            null,
+          idempotencyKey: prior.idempotency_key as string,
+          externalLeadId:
+            (stored.externalLeadId as string | null) ??
+            (prior.external_lead_id as string | null) ??
+            null,
+          formOrCampaign: (stored.formOrCampaign as string | null) ?? null,
+          source: (stored.source as AdmissionLeadSource) ?? "OTHER",
+          firstName: String(stored.firstName),
+          middleName: (stored.middleName as string | null) ?? null,
+          lastName: String(stored.lastName),
+          mobile: String(stored.mobile),
+          email: (stored.email as string | null) ?? null,
+          programmeId: (stored.programmeId as string | null) ?? null,
+          admissionProgramOfferingId:
+            (stored.admissionProgramOfferingId as string | null) ?? null,
+          programmeCode: (stored.programmeCode as string | null) ?? null,
+          offeringCode: (stored.offeringCode as string | null) ?? null,
+          enquirySummary: (stored.enquirySummary as string | null) ?? null,
+          preferredAssigneeId: (stored.preferredAssigneeId as string | null) ?? null,
+        }
+      : null);
+
+  if (!basePayload) {
+    return {
+      result: "FAILED",
+      leadId: null,
+      existingLeadId: null,
+      reason: "RETRY_PAYLOAD_UNAVAILABLE",
+      errorCategory: "INTERNAL_ERROR",
+      source: null,
+      externalLeadId: (prior.external_lead_id as string | null) ?? null,
+      intakeEventId: prior.id as string,
+      assignmentMode: null,
+      assignedToUserId: null,
+    };
+  }
+
+  // Use a distinct idempotency key for the retry attempt while still protecting
+  // via external lead id / mobile locks inside the resolve RPC.
+  const attemptNumber = ((prior.attempt_number as number | null) ?? 1) + 1;
+  const retryPayload: AdmissionLeadIntakePayload = {
+    ...basePayload,
+    institutionId: input.institutionId,
+    idempotencyKey: `${prior.idempotency_key as string}:retry:${attemptNumber}`,
+    externalLeadId:
+      basePayload.externalLeadId ?? (prior.external_lead_id as string | null) ?? null,
+  };
+  const result = await processAdmissionLeadIntake(retryPayload);
+  // Annotate attempt linkage when a new event was written.
+  if (result.intakeEventId) {
+    await supabase
+      .from("admission_integration_intake_events")
+      .update({
+        attempt_number: attemptNumber,
+        retry_of_event_id: input.eventId,
+      })
+      .eq("id", result.intakeEventId)
+      .eq("institution_id", input.institutionId);
+  }
+  return result;
 }

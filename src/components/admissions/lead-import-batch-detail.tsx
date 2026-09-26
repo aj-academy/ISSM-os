@@ -14,6 +14,7 @@ import {
 } from "@/components/admissions/ui";
 import {
   confirmLeadImportAction,
+  exportLeadImportDuplicateCsvAction,
   exportLeadImportRejectedCsvAction,
   type AdmissionsLeadImportActionResult,
 } from "@/server/actions/admissions-lead-import";
@@ -114,7 +115,7 @@ export function AdmissionsLeadImportBatchDetail({
     null,
   );
 
-  async function handleExportRejected() {
+  async function handleExportInvalid() {
     setExportError(null);
     setExportPending(true);
     try {
@@ -131,10 +132,26 @@ export function AdmissionsLeadImportBatchDetail({
     }
   }
 
+  async function handleExportDuplicates() {
+    setExportError(null);
+    setExportPending(true);
+    try {
+      const formData = new FormData();
+      formData.set("batchId", batch.id);
+      const result = await exportLeadImportDuplicateCsvAction(formData);
+      if (result.ok) {
+        downloadCsv(result.csv, result.filename);
+      } else {
+        setExportError(result.message);
+      }
+    } finally {
+      setExportPending(false);
+    }
+  }
+
   const validRows = rows.filter((row) => row.status === "VALID" || row.status === "ACCEPTED");
   const duplicateRows = rows.filter((row) => row.status === "DUPLICATE");
   const invalidRows = rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED");
-  const rejectedCount = duplicateRows.length + invalidRows.length;
 
   return (
     <div className="space-y-5">
@@ -172,10 +189,19 @@ export function AdmissionsLeadImportBatchDetail({
               type="button"
               size="sm"
               variant="outline"
-              onClick={handleExportRejected}
-              disabled={exportPending || rejectedCount === 0}
+              onClick={handleExportInvalid}
+              disabled={exportPending || invalidRows.length === 0}
             >
-              {exportPending ? "Exporting…" : `Export rejected/duplicate CSV (${rejectedCount})`}
+              {exportPending ? "Exporting…" : `Download Invalid Rows (${invalidRows.length})`}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleExportDuplicates}
+              disabled={exportPending || duplicateRows.length === 0}
+            >
+              {exportPending ? "Exporting…" : `Download Duplicate Rows (${duplicateRows.length})`}
             </Button>
             {canManageLeadOps && batch.status === "PREVIEWED" ? (
               <form action={confirmAction}>

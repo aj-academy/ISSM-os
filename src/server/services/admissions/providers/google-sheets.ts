@@ -194,6 +194,7 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
   };
 
   let rowNumber = startRow - 1;
+  let durableCursor = lastProcessedRow;
   for (const cells of dataRows) {
     rowNumber += 1;
     const raw: Record<string, unknown> = {};
@@ -223,11 +224,19 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
     });
     summary.results.push(result);
     if (result.result === "CREATED") summary.created += 1;
-    else if (result.result === "DUPLICATE") summary.duplicates += 1;
-    else if (result.result === "INVALID") summary.invalid += 1;
-    else summary.failed += 1;
-    summary.lastProcessedRow = rowNumber;
+    else if (result.result === "DUPLICATE" || result.result === "AMBIGUOUS_DUPLICATE") {
+      summary.duplicates += 1;
+    } else if (result.result === "INVALID") summary.invalid += 1;
+    else {
+      // FAILED / transient — do not advance cursor past this row so it can be retried.
+      summary.failed += 1;
+      summary.message =
+        "Sync stopped at a transient failure; cursor left before the failed row for safe retry.";
+      break;
+    }
+    durableCursor = rowNumber;
   }
+  summary.lastProcessedRow = durableCursor;
 
   await service.from("admission_integration_sheet_cursors").upsert(
     {
@@ -235,7 +244,7 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
       institution_id: institutionId,
       spreadsheet_id: spreadsheetId,
       sheet_name: sheetName,
-      last_processed_row: summary.lastProcessedRow,
+      last_processed_row: durableCursor,
       last_sync_at: new Date().toISOString(),
       last_sync_status: summary.failed > 0 ? "PARTIAL" : "SUCCESS",
       updated_at: new Date().toISOString(),

@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
@@ -10,6 +12,12 @@ import {
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
+import {
+  ADMISSIONS_REPORT_DATE_PRESETS,
+  ADMISSIONS_REPORT_DATE_PRESET_LABELS,
+  type AdmissionsReportDatePreset,
+} from "@/lib/admissions/reporting-filters";
+import { retryIntakeEventAction } from "@/server/actions/admissions-integrations";
 import {
   ADMISSION_INTEGRATION_PROVIDER_LABELS,
   ADMISSION_INTEGRATION_PROVIDERS,
@@ -20,6 +28,10 @@ import {
 
 const BASE = "/admissions/integrations/history";
 
+const INTAKE_DATE_PRESETS = ADMISSIONS_REPORT_DATE_PRESETS.filter(
+  (preset) => preset !== "PREVIOUS_MONTH",
+);
+
 function toneForResult(result: string) {
   switch (result) {
     case "CREATED":
@@ -27,6 +39,8 @@ function toneForResult(result: string) {
       return "success" as const;
     case "DUPLICATE":
       return "info" as const;
+    case "AMBIGUOUS_DUPLICATE":
+      return "warning" as const;
     case "INVALID":
       return "warning" as const;
     default:
@@ -46,6 +60,12 @@ function formatDateTime(value: string) {
   });
 }
 
+function isRetryable(event: AdmissionIntegrationIntakeEvent) {
+  if (event.result !== "FAILED") return false;
+  const category = event.error_category ?? "";
+  return ["AUTH_ERROR", "PROVIDER_ERROR", "RATE_LIMITED", "INTERNAL_ERROR"].includes(category);
+}
+
 export function AdmissionsIntakeHistoryWorkspace({
   events,
   filters,
@@ -58,12 +78,24 @@ export function AdmissionsIntakeHistoryWorkspace({
     provider: string;
     status: string;
     integrationId: string;
+    datePreset: AdmissionsReportDatePreset;
+    from: string;
+    to: string;
+    needsReview: boolean;
   };
   configured: boolean;
   loadError?: string;
   roleLabel: string;
 }) {
   const router = useRouter();
+  const [retryResult, retryAction, retryPending] = useActionState(
+    async (_prev: { ok: boolean; message: string } | null, formData: FormData) => {
+      const result = await retryIntakeEventAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
 
   return (
     <div className="space-y-5">
@@ -95,12 +127,47 @@ export function AdmissionsIntakeHistoryWorkspace({
               const provider = String(formData.get("provider") ?? "");
               const status = String(formData.get("status") ?? "");
               const integrationId = String(formData.get("integrationId") ?? "");
+              const datePreset = String(formData.get("datePreset") ?? "LAST_7_DAYS");
+              const from = String(formData.get("from") ?? "");
+              const to = String(formData.get("to") ?? "");
+              const needsReview = formData.get("needsReview") === "on";
               if (provider) params.set("provider", provider);
               if (status) params.set("status", status);
               if (integrationId) params.set("integrationId", integrationId);
+              if (datePreset) params.set("datePreset", datePreset);
+              if (datePreset === "CUSTOM") {
+                if (from) params.set("from", from);
+                if (to) params.set("to", to);
+              }
+              if (needsReview) params.set("needsReview", "1");
               router.push(`${BASE}?${params.toString()}`);
             }}
           >
+            <select
+              name="datePreset"
+              defaultValue={filters.datePreset}
+              className="h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+            >
+              {INTAKE_DATE_PRESETS.map((preset) => (
+                <option key={preset} value={preset}>
+                  {ADMISSIONS_REPORT_DATE_PRESET_LABELS[preset]}
+                </option>
+              ))}
+            </select>
+            <Input
+              name="from"
+              type="date"
+              defaultValue={filters.from}
+              className="h-9 w-auto"
+              aria-label="Custom from date"
+            />
+            <Input
+              name="to"
+              type="date"
+              defaultValue={filters.to}
+              className="h-9 w-auto"
+              aria-label="Custom to date"
+            />
             <select
               name="provider"
               defaultValue={filters.provider}
@@ -132,6 +199,14 @@ export function AdmissionsIntakeHistoryWorkspace({
               defaultValue={filters.integrationId}
               className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm"
             />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="needsReview"
+                defaultChecked={filters.needsReview}
+              />
+              Needs review
+            </label>
             <Button type="submit" size="sm">
               Apply
             </Button>
@@ -139,7 +214,16 @@ export function AdmissionsIntakeHistoryWorkspace({
         </AdmissionsFilterBar>
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Intake events" description={`${events.length} recent event(s)`}>
+      {retryResult ? (
+        <p
+          className={`text-sm ${retryResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}
+          role="status"
+        >
+          {retryResult.message}
+        </p>
+      ) : null}
+
+      <AdmissionsSectionCard title="Intake events" description={`${events.length} event(s)`}>
         {events.length === 0 ? (
           <AdmissionsEmptyState
             title="No intake events"
@@ -155,7 +239,9 @@ export function AdmissionsIntakeHistoryWorkspace({
                 <th className="px-2 py-2 font-semibold">Result</th>
                 <th className="px-2 py-2 font-semibold">Lead</th>
                 <th className="px-2 py-2 font-semibold">Reason</th>
+                <th className="px-2 py-2 font-semibold">Attempt</th>
                 <th className="px-2 py-2 font-semibold">Assignment</th>
+                <th className="px-2 py-2 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -165,10 +251,15 @@ export function AdmissionsIntakeHistoryWorkspace({
                   <td className="px-2 py-3">{event.provider}</td>
                   <td className="px-2 py-3">{event.form_or_campaign ?? "—"}</td>
                   <td className="px-2 py-3">
-                    <AdmissionsStatusBadge
-                      label={event.result}
-                      tone={toneForResult(event.result)}
-                    />
+                    <div className="flex flex-wrap items-center gap-1">
+                      <AdmissionsStatusBadge
+                        label={event.result}
+                        tone={toneForResult(event.result)}
+                      />
+                      {event.needs_review ? (
+                        <AdmissionsStatusBadge label="NEEDS REVIEW" tone="warning" />
+                      ) : null}
+                    </div>
                   </td>
                   <td className="px-2 py-3">
                     {event.lead_id || event.existing_lead_id ? (
@@ -183,10 +274,23 @@ export function AdmissionsIntakeHistoryWorkspace({
                     )}
                   </td>
                   <td className="px-2 py-3">{event.error_summary ?? "—"}</td>
+                  <td className="px-2 py-3">{event.attempt_number ?? 1}</td>
                   <td className="px-2 py-3">
                     {event.assignment_mode
                       ? `${event.assignment_mode}${event.assigned_to_user_id ? ` → ${event.assigned_to_user_id.slice(0, 8)}` : ""}`
                       : "—"}
+                  </td>
+                  <td className="px-2 py-3">
+                    {isRetryable(event) ? (
+                      <form action={retryAction}>
+                        <input type="hidden" name="eventId" value={event.id} />
+                        <Button type="submit" size="sm" variant="outline" disabled={retryPending}>
+                          Retry
+                        </Button>
+                      </form>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                 </tr>
               ))}

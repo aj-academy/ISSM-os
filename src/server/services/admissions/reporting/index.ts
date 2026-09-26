@@ -473,6 +473,12 @@ export async function getCounsellorPerformanceReport(
     .lte("performed_at", dateRange.toIso)
     .limit(MAX_REPORT_ROWS);
 
+  const cycleOfferingIds = await resolveOfferingIdsForCycle(
+    supabase,
+    institutionId,
+    filters.cycleId,
+  );
+
   let currentOwnerQuery = supabase
     .from("admission_leads")
     .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
@@ -485,6 +491,12 @@ export async function getCounsellorPerformanceReport(
     currentOwnerQuery = currentOwnerQuery.eq("programme_id", filters.programmeId);
   }
   if (filters.source) currentOwnerQuery = currentOwnerQuery.eq("source", filters.source);
+  if (cycleOfferingIds) {
+    currentOwnerQuery =
+      cycleOfferingIds.length === 0
+        ? currentOwnerQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+        : currentOwnerQuery.in("admission_program_offering_id", cycleOfferingIds);
+  }
 
   const followupsQuery = supabase
     .from("admission_lead_followups")
@@ -545,6 +557,12 @@ export async function getCounsellorPerformanceReport(
       .in("id", allLeadIds);
     if (filters.programmeId) detailQuery = detailQuery.eq("programme_id", filters.programmeId);
     if (filters.source) detailQuery = detailQuery.eq("source", filters.source);
+    if (cycleOfferingIds) {
+      detailQuery =
+        cycleOfferingIds.length === 0
+          ? detailQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+          : detailQuery.in("admission_program_offering_id", cycleOfferingIds);
+    }
     const { data, error } = await detailQuery;
     if (error) throw new AppError("INTERNAL_ERROR");
     leadDetailRows = (data ?? []) as typeof leadDetailRows;
@@ -658,6 +676,7 @@ export async function getSourcePerformanceReport(
   const institutionId = ctx.session.user.institution_id;
 
   // Primary source only — admission_leads.source (no multi-touch attribution).
+  // Cycle is applied via offering→intake→cycle when the lead has an offering.
   let query = supabase
     .from("admission_leads")
     .select("id, source, status, converted_application_id, programme_id")
@@ -667,6 +686,17 @@ export async function getSourcePerformanceReport(
     .limit(MAX_REPORT_ROWS);
   if (filters.programmeId) query = query.eq("programme_id", filters.programmeId);
   if (filters.source) query = query.eq("source", filters.source);
+  const cycleOfferingIds = await resolveOfferingIdsForCycle(
+    supabase,
+    institutionId,
+    filters.cycleId,
+  );
+  if (cycleOfferingIds) {
+    query =
+      cycleOfferingIds.length === 0
+        ? query.eq("id", "00000000-0000-0000-0000-000000000000")
+        : query.in("admission_program_offering_id", cycleOfferingIds);
+  }
 
   const { data, error } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
@@ -800,6 +830,17 @@ export async function getProgrammePerformanceReport(
   if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
   if (filters.offeringId) {
     leadsQuery = leadsQuery.eq("admission_program_offering_id", filters.offeringId);
+  }
+  const cycleOfferingIds = await resolveOfferingIdsForCycle(
+    supabase,
+    institutionId,
+    filters.cycleId,
+  );
+  if (cycleOfferingIds && !filters.offeringId) {
+    leadsQuery =
+      cycleOfferingIds.length === 0
+        ? leadsQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+        : leadsQuery.in("admission_program_offering_id", cycleOfferingIds);
   }
 
   const { data: leadData, error: leadError } = await leadsQuery;
