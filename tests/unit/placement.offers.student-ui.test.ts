@@ -164,18 +164,20 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(workspace).toContain("disabled={pending}");
   });
 
-  it("does not start Phase 11 joining and does not leak staff/audit fields", () => {
+  it("does not invent Phase 11 mutations or leak staff/audit fields", () => {
     const workspace = read(workspacePath);
-    expect(workspace).not.toContain("Joined");
-    expect(workspace).not.toContain("Not Joined");
     expect(workspace).not.toContain("Joining Confirmed");
     expect(workspace).not.toContain("joining confirmation");
+    expect(workspace).not.toContain("Mark Joined");
+    expect(workspace).not.toContain("Mark Not Joined");
+    expect(workspace).not.toContain("createPlacementJoining");
     expect(workspace).not.toContain("staff_remarks");
     expect(workspace).not.toContain("correction_reason");
     expect(workspace).not.toContain("corrected_by");
     expect(workspace).not.toContain("published_by");
     expect(workspace).not.toContain("withdrawn_by");
     expect(workspace).not.toContain("created_by");
+    expect(workspace).not.toContain("finalized_by");
     expect(staffWorkspace).not.toContain("listStudentOwnPlacementOffers");
   });
 });

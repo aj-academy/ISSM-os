@@ -10,6 +10,7 @@ export const DRIVE_WORKSPACE_TABS = [
   { key: "interviews", label: "Interviews", segment: "interviews" },
   { key: "final-selection", label: "Final Selection", segment: "final-selection" },
   { key: "offers", label: "Offers", segment: "offers" },
+  { key: "joining", label: "Joining", segment: "joining" },
 ] as const;
 
 export type DriveWorkspaceTabKey = (typeof DRIVE_WORKSPACE_TABS)[number]["key"];

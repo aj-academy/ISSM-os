@@ -427,3 +427,72 @@ export function assertCanDecideOwnPlacementOffer(roles: RoleCode[]) {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Placement Joinings
+// ---------------------------------------------------------------------------
+
+export function canManagePlacementJoining(roles: RoleCode[]) {
+  return isPlacementOperator(roles);
+}
+
+export function assertCanManagePlacementJoining(roles: RoleCode[]) {
+  if (!canManagePlacementJoining(roles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can manage placement joinings.",
+    );
+  }
+}
+
+export function canFinalizePlacementJoining(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return (
+    isGlobalSuperAdminRole(roles) ||
+    isModuleAdminRole(roles) ||
+    hasModuleAdminFor(moduleRoles, "PLACEMENTS")
+  );
+}
+
+export function assertCanFinalizePlacementJoining(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canFinalizePlacementJoining(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can finalize placement joinings.",
+    );
+  }
+}
+
+export function canCorrectPlacementJoining(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return canFinalizePlacementJoining(roles, moduleRoles);
+}
+
+export function assertCanCorrectPlacementJoining(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canCorrectPlacementJoining(roles, moduleRoles)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can correct finalized placement joinings.",
+    );
+  }
+}
+
+export function canViewOwnPlacementJoining(roles: RoleCode[]) {
+  return hasAnyRole(roles, ["STUDENT"]);
+}
+
+export function assertCanViewOwnPlacementJoining(roles: RoleCode[]) {
+  if (!canViewOwnPlacementJoining(roles)) {
+    throw new AppError("FORBIDDEN", "Only a student can view their own placement joinings.");
+  }
+}

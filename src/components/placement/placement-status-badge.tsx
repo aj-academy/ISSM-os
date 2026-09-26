@@ -6,6 +6,7 @@ import {
   PLACEMENT_DRIVE_STATUS_LABELS,
   PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS,
   PLACEMENT_FINAL_SELECTION_STATUS_LABELS,
+  PLACEMENT_JOINING_STATUS_LABELS,
   PLACEMENT_OFFER_STATUS_LABELS,
   PLACEMENT_INTERVIEW_APPOINTMENT_STATUS_LABELS,
   PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS,
@@ -19,6 +20,7 @@ import {
   type PlacementDriveStatus,
   type PlacementFinalSelectionResultStatus,
   type PlacementFinalSelectionStatus,
+  type PlacementJoiningStatus,
   type PlacementOfferStatus,
   type PlacementInterviewAppointmentStatus,
   type PlacementInterviewRecommendation,
@@ -469,4 +471,30 @@ export function PlacementOfferStatusBadge({
     PLACEMENT_OFFER_STATUS_LABELS[status as PlacementOfferStatus] ??
     status.replaceAll("_", " ");
   return <PlacementStatusBadge label={label} tone={offerTone(status)} className={className} />;
+}
+
+function joiningTone(status: string): Tone {
+  switch (status) {
+    case "AWAITING_JOINING":
+      return "info";
+    case "JOINED":
+      return "success";
+    case "NOT_JOINED":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+export function PlacementJoiningStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_JOINING_STATUS_LABELS[status as PlacementJoiningStatus] ??
+    status.replaceAll("_", " ");
+  return <PlacementStatusBadge label={label} tone={joiningTone(status)} className={className} />;
 }
