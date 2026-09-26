@@ -48,12 +48,16 @@ describe("placement reports service contracts", () => {
     expect(service).not.toContain("placementRate");
   });
 
-  it("does not modify dashboard UI, reports route, sidebar, or CSV export in Step 1", () => {
-    expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
+  it("keeps reports route, sidebar, and CSV out of Step 1/2 reporting wiring", () => {
     expect(moduleLinks).not.toContain("Reports");
     expect(paths).not.toContain("reports");
     expect(service).not.toContain("text/csv");
     expect(service).not.toContain("Content-Disposition");
+  });
+
+  it("dashboard summary consumes canonical Phase 12 reporting service", () => {
+    expect(dashboardSummary).toContain("getPlacementReportDashboardSummary");
+    expect(dashboardSummary).not.toContain("listPlacementCompanies");
   });
 
   it("loads related facts in batched institution-scoped queries (no nested per-row loops)", () => {
