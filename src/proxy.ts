@@ -1,23 +1,16 @@
 import type { NextRequest } from "next/server";
 import {
-  isModuleLoginPath,
   isProtectedModulePath,
   loginPathForNext,
-  MODULE_DASHBOARD,
-  moduleFromPathname,
 } from "@/lib/modules/paths";
 import { redirectWithSessionCookies, refreshSession } from "@/server/db/middleware-client";
 
-const AUTH_PATHS = new Set([
-  "/login",
-  "/academics/login",
-  "/admissions/login",
-  "/placements/login",
-  "/super-admin/login",
-  "/forgot-password",
-  "/reset-password",
-]);
-
+/**
+ * Module login pages are always public.
+ * Do NOT redirect authenticated users away from login pages — that caused
+ * wrong-module sessions to land on protected dashboards → /modules/denied
+ * or /unauthorized. Authorization runs only on protected routes / after login submit.
+ */
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const { response, user, cookiesToSet } = await refreshSession(request);
@@ -28,24 +21,6 @@ export async function proxy(request: NextRequest) {
     loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     // Preserve any cookie writes from the refresh attempt on the redirect.
     return redirectWithSessionCookies(loginUrl, cookiesToSet);
-  }
-
-  if (user && isModuleLoginPath(pathname)) {
-    const homeUrl = request.nextUrl.clone();
-    if (pathname === "/super-admin/login") {
-      homeUrl.pathname = "/super-admin/dashboard";
-    } else {
-      const moduleCode = moduleFromPathname(pathname) ?? "ACADEMICS";
-      homeUrl.pathname = MODULE_DASHBOARD[moduleCode];
-    }
-    homeUrl.search = "";
-    // Critical: refreshed session cookies must ride the redirect, or the browser
-    // keeps an expired access token and appears logged out after a short time.
-    return redirectWithSessionCookies(homeUrl, cookiesToSet);
-  }
-
-  if (user && AUTH_PATHS.has(pathname) && pathname === "/forgot-password") {
-    return response;
   }
 
   return response;

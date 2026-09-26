@@ -54,6 +54,22 @@ test("MOD-05 all three module logins share the same credential fields", async ({
   }
 });
 
+test("LOGIN-PUBLIC four module login pages remain publicly reachable", async ({ page }) => {
+  for (const route of [
+    "/academics/login",
+    "/admissions/login",
+    "/placements/login",
+    "/super-admin/login",
+  ]) {
+    await page.goto(route);
+    await expect(page).toHaveURL(new RegExp(`${route.replace(/\//g, "\\/")}$`));
+    await expect(page).not.toHaveURL(/modules\/denied|unauthorized/i);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByLabel("Official email")).toBeVisible();
+    await expect(page.getByLabel("Password")).toBeVisible();
+  }
+});
+
 test("MOD-10 unauthenticated protected module routes redirect to the matching login", async ({
   page,
 }) => {
@@ -78,6 +94,25 @@ test("MOD-12 / MOD-13 password recovery and academic timetable bookmark stay rea
 test.describe("authenticated module boundaries", () => {
   test.skip(!liveIdentitiesConfigured(), "development identities are not configured");
   test.setTimeout(180_000);
+
+  test("LOGIN-PUBLIC authenticated user can open another module login without denied redirect", async ({
+    page,
+  }) => {
+    const { email, password } = identityCredentials("facultyA");
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email,
+      password,
+      role: "FACULTY",
+    });
+    await expect(page).toHaveURL(/\/academics\//, { timeout: 30_000 });
+
+    await page.goto("/admissions/login");
+    await expect(page).toHaveURL(/\/admissions\/login/);
+    await expect(page).not.toHaveURL(/modules\/denied|unauthorized/i);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByLabel("Official email")).toBeVisible();
+  });
 
   test("MOD-06 / MOD-07 / SEC-MOD-01 / SEC-MOD-03 academic student cannot enter Admissions or Placements admin", async ({
     page,
