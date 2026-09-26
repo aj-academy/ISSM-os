@@ -415,3 +415,36 @@ export function canAssignAdmissionsCrmTask(
 ) {
   return canManageLeadOps || assigneeUserId === actingUserId;
 }
+
+/**
+ * MIS + Performance Reports: any active Admissions staff member (the same
+ * "leads reader" rule as `is_admissions_leads_reader()` in the database —
+ * see supabase/migrations/20260925130000_admissions_lead_enquiry_crm.sql) can
+ * open the Reports workspace. Individual reports self-scope a counsellor to
+ * their own data server-side; only team-wide report views require
+ * canManageAdmissionsLeadOps.
+ */
+export function canViewAdmissionsReports(hasAdmissionsModule: boolean) {
+  return hasAdmissionsModule;
+}
+
+export function assertCanViewAdmissionsReports(canView: boolean) {
+  if (!canView) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view Admissions reports.");
+  }
+}
+
+/**
+ * Team-wide reports (all counsellors, all leads/applications) require the
+ * same lead-ops manager capability as bulk import/assignment settings.
+ * Counsellors may still view the same report types, but scoped to
+ * themselves — enforced in the reporting service, not here.
+ */
+export function canViewAdmissionsTeamReports(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canManageAdmissionsLeadOps(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}

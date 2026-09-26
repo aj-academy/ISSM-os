@@ -15,6 +15,7 @@ import {
 } from "@/server/services/admissions/leads";
 import { listCallsForLead } from "@/server/services/admissions/lead-calls";
 import { listTasksForLead } from "@/server/services/admissions/crm-tasks";
+import { listCrmEvents } from "@/server/services/admissions/crm-events";
 
 export const dynamic = "force-dynamic";
 
@@ -35,10 +36,11 @@ export default async function AdmissionsLeadDetailPage({
   let assignmentEvents: Awaited<ReturnType<typeof listAssignmentEvents>> = [];
   let calls: Awaited<ReturnType<typeof listCallsForLead>> = [];
   let tasks: Awaited<ReturnType<typeof listTasksForLead>> = [];
+  let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
 
   try {
     lead = await getLead(leadId);
-    const [followupRows, staff, offerings, duplicates, events, callRows, taskRows] =
+    const [followupRows, staff, offerings, duplicates, events, callRows, taskRows, crmEventRows] =
       await Promise.all([
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
@@ -50,6 +52,7 @@ export default async function AdmissionsLeadDetailPage({
         listAssignmentEvents(leadId),
         listCallsForLead({ leadId }),
         listTasksForLead(leadId),
+        listCrmEvents(leadId),
       ]);
     followups = followupRows;
     staffOptions = staff;
@@ -58,6 +61,7 @@ export default async function AdmissionsLeadDetailPage({
     assignmentEvents = events;
     calls = callRows;
     tasks = taskRows;
+    crmEvents = crmEventRows;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -94,6 +98,7 @@ export default async function AdmissionsLeadDetailPage({
         canManageApplications={ctx.canManageApplications}
         canManageLeadOps={ctx.canManageLeadOps}
         assignmentEvents={assignmentEvents}
+        crmEvents={crmEvents}
         roleLabel={roleLabel}
       />
     </DashboardShell>

@@ -19,6 +19,13 @@ export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = c
       group: "Overview",
     },
     {
+      href: "/admissions/reports",
+      label: "Reports",
+      key: "reports",
+      icon: "▤",
+      group: "Overview",
+    },
+    {
       href: "/admissions/leads",
       label: "Leads",
       key: "leads",

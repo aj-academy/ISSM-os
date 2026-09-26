@@ -42,6 +42,7 @@ import {
   rescheduleFollowupAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
+import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import {
   ADMISSION_CRM_TASK_STATUS_LABELS,
   ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
@@ -100,6 +101,7 @@ export function AdmissionsLeadDetail({
   canManageApplications,
   canManageLeadOps = false,
   assignmentEvents = [],
+  crmEvents = [],
   roleLabel,
 }: {
   lead: AdmissionLeadListItem;
@@ -114,6 +116,7 @@ export function AdmissionsLeadDetail({
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
+  crmEvents?: AdmissionLeadCrmEvent[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -305,6 +308,23 @@ export function AdmissionsLeadDetail({
             : ("neutral" as const),
       time: task.due_at ?? task.created_at,
     })),
+    // Reschedule is not otherwise visible on the timeline (the follow-up item
+    // above only reflects its current due date), so surface it distinctly.
+    ...crmEvents
+      .filter((event) => event.event_type === "FOLLOW_UP_RESCHEDULED")
+      .map((event) => ({
+        id: `crm-event-${event.id}`,
+        title: "Follow-up rescheduled",
+        detail:
+          event.from_value && event.to_value
+            ? `${formatDateTime(event.from_value)} → ${formatDateTime(event.to_value)}`
+            : undefined,
+        meta: `${formatDateTime(event.performed_at)}${
+          event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+        }`,
+        tone: "warning" as const,
+        time: event.performed_at,
+      })),
   ]
     .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     .map(({ time: _time, ...rest }) => rest);
