@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdmissionsLifecycleStepper,
+  AdmissionsPageHeader,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  AdmissionsTabs,
+  AdmissionsTimeline,
+  toneForApplicationStatus,
+} from "@/components/admissions/ui";
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
@@ -19,6 +21,7 @@ import { ApplicationSelectionPanel } from "@/components/admissions/application-s
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
+import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -123,6 +126,23 @@ export function AdmissionsApplicationDetail({
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const allowed = ADMISSION_APPLICATION_TRANSITIONS[application.status];
+  const applicantName = admissionApplicantDisplayName({
+    first_name: application.applicant_first_name,
+    middle_name: application.applicant_middle_name,
+    last_name: application.applicant_last_name,
+  });
+
+  const stages = deriveApplicationLifecycleStages({
+    application,
+    documentCompleteness,
+    eligibilityDetail,
+    assessmentPanel,
+    interviewPanel,
+    selectionPanel,
+    offerPanel,
+    confirmationPanel,
+    handoverPanel,
+  });
 
   const [updateResult, updateAction, updatePending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -154,178 +174,117 @@ export function AdmissionsApplicationDetail({
     null,
   );
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-mono text-sm text-[var(--issm-muted)]">
-            {application.application_number}
-          </p>
-          <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link href="/admissions/applications">Back to applications</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href={`/admissions/applicants/${application.applicant_id}`}>
-              View applicant
-            </Link>
-          </Button>
-        </div>
-      </div>
+  const historyItems = [
+    {
+      id: "created",
+      title: "Application created",
+      meta: formatDateTime(application.created_at),
+    },
+    ...(application.submitted_at
+      ? [
+          {
+            id: "submitted",
+            title: "Application submitted",
+            meta: formatDateTime(application.submitted_at),
+            tone: "success" as const,
+          },
+        ]
+      : []),
+    ...eligibilityDetail.events.slice(0, 5).map((event) => ({
+      id: `elig-${event.id}`,
+      title: `Eligibility: ${event.to_status}`,
+      detail: event.remarks ?? event.reason ?? undefined,
+      meta: formatDateTime(event.performed_at),
+    })),
+    ...selectionPanel.events.slice(0, 5).map((event) => ({
+      id: `sel-${event.id}`,
+      title: `Selection: ${event.to_decision ?? event.event_type}`,
+      detail: event.remarks ?? event.reason ?? undefined,
+      meta: formatDateTime(event.performed_at),
+    })),
+    ...confirmationPanel.events.slice(0, 5).map((event) => ({
+      id: `conf-${event.id}`,
+      title: `Confirmation: ${event.event_type}`,
+      detail: event.remarks ?? event.reason ?? undefined,
+      meta: formatDateTime(event.performed_at),
+    })),
+    ...handoverPanel.events.slice(0, 5).map((event) => ({
+      id: `hand-${event.id}`,
+      title: `Handover: ${event.event_type}`,
+      detail: event.remarks ?? event.reason ?? undefined,
+      meta: formatDateTime(event.performed_at),
+    })),
+  ];
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Application</CardTitle>
-          <CardDescription>
-            Status: {ADMISSION_APPLICATION_STATUS_LABELS[application.status]}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-          <p>
-            <span className="font-semibold">Application ID:</span>{" "}
-            <span className="font-mono">{application.application_number}</span>
-          </p>
-          <p>
-            <span className="font-semibold">Status:</span>{" "}
-            {ADMISSION_APPLICATION_STATUS_LABELS[application.status]}
-          </p>
-          <p>
-            <span className="font-semibold">Created:</span> {formatDateTime(application.created_at)}
-          </p>
-          <p>
-            <span className="font-semibold">Updated:</span> {formatDateTime(application.updated_at)}
-          </p>
-          <p>
-            <span className="font-semibold">Submitted:</span>{" "}
-            {formatDateTime(application.submitted_at)}
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Applicant</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-          <p>
-            <span className="font-semibold">Name:</span>{" "}
-            {admissionApplicantDisplayName({
-              first_name: application.applicant_first_name,
-              middle_name: application.applicant_middle_name,
-              last_name: application.applicant_last_name,
-            })}
-          </p>
-          <p>
-            <span className="font-semibold">Email:</span> {application.applicant_email}
-          </p>
-          <p>
-            <span className="font-semibold">Mobile:</span> {application.applicant_mobile}
-          </p>
-          <p>
-            <span className="font-semibold">Alternate mobile:</span>{" "}
-            {application.applicant_alternate_mobile ?? "—"}
-          </p>
-          <p>
-            <span className="font-semibold">Date of birth:</span>{" "}
-            {application.applicant_date_of_birth ?? "—"}
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Programme</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-          <p>
-            <span className="font-semibold">Programme:</span> {application.programme_code} —{" "}
-            {application.programme_name}
-          </p>
-          <p>
-            <span className="font-semibold">Intake:</span> {application.intake_name}
-          </p>
-          <p>
-            <span className="font-semibold">Cycle:</span> {application.cycle_name}
-          </p>
-          <p>
-            <span className="font-semibold">Offering status:</span> {application.offering_status}
-          </p>
-        </CardContent>
-      </Card>
-
-      <ApplicationDocumentsPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        items={documentChecklist}
-        completeness={documentCompleteness}
-        canUpload={canUploadDocuments}
-        canVerify={canVerifyDocuments}
-      />
-
-      <ApplicationEligibilityPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        detail={eligibilityDetail}
-        canReview={canReviewEligibility}
-      />
-
-      <ApplicationAssessmentPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={assessmentPanel}
-        canSchedule={canScheduleAssessments}
-        canEvaluate={canEvaluateAssessments}
-      />
-
-      <ApplicationInterviewPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={interviewPanel}
-        eligiblePanelMembers={eligiblePanelMembers}
-        canSchedule={canScheduleInterviews}
-        canManage={canManageInterviews}
-      />
-
-      <ApplicationSelectionPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={selectionPanel}
-        canManage={canManageSelection}
-      />
-
-      <ApplicationOfferPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={offerPanel}
-        canManage={canManageOffers}
-      />
-
-      <ApplicationAdmissionPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={confirmationPanel}
-        canManage={canManageConfirmations}
-      />
-
-      <ApplicationStudentHandoverPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={handoverPanel}
-        canManage={canManageConfirmations}
-      />
-
+  const overview = (
+    <div className="grid gap-3 md:grid-cols-2">
+      <AdmissionsSectionCard title="Applicant">
+        <dl className="grid gap-2 text-sm">
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Name</dt>
+            <dd className="m-0 font-semibold">{applicantName}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Email</dt>
+            <dd className="m-0">{application.applicant_email}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Mobile</dt>
+            <dd className="m-0">{application.applicant_mobile}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Alternate mobile
+            </dt>
+            <dd className="m-0">{application.applicant_alternate_mobile ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Date of birth
+            </dt>
+            <dd className="m-0">{application.applicant_date_of_birth ?? "—"}</dd>
+          </div>
+        </dl>
+      </AdmissionsSectionCard>
+      <AdmissionsSectionCard title="Programme / Intake">
+        <dl className="grid gap-2 text-sm">
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Programme
+            </dt>
+            <dd className="m-0 font-semibold">
+              {application.programme_code} — {application.programme_name}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Intake</dt>
+            <dd className="m-0">{application.intake_name}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Cycle</dt>
+            <dd className="m-0">{application.cycle_name}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Offering status
+            </dt>
+            <dd className="m-0">{application.offering_status}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
+            <dd className="m-0">{formatDateTime(application.created_at)}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Submitted
+            </dt>
+            <dd className="m-0">{formatDateTime(application.submitted_at)}</dd>
+          </div>
+        </dl>
+      </AdmissionsSectionCard>
       {canManageApplications ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Actions</CardTitle>
-            <CardDescription>
-              Only transitions valid for the current status are available. Server rules enforce the
-              same map.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <AdmissionsSectionCard title="Application actions" className="md:col-span-2">
+          <div className="space-y-4">
             {application.status === "DRAFT" ? (
               <>
                 {!editing ? (
@@ -412,16 +371,172 @@ export function AdmissionsApplicationDetail({
 
             {application.status === "CANCELLED" ? (
               <p className="text-sm text-[var(--issm-muted)]">
-                This application is cancelled. No further Phase 3A transitions are available.
+                This application is cancelled. No further transitions are available.
               </p>
             ) : null}
-          </CardContent>
-        </Card>
+          </div>
+        </AdmissionsSectionCard>
       ) : (
-        <p className="text-sm text-[var(--issm-muted)]">
+        <p className="text-sm text-[var(--issm-muted)] md:col-span-2">
           Your Admissions role can view this application but cannot change it.
         </p>
       )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <AdmissionsPageHeader
+        title={applicantName}
+        description={`${application.application_number} · ${application.programme_code} — ${application.programme_name} · ${application.intake_name}`}
+        meta={
+          <div className="flex flex-wrap items-center gap-2">
+            <AdmissionsStatusBadge
+              label={ADMISSION_APPLICATION_STATUS_LABELS[application.status]}
+              tone={toneForApplicationStatus(application.status)}
+            />
+            <span>Owner role context: {roleLabel}</span>
+            <span>Cycle: {application.cycle_name}</span>
+          </div>
+        }
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admissions/applications">Back to applications</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/admissions/applicants/${application.applicant_id}`}>
+                View applicant
+              </Link>
+            </Button>
+          </div>
+        }
+      />
+
+      <AdmissionsSectionCard title="Admission journey" description="Derived from live application stage data.">
+        <AdmissionsLifecycleStepper stages={stages} />
+      </AdmissionsSectionCard>
+
+      <AdmissionsTabs
+        defaultTabId="overview"
+        tabs={[
+          { id: "overview", label: "Overview", content: overview },
+          {
+            id: "documents",
+            label: "Documents",
+            badge: documentCompleteness.requiredVerified,
+            content: (
+              <ApplicationDocumentsPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                items={documentChecklist}
+                completeness={documentCompleteness}
+                canUpload={canUploadDocuments}
+                canVerify={canVerifyDocuments}
+              />
+            ),
+          },
+          {
+            id: "eligibility",
+            label: "Eligibility",
+            content: (
+              <ApplicationEligibilityPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                detail={eligibilityDetail}
+                canReview={canReviewEligibility}
+              />
+            ),
+          },
+          {
+            id: "assessment",
+            label: "Assessment",
+            content: (
+              <ApplicationAssessmentPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={assessmentPanel}
+                canSchedule={canScheduleAssessments}
+                canEvaluate={canEvaluateAssessments}
+              />
+            ),
+          },
+          {
+            id: "interview",
+            label: "Interview",
+            content: (
+              <ApplicationInterviewPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={interviewPanel}
+                eligiblePanelMembers={eligiblePanelMembers}
+                canSchedule={canScheduleInterviews}
+                canManage={canManageInterviews}
+              />
+            ),
+          },
+          {
+            id: "selection",
+            label: "Selection",
+            content: (
+              <ApplicationSelectionPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={selectionPanel}
+                canManage={canManageSelection}
+              />
+            ),
+          },
+          {
+            id: "offer",
+            label: "Offer",
+            content: (
+              <ApplicationOfferPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={offerPanel}
+                canManage={canManageOffers}
+              />
+            ),
+          },
+          {
+            id: "confirmation",
+            label: "Confirmation",
+            content: (
+              <ApplicationAdmissionPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={confirmationPanel}
+                canManage={canManageConfirmations}
+              />
+            ),
+          },
+          {
+            id: "handover",
+            label: "Handover",
+            content: (
+              <ApplicationStudentHandoverPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={handoverPanel}
+                canManage={canManageConfirmations}
+              />
+            ),
+          },
+          {
+            id: "history",
+            label: "History",
+            content: (
+              <AdmissionsSectionCard title="History">
+                <AdmissionsTimeline
+                  items={historyItems}
+                  empty="No recorded history events for this application yet."
+                />
+              </AdmissionsSectionCard>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

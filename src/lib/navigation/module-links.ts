@@ -12,20 +12,92 @@ import {
 
 export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = canManageTeam): NavLink[] {
   const links: NavLink[] = [
-    { href: MODULE_DASHBOARD.ADMISSIONS, label: "Dashboard", key: "dashboard", icon: "⌂" },
-    { href: "/admissions/leads", label: "Leads", key: "leads", icon: "☎" },
-    { href: "/admissions/applications", label: "Applications", key: "applications", icon: "▦" },
-    { href: "/admissions/interviews", label: "Interviews", key: "interviews", icon: "◉" },
-    { href: "/admissions/offers", label: "Offers", key: "offers", icon: "✦" },
-    { href: "/admissions/confirmed", label: "Confirmed", key: "confirmed", icon: "✔" },
+    {
+      href: MODULE_DASHBOARD.ADMISSIONS,
+      label: "Dashboard",
+      key: "dashboard",
+      icon: "⌂",
+      group: "Overview",
+    },
+    {
+      href: "/admissions/leads",
+      label: "Leads",
+      key: "leads",
+      icon: "☎",
+      group: "CRM",
+    },
+    {
+      href: "/admissions/leads?queue=NEEDS_FOLLOW_UP",
+      label: "Follow-ups",
+      key: "follow-ups",
+      icon: "↻",
+      group: "CRM",
+    },
+    {
+      href: "/admissions/activities",
+      label: "Calls / Activities",
+      key: "activities",
+      icon: "◎",
+      group: "CRM",
+    },
+    {
+      href: "/admissions/applications",
+      label: "Applications",
+      key: "applications",
+      icon: "▦",
+      group: "Admissions Process",
+    },
+    {
+      href: "/admissions/interviews",
+      label: "Interviews",
+      key: "interviews",
+      icon: "◉",
+      group: "Admissions Process",
+    },
+    {
+      href: "/admissions/offers",
+      label: "Offers",
+      key: "offers",
+      icon: "✦",
+      group: "Admissions Process",
+    },
+    {
+      href: "/admissions/confirmed",
+      label: "Confirmed Admissions",
+      key: "confirmed",
+      icon: "✔",
+      group: "Admissions Process",
+    },
   ];
+
   if (canManageTeam) {
-    links.unshift({ href: "/admissions/admin", label: "Admin", key: "admin", icon: "◈" });
-    links.push({ href: "/admissions/team", label: "Team Access", key: "team", icon: "◎" });
+    links.push({
+      href: "/admissions/team",
+      label: "Team",
+      key: "team",
+      icon: "◎",
+      group: "Management",
+    });
   }
   if (canManageSetup) {
-    links.push({ href: "/admissions/settings", label: "Admissions Setup", key: "settings", icon: "▣" });
+    links.push({
+      href: "/admissions/settings",
+      label: "Settings",
+      key: "settings",
+      icon: "▣",
+      group: "Management",
+    });
   }
+  if (canManageTeam) {
+    links.push({
+      href: "/admissions/admin",
+      label: "Admin",
+      key: "admin",
+      icon: "◈",
+      group: "Management",
+    });
+  }
+
   return links;
 }
 

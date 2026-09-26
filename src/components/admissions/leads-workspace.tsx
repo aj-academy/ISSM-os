@@ -26,22 +26,21 @@ import {
   type AdmissionLead,
   type AdmissionLeadListItem,
   type AdmissionLeadSource,
-  type AdmissionLeadStatus,
 } from "@/types/admissions";
+import {
+  AdmissionsDataTable,
+  AdmissionsEmptyState,
+  AdmissionsFilterBar,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  toneForLeadStatus,
+} from "@/components/admissions/ui";
 
 const BASE = "/admissions/leads";
 
 type StaffOption = { id: string; full_name: string; email: string; role_code: string };
 type ProgrammeOption = { id: string; code: string; name: string };
 type OfferingOption = { id: string; label: string; programme_id?: string };
-
-function StatusBadge({ status }: { status: AdmissionLeadStatus }) {
-  return (
-    <span className="rounded border border-[var(--issm-border)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-      {ADMISSION_LEAD_STATUS_LABELS[status]}
-    </span>
-  );
-}
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -194,7 +193,7 @@ export function AdmissionsLeadsWorkspace({
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      <AdmissionsFilterBar>
         {queues.map((queue) => (
           <Button
             key={queue.key}
@@ -205,7 +204,7 @@ export function AdmissionsLeadsWorkspace({
             <Link href={hrefFor({ queue: queue.key, page: 1 })}>{queue.label}</Link>
           </Button>
         ))}
-      </div>
+      </AdmissionsFilterBar>
 
       {creating && canManageLeads ? (
         <Card>
@@ -422,12 +421,8 @@ export function AdmissionsLeadsWorkspace({
         </Card>
       ) : (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>Filters</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form
+          <AdmissionsSectionCard title="Filters">
+            <form
                 className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -548,39 +543,36 @@ export function AdmissionsLeadsWorkspace({
                   </Button>
                 </div>
               </form>
-            </CardContent>
-          </Card>
+          </AdmissionsSectionCard>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Leads</CardTitle>
-              <CardDescription>
-                {total} record{total === 1 ? "" : "s"} · page {page} of {totalPages}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+          <AdmissionsSectionCard
+            title="Leads"
+            description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
+          >
               {leads.length === 0 ? (
-                <p className="text-sm text-[var(--issm-muted)]">No leads match the current filters.</p>
+                <AdmissionsEmptyState
+                  title="No leads match the current filters"
+                  description="Adjust filters or create a new lead to get started."
+                />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
-                    <thead className="border-b border-[var(--issm-border)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
+                <AdmissionsDataTable>
+                    <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
                       <tr>
                         <th className="px-2 py-2 font-semibold">Lead ID</th>
-                        <th className="px-2 py-2 font-semibold">Name</th>
+                        <th className="px-2 py-2 font-semibold">Student</th>
                         <th className="px-2 py-2 font-semibold">Mobile</th>
                         <th className="px-2 py-2 font-semibold">Programme</th>
                         <th className="px-2 py-2 font-semibold">Source</th>
-                        <th className="px-2 py-2 font-semibold">Owner</th>
+                        <th className="px-2 py-2 font-semibold">Assigned To</th>
                         <th className="px-2 py-2 font-semibold">Status</th>
-                        <th className="px-2 py-2 font-semibold">Next follow-up</th>
+                        <th className="px-2 py-2 font-semibold">Next Follow-up</th>
                         <th className="px-2 py-2 font-semibold">Created</th>
-                        <th className="px-2 py-2 font-semibold">Actions</th>
+                        <th className="px-2 py-2 font-semibold">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {leads.map((lead) => (
-                        <tr key={lead.id} className="border-b border-[var(--issm-border)]">
+                        <tr key={lead.id} className="border-b border-[var(--issm-line)]">
                           <td className="px-2 py-3 font-mono text-xs">{lead.lead_number}</td>
                           <td className="px-2 py-3 font-semibold">
                             {admissionLeadDisplayName(lead)}
@@ -596,7 +588,10 @@ export function AdmissionsLeadsWorkspace({
                           </td>
                           <td className="px-2 py-3">{lead.assigned_to_name ?? "—"}</td>
                           <td className="px-2 py-3">
-                            <StatusBadge status={lead.status} />
+                            <AdmissionsStatusBadge
+                              label={ADMISSION_LEAD_STATUS_LABELS[lead.status]}
+                              tone={toneForLeadStatus(lead.status)}
+                            />
                           </td>
                           <td className="px-2 py-3">{formatDateTime(lead.next_follow_up_at)}</td>
                           <td className="px-2 py-3">{formatDateTime(lead.created_at)}</td>
@@ -608,8 +603,7 @@ export function AdmissionsLeadsWorkspace({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
-                </div>
+                </AdmissionsDataTable>
               )}
               {totalPages > 1 ? (
                 <div className="mt-4 flex gap-2">
@@ -625,8 +619,7 @@ export function AdmissionsLeadsWorkspace({
                   ) : null}
                 </div>
               ) : null}
-            </CardContent>
-          </Card>
+          </AdmissionsSectionCard>
         </>
       )}
     </div>

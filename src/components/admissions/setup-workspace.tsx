@@ -42,6 +42,7 @@ import {
   type AdmissionProgramOfferingStatus,
   type CanonicalProgrammeOption,
 } from "@/types/admissions";
+import { AdmissionsPageHeader, AdmissionsStatusBadge } from "@/components/admissions/ui";
 
 const BASE = "/admissions/settings";
 
@@ -53,11 +54,7 @@ function toLocalInputValue(iso: string) {
 }
 
 function StatusBadge({ label }: { label: string }) {
-  return (
-    <span className="rounded border border-[var(--issm-border)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-      {label}
-    </span>
-  );
+  return <AdmissionsStatusBadge label={label} />;
 }
 
 export function AdmissionsSetupWorkspace({
@@ -172,6 +169,11 @@ export function AdmissionsSetupWorkspace({
 
   return (
     <div className="space-y-6">
+      <AdmissionsPageHeader
+        title="Admissions Setup"
+        description={`Configure cycles, intakes, and programme offerings · ${roleLabel}`}
+      />
+
       {!configured ? (
         <Card>
           <CardHeader>

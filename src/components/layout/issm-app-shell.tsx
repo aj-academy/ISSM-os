@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
@@ -24,6 +25,8 @@ export function IssmAppShell({
   headerExtras,
   chrome = "default",
   suppressPageTitle = false,
+  institutionLabel,
+  institutionShortName,
   children,
 }: {
   module: OsModule;
@@ -40,27 +43,60 @@ export function IssmAppShell({
   chrome?: "default" | "academic-admin";
   /** Hide the main h1 block (e.g. Academic Admin dashboard). Bell/extras still render. */
   suppressPageTitle?: boolean;
+  institutionLabel?: string;
+  institutionShortName?: string | null;
   children: ReactNode;
 }) {
   const moduleName = productLabel ?? MODULE_LABEL[module];
   const academicAdminChrome = chrome === "academic-admin";
   const showTitleBlock = !suppressPageTitle;
+  const admissionsShell = module === "ADMISSIONS";
 
   const academicsShell = module === "ACADEMICS";
   /** Placement outer shell density matches Academics sidebar/content padding without table compaction. */
   const placementsShell = module === "PLACEMENTS" && academicAdminChrome;
 
+  const [openForRoute, setOpenForRoute] = useState<string | null>(null);
+  const routeKey = `${sidebarCurrent}:${pageTitle}`;
+  const navOpen = openForRoute === routeKey;
+  const navId = useId();
+
+  const institutionText = institutionLabel
+    ? institutionShortName
+      ? `${institutionLabel} (${institutionShortName})`
+      : institutionLabel
+    : null;
+
+  const shellClass = academicsShell
+    ? "issm-shell issm-shell-academics scrollbar-hidden"
+    : placementsShell
+      ? "issm-shell issm-shell-placements scrollbar-hidden"
+      : admissionsShell
+        ? "issm-shell issm-shell-admissions scrollbar-hidden"
+        : "issm-shell scrollbar-hidden";
+
   return (
-    <div
-      className={
-        academicsShell
-          ? "issm-shell issm-shell-academics scrollbar-hidden"
-          : placementsShell
-            ? "issm-shell issm-shell-placements scrollbar-hidden"
-            : "issm-shell scrollbar-hidden"
-      }
-    >
-      <aside className="issm-sidebar scrollbar-hidden">
+    <div className={shellClass} data-nav-open={navOpen ? "true" : "false"}>
+      {admissionsShell ? (
+        <button
+          type="button"
+          className="issm-nav-toggle"
+          aria-expanded={navOpen}
+          aria-controls={navId}
+          onClick={() => setOpenForRoute(navOpen ? null : routeKey)}
+        >
+          {navOpen ? "Close menu" : "Menu"}
+        </button>
+      ) : null}
+      {admissionsShell && navOpen ? (
+        <button
+          type="button"
+          className="issm-nav-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setOpenForRoute(null)}
+        />
+      ) : null}
+      <aside id={navId} className="issm-sidebar scrollbar-hidden">
         <div className={academicAdminChrome ? "issm-brand issm-brand-logo-only" : "issm-brand"}>
           <IssmLogo variant="sidebar" />
           {academicAdminChrome ? null : (
@@ -81,25 +117,40 @@ export function IssmAppShell({
         )}
         <div className="issm-side-user">
           <b className="text-[11px]">{userName}</b>
-          <small className="mb-2 block text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
+          <small className="mb-1 block text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
+          {institutionText ? (
+            <small className="mb-2 block text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
+          ) : null}
           {academicAdminChrome ? <SignOutButton /> : null}
         </div>
       </aside>
       <div className="issm-main min-w-0">
         {academicAdminChrome ? null : (
           <header className="issm-topbar">
-            <div>
-              <p className="m-0 text-base font-bold text-[var(--issm-ink)]">{pageTitle}</p>
+            <div className="min-w-0">
+              <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">{pageTitle}</p>
               {pageSubtitle ? (
                 <small className="text-[10px] text-[var(--issm-muted)]">{pageSubtitle}</small>
               ) : null}
+              {institutionText ? (
+                <small className="mt-0.5 block text-[10px] text-[var(--issm-muted)]">
+                  {institutionText}
+                </small>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <span className="hidden text-[11px] text-[var(--issm-muted)] sm:inline" aria-hidden>
+                Search coming soon
+              </span>
               <Link href="/" className="text-[11px] font-bold text-[var(--issm-brand-dark)] hover:underline">
                 Modules
               </Link>
               <ModuleSwitcher modules={modules} current={module} />
               {headerExtras}
+              <div className="hidden text-right text-[10px] leading-tight text-[var(--issm-muted)] md:block">
+                <div className="font-semibold text-[var(--issm-ink)]">{userName}</div>
+                <div>{roleLabel}</div>
+              </div>
               <SignOutButton />
             </div>
           </header>

@@ -15,6 +15,8 @@ export async function DashboardShell({
   productLabel,
   pageSubtitle,
   suppressPageTitle = false,
+  institutionLabel,
+  institutionShortName,
   children,
 }: {
   title: string;
@@ -26,6 +28,8 @@ export async function DashboardShell({
   pageSubtitle?: string;
   /** Hide the page h1 (Academic Admin dashboard content starts immediately). */
   suppressPageTitle?: boolean;
+  institutionLabel?: string;
+  institutionShortName?: string | null;
   children?: ReactNode;
 }) {
   let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
@@ -71,6 +75,8 @@ export async function DashboardShell({
       modules={modules}
       chrome={opsChrome ? "academic-admin" : "default"}
       suppressPageTitle={suppressPageTitle}
+      institutionLabel={institutionLabel}
+      institutionShortName={institutionShortName}
       headerExtras={
         showNotifications ? (
           <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
