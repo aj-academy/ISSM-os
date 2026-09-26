@@ -48,7 +48,7 @@ export function AdmissionsCommandCenter({
     );
   }
 
-  const { kpis, queues, funnel, performancePlaceholders } = metrics;
+  const { kpis, queues, funnel, performance } = metrics;
   const maxFunnel = Math.max(...funnel.map((s) => s.count), 1);
 
   return (
@@ -224,17 +224,66 @@ export function AdmissionsCommandCenter({
       </section>
 
       <section aria-label="Performance">
-        <AdmissionsMetricCard title="Performance">
-          <div className="grid gap-3 md:grid-cols-2">
-            {performancePlaceholders.map((item) => (
-              <div
-                key={item.title}
-                className="rounded border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-3"
-              >
-                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{item.title}</p>
-                <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">{item.reason}</p>
-              </div>
-            ))}
+        <AdmissionsMetricCard
+          title={`Performance · ${performance.dateRangeLabel}`}
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/reports">Open full reports</Link>
+            </Button>
+          }
+        >
+          <div className="grid gap-4 md:grid-cols-3">
+            <div>
+              <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+                Top Programmes
+              </h4>
+              {performance.topProgrammes.length === 0 ? (
+                <p className="text-sm text-[var(--issm-muted)]">No leads in this window.</p>
+              ) : (
+                <ul className="m-0 space-y-1 p-0 text-sm">
+                  {performance.topProgrammes.map((row, index) => (
+                    <li key={`programme-${index}`} className="flex list-none items-center justify-between gap-2">
+                      <span className="truncate text-[var(--issm-ink)]">{row.programme}</span>
+                      <span className="tabular-nums text-[var(--issm-muted)]">{row.leads}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+                Top Lead Sources
+              </h4>
+              {performance.topSources.length === 0 ? (
+                <p className="text-sm text-[var(--issm-muted)]">No leads in this window.</p>
+              ) : (
+                <ul className="m-0 space-y-1 p-0 text-sm">
+                  {performance.topSources.map((row, index) => (
+                    <li key={`source-${index}`} className="flex list-none items-center justify-between gap-2">
+                      <span className="truncate text-[var(--issm-ink)]">{row.source}</span>
+                      <span className="tabular-nums text-[var(--issm-muted)]">{row.leads}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+                Counsellor Performance
+              </h4>
+              {performance.topCounsellors.length === 0 ? (
+                <p className="text-sm text-[var(--issm-muted)]">No assigned leads in this window.</p>
+              ) : (
+                <ul className="m-0 space-y-1 p-0 text-sm">
+                  {performance.topCounsellors.map((row, index) => (
+                    <li key={`counsellor-${index}`} className="flex list-none items-center justify-between gap-2">
+                      <span className="truncate text-[var(--issm-ink)]">{row.counsellor}</span>
+                      <span className="tabular-nums text-[var(--issm-muted)]">{row.assignedLeads}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </AdmissionsMetricCard>
       </section>

@@ -12,7 +12,7 @@ const activitiesPage = read("src/app/(protected)/admissions/activities/page.tsx"
 const nav = read("src/lib/navigation/module-links.ts");
 const leadDetail = read("src/components/admissions/lead-detail.tsx");
 const commandCenter = read("src/components/admissions/command-center.tsx");
-const commandCenterService = read("src/server/services/admissions/command-center.ts");
+const commandCenterService = read("src/server/services/admissions/reporting/index.ts");
 
 describe("admissions CRM work queue UI contracts", () => {
   it("renders TODAY/OVERDUE/UPCOMING/COMPLETED buckets with My Work / Team Work scopes", () => {

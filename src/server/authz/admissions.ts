@@ -7,6 +7,7 @@ import {
   assertCanEvaluateAssignedAdmissionsInterviews,
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsCrmOperations,
+  assertCanViewAdmissionsReports,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
   assertCanManageAdmissionsLeads,
@@ -37,6 +38,8 @@ import {
   canScheduleAdmissionsInterviews,
   canUploadAdmissionsDocuments,
   canVerifyAdmissionsDocuments,
+  canViewAdmissionsReports,
+  canViewAdmissionsTeamReports,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
 import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
@@ -71,6 +74,8 @@ export type AdmissionsAccessContext = {
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
   canManageCrmOperations: boolean;
+  canViewReports: boolean;
+  canViewTeamReports: boolean;
 };
 
 export {
@@ -91,6 +96,7 @@ export {
   assertCanScheduleAdmissionsInterviews,
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
+  assertCanViewAdmissionsReports,
   canAccessAdmissionsStaff,
   canAssignAdmissionsCrmTask,
   canEvaluateAdmissionsAssessments,
@@ -110,6 +116,8 @@ export {
   canScheduleAdmissionsInterviews,
   canUploadAdmissionsDocuments,
   canVerifyAdmissionsDocuments,
+  canViewAdmissionsReports,
+  canViewAdmissionsTeamReports,
 } from "@/lib/admissions/access";
 
 function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsAccessContext {
@@ -136,6 +144,8 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageConfirmations: true,
     canManageLeadOps: true,
     canManageCrmOperations: true,
+    canViewReports: true,
+    canViewTeamReports: true,
   };
 }
 
@@ -275,6 +285,13 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    canViewReports: canViewAdmissionsReports(true),
+    canViewTeamReports: canViewAdmissionsTeamReports(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
   };
 }
 
@@ -397,6 +414,12 @@ export async function requireAdmissionsCrmWriter(): Promise<AdmissionsAccessCont
   return ctx;
 }
 
+export async function requireAdmissionsReportsViewer(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanViewAdmissionsReports(ctx.canViewReports);
+  return ctx;
+}
+
 export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
@@ -455,4 +478,18 @@ export async function guardAdmissionsSuperAdminRoute() {
 
 export async function guardAdmissionsTeamRoute() {
   return guardAdmissionsSuperAdminRoute();
+}
+
+export async function guardAdmissionsReportsRoute() {
+  try {
+    return await requireAdmissionsReportsViewer();
+  } catch (error) {
+    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+      redirect(MODULE_LOGIN.ADMISSIONS);
+    }
+    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+      redirect(moduleDeniedPath("ADMISSIONS"));
+    }
+    redirect("/unauthorized");
+  }
 }
