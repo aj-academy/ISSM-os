@@ -3,7 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 function read(file: string) {
-  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+  // Normalize CRLF → LF so multiline string assertions stay deterministic on Windows checkouts.
+  return readFileSync(path.resolve(process.cwd(), file), "utf8").replace(/\r\n/g, "\n");
 }
 
 const migrationPath = "supabase/migrations/20260926120000_admissions_crm_operations.sql";
