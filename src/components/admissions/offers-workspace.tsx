@@ -6,9 +6,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import {
   ADMISSION_OFFER_STATUSES,
@@ -16,6 +13,14 @@ import {
   type AdmissionOffer,
   type AdmissionOfferStatus,
 } from "@/types/admissions";
+import {
+  AdmissionsDataTable,
+  AdmissionsEmptyState,
+  AdmissionsFilterBar,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  toneForOfferStatus,
+} from "@/components/admissions/ui";
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -68,39 +73,43 @@ export function OffersWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant={!status && !expiringSoon ? "default" : "outline"}
-            onClick={() => setFilters({ search })}
-          >
-            All
-          </Button>
-          {ADMISSION_OFFER_STATUSES.map((value) => (
-            <Button
-              key={value}
-              type="button"
-              variant={status === value ? "default" : "outline"}
-              onClick={() => setFilters({ status: value, search })}
-            >
-              {ADMISSION_OFFER_STATUS_LABELS[value]}
-            </Button>
-          ))}
-          <Button
-            type="button"
-            variant={expiringSoon ? "default" : "outline"}
-            onClick={() =>
-              setFilters({
-                status: status,
-                search,
-                expiringSoon: !expiringSoon,
-              })
-            }
-          >
-            Expiring soon
-          </Button>
-        </div>
       </div>
+
+      <AdmissionsFilterBar>
+        <Button
+          type="button"
+          size="sm"
+          variant={!status && !expiringSoon ? "default" : "outline"}
+          onClick={() => setFilters({ search })}
+        >
+          All
+        </Button>
+        {ADMISSION_OFFER_STATUSES.map((value) => (
+          <Button
+            key={value}
+            type="button"
+            size="sm"
+            variant={status === value ? "default" : "outline"}
+            onClick={() => setFilters({ status: value, search })}
+          >
+            {ADMISSION_OFFER_STATUS_LABELS[value]}
+          </Button>
+        ))}
+        <Button
+          type="button"
+          size="sm"
+          variant={expiringSoon ? "default" : "outline"}
+          onClick={() =>
+            setFilters({
+              status: status,
+              search,
+              expiringSoon: !expiringSoon,
+            })
+          }
+        >
+          Expiring soon
+        </Button>
+      </AdmissionsFilterBar>
 
       <form
         className="flex flex-wrap gap-2"
@@ -118,7 +127,7 @@ export function OffersWorkspace({
           name="search"
           defaultValue={search ?? ""}
           placeholder="Search offer, applicant, application"
-          className="h-10 min-w-[16rem] flex-1 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+          className="h-10 min-w-[16rem] flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm"
         />
         <Button type="submit" variant="outline">
           Search
@@ -139,52 +148,73 @@ export function OffersWorkspace({
         </p>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Offers</CardTitle>
-          <CardDescription>
-            {expiringSoon
-              ? "Issued offers expiring within 7 days."
-              : status
-                ? `${ADMISSION_OFFER_STATUS_LABELS[status]} offers.`
-                : "All admission offers for this institution."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y divide-[var(--issm-border)] border border-[var(--issm-border)]">
-            {offers.map((offer) => (
-              <li
-                key={offer.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm"
-              >
-                <div>
-                  <p className="font-semibold">
-                    {offer.applicant_name || offer.snapshot_applicant_name || "Applicant"}{" "}
-                    <span className="font-mono text-xs text-[var(--issm-muted)]">
-                      {offer.offer_number}
-                    </span>
-                  </p>
-                  <p className="text-xs uppercase tracking-wide text-[var(--issm-muted)]">
-                    {ADMISSION_OFFER_STATUS_LABELS[offer.status]} ·{" "}
-                    {offer.application_number ||
-                      offer.snapshot_application_number ||
-                      "Application"}{" "}
-                    · Valid until {formatDateTime(offer.valid_until)}
-                  </p>
-                </div>
-                <Button asChild variant="outline">
-                  <Link href={`/admissions/offers/${offer.id}`}>Open</Link>
-                </Button>
-              </li>
-            ))}
-            {offers.length === 0 ? (
-              <li className="p-4 text-sm text-[var(--issm-muted)]">
-                No offers match this filter.
-              </li>
-            ) : null}
-          </ul>
-        </CardContent>
-      </Card>
+      <AdmissionsSectionCard
+        title="Offers"
+        description={
+          expiringSoon
+            ? "Issued offers expiring within 7 days."
+            : status
+              ? `${ADMISSION_OFFER_STATUS_LABELS[status]} offers.`
+              : "All admission offers for this institution."
+        }
+      >
+        {offers.length === 0 ? (
+          <AdmissionsEmptyState
+            title="No offers match this filter"
+            description="Try a different filter or issue an offer from a selected application."
+          />
+        ) : (
+          <AdmissionsDataTable>
+            <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
+              <tr>
+                <th className="px-2 py-2 font-semibold">Offer No.</th>
+                <th className="px-2 py-2 font-semibold">Applicant</th>
+                <th className="px-2 py-2 font-semibold">Programme</th>
+                <th className="px-2 py-2 font-semibold">Issued Date</th>
+                <th className="px-2 py-2 font-semibold">Valid Until</th>
+                <th className="px-2 py-2 font-semibold">Status</th>
+                <th className="px-2 py-2 font-semibold">Accepted/Declined Date</th>
+                <th className="px-2 py-2 font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {offers.map((offer) => {
+                const decisionDate =
+                  offer.status === "ACCEPTED"
+                    ? offer.accepted_at
+                    : offer.status === "DECLINED"
+                      ? offer.declined_at
+                      : null;
+                return (
+                  <tr key={offer.id} className="border-b border-[var(--issm-line)]">
+                    <td className="px-2 py-3 font-mono text-xs">{offer.offer_number}</td>
+                    <td className="px-2 py-3 font-semibold">
+                      {offer.applicant_name || offer.snapshot_applicant_name || "Applicant"}
+                    </td>
+                    <td className="px-2 py-3">
+                      {offer.programme_name || offer.snapshot_programme_name || "—"}
+                    </td>
+                    <td className="px-2 py-3">{formatDateTime(offer.issued_at)}</td>
+                    <td className="px-2 py-3">{formatDateTime(offer.valid_until)}</td>
+                    <td className="px-2 py-3">
+                      <AdmissionsStatusBadge
+                        label={ADMISSION_OFFER_STATUS_LABELS[offer.status]}
+                        tone={toneForOfferStatus(offer.status)}
+                      />
+                    </td>
+                    <td className="px-2 py-3">{formatDateTime(decisionDate)}</td>
+                    <td className="px-2 py-3">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/admissions/offers/${offer.id}`}>Open</Link>
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </AdmissionsDataTable>
+        )}
+      </AdmissionsSectionCard>
     </div>
   );
 }
