@@ -10,8 +10,6 @@ describe("placement reports service contracts", () => {
   const service = read("src/server/services/placement/reports.ts");
   const authz = read("src/server/authz/placement.ts");
   const dashboardSummary = read("src/server/services/placement/dashboard-summary.ts");
-  const moduleLinks = read("src/lib/navigation/module-links.ts");
-  const paths = read("src/lib/placement/paths.ts");
 
   it("gates reporting through Placement operator + reports authz", () => {
     expect(authz).toContain("canViewPlacementReports");
@@ -48,9 +46,7 @@ describe("placement reports service contracts", () => {
     expect(service).not.toContain("placementRate");
   });
 
-  it("keeps reports route, sidebar, and CSV out of Step 1/2 reporting wiring", () => {
-    expect(moduleLinks).not.toContain("Reports");
-    expect(paths).not.toContain("reports");
+  it("keeps CSV out of reporting service; Step 3 owns Reports route/nav", () => {
     expect(service).not.toContain("text/csv");
     expect(service).not.toContain("Content-Disposition");
   });

@@ -12,21 +12,23 @@ function read(file: string) {
 }
 
 describe("placement visual foundation contracts", () => {
-  it("staff sidebar is Dashboard / Companies / Drives without role destinations", () => {
+  it("staff sidebar is Dashboard / Companies / Drives / Reports without role destinations", () => {
     expect(placementsAdminNavLinks.map((l) => l.label)).toEqual([
       "Dashboard",
       "Companies",
       "Drives",
+      "Reports",
     ]);
     expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual([
       "Dashboard",
       "Companies",
       "Drives",
+      "Reports",
     ]);
     expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
     expect(placementsCoordinatorNavLinks.some((l) => /Coordinator/i.test(l.label))).toBe(false);
-    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual(["⌂", "▣", "▶"]);
-    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual(["⌂", "▣", "▶"]);
+    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual(["⌂", "▣", "▶", "▦"]);
+    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual(["⌂", "▣", "▶", "▦"]);
   });
 
   it("Head and Coordinator land on the Placement dashboard", () => {

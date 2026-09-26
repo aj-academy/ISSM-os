@@ -15,8 +15,6 @@ describe("placement phase 12 step 2 dashboard integration", () => {
   const dashboardPage = read("src/app/(protected)/placements/dashboard/page.tsx");
   const dashboardSummary = read("src/server/services/placement/dashboard-summary.ts");
   const staffCards = read("src/components/placement/placement-role-summaries.tsx");
-  const moduleLinks = read("src/lib/navigation/module-links.ts");
-  const paths = read("src/lib/placement/paths.ts");
   const reportsService = read("src/server/services/placement/reports.ts");
 
   it("uses canonical getPlacementReportDashboardSummary once from dashboard-summary", () => {
@@ -124,10 +122,8 @@ describe("placement phase 12 step 2 dashboard integration", () => {
     expect(() => assertCanViewPlacementReports(["FACULTY"])).toThrow(AppError);
   });
 
-  it("does not introduce Reports route, sidebar, or CSV export", () => {
-    expect(moduleLinks).not.toMatch(/Reports/);
-    expect(paths).not.toContain("reports");
-    expect(dashboardPage).not.toContain("/placements/reports");
+  it("does not introduce CSV export on the dashboard", () => {
+    expect(dashboardPage).not.toContain("Export CSV");
     expect(staffCards).not.toContain("Export");
     expect(staffCards).not.toContain("CSV");
     expect(staffCards).not.toContain("Download");

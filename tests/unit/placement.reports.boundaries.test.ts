@@ -23,7 +23,7 @@ describe("placement reports Step 1 boundaries", () => {
     expect(service).not.toContain('rpc("');
   });
 
-  it("does not introduce a global placed flag or placementRate helper", () => {
+  it("keeps analytics persistence and global placed flags out of reporting libs", () => {
     const aggregate = read("src/lib/placement/reports-aggregate.ts");
     const types = read("src/lib/placement/reports-types.ts");
     const query = read("src/lib/placement/reports-query.ts");
@@ -32,12 +32,5 @@ describe("placement reports Step 1 boundaries", () => {
       expect(source).not.toContain("placement_status");
       expect(source).not.toContain("placementRate");
     }
-  });
-
-  it("does not create reports UI route or sidebar entry", () => {
-    const appDir = path.resolve(process.cwd(), "src/app/(protected)/placements");
-    const entries = readdirSync(appDir, { withFileTypes: true }).map((e) => e.name);
-    expect(entries).not.toContain("reports");
-    expect(read("src/lib/navigation/module-links.ts")).not.toMatch(/Reports/);
   });
 });
