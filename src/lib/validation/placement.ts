@@ -18,6 +18,7 @@ import {
   PLACEMENT_INTERVIEW_PANELIST_TYPES,
   PLACEMENT_INTERVIEW_RECOMMENDATIONS,
   PLACEMENT_INTERVIEW_SESSION_STATUSES,
+  PLACEMENT_NOT_JOINED_REASONS,
   PLACEMENT_OFFER_DECLINE_REASON_CODES,
   PLACEMENT_OFFER_EMPLOYMENT_TYPES,
   PLACEMENT_OFFER_STATUSES,
@@ -841,6 +842,90 @@ export const offerDeclineSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["declineReasonText"],
+        message: "Explain your reason when selecting 'Other'.",
+      });
+    }
+  });
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Placement Joining schemas
+// ---------------------------------------------------------------------------
+
+export const joiningCreateSchema = z.object({
+  offerId: z.string().uuid("Select a valid offer."),
+});
+
+export const joiningUpdateAwaitingSchema = z.object({
+  joiningId: z.string().uuid("Select a valid joining record."),
+  employeeId: optionalTrimmed(160),
+  joiningReference: optionalTrimmed(500),
+  remarks: optionalTrimmed(4000),
+});
+
+export const joiningFinalizeJoinedSchema = z.object({
+  joiningId: z.string().uuid("Select a valid joining record."),
+  actualJoiningDate: z
+    .string()
+    .trim()
+    .min(1, "Actual joining date is required.")
+    .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v), "Enter a valid date (YYYY-MM-DD)."),
+});
+
+export const joiningFinalizeNotJoinedSchema = z
+  .object({
+    joiningId: z.string().uuid("Select a valid joining record."),
+    notJoinedReason: z.enum(PLACEMENT_NOT_JOINED_REASONS),
+    notJoinedReasonText: optionalTrimmed(1000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.notJoinedReason === "OTHER" && !data.notJoinedReasonText) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["notJoinedReasonText"],
+        message: "Explain your reason when selecting 'Other'.",
+      });
+    }
+  });
+
+export const joiningCorrectSchema = z
+  .object({
+    joiningId: z.string().uuid("Select a valid joining record."),
+    status: z.enum(["JOINED", "NOT_JOINED"] as const),
+    actualJoiningDate: optionalDate,
+    employeeId: optionalTrimmed(160),
+    joiningReference: optionalTrimmed(500),
+    remarks: optionalTrimmed(4000),
+    notJoinedReason: z.enum(PLACEMENT_NOT_JOINED_REASONS).optional().nullable(),
+    notJoinedReasonText: optionalTrimmed(1000),
+    reason: z
+      .string()
+      .trim()
+      .min(1, "Correction reason is required.")
+      .max(500, "Correction reason is too long."),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status === "JOINED" && !data.actualJoiningDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["actualJoiningDate"],
+        message: "Actual joining date is required when status is Joined.",
+      });
+    }
+    if (data.status === "NOT_JOINED" && !data.notJoinedReason) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["notJoinedReason"],
+        message: "Not-joined reason is required.",
+      });
+    }
+    if (
+      data.status === "NOT_JOINED" &&
+      data.notJoinedReason === "OTHER" &&
+      !data.notJoinedReasonText
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["notJoinedReasonText"],
         message: "Explain your reason when selecting 'Other'.",
       });
     }

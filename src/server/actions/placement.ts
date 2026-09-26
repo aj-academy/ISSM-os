@@ -77,6 +77,13 @@ import {
   transitionPlacementOffer,
   updatePlacementOfferDraft,
 } from "@/server/services/placement/offers";
+import {
+  correctPlacementJoining,
+  createPlacementJoining,
+  finalizePlacementJoiningJoined,
+  finalizePlacementJoiningNotJoined,
+  updatePlacementJoiningAwaiting,
+} from "@/server/services/placement/joinings";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -721,4 +728,57 @@ export async function declineOwnPlacementOfferAction(formData: FormData) {
     }
     return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Placement Joining actions
+// ---------------------------------------------------------------------------
+
+function joiningPaths(driveId: string) {
+  return placementDriveChildPaths(driveId, "joining");
+}
+
+export async function createPlacementJoiningAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Joining record created.",
+    () => createPlacementJoining(formObject(formData)),
+    joiningPaths(driveId),
+  );
+}
+
+export async function updatePlacementJoiningAwaitingAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Joining record updated.",
+    () => updatePlacementJoiningAwaiting(formObject(formData)),
+    joiningPaths(driveId),
+  );
+}
+
+export async function finalizePlacementJoiningJoinedAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Joining finalized as Joined.",
+    () => finalizePlacementJoiningJoined(formObject(formData)),
+    joiningPaths(driveId),
+  );
+}
+
+export async function finalizePlacementJoiningNotJoinedAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Joining finalized as Not Joined.",
+    () => finalizePlacementJoiningNotJoined(formObject(formData)),
+    joiningPaths(driveId),
+  );
+}
+
+export async function correctPlacementJoiningAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  return run(
+    "Joining record corrected.",
+    () => correctPlacementJoining(formObject(formData)),
+    joiningPaths(driveId),
+  );
 }

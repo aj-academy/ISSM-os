@@ -1414,3 +1414,117 @@ export function offerAuditSnapshot(row: {
     final_selection_result_id: row.final_selection_result_id,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Placement Joinings
+// ---------------------------------------------------------------------------
+
+export const PLACEMENT_JOINING_STATUSES = [
+  "AWAITING_JOINING",
+  "JOINED",
+  "NOT_JOINED",
+] as const;
+export type PlacementJoiningStatus = (typeof PLACEMENT_JOINING_STATUSES)[number];
+
+export const PLACEMENT_JOINING_STATUS_LABELS: Record<PlacementJoiningStatus, string> = {
+  AWAITING_JOINING: "Awaiting joining",
+  JOINED: "Joined",
+  NOT_JOINED: "Not joined",
+};
+
+export const PLACEMENT_NOT_JOINED_REASONS = [
+  "STUDENT_WITHDREW",
+  "COMPANY_WITHDREW",
+  "DID_NOT_REPORT",
+  "JOINING_DATE_LAPSED",
+  "HIGHER_STUDIES",
+  "ACCEPTED_ANOTHER_OPPORTUNITY",
+  "PERSONAL_REASON",
+  "OTHER",
+] as const;
+export type PlacementNotJoinedReason = (typeof PLACEMENT_NOT_JOINED_REASONS)[number];
+
+export const PLACEMENT_NOT_JOINED_REASON_LABELS: Record<PlacementNotJoinedReason, string> = {
+  STUDENT_WITHDREW: "Student withdrew",
+  COMPANY_WITHDREW: "Company withdrew",
+  DID_NOT_REPORT: "Did not report",
+  JOINING_DATE_LAPSED: "Joining date lapsed",
+  HIGHER_STUDIES: "Higher studies",
+  ACCEPTED_ANOTHER_OPPORTUNITY: "Accepted another opportunity",
+  PERSONAL_REASON: "Personal reason",
+  OTHER: "Other",
+};
+
+export const PLACEMENT_JOINING_AUDIT_ACTIONS = [
+  "PLACEMENT_JOINING_CREATED",
+  "PLACEMENT_JOINING_AWAITING_UPDATED",
+  "PLACEMENT_JOINING_FINALIZED_JOINED",
+  "PLACEMENT_JOINING_FINALIZED_NOT_JOINED",
+  "PLACEMENT_JOINING_CORRECTED",
+] as const;
+export type PlacementJoiningAuditAction = (typeof PLACEMENT_JOINING_AUDIT_ACTIONS)[number];
+
+export type PlacementJoining = {
+  id: string;
+  institution_id: string;
+  offer_id: string;
+  drive_id: string;
+  company_id: string;
+  student_id: string;
+  status: PlacementJoiningStatus;
+  employee_id: string | null;
+  joining_reference: string | null;
+  remarks: string | null;
+  actual_joining_date: string | null;
+  not_joined_reason: PlacementNotJoinedReason | null;
+  not_joined_reason_text: string | null;
+  finalized_at: string | null;
+  finalized_by: string | null;
+  correction_reason: string | null;
+  corrected_at: string | null;
+  corrected_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  expected_joining_date?: string | null;
+  register_number?: string;
+  full_name?: string;
+  company_name?: string;
+  drive_title?: string;
+};
+
+/** Student-safe joining projection — excludes finalized_by, corrected_*, created_by, updated_by, remarks. */
+export type PlacementStudentJoiningItem = {
+  id: string;
+  offer_id: string;
+  drive_id: string;
+  company_id: string;
+  status: PlacementJoiningStatus;
+  actual_joining_date: string | null;
+  not_joined_reason: PlacementNotJoinedReason | null;
+  not_joined_reason_text: string | null;
+  employee_id: string | null;
+  joining_reference: string | null;
+  created_at: string;
+  updated_at: string;
+  expected_joining_date: string | null;
+  company_name: string;
+  drive_title: string;
+};
+
+export function joiningAuditSnapshot(row: {
+  joining_id: string;
+  offer_id: string;
+  drive_id: string;
+  student_id: string;
+  status: string;
+}) {
+  return {
+    joining_id: row.joining_id,
+    offer_id: row.offer_id,
+    drive_id: row.drive_id,
+    student_id: row.student_id,
+    status: row.status,
+  };
+}
