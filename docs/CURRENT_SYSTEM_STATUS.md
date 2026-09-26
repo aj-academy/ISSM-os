@@ -61,21 +61,24 @@ Login `requestedRole` is UX routing only — never authorization.
 ### ADMISSIONS
 `admissions_staff_memberships`, `admission_cycles`, `admission_intakes`, `admission_program_offerings`, `admission_applicants` (+ optional `user_id`), `admission_applications`, `admission_application_number_counters`, `admission_leads`, `admission_lead_followups`, `admission_lead_number_counters`, `admission_document_types`, `admission_document_requirements`, `admission_application_documents`, `admission_document_verification_events`, `admission_eligibility_rules`, `admission_eligibility_reviews`, `admission_eligibility_rule_results`, `admission_eligibility_events`, `admission_assessment_definitions`, `admission_program_assessments`, `admission_assessment_attempts`, `admission_interview_*` (Phase 6), `admission_selection_*` / `admission_offers` (Phase 7), `admission_confirmations`, `admission_confirmation_events`, `admission_number_counters` (Phase 8), `admission_offering_academic_mappings`, `admission_student_handovers`, `admission_student_handover_events` (Phase 9)
 
-**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE · Phase 6 COMPLETE · Phase 7 COMPLETE · Phase 8 COMPLETE · Phase 9 COMPLETE · Post-handover cancellation COMPLETE
+**Phase progress:** Phase 1 COMPLETE · Phase 2A COMPLETE · Phase 2B COMPLETE · Phase 3A COMPLETE · Phase 3B COMPLETE · Phase 4 COMPLETE · Phase 5 COMPLETE · Phase 6 COMPLETE · Phase 7 COMPLETE · Phase 8 COMPLETE · Phase 9 COMPLETE · Post-handover cancellation COMPLETE · Auth provisioning hardening COMPLETE
 
 ```
 Lead → Applicant → Application → Documents → Eligibility → Assessment → Interview
   → Selection → Offer → Confirmation (ISSM-ADMNO)
-  → Student Handover
+  → Student Handover (resumable)
+       ├─ PENDING handover row (attempt_count / resolved_user_id)
+       ├─ Auth invite (idempotent; reuse existing Auth/public users)
        ├─ users (provision / link)
        ├─ student_profiles (ISSM-REG from ADMNO)
        └─ student_academic_enrolments
             (via admission_offering_academic_mappings → batches / semesters / sections)
+  → NEEDS_RETRY recovery when Auth succeeds but finalize fails (no second invite)
   → Post-handover cancel (optional): confirmation CANCELLED + enrolment ACTIVE→CLOSED
        (users / student_profiles / handover / history preserved; no DELETEs)
 ```
 
-No `admissions_students` / `academic_students` / `placement_students` tables. Handover does **not** create Placement records. Private bucket: `admission-documents`. Interview recommendation ≠ selection ≠ offer acceptance ≠ admission confirmation ≠ student. Confirmation allocates `ISSM-ADMNO-{YYYY}-{seq}`; handover derives `ISSM-REG-{YYYY}-{seq}`. Post-handover cancellation closes ACTIVE enrolments (existing Academics status `CLOSED`); Placement eligibility already requires ACTIVE enrolment (`NO_ACTIVE_ENROLMENT`).
+No `admissions_students` / `academic_students` / `placement_students` tables. Handover does **not** create Placement records. Private bucket: `admission-documents`. Interview recommendation ≠ selection ≠ offer acceptance ≠ admission confirmation ≠ student. Confirmation allocates `ISSM-ADMNO-{YYYY}-{seq}`; handover derives `ISSM-REG-{YYYY}-{seq}`. Post-handover cancellation closes ACTIVE enrolments (existing Academics status `CLOSED`); Placement eligibility already requires ACTIVE enrolment (`NO_ACTIVE_ENROLMENT`). Auth invite remains outside the DB finalize transaction; incomplete handovers resume via `resolved_user_id` + Retry.
 
 ### PLACEMENTS (Phases 1–6)
 | Table | Purpose |
@@ -197,7 +200,7 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 ## 9. Known issues / technical debt
 
 1. GSA console mostly shells (except Users + static lists + hub).
-2. Admissions Phase 9 student handover is live (users + student_profiles + enrolments; no placement inserts). Post-handover cancellation closes ACTIVE enrolments without deleting identity.
+2. Admissions Phase 9 student handover is live (users + student_profiles + enrolments; no placement inserts). Post-handover cancellation closes ACTIVE enrolments without deleting identity. Auth provisioning is resumable (`NEEDS_RETRY` + `resolved_user_id`); do not delete Users to recover.
 3. Academic Admin sidebar Companies/Drives still redirect to Placements; orphan mirror pages on disk.
 4. Email sending intentionally disabled (`email.events` / DEC-08).
 5. Academic attendance reserved-only.
@@ -231,6 +234,7 @@ Source: `docs/DEVELOPMENT_IDENTITIES.md`. **No passwords in this audit.**
 | ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Admission confirmation (Phase 8) | FUNCTIONAL |
 | ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Student handover (Phase 9) | FUNCTIONAL |
 | ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Post-handover cancellation | FUNCTIONAL |
+| ADMISSIONS | ADMISSIONS_ADMIN / MANAGER / MODULE_ADMIN | Auth provisioning retry / orphan recovery | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phases 1–5 | FUNCTIONAL |
 | PLACEMENTS | Head / Coord | Phase 6 assessments | PARTIAL (draft edit gap) |
 | PLACEMENTS | STUDENT | My drives + My assessments | FUNCTIONAL |

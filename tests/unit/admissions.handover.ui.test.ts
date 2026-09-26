@@ -27,7 +27,9 @@ describe("admissions student handover UI contracts", () => {
     expect(panel).toContain("ApplicationStudentHandoverPanel");
     expect(panel).toMatch(/Student handover/i);
     expect(panel).toContain("Hand over to Academics");
+    expect(panel).toContain("Retry Handover");
     expect(panel).toContain("handoverConfirmedAdmissionAction");
+    expect(panel).toContain("retryStudentHandoverAction");
     expect(panel).toContain("/academics/admin/students/");
   });
 
@@ -48,6 +50,7 @@ describe("admissions student handover UI contracts", () => {
 
     expect(workspace).toContain("Handover completed");
     expect(workspace).toContain("Not handed over");
+    expect(workspace).toContain("Needs retry");
     expect(workspace).toContain("handoverStatus");
     expect(detail).toContain("ApplicationStudentHandoverPanel");
     expect(applicationDetail).toContain("ApplicationStudentHandoverPanel");

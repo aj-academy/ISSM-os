@@ -30,10 +30,14 @@ describe("admissions student handover service contracts", () => {
     expect(service).toContain("provisionAuthUser");
     expect(service).toContain('role: "STUDENT"');
     expect(service).toContain("finalize_admission_student_handover");
+    expect(service).toContain("retryStudentHandover");
+    expect(service).toContain("getHandoverReconciliation");
+    expect(service).toContain("resolved_user_id");
     expect(service).toContain('rpc(');
     expect(service).not.toMatch(/\.from\(["']placement_/);
     expect(service).not.toMatch(/insertInto.*placement/i);
     expect(actions).toContain("handoverConfirmedAdmissionAction");
+    expect(actions).toContain("retryStudentHandoverAction");
     expect(actions).toContain("upsertOfferingAcademicMappingAction");
   });
 

@@ -81,6 +81,7 @@ export function ConfirmedAdmissionsWorkspace({
     { value: "PENDING", label: "Handover pending" },
     { value: "COMPLETED", label: "Handover completed" },
     { value: "FAILED", label: "Handover failed" },
+    { value: "NEEDS_RETRY", label: "Needs retry" },
     { value: "NEEDS_REVIEW", label: "Needs review" },
   ];
 
