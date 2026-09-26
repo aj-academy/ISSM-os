@@ -1,0 +1,73 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const listPage = read("src/app/(protected)/admissions/imports/page.tsx");
+const detailPage = read("src/app/(protected)/admissions/imports/[batchId]/page.tsx");
+const templateRoute = read("src/app/(protected)/admissions/imports/template/route.ts");
+const workspace = read("src/components/admissions/lead-imports-workspace.tsx");
+const detail = read("src/components/admissions/lead-import-batch-detail.tsx");
+const nav = read("src/lib/navigation/module-links.ts");
+const leadsWorkspace = read("src/components/admissions/leads-workspace.tsx");
+
+describe("admissions lead import UI contracts", () => {
+  it("wires the imports list route with staff auth and real batch data", () => {
+    expect(listPage).toContain("guardAdmissionsStaffRoute");
+    expect(listPage).toContain("listLeadImportBatches");
+    expect(listPage).toContain("AdmissionsLeadImportsWorkspace");
+    expect(listPage).toContain("canManageLeadOps");
+  });
+
+  it("wires the batch detail route with real row data", () => {
+    expect(detailPage).toContain("guardAdmissionsStaffRoute");
+    expect(detailPage).toContain("getLeadImportBatch");
+    expect(detailPage).toContain("AdmissionsLeadImportBatchDetail");
+  });
+
+  it("downloads the CSV template via getLeadImportTemplateCsv", () => {
+    expect(templateRoute).toContain("guardAdmissionsStaffRoute");
+    expect(templateRoute).toContain("getLeadImportTemplateCsv");
+    expect(templateRoute).toContain("text/csv");
+  });
+
+  it("shows upload/preview history with the required columns and gates mutations behind canManageLeadOps", () => {
+    expect(workspace).toContain("previewLeadImportAction");
+    expect(workspace).toContain("canManageLeadOps");
+    expect(workspace).toContain("File");
+    expect(workspace).toContain("Uploaded By");
+    expect(workspace).toContain("Date");
+    expect(workspace).toContain("Source");
+    expect(workspace).toContain("Total");
+    expect(workspace).toContain("Imported / Accepted");
+    expect(workspace).toContain("Duplicates");
+    expect(workspace).toContain("Invalid");
+    expect(workspace).toContain("Status");
+    expect(workspace).toContain("Action");
+    expect(workspace).not.toMatch(/dummy|mock data|fake lead/i);
+  });
+
+  it("shows the row-level preview summary, confirm import, and rejected export", () => {
+    expect(detail).toContain("confirmLeadImportAction");
+    expect(detail).toContain("exportLeadImportRejectedCsvAction");
+    expect(detail).toContain("VALID");
+    expect(detail).toContain("DUPLICATE");
+    expect(detail).toContain("INVALID");
+    expect(detail).toContain("canManageLeadOps");
+    expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
+  });
+
+  it("adds the Imports link to the CRM nav group", () => {
+    expect(nav).toContain('href: "/admissions/imports"');
+    expect(nav).toContain('label: "Imports"');
+    expect(nav).toContain('key: "imports"');
+  });
+
+  it("links leads workspace to bulk imports for lead-ops managers", () => {
+    expect(leadsWorkspace).toContain("/admissions/imports");
+    expect(leadsWorkspace).toContain("canManageLeadOps");
+  });
+});

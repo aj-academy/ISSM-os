@@ -1,0 +1,60 @@
+import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { AdmissionsLeadImportsWorkspace } from "@/components/admissions/lead-imports-workspace";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isAppError } from "@/lib/errors/app-error";
+import { ADMISSIONS_STAFF_ROLE_LABELS, ADMISSION_LEAD_SOURCES } from "@/types/admissions";
+import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { listEligibleCounsellors } from "@/server/services/admissions/lead-assignment";
+import { listLeadImportBatches } from "@/server/services/admissions/lead-import";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdmissionsLeadImportsPage() {
+  const ctx = await guardAdmissionsStaffRoute();
+  const configured = isPublicSupabaseConfigured();
+
+  let loadError: string | undefined;
+  let batches: Awaited<ReturnType<typeof listLeadImportBatches>> = [];
+  let staffById = new Map<string, string>();
+
+  if (configured) {
+    try {
+      const [batchRows, staff] = await Promise.all([
+        listLeadImportBatches(),
+        listEligibleCounsellors(),
+      ]);
+      batches = batchRows;
+      staffById = new Map(staff.map((person) => [person.id, person.full_name]));
+    } catch (error) {
+      loadError = isAppError(error) ? error.safeMessage : "Import batches could not be loaded.";
+    }
+  }
+
+  const roleLabel =
+    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
+      ? "Global Super Admin"
+      : ctx.admissionsRole === "MODULE_ADMIN"
+        ? "Admin"
+        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
+
+  return (
+    <DashboardShell
+      title="Lead Imports"
+      roleLabel={roleLabel}
+      userName={ctx.session.user.full_name}
+      sidebarCurrent="imports"
+      module="ADMISSIONS"
+      pageSubtitle="Bulk lead intake"
+    >
+      <AdmissionsLeadImportsWorkspace
+        batches={batches}
+        staffNamesById={Object.fromEntries(staffById)}
+        sources={ADMISSION_LEAD_SOURCES}
+        canManageLeadOps={ctx.canManageLeadOps}
+        configured={configured}
+        loadError={loadError}
+        roleLabel={roleLabel}
+      />
+    </DashboardShell>
+  );
+}
