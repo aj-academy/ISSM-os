@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
   createLeadAction,
   type AdmissionsLeadsActionResult,
 } from "@/server/actions/admissions-leads";
+import { bulkAssignLeadsAction } from "@/server/actions/admissions-lead-assignment";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
@@ -68,6 +69,7 @@ export function AdmissionsLeadsWorkspace({
   duplicateApplicants,
   institutionId,
   canManageLeads,
+  canManageLeadOps = false,
   configured,
   loadError,
   roleLabel,
@@ -105,6 +107,7 @@ export function AdmissionsLeadsWorkspace({
   duplicateApplicants: AdmissionApplicant[];
   institutionId: string;
   canManageLeads: boolean;
+  canManageLeadOps?: boolean;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -121,6 +124,46 @@ export function AdmissionsLeadsWorkspace({
       const result = await createLeadAction(formData);
       if (result.ok && result.id) {
         router.push(`${BASE}/${result.id}`);
+      }
+      return result;
+    },
+    null,
+  );
+
+  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
+  const bulkAssignableLeads = useMemo(
+    () => leads.filter((lead) => lead.status !== "CONVERTED"),
+    [leads],
+  );
+
+  function toggleLead(leadId: string) {
+    setSelectedLeadIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(leadId)) next.delete(leadId);
+      else next.add(leadId);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedLeadIds((prev) =>
+      prev.size === bulkAssignableLeads.length
+        ? new Set()
+        : new Set(bulkAssignableLeads.map((lead) => lead.id)),
+    );
+  }
+
+  type BulkAssignResult =
+    | { ok: true; message: string; assigned: number; skipped: Array<{ leadId: string; reason: string }> }
+    | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+  const [bulkResult, bulkAction, bulkPending] = useActionState(
+    async (_prev: BulkAssignResult | null, formData: FormData) => {
+      formData.set("leadIds", Array.from(selectedLeadIds).join(","));
+      const result = (await bulkAssignLeadsAction(formData)) as BulkAssignResult;
+      if (result.ok) {
+        setSelectedLeadIds(new Set());
+        router.refresh();
       }
       return result;
     },
@@ -150,6 +193,7 @@ export function AdmissionsLeadsWorkspace({
   const queues = [
     { key: "ALL", label: "All" },
     { key: "MY", label: "My Leads" },
+    { key: "UNASSIGNED", label: "Unassigned" },
     { key: "NEEDS_FOLLOW_UP", label: "Needs Follow-up" },
     { key: "OVERDUE", label: "Overdue" },
     { key: "QUALIFIED", label: "Qualified" },
@@ -163,17 +207,24 @@ export function AdmissionsLeadsWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">Lead & enquiry CRM · {roleLabel}</p>
-        {canManageLeads ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setMode(creating ? "list" : "create");
-              setShowDuplicates(false);
-            }}
-          >
-            {creating ? "Back to list" : "New Lead"}
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageLeadOps ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/imports">Bulk imports</Link>
+            </Button>
+          ) : null}
+          {canManageLeads ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setMode(creating ? "list" : "create");
+                setShowDuplicates(false);
+              }}
+            >
+              {creating ? "Back to list" : "New Lead"}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {!configured ? (
@@ -545,6 +596,63 @@ export function AdmissionsLeadsWorkspace({
               </form>
           </AdmissionsSectionCard>
 
+          {canManageLeadOps && selectedLeadIds.size > 0 ? (
+            <AdmissionsSectionCard title={`Bulk assign ${selectedLeadIds.size} lead(s)`}>
+              <form action={bulkAction} className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="bulkAssigneeUserId" className="text-xs font-semibold uppercase">
+                    Assign to counsellor
+                  </label>
+                  <select
+                    id="bulkAssigneeUserId"
+                    name="assigneeUserId"
+                    className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    defaultValue=""
+                  >
+                    <option value="">— Select counsellor —</option>
+                    {staffOptions.map((staff) => (
+                      <option key={staff.id} value={staff.id}>
+                        {staff.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2 pb-2">
+                  <span className="text-sm text-[var(--issm-muted)]">or</span>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="useEngine" value="true" />
+                    Use assignment engine
+                  </label>
+                </div>
+                <Button type="submit" disabled={bulkPending}>
+                  {bulkPending ? "Assigning…" : "Bulk assign"}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setSelectedLeadIds(new Set())}>
+                  Clear selection
+                </Button>
+              </form>
+              {bulkResult && !bulkResult.ok ? (
+                <p className="mt-2 text-sm text-red-700" role="alert">
+                  {bulkResult.message}
+                </p>
+              ) : null}
+              {bulkResult && bulkResult.ok ? (
+                <div className="mt-2 text-sm">
+                  <p className="text-[var(--issm-green)]">{bulkResult.message}</p>
+                  {bulkResult.skipped.length > 0 ? (
+                    <ul className="mt-1 list-disc pl-5 text-xs text-[var(--issm-muted)]">
+                      {bulkResult.skipped.map((skip) => (
+                        <li key={skip.leadId}>
+                          {skip.leadId.slice(0, 8)}: {skip.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </AdmissionsSectionCard>
+          ) : null}
+
           <AdmissionsSectionCard
             title="Leads"
             description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
@@ -558,6 +666,19 @@ export function AdmissionsLeadsWorkspace({
                 <AdmissionsDataTable>
                     <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
                       <tr>
+                        {canManageLeadOps ? (
+                          <th className="px-2 py-2 font-semibold">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all leads"
+                              checked={
+                                bulkAssignableLeads.length > 0 &&
+                                selectedLeadIds.size === bulkAssignableLeads.length
+                              }
+                              onChange={toggleSelectAll}
+                            />
+                          </th>
+                        ) : null}
                         <th className="px-2 py-2 font-semibold">Lead ID</th>
                         <th className="px-2 py-2 font-semibold">Student</th>
                         <th className="px-2 py-2 font-semibold">Mobile</th>
@@ -573,6 +694,18 @@ export function AdmissionsLeadsWorkspace({
                     <tbody>
                       {leads.map((lead) => (
                         <tr key={lead.id} className="border-b border-[var(--issm-line)]">
+                          {canManageLeadOps ? (
+                            <td className="px-2 py-3">
+                              {lead.status !== "CONVERTED" ? (
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select lead ${lead.lead_number}`}
+                                  checked={selectedLeadIds.has(lead.id)}
+                                  onChange={() => toggleLead(lead.id)}
+                                />
+                              ) : null}
+                            </td>
+                          ) : null}
                           <td className="px-2 py-3 font-mono text-xs">{lead.lead_number}</td>
                           <td className="px-2 py-3 font-semibold">
                             {admissionLeadDisplayName(lead)}
@@ -586,7 +719,7 @@ export function AdmissionsLeadsWorkspace({
                           <td className="px-2 py-3">
                             {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
                           </td>
-                          <td className="px-2 py-3">{lead.assigned_to_name ?? "—"}</td>
+                          <td className="px-2 py-3">{lead.assigned_to_name ?? "Unassigned"}</td>
                           <td className="px-2 py-3">
                             <AdmissionsStatusBadge
                               label={ADMISSION_LEAD_STATUS_LABELS[lead.status]}

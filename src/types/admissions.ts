@@ -628,7 +628,14 @@ export type AdmissionLeadsListQuery = {
   programmeId: string;
   followUpDue: AdmissionLeadFollowupDueFilter;
   mine: boolean;
-  queue: "ALL" | "MY" | "NEEDS_FOLLOW_UP" | "OVERDUE" | "QUALIFIED" | "CONVERTED";
+  queue:
+    | "ALL"
+    | "MY"
+    | "NEEDS_FOLLOW_UP"
+    | "OVERDUE"
+    | "QUALIFIED"
+    | "CONVERTED"
+    | "UNASSIGNED";
 };
 
 export function admissionLeadDisplayName(row: {
@@ -1956,4 +1963,186 @@ export function isAdmissionOfferLogicallyExpired(
   const until = new Date(offer.valid_until).getTime();
   return Number.isFinite(until) && until < nowMs;
 }
+
+// ---------------------------------------------------------------------------
+// Bulk Lead Intake + Assignment Engine
+// ---------------------------------------------------------------------------
+
+export const ADMISSION_LEAD_IMPORT_BATCH_STATUSES = [
+  "PREVIEWED",
+  "IMPORTING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+] as const;
+export type AdmissionLeadImportBatchStatus =
+  (typeof ADMISSION_LEAD_IMPORT_BATCH_STATUSES)[number];
+
+export const ADMISSION_LEAD_IMPORT_ROW_STATUSES = [
+  "VALID",
+  "DUPLICATE",
+  "INVALID",
+  "ACCEPTED",
+  "SKIPPED",
+] as const;
+export type AdmissionLeadImportRowStatus =
+  (typeof ADMISSION_LEAD_IMPORT_ROW_STATUSES)[number];
+
+export const ADMISSION_LEAD_ASSIGNMENT_MODES = [
+  "MANUAL",
+  "ROUND_ROBIN",
+  "LOAD_BALANCED",
+  "PROGRAMME_BASED",
+] as const;
+export type AdmissionLeadAssignmentMode = (typeof ADMISSION_LEAD_ASSIGNMENT_MODES)[number];
+
+export const ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS: Record<
+  AdmissionLeadAssignmentMode,
+  string
+> = {
+  MANUAL: "Manual",
+  ROUND_ROBIN: "Round robin",
+  LOAD_BALANCED: "Load balanced",
+  PROGRAMME_BASED: "Programme based",
+};
+
+export const ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES = ["MANUAL", "LOAD_BALANCED"] as const;
+export type AdmissionLeadAssignmentFallbackMode =
+  (typeof ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES)[number];
+
+export const ADMISSION_LEAD_ASSIGNMENT_PROGRAMME_RULE_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type AdmissionLeadAssignmentProgrammeRuleStatus =
+  (typeof ADMISSION_LEAD_ASSIGNMENT_PROGRAMME_RULE_STATUSES)[number];
+
+export const ADMISSION_LEAD_ASSIGNMENT_EVENT_TYPES = [
+  "LEAD_ASSIGNED",
+  "LEAD_REASSIGNED",
+  "ASSIGNMENT_ENGINE_APPLIED",
+  "LEAD_IMPORTED",
+  "IMPORT_DUPLICATE",
+  "IMPORT_INVALID",
+] as const;
+export type AdmissionLeadAssignmentEventType =
+  (typeof ADMISSION_LEAD_ASSIGNMENT_EVENT_TYPES)[number];
+
+/**
+ * Leads still in these statuses count toward a counsellor's active workload
+ * for LOAD_BALANCED assignment and dashboard "open leads" queues.
+ */
+export const ACTIVE_WORKLOAD_STATUSES: AdmissionLeadStatus[] = [
+  "NEW",
+  "CONTACTED",
+  "FOLLOW_UP",
+  "QUALIFIED",
+];
+
+export type AdmissionLeadImportBatch = {
+  id: string;
+  institution_id: string;
+  source_filename: string;
+  fixed_source: AdmissionLeadSource | null;
+  status: AdmissionLeadImportBatchStatus;
+  total_rows: number;
+  valid_rows: number;
+  duplicate_rows: number;
+  invalid_rows: number;
+  accepted_rows: number;
+  failure_message: string | null;
+  uploaded_by: string | null;
+  uploaded_at: string;
+  confirmed_at: string | null;
+  confirmed_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionLeadImportRowNormalizedPayload = {
+  firstName: string;
+  middleName: string | null;
+  lastName: string;
+  mobile: string;
+  email: string | null;
+  programmeId: string | null;
+  admissionProgramOfferingId: string | null;
+  source: AdmissionLeadSource;
+  counsellorUserId: string | null;
+  enquirySummary: string | null;
+};
+
+export type AdmissionLeadImportRow = {
+  id: string;
+  institution_id: string;
+  batch_id: string;
+  row_number: number;
+  status: AdmissionLeadImportRowStatus;
+  validation_reason: string | null;
+  match_reason: string | null;
+  existing_lead_id: string | null;
+  created_lead_id: string | null;
+  assigned_to_user_id: string | null;
+  sanitized_payload: Record<string, string>;
+  normalized_payload: Partial<AdmissionLeadImportRowNormalizedPayload>;
+  created_at: string;
+};
+
+export type AdmissionLeadImportPreviewSummary = {
+  batchId: string;
+  totalRows: number;
+  validRows: number;
+  duplicateRows: number;
+  invalidRows: number;
+};
+
+export type AdmissionLeadAssignmentSettings = {
+  institution_id: string;
+  mode: AdmissionLeadAssignmentMode;
+  fallback_mode: AdmissionLeadAssignmentFallbackMode;
+  updated_at: string;
+  updated_by: string | null;
+};
+
+export type AdmissionLeadAssignmentProgrammeRule = {
+  id: string;
+  institution_id: string;
+  programme_id: string | null;
+  admission_program_offering_id: string | null;
+  assignee_user_id: string;
+  status: AdmissionLeadAssignmentProgrammeRuleStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionLeadAssignmentProgrammeRuleListItem = AdmissionLeadAssignmentProgrammeRule & {
+  programme_code: string | null;
+  programme_name: string | null;
+  offering_label: string | null;
+  assignee_name: string | null;
+  assignee_email: string | null;
+};
+
+export type AdmissionLeadAssignmentEvent = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  event_type: AdmissionLeadAssignmentEventType;
+  previous_owner_user_id: string | null;
+  new_owner_user_id: string | null;
+  assignment_mode: AdmissionLeadAssignmentMode | null;
+  reason: string | null;
+  import_batch_id: string | null;
+  performed_by: string | null;
+  performed_at: string;
+  performed_by_name?: string | null;
+  previous_owner_name?: string | null;
+  new_owner_name?: string | null;
+};
+
+export type AdmissionLeadEligibleCounsellor = {
+  id: string;
+  full_name: string;
+  email: string;
+  role_code: string;
+};
 

@@ -1,0 +1,773 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  admissionLeadBulkAssignSchema,
+  admissionLeadReassignSchema,
+  admissionsLeadAssignmentProgrammeRuleInputSchema,
+  admissionsLeadAssignmentProgrammeRuleStatusSchema,
+  admissionsLeadAssignmentSettingsUpdateSchema,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import {
+  requireAdmissionsLeadOpsManager,
+  requireAdmissionsLeadsWriter,
+  requireAdmissionsUser,
+  type AdmissionsAccessContext,
+} from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  ACTIVE_WORKLOAD_STATUSES,
+  type AdmissionLead,
+  type AdmissionLeadAssignmentEvent,
+  type AdmissionLeadAssignmentMode,
+  type AdmissionLeadAssignmentProgrammeRuleListItem,
+  type AdmissionLeadAssignmentSettings,
+  type AdmissionLeadEligibleCounsellor,
+} from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
+
+export { ACTIVE_WORKLOAD_STATUSES };
+
+const ELIGIBLE_ROLE_CODES = ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"] as const;
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function parseOrThrow<T>(
+  schema: {
+    safeParse: (
+      input: unknown,
+    ) => { success: true; data: T } | { success: false; error: import("zod").ZodError };
+  },
+  input: unknown,
+) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+function mapRpcError(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  if (message.includes("ADMISSIONS_FORBIDDEN") || error?.code === "42501") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (message.includes("ADMISSIONS_CONFLICT")) {
+    throw new AppError("CONFLICT", "This lead is already assigned or unavailable.");
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^.*ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions lead assignment RPC failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+function mapWriteError(error: { message?: string; code?: string } | null, conflictMessage: string) {
+  const message = error?.message ?? "";
+  if (error?.code === "23505") throw new AppError("CONFLICT", conflictMessage);
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error("Admissions lead assignment write failed", { code: error?.code ?? "UNKNOWN" });
+  throw new AppError("INTERNAL_ERROR");
+}
+
+function one<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+async function audit(
+  session: AdmissionsAccessContext["session"],
+  action: string,
+  entityId: string,
+  before?: Record<string, unknown> | null,
+  after?: Record<string, unknown> | null,
+) {
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: (session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action,
+    entityType: "ADMISSION_LEAD",
+    entityId,
+    before,
+    after,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Assignment settings
+// ---------------------------------------------------------------------------
+
+export async function getAssignmentSettings(): Promise<AdmissionLeadAssignmentSettings> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_assignment_settings")
+    .select("*")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (data) return data as AdmissionLeadAssignmentSettings;
+  return {
+    institution_id: ctx.session.user.institution_id,
+    mode: "MANUAL",
+    fallback_mode: "MANUAL",
+    updated_at: new Date(0).toISOString(),
+    updated_by: null,
+  };
+}
+
+export async function upsertAssignmentSettings(
+  input: unknown,
+): Promise<AdmissionLeadAssignmentSettings> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const data = parseOrThrow(admissionsLeadAssignmentSettingsUpdateSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase
+    .from("admission_lead_assignment_settings")
+    .upsert(
+      {
+        institution_id: ctx.session.user.institution_id,
+        mode: data.mode,
+        fallback_mode: data.fallbackMode,
+        updated_by: ctx.session.user.id,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "institution_id" },
+    )
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to update assignment settings.");
+  await audit(ctx.session, "LEAD_ASSIGNMENT_SETTINGS_UPDATED", ctx.session.user.institution_id, null, {
+    mode: data.mode,
+    fallback_mode: data.fallbackMode,
+  });
+  return row as AdmissionLeadAssignmentSettings;
+}
+
+// ---------------------------------------------------------------------------
+// Programme / offering routing rules
+// ---------------------------------------------------------------------------
+
+const PROGRAMME_RULE_SELECT = `
+  *,
+  programmes ( code, name ),
+  admission_program_offerings ( id, programmes ( code, name ) ),
+  users!admission_lead_assignment_programme_rules_assignee_user_id_fkey ( full_name, email )
+`;
+
+function mapProgrammeRuleRow(
+  row: Record<string, unknown>,
+): AdmissionLeadAssignmentProgrammeRuleListItem {
+  const programme = one(
+    row.programmes as { code: string; name: string } | { code: string; name: string }[] | null,
+  );
+  const offering = one(
+    row.admission_program_offerings as
+      | { id: string; programmes: { code: string; name: string } | { code: string; name: string }[] | null }
+      | {
+          id: string;
+          programmes: { code: string; name: string } | { code: string; name: string }[] | null;
+        }[]
+      | null,
+  );
+  const offeringProgramme = one(offering?.programmes ?? null);
+  const assignee = one(
+    row.users as { full_name: string; email: string } | { full_name: string; email: string }[] | null,
+  );
+  const { programmes: _p, users: _u, admission_program_offerings: _o, ...rest } = row;
+  return {
+    ...(rest as AdmissionLeadAssignmentProgrammeRuleListItem),
+    programme_code: programme?.code ?? offeringProgramme?.code ?? null,
+    programme_name: programme?.name ?? offeringProgramme?.name ?? null,
+    offering_label: offeringProgramme ? `${offeringProgramme.code} — ${offeringProgramme.name}` : null,
+    assignee_name: assignee?.full_name ?? null,
+    assignee_email: assignee?.email ?? null,
+  };
+}
+
+export async function listProgrammeAssignmentRules(): Promise<
+  AdmissionLeadAssignmentProgrammeRuleListItem[]
+> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_assignment_programme_rules")
+    .select(PROGRAMME_RULE_SELECT)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .order("created_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? []).map((row) => mapProgrammeRuleRow(row as Record<string, unknown>));
+}
+
+async function assertAssigneeEligible(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  assigneeUserId: string,
+) {
+  const { data, error } = await supabase
+    .from("admissions_staff_memberships")
+    .select("user_id, role_code, status, users!inner ( id, status )")
+    .eq("institution_id", institutionId)
+    .eq("user_id", assigneeUserId)
+    .eq("status", "ACTIVE")
+    .in("role_code", ELIGIBLE_ROLE_CODES)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const user = one(data?.users as { id: string; status: string } | { id: string; status: string }[] | null);
+  if (!data || !user || user.status !== "ACTIVE") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select an active Admissions Admin, Manager, or Counsellor from this institution.",
+    );
+  }
+}
+
+export async function upsertProgrammeAssignmentRule(
+  input: unknown,
+): Promise<AdmissionLeadAssignmentProgrammeRuleListItem> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const data = parseOrThrow(admissionsLeadAssignmentProgrammeRuleInputSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  await assertAssigneeEligible(supabase, ctx.session.user.institution_id, data.assigneeUserId);
+
+  const payload = {
+    institution_id: ctx.session.user.institution_id,
+    programme_id: data.admissionProgramOfferingId ? null : data.programmeId,
+    admission_program_offering_id: data.admissionProgramOfferingId,
+    assignee_user_id: data.assigneeUserId,
+    status: "ACTIVE" as const,
+    updated_by: ctx.session.user.id,
+  };
+
+  const query = data.id
+    ? supabase
+        .from("admission_lead_assignment_programme_rules")
+        .update(payload)
+        .eq("id", data.id)
+        .eq("institution_id", ctx.session.user.institution_id)
+        .select(PROGRAMME_RULE_SELECT)
+        .single()
+    : supabase
+        .from("admission_lead_assignment_programme_rules")
+        .insert({ ...payload, created_by: ctx.session.user.id })
+        .select(PROGRAMME_RULE_SELECT)
+        .single();
+
+  const { data: row, error } = await query;
+  if (error) {
+    mapWriteError(
+      error,
+      "This programme or offering already has an active assignment rule.",
+    );
+  }
+  await audit(ctx.session, "LEAD_ASSIGNMENT_RULE_SAVED", (row as { id: string }).id, null, payload);
+  return mapProgrammeRuleRow(row as Record<string, unknown>);
+}
+
+export async function deactivateProgrammeAssignmentRule(input: unknown) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const data = parseOrThrow(admissionsLeadAssignmentProgrammeRuleStatusSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase
+    .from("admission_lead_assignment_programme_rules")
+    .update({ status: data.status, updated_by: ctx.session.user.id })
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to update assignment rule.");
+  await audit(ctx.session, "LEAD_ASSIGNMENT_RULE_STATUS_CHANGED", data.id, null, {
+    status: data.status,
+  });
+  return row;
+}
+
+// ---------------------------------------------------------------------------
+// Eligible counsellors
+// ---------------------------------------------------------------------------
+
+export async function listEligibleCounsellors(): Promise<AdmissionLeadEligibleCounsellor[]> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admissions_staff_memberships")
+    .select("user_id, role_code, status, users!inner ( id, full_name, email, status )")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .in("role_code", ELIGIBLE_ROLE_CODES);
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? [])
+    .map((row) => {
+      const user = one(
+        row.users as
+          | { id: string; full_name: string; email: string; status: string }
+          | { id: string; full_name: string; email: string; status: string }[]
+          | null,
+      );
+      if (!user || user.status !== "ACTIVE") return null;
+      return {
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        role_code: row.role_code as string,
+      };
+    })
+    .filter((value): value is AdmissionLeadEligibleCounsellor => value !== null);
+}
+
+// ---------------------------------------------------------------------------
+// Assignment resolution
+// ---------------------------------------------------------------------------
+
+export type ResolveAssigneeInput = {
+  programmeId?: string | null;
+  admissionProgramOfferingId?: string | null;
+  preferredAssigneeId?: string | null;
+};
+
+async function pickLoadBalanced(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  eligible: AdmissionLeadEligibleCounsellor[],
+): Promise<string | null> {
+  if (eligible.length === 0) return null;
+  const eligibleIds = eligible.map((c) => c.id);
+  const { data, error } = await supabase
+    .from("admission_leads")
+    .select("assigned_to_user_id")
+    .eq("institution_id", institutionId)
+    .in("status", ACTIVE_WORKLOAD_STATUSES)
+    .in("assigned_to_user_id", eligibleIds);
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  const counts = new Map<string, number>();
+  for (const c of eligible) counts.set(c.id, 0);
+  for (const row of data ?? []) {
+    const id = row.assigned_to_user_id as string | null;
+    if (!id) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+
+  const sorted = [...eligible].sort((a, b) => {
+    const countDiff = (counts.get(a.id) ?? 0) - (counts.get(b.id) ?? 0);
+    if (countDiff !== 0) return countDiff;
+    const nameDiff = a.full_name.localeCompare(b.full_name);
+    if (nameDiff !== 0) return nameDiff;
+    return a.id.localeCompare(b.id);
+  });
+  return sorted[0]?.id ?? null;
+}
+
+async function findProgrammeRuleAssignee(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  programmeId: string | null | undefined,
+  admissionProgramOfferingId: string | null | undefined,
+): Promise<string | null> {
+  if (admissionProgramOfferingId) {
+    const { data, error } = await supabase
+      .from("admission_lead_assignment_programme_rules")
+      .select("assignee_user_id")
+      .eq("institution_id", institutionId)
+      .eq("admission_program_offering_id", admissionProgramOfferingId)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (error) throw new AppError("INTERNAL_ERROR");
+    if (data?.assignee_user_id) return data.assignee_user_id as string;
+  }
+  if (programmeId) {
+    const { data, error } = await supabase
+      .from("admission_lead_assignment_programme_rules")
+      .select("assignee_user_id")
+      .eq("institution_id", institutionId)
+      .eq("programme_id", programmeId)
+      .is("admission_program_offering_id", null)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (error) throw new AppError("INTERNAL_ERROR");
+    if (data?.assignee_user_id) return data.assignee_user_id as string;
+  }
+  return null;
+}
+
+/**
+ * Resolves the assignee for a lead according to the institution's configured
+ * assignment mode. Returns null when no automatic assignment applies (e.g.
+ * MANUAL mode without a preferred assignee) — the caller should leave the
+ * lead unassigned in that case.
+ */
+export async function resolveAssigneeForLead(
+  input: ResolveAssigneeInput,
+): Promise<{ assigneeUserId: string | null; mode: AdmissionLeadAssignmentMode }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const settings = await getAssignmentSettings();
+
+  if (settings.mode === "MANUAL") {
+    return { assigneeUserId: input.preferredAssigneeId ?? null, mode: "MANUAL" };
+  }
+
+  if (settings.mode === "ROUND_ROBIN") {
+    const eligible = await listEligibleCounsellors();
+    if (eligible.length === 0) return { assigneeUserId: null, mode: "ROUND_ROBIN" };
+    const { data, error } = await supabase.rpc("admissions_next_round_robin_assignee", {
+      p_eligible_user_ids: eligible.map((c) => c.id),
+    });
+    if (error) mapRpcError(error);
+    return { assigneeUserId: (data as string | null) ?? null, mode: "ROUND_ROBIN" };
+  }
+
+  if (settings.mode === "LOAD_BALANCED") {
+    const eligible = await listEligibleCounsellors();
+    const assigneeUserId = await pickLoadBalanced(supabase, institutionId, eligible);
+    return { assigneeUserId, mode: "LOAD_BALANCED" };
+  }
+
+  // PROGRAMME_BASED
+  const ruleAssignee = await findProgrammeRuleAssignee(
+    supabase,
+    institutionId,
+    input.programmeId,
+    input.admissionProgramOfferingId,
+  );
+  if (ruleAssignee) return { assigneeUserId: ruleAssignee, mode: "PROGRAMME_BASED" };
+
+  if (settings.fallback_mode === "LOAD_BALANCED") {
+    const eligible = await listEligibleCounsellors();
+    const assigneeUserId = await pickLoadBalanced(supabase, institutionId, eligible);
+    return { assigneeUserId, mode: "PROGRAMME_BASED" };
+  }
+  return { assigneeUserId: input.preferredAssigneeId ?? null, mode: "PROGRAMME_BASED" };
+}
+
+// ---------------------------------------------------------------------------
+// Assignment application
+// ---------------------------------------------------------------------------
+
+export type ApplyAssignmentOptions = {
+  preferredAssigneeId?: string | null;
+  reason?: string | null;
+  importBatchId?: string | null;
+};
+
+/**
+ * Applies the assignment engine's decision to a lead.
+ * - If the lead is currently unassigned, the resolved assignee is claimed
+ *   atomically via `admissions_claim_unassigned_lead` (race-safe).
+ * - If the lead already has an owner, this is a reassignment and requires
+ *   lead-ops manager authority plus a reason (see reassignLead).
+ */
+export async function applyAssignmentToLead(
+  leadId: string,
+  mode: AdmissionLeadAssignmentMode,
+  options: ApplyAssignmentOptions = {},
+): Promise<AdmissionLead | null> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", leadId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+
+  const { assigneeUserId } = await resolveAssigneeForLead({
+    programmeId: lead.programme_id,
+    admissionProgramOfferingId: lead.admission_program_offering_id,
+    preferredAssigneeId: options.preferredAssigneeId,
+  });
+
+  if (!assigneeUserId) return null;
+
+  await assertAssigneeEligible(supabase, institutionId, assigneeUserId);
+
+  if (!lead.assigned_to_user_id) {
+    const { data: row, error } = await supabase.rpc("admissions_claim_unassigned_lead", {
+      p_lead_id: leadId,
+      p_assignee_user_id: assigneeUserId,
+    });
+    if (error) mapRpcError(error);
+    await supabase.from("admission_lead_assignment_events").insert({
+      institution_id: institutionId,
+      lead_id: leadId,
+      event_type: "ASSIGNMENT_ENGINE_APPLIED",
+      previous_owner_user_id: null,
+      new_owner_user_id: assigneeUserId,
+      assignment_mode: mode,
+      reason: options.reason ?? null,
+      import_batch_id: options.importBatchId ?? null,
+      performed_by: ctx.session.user.id,
+    });
+    return row as AdmissionLead;
+  }
+
+  if (assigneeUserId === lead.assigned_to_user_id) {
+    return lead as AdmissionLead;
+  }
+
+  if (!ctx.canManageLeadOps) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a lead-ops manager can reassign a lead that already has an owner.",
+    );
+  }
+  if (!options.reason) {
+    throw new AppError("VALIDATION_ERROR", "A reason is required to reassign this lead.");
+  }
+  return reassignLead({
+    leadId,
+    assigneeUserId,
+    reason: options.reason,
+    mode,
+    importBatchId: options.importBatchId ?? null,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Manual reassignment (managers only)
+// ---------------------------------------------------------------------------
+
+async function reassignLeadInternal(params: {
+  leadId: string;
+  assigneeUserId: string;
+  reason: string;
+  mode?: AdmissionLeadAssignmentMode | null;
+  importBatchId?: string | null;
+}): Promise<AdmissionLead> {
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", params.leadId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  if (lead.status === "CONVERTED") {
+    throw new AppError("VALIDATION_ERROR", "Converted leads cannot be reassigned.");
+  }
+
+  await assertAssigneeEligible(supabase, institutionId, params.assigneeUserId);
+
+  const previousOwner = lead.assigned_to_user_id as string | null;
+  const { data: row, error } = await supabase
+    .from("admission_leads")
+    .update({ assigned_to_user_id: params.assigneeUserId, updated_by: ctx.session.user.id })
+    .eq("id", params.leadId)
+    .eq("institution_id", institutionId)
+    .select("*")
+    .single();
+  if (error) mapWriteError(error, "Unable to reassign lead.");
+
+  await supabase.from("admission_lead_assignment_events").insert({
+    institution_id: institutionId,
+    lead_id: params.leadId,
+    event_type: "LEAD_REASSIGNED",
+    previous_owner_user_id: previousOwner,
+    new_owner_user_id: params.assigneeUserId,
+    assignment_mode: params.mode ?? null,
+    reason: params.reason,
+    import_batch_id: params.importBatchId ?? null,
+    performed_by: ctx.session.user.id,
+  });
+
+  await audit(ctx.session, "LEAD_REASSIGNED", params.leadId, { assigned_to_user_id: previousOwner }, {
+    assigned_to_user_id: params.assigneeUserId,
+    reason: params.reason,
+  });
+
+  return row as AdmissionLead;
+}
+
+/**
+ * Public entry point for manager-driven reassignment: `{ leadId, newAssigneeUserId, reason }`.
+ * Requires lead-ops manager authority and a written reason; emits a LEAD_REASSIGNED event.
+ */
+export async function reassignLead(input: unknown): Promise<AdmissionLead> {
+  requireConfigured();
+  const data = parseOrThrow(admissionLeadReassignSchema, input);
+  return reassignLeadInternal({
+    leadId: data.leadId,
+    assigneeUserId: data.newAssigneeUserId,
+    reason: data.reason,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Bulk assignment (managers only)
+// ---------------------------------------------------------------------------
+
+export type BulkAssignResult = {
+  assigned: number;
+  skipped: Array<{ leadId: string; reason: string }>;
+};
+
+export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const data = parseOrThrow(admissionLeadBulkAssignSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+
+  if (data.assigneeUserId) {
+    await assertAssigneeEligible(supabase, institutionId, data.assigneeUserId);
+  }
+
+  const result: BulkAssignResult = { assigned: 0, skipped: [] };
+
+  for (const leadId of data.leadIds) {
+    try {
+      const { data: lead, error: leadError } = await supabase
+        .from("admission_leads")
+        .select("id, institution_id, status, assigned_to_user_id, programme_id, admission_program_offering_id")
+        .eq("id", leadId)
+        .eq("institution_id", institutionId)
+        .maybeSingle();
+      if (leadError) throw new AppError("INTERNAL_ERROR");
+      if (!lead) {
+        result.skipped.push({ leadId, reason: "Lead not found." });
+        continue;
+      }
+      if (lead.status === "CONVERTED") {
+        result.skipped.push({ leadId, reason: "Converted leads cannot be reassigned." });
+        continue;
+      }
+
+      let assigneeUserId = data.assigneeUserId ?? null;
+      let mode: AdmissionLeadAssignmentMode | null = null;
+      if (!assigneeUserId && data.useEngine) {
+        const resolved = await resolveAssigneeForLead({
+          programmeId: lead.programme_id,
+          admissionProgramOfferingId: lead.admission_program_offering_id,
+        });
+        assigneeUserId = resolved.assigneeUserId;
+        mode = resolved.mode;
+      }
+      if (!assigneeUserId) {
+        result.skipped.push({ leadId, reason: "No eligible assignee could be resolved." });
+        continue;
+      }
+
+      if (!lead.assigned_to_user_id) {
+        const { error } = await supabase.rpc("admissions_claim_unassigned_lead", {
+          p_lead_id: leadId,
+          p_assignee_user_id: assigneeUserId,
+        });
+        if (error) throw error;
+        await supabase.from("admission_lead_assignment_events").insert({
+          institution_id: institutionId,
+          lead_id: leadId,
+          event_type: "LEAD_ASSIGNED",
+          previous_owner_user_id: null,
+          new_owner_user_id: assigneeUserId,
+          assignment_mode: mode,
+          reason: "Bulk assignment.",
+          performed_by: ctx.session.user.id,
+        });
+        result.assigned += 1;
+        continue;
+      }
+
+      if (lead.assigned_to_user_id === assigneeUserId) {
+        result.assigned += 1;
+        continue;
+      }
+
+      await reassignLeadInternal({
+        leadId,
+        assigneeUserId,
+        reason: "Bulk reassignment by lead-ops manager.",
+        mode,
+      });
+      result.assigned += 1;
+    } catch (error) {
+      const message = error instanceof AppError ? error.safeMessage : "Unable to assign this lead.";
+      result.skipped.push({ leadId, reason: message });
+    }
+  }
+
+  await audit(ctx.session, "LEAD_BULK_ASSIGNED", institutionId, null, {
+    total: data.leadIds.length,
+    assigned: result.assigned,
+    skipped: result.skipped.length,
+  });
+
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Assignment history
+// ---------------------------------------------------------------------------
+
+export async function listAssignmentEvents(leadId: string): Promise<AdmissionLeadAssignmentEvent[]> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(leadId)) {
+    throw new AppError("VALIDATION_ERROR", "Select a valid lead.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_assignment_events")
+    .select(
+      `*,
+      performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
+      previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
+      new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name )`,
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("lead_id", leadId)
+    .order("performed_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? []).map((row) => {
+    const performer = one(row.performer as { full_name: string } | { full_name: string }[] | null);
+    const previousOwner = one(
+      row.previous_owner as { full_name: string } | { full_name: string }[] | null,
+    );
+    const newOwner = one(row.new_owner as { full_name: string } | { full_name: string }[] | null);
+    const { performer: _perf, previous_owner: _prev, new_owner: _new, ...rest } = row as Record<
+      string,
+      unknown
+    >;
+    return {
+      ...(rest as AdmissionLeadAssignmentEvent),
+      performed_by_name: performer?.full_name ?? null,
+      previous_owner_name: previousOwner?.full_name ?? null,
+      new_owner_name: newOwner?.full_name ?? null,
+    };
+  });
+}

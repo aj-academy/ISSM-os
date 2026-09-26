@@ -27,6 +27,11 @@ import {
   type AdmissionsLeadsActionResult,
 } from "@/server/actions/admissions-leads";
 import {
+  reassignLeadAction,
+  type AdmissionsLeadAssignmentActionResult,
+} from "@/server/actions/admissions-lead-assignment";
+import {
+  ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
   ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCE_LABELS,
@@ -34,6 +39,7 @@ import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadDisplayName,
   type AdmissionApplicant,
+  type AdmissionLeadAssignmentEvent,
   type AdmissionLeadFollowup,
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
@@ -64,6 +70,8 @@ export function AdmissionsLeadDetail({
   institutionId,
   canManageLeads,
   canManageApplications,
+  canManageLeadOps = false,
+  assignmentEvents = [],
   roleLabel,
 }: {
   lead: AdmissionLeadListItem;
@@ -74,6 +82,8 @@ export function AdmissionsLeadDetail({
   institutionId: string;
   canManageLeads: boolean;
   canManageApplications: boolean;
+  canManageLeadOps?: boolean;
+  assignmentEvents?: AdmissionLeadAssignmentEvent[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -119,6 +129,15 @@ export function AdmissionsLeadDetail({
           router.refresh();
         }
       }
+      return result;
+    },
+    null,
+  );
+
+  const [reassignResult, reassignAction, reassignPending] = useActionState(
+    async (_prev: AdmissionsLeadAssignmentActionResult | null, formData: FormData) => {
+      const result = await reassignLeadAction(formData);
+      if (result.ok) router.refresh();
       return result;
     },
     null,
@@ -220,6 +239,87 @@ export function AdmissionsLeadDetail({
           Call Activity — Coming in CRM Operations Phase
         </p>
       </AdmissionsSectionCard>
+
+      <AdmissionsSectionCard
+        title="Assignment history"
+        description="Lead ownership changes, including bulk imports and the assignment engine."
+      >
+        <AdmissionsTimeline
+          items={assignmentEvents.map((event) => ({
+            id: event.id,
+            title: `${event.event_type.replaceAll("_", " ")}${
+              event.new_owner_name ? ` → ${event.new_owner_name}` : ""
+            }`,
+            detail: [
+              event.previous_owner_name ? `From: ${event.previous_owner_name}` : null,
+              event.assignment_mode
+                ? `Mode: ${ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS[event.assignment_mode]}`
+                : null,
+              event.reason,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            meta: `${formatDateTime(event.performed_at)}${
+              event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+            }`,
+          }))}
+          empty="No assignment activity recorded yet."
+        />
+      </AdmissionsSectionCard>
+
+      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Reassign lead</CardTitle>
+            <CardDescription>
+              Reassigning a lead that already has an owner requires a reason for the audit trail.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form action={reassignAction} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="leadId" value={lead.id} />
+              <div className="space-y-1">
+                <label htmlFor="newAssigneeUserId" className="text-xs font-semibold uppercase">
+                  New assignee
+                </label>
+                <select
+                  id="newAssigneeUserId"
+                  name="newAssigneeUserId"
+                  required
+                  className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                  defaultValue=""
+                >
+                  <option value="" disabled>
+                    Select counsellor
+                  </option>
+                  {staffOptions.map((staff) => (
+                    <option key={staff.id} value={staff.id}>
+                      {staff.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-[240px] flex-1 space-y-1">
+                <label htmlFor="reassignReason" className="text-xs font-semibold uppercase">
+                  Reason
+                </label>
+                <Input id="reassignReason" name="reason" required />
+              </div>
+              <Button type="submit" disabled={reassignPending}>
+                {reassignPending ? "Reassigning…" : "Reassign"}
+              </Button>
+              {reassignResult && !reassignResult.ok ? (
+                <p className="w-full text-sm text-red-700" role="alert">
+                  {reassignResult.message}
+                </p>
+              ) : null}
+              {reassignResult && reassignResult.ok ? (
+                <p className="w-full text-sm text-[var(--issm-green)]">{reassignResult.message}</p>
+              ) : null}
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {lead.status === "CONVERTED" ? (
         <AdmissionsSectionCard

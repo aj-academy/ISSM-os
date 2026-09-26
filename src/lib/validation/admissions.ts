@@ -24,6 +24,9 @@ import {
   ADMISSION_INTERVIEW_TYPES,
   ADMISSION_OFFER_STATUSES,
   ADMISSION_SELECTION_DECISIONS,
+  ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES,
+  ADMISSION_LEAD_ASSIGNMENT_MODES,
+  ADMISSION_LEAD_ASSIGNMENT_PROGRAMME_RULE_STATUSES,
   ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
   ADMISSION_LEAD_SOURCES,
@@ -620,7 +623,7 @@ export const admissionsLeadsListQuerySchema = z
       input.mine === "yes";
     const queueRaw = typeof input.queue === "string" ? input.queue : "ALL";
     const queue = (
-      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED"] as const
+      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED", "UNASSIGNED"] as const
     ).includes(queueRaw as "ALL")
       ? (queueRaw as
           | "ALL"
@@ -628,7 +631,8 @@ export const admissionsLeadsListQuerySchema = z
           | "NEEDS_FOLLOW_UP"
           | "OVERDUE"
           | "QUALIFIED"
-          | "CONVERTED")
+          | "CONVERTED"
+          | "UNASSIGNED")
       : "ALL";
     return {
       page,
@@ -643,6 +647,106 @@ export const admissionsLeadsListQuerySchema = z
       queue,
     };
   });
+
+export const admissionsLeadAssignmentSettingsUpdateSchema = z
+  .object({
+    mode: z.enum(ADMISSION_LEAD_ASSIGNMENT_MODES),
+    fallbackMode: z.enum(ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES),
+  })
+  .strict();
+
+export const admissionsLeadAssignmentProgrammeRuleInputSchema = z
+  .object({
+    id: z.string().uuid("Select a valid rule.").optional(),
+    programmeId: optionalUuid,
+    admissionProgramOfferingId: optionalUuid,
+    assigneeUserId: z.string().uuid("Select a valid assignee."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.programmeId && !value.admissionProgramOfferingId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["programmeId"],
+        message: "Select a programme or a programme offering.",
+      });
+    }
+    if (value.programmeId && value.admissionProgramOfferingId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["admissionProgramOfferingId"],
+        message: "Choose either a programme or a specific offering, not both.",
+      });
+    }
+  });
+
+export const admissionsLeadAssignmentProgrammeRuleStatusSchema = z
+  .object({
+    id: z.string().uuid("Select a valid rule."),
+    status: z.enum(ADMISSION_LEAD_ASSIGNMENT_PROGRAMME_RULE_STATUSES),
+  })
+  .strict();
+
+export const admissionLeadReassignSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    newAssigneeUserId: z.string().uuid("Select a valid assignee."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
+export const admissionLeadBulkAssignSchema = z
+  .object({
+    leadIds: z
+      .union([z.array(z.string().uuid()), z.string()])
+      .transform((value) => {
+        const list = Array.isArray(value)
+          ? value
+          : String(value)
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean);
+        return list.filter((id) => z.string().uuid().safeParse(id).success);
+      })
+      .refine((value) => value.length > 0, "Select at least one lead.")
+      .refine((value) => value.length <= 500, "You can assign at most 500 leads at a time."),
+    assigneeUserId: optionalUuid,
+    useEngine: z
+      .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
+      .optional()
+      .transform((value) => value === true || value === "true" || value === "on"),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.assigneeUserId && !value.useEngine) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["assigneeUserId"],
+        message: "Select an assignee or use the assignment engine.",
+      });
+    }
+  });
+
+export const admissionLeadImportPreviewMetaSchema = z
+  .object({
+    fixedSource: z
+      .union([z.enum(ADMISSION_LEAD_SOURCES), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
+  })
+  .strict();
+
+export const admissionLeadImportConfirmSchema = z
+  .object({
+    batchId: z.string().uuid("Select a valid import batch."),
+  })
+  .strict();
+
+export const admissionLeadImportBatchIdSchema = z
+  .object({
+    id: z.string().uuid("Select a valid import batch."),
+  })
+  .strict();
 
 export const admissionDocumentTypeInputSchema = z
   .object({

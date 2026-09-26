@@ -6,6 +6,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
+import { listAssignmentEvents } from "@/server/services/admissions/lead-assignment";
 import {
   getLead,
   listAssignableLeadStaff,
@@ -29,10 +30,11 @@ export default async function AdmissionsLeadDetailPage({
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let matchingApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let assignmentEvents: Awaited<ReturnType<typeof listAssignmentEvents>> = [];
 
   try {
     lead = await getLead(leadId);
-    const [followupRows, staff, offerings, duplicates] = await Promise.all([
+    const [followupRows, staff, offerings, duplicates, events] = await Promise.all([
       listLeadFollowups(leadId),
       listAssignableLeadStaff(),
       listOpenOfferingsForApplications(),
@@ -40,11 +42,13 @@ export default async function AdmissionsLeadDetailPage({
         mobile: lead.mobile,
         email: lead.email,
       }),
+      listAssignmentEvents(leadId),
     ]);
     followups = followupRows;
     staffOptions = staff;
     openOfferings = offerings;
     matchingApplicants = duplicates.applicants;
+    assignmentEvents = events;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -77,6 +81,8 @@ export default async function AdmissionsLeadDetailPage({
         institutionId={ctx.session.user.institution_id}
         canManageLeads={ctx.canManageLeads}
         canManageApplications={ctx.canManageApplications}
+        canManageLeadOps={ctx.canManageLeadOps}
+        assignmentEvents={assignmentEvents}
         roleLabel={roleLabel}
       />
     </DashboardShell>
