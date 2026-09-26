@@ -612,6 +612,45 @@ export async function listPlacementStudentJourneyReport(
   return paginateRows(rows, filters.page, filters.pageSize);
 }
 
+/**
+ * Full filtered company rows for CSV export (ignores UI page/pageSize).
+ * Caller must enforce PLACEMENT_REPORT_CSV_MAX_ROWS.
+ */
+export async function collectPlacementCompanyReportRows(
+  input: unknown = {},
+): Promise<PlacementCompanyReportRow[]> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+    includeJourneyDetails: false,
+  });
+  return buildCompanyReportRows(facts, filters);
+}
+
+/** Full filtered drive rows for CSV export (ignores UI page/pageSize). */
+export async function collectPlacementDriveReportRows(
+  input: unknown = {},
+): Promise<PlacementDriveReportRow[]> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+    includeJourneyDetails: false,
+  });
+  return buildDriveReportRows(facts, filters);
+}
+
+/** Full filtered student journey rows for CSV export (ignores UI page/pageSize). */
+export async function collectPlacementStudentJourneyReportRows(
+  input: unknown = {},
+): Promise<PlacementStudentJourneyRow[]> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+    includeJourneyDetails: true,
+  });
+  return buildStudentJourneyRows(facts, filters);
+}
+
 /** Company/drive choices for report filters, scoped to the caller's institution. */
 export async function listPlacementReportFilterOptions(): Promise<PlacementReportFilterOptions> {
   const session = await requireReporter();
