@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+// Normalize CRLF (Windows checkout with core.autocrlf) so multiline assertions are EOL-independent.
 function read(file: string) {
-  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+  return readFileSync(path.resolve(process.cwd(), file), "utf8").replace(/\r\n/g, "\n");
 }
 
 const migrationPath = "supabase/migrations/20260926120100_admissions_crm_operations.sql";
