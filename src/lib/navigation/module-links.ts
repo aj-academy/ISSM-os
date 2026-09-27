@@ -90,6 +90,8 @@ export function getAdmissionsNavLinks(
     profile === "manager" ||
     profile === "coordinator" ||
     profile === "reviewer";
+  const showAssessmentQueue =
+    profile === "admin" || profile === "manager" || profile === "coordinator";
   const showIntegrations = profile === "admin";
   const showAutomation = profile === "admin";
   const showReports =
@@ -228,7 +230,7 @@ export function getAdmissionsNavLinks(
       icon: "GraduationCap",
       group: "Applications",
     },
-    showQueues && profile !== "reviewer",
+    showAssessmentQueue,
   );
   push(
     links,
