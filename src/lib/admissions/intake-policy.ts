@@ -2,11 +2,21 @@
  * Intake receipt state + retry policy (pure; shared by the intake engine,
  * provider processors, the retry worker, and the Intake Monitor UI).
  *
- * Retryable:     FAILED (temporary internal error), PROVIDER_ERROR (5xx,
- *                timeout, network, malformed provider response), RATE_LIMITED.
- * Operator-only: AUTH_ERROR (fix credentials first), PERMANENT_FAILURE,
- *                INVALID caused by missing configuration (unknown programme /
- *                offering mapping).
+ * Canonical receipt states (SQL check constraint mirrors ADMISSION_INTAKE_RESULTS):
+ *   RECEIVED, PROCESSING                      — in flight
+ *   CREATED, DUPLICATE, AMBIGUOUS_DUPLICATE,
+ *   TEST_EVENT, SUCCESS_BATCH (legacy)        — terminal
+ *   INVALID                                   — invalid data (terminal) or missing
+ *                                               configuration (operator retry)
+ *   FAILED                                    — temporary internal error
+ *   PROVIDER_ERROR, RATE_LIMITED              — temporary provider failure
+ *   AUTH_ERROR, PERMANENT_FAILURE             — operator action required
+ *
+ * Automatic retry (worker / provider redelivery): RECEIVED, FAILED,
+ *                PROVIDER_ERROR, RATE_LIMITED, stale PROCESSING — bounded by
+ *                ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS.
+ * Operator-only: AUTH_ERROR, PERMANENT_FAILURE, INVALID caused by missing
+ *                configuration (unknown programme / offering mapping).
  * Never retried: INVALID data, DUPLICATE, AMBIGUOUS_DUPLICATE (manual review),
  *                CREATED, TEST_EVENT. Signature / key failures are rejected
  *                before a receipt exists and are therefore never retried.
@@ -43,6 +53,25 @@ export const ADMISSION_INTAKE_CONFIG_REPAIRABLE_REASONS = [
   "UNKNOWN_PROGRAMME",
   "UNKNOWN_OFFERING",
 ] as const;
+
+/** Intake Monitor summary cards — one per canonical state (receipts, not leads). */
+export const ADMISSION_INTAKE_MONITOR_STATES: ReadonlyArray<{
+  label: string;
+  results: readonly AdmissionIntakeResultCode[];
+}> = [
+  { label: "Received", results: ["RECEIVED"] },
+  { label: "Processing", results: ["PROCESSING"] },
+  { label: "Created", results: ["CREATED", "SUCCESS_BATCH"] },
+  { label: "Duplicate", results: ["DUPLICATE"] },
+  { label: "Needs Review", results: ["AMBIGUOUS_DUPLICATE"] },
+  { label: "Invalid", results: ["INVALID"] },
+  { label: "Temporary Failure", results: ["FAILED"] },
+  { label: "Provider Error", results: ["PROVIDER_ERROR"] },
+  { label: "Rate Limited", results: ["RATE_LIMITED"] },
+  { label: "Auth Error", results: ["AUTH_ERROR"] },
+  { label: "Permanent Failure", results: ["PERMANENT_FAILURE"] },
+  { label: "Test Event", results: ["TEST_EVENT"] },
+];
 
 export type AdmissionIntakeProviderFailure = {
   result: "PROVIDER_ERROR" | "RATE_LIMITED" | "AUTH_ERROR" | "PERMANENT_FAILURE";
@@ -143,7 +172,7 @@ export function describeIntakeReceiptDisposition(
   if (receipt.result === "RECEIVED") return "CLAIMABLE";
   if (!receipt.retry_eligible || isTerminalIntakeResult(receipt.result)) return "REPLAY";
   if (options.manual) return "CLAIMABLE";
-  if (receipt.result === "PERMANENT_FAILURE") return "REPLAY";
+  if (!isAutoRetryableIntakeResult(receipt.result)) return "REPLAY";
   if (receipt.attempt_number >= maxAttempts) return "EXHAUSTED";
   return "CLAIMABLE";
 }

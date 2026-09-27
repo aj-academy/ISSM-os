@@ -3,8 +3,13 @@
  * (admission_integration_secrets.secret_payload) with AES-256-GCM.
  *
  * Usage (operator, never in CI):
- *   node scripts/admissions-encrypt-integration-secrets.mjs          # dry run (default)
- *   node scripts/admissions-encrypt-integration-secrets.mjs --apply  # write envelopes
+ *   node scripts/admissions-encrypt-integration-secrets.mjs                                 # dry run (default)
+ *   node scripts/admissions-encrypt-integration-secrets.mjs --apply --confirm-project=<ref> # write envelopes
+ *
+ * --apply requires --confirm-project to equal the Supabase project ref in
+ * NEXT_PUBLIC_SUPABASE_URL, so a write can never hit an unintended project.
+ * Before any row is read, an encrypt → decrypt round trip (and an AAD
+ * mismatch rejection) must succeed with the configured key.
  *
  * Reads NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SECRET_KEY and
  * ADMISSIONS_SECRETS_ENCRYPTION_KEY from the environment or .env.local.
@@ -44,6 +49,20 @@ const key = rawKey ? Buffer.from(rawKey, "base64") : null;
 
 if (!url.startsWith("https://") || !serviceKey) {
   console.log("status=BLOCKED reason=SUPABASE_NOT_CONFIGURED");
+  process.exit(1);
+}
+
+const projectRef = (() => {
+  try {
+    return new URL(url).hostname.split(".")[0] ?? "";
+  } catch {
+    return "";
+  }
+})();
+const confirmArg = process.argv.find((arg) => arg.startsWith("--confirm-project="));
+const confirmedRef = confirmArg ? confirmArg.slice("--confirm-project=".length) : "";
+if (apply && (!projectRef || confirmedRef !== projectRef)) {
+  console.log(`status=BLOCKED reason=APPLY_REQUIRES_CONFIRM_PROJECT project=${projectRef || "UNKNOWN"}`);
   process.exit(1);
 }
 if (!key || key.length !== 32) {
@@ -102,6 +121,27 @@ function samePayload(a, b) {
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]);
 }
 
+function selfTestPasses() {
+  try {
+    const probe = { probe: randomBytes(8).toString("hex") };
+    const aad = aadFor("self-test", "self-test");
+    if (!samePayload(decrypt(encrypt(probe, aad), aad), probe)) return false;
+    try {
+      decrypt(encrypt(probe, aad), aadFor("self-test", "other-integration"));
+      return false;
+    } catch {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+}
+
+if (!selfTestPasses()) {
+  console.log("status=BLOCKED reason=ENCRYPTION_SELF_TEST_FAILED");
+  process.exit(1);
+}
+
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const { data: rows, error } = await admin
@@ -112,15 +152,24 @@ if (error) {
   process.exit(1);
 }
 
-const counts = { total: rows.length, encrypted: 0, plaintext: 0, empty: 0, migrated: 0, skipped: 0, failed: 0 };
+const counts = {
+  rowsDetected: rows.length,
+  alreadyEncrypted: 0,
+  eligible: 0,
+  wouldMigrate: 0,
+  migrated: 0,
+  empty: 0,
+  skipped: 0,
+  errors: 0,
+};
 for (const row of rows) {
   const aad = aadFor(row.institution_id, row.integration_id);
   if (isEnvelope(row.secret_payload)) {
-    counts.encrypted += 1;
+    counts.alreadyEncrypted += 1;
     try {
       decrypt(row.secret_payload, aad);
     } catch {
-      counts.failed += 1;
+      counts.errors += 1;
       console.log(`integration=${row.integration_id} status=ENCRYPTED_UNREADABLE_WITH_CURRENT_KEY`);
     }
     continue;
@@ -130,14 +179,15 @@ for (const row of rows) {
     counts.empty += 1;
     continue;
   }
-  counts.plaintext += 1;
+  counts.eligible += 1;
   if (!apply) {
+    counts.wouldMigrate += 1;
     console.log(`integration=${row.integration_id} status=WOULD_ENCRYPT`);
     continue;
   }
   const envelope = encrypt(plain, aad);
   if (!samePayload(decrypt(envelope, aad), plain)) {
-    counts.failed += 1;
+    counts.errors += 1;
     console.log(`integration=${row.integration_id} status=VERIFY_FAILED`);
     continue;
   }
@@ -149,7 +199,7 @@ for (const row of rows) {
   query = row.updated_at === null ? query.is("updated_at", null) : query.eq("updated_at", row.updated_at);
   const { data: updated, error: updateError } = await query.select("integration_id");
   if (updateError) {
-    counts.failed += 1;
+    counts.errors += 1;
     console.log(`integration=${row.integration_id} status=UPDATE_FAILED code=${updateError.code ?? "UNKNOWN"}`);
   } else if (!updated || updated.length === 0) {
     counts.skipped += 1;
@@ -166,4 +216,4 @@ console.log(
       .map(([k, v]) => `${k}=${v}`)
       .join(" "),
 );
-process.exit(counts.failed > 0 ? 2 : 0);
+process.exit(counts.errors > 0 ? 2 : 0);

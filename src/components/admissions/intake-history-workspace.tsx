@@ -17,7 +17,10 @@ import {
   ADMISSIONS_REPORT_DATE_PRESET_LABELS,
   type AdmissionsReportDatePreset,
 } from "@/lib/admissions/reporting-filters";
-import { describeIntakeReceiptDisposition } from "@/lib/admissions/intake-policy";
+import {
+  ADMISSION_INTAKE_MONITOR_STATES,
+  describeIntakeReceiptDisposition,
+} from "@/lib/admissions/intake-policy";
 import { retryIntakeEventAction } from "@/server/actions/admissions-integrations";
 import {
   ADMISSION_INTEGRATION_PROVIDER_LABELS,
@@ -60,20 +63,6 @@ function resultLabel(result: string) {
   return ADMISSION_INTAKE_RESULT_LABELS[result as AdmissionIntakeResultCode] ?? result;
 }
 
-/** Monitor summary states — receipts, not leads. */
-const MONITOR_STATES: Array<{ label: string; results: string[] }> = [
-  { label: "Received", results: ["RECEIVED"] },
-  { label: "Processing", results: ["PROCESSING"] },
-  { label: "Created", results: ["CREATED"] },
-  { label: "Duplicate", results: ["DUPLICATE"] },
-  { label: "Needs Review", results: ["AMBIGUOUS_DUPLICATE"] },
-  { label: "Invalid", results: ["INVALID"] },
-  { label: "Provider Error", results: ["PROVIDER_ERROR", "FAILED"] },
-  { label: "Auth Error", results: ["AUTH_ERROR"] },
-  { label: "Rate Limited", results: ["RATE_LIMITED"] },
-  { label: "Permanent Failure", results: ["PERMANENT_FAILURE"] },
-];
-
 function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
@@ -87,18 +76,24 @@ function formatDateTime(value: string | null | undefined) {
   });
 }
 
-function isRetryable(event: AdmissionIntegrationIntakeEvent) {
-  return (
-    describeIntakeReceiptDisposition(
-      {
-        result: event.result,
-        retry_eligible: event.retry_eligible === true,
-        attempt_number: event.attempt_number ?? 0,
-        last_attempt_at: event.last_attempt_at ?? null,
-      },
-      { manual: true },
-    ) === "CLAIMABLE"
+function retryDisposition(event: AdmissionIntegrationIntakeEvent, manual: boolean) {
+  return describeIntakeReceiptDisposition(
+    {
+      result: event.result,
+      retry_eligible: event.retry_eligible === true,
+      attempt_number: event.attempt_number ?? 0,
+      last_attempt_at: event.last_attempt_at ?? null,
+    },
+    { manual },
   );
+}
+
+function isRetryable(event: AdmissionIntegrationIntakeEvent) {
+  return retryDisposition(event, true) === "CLAIMABLE";
+}
+
+function isAutoRetryQueued(event: AdmissionIntegrationIntakeEvent) {
+  return event.result !== "RECEIVED" && retryDisposition(event, false) === "CLAIMABLE";
 }
 
 function externalReference(event: AdmissionIntegrationIntakeEvent) {
@@ -268,8 +263,10 @@ export function AdmissionsIntakeHistoryWorkspace({
           description="Counts of provider receipts in the current view. Receipts are not leads — only Created receipts produced a new lead."
         >
           <div className="flex flex-wrap gap-2 text-sm">
-            {MONITOR_STATES.map((state) => {
-              const count = events.filter((event) => state.results.includes(event.result)).length;
+            {ADMISSION_INTAKE_MONITOR_STATES.map((state) => {
+              const count = events.filter((event) =>
+                (state.results as readonly string[]).includes(event.result),
+              ).length;
               return (
                 <span
                   key={state.label}
@@ -350,11 +347,14 @@ export function AdmissionsIntakeHistoryWorkspace({
                   </td>
                   <td className="px-2 py-3">
                     {isRetryable(event) ? (
-                      <form action={retryAction}>
+                      <form action={retryAction} className="flex flex-col items-start gap-1">
                         <input type="hidden" name="eventId" value={event.id} />
                         <Button type="submit" size="sm" variant="outline" disabled={retryPending}>
                           Retry
                         </Button>
+                        <span className="text-[11px] text-[var(--issm-muted)]">
+                          {isAutoRetryQueued(event) ? "Auto-retry queued" : "Operator retry"}
+                        </span>
                       </form>
                     ) : (
                       "—"

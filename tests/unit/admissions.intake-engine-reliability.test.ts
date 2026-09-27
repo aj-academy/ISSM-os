@@ -1,9 +1,6 @@
 /**
- * Behavioural tests for the receipt-first intake engine using in-memory fakes.
- *
- * The fake claim implements the SQL predicate of
- * public.admissions_intake_claim_receipt independently, so these tests also
- * cross-check that the TypeScript disposition policy mirrors the database.
+ * Behavioural tests for the receipt-first intake engine using in-memory fakes
+ * (see tests/helpers/intake-harness.ts for the SQL-mirroring fake store).
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -18,259 +15,14 @@ import { classifyMetaGraphFailure, metaFieldDataToRecord } from "@/lib/admission
 import {
   createAdmissionIntakeEngine,
   payloadFromSafeRetry,
-  type IntakeReceiptRecord,
   type IntakeStore,
-  type NewIntakeReceipt,
-  type ProgrammeResolution,
-  type ResolveAndCreateInput,
-  type ResolveAndCreateOutcome,
 } from "@/server/services/admissions/intake/engine";
-import type { AdmissionLeadIntakePayload } from "@/types/admissions";
-
-const INST = "11111111-1111-4111-8111-111111111111";
-const INTEGRATION = "22222222-2222-4222-8222-222222222222";
-const COUNSELLOR = "33333333-3333-4333-8333-333333333333";
-
-type FakeLead = {
-  id: string;
-  mobile: string;
-  email: string | null;
-  external_lead_id: string | null;
-  source: string;
-  assigned_to_user_id: string | null;
-  programme_id: string | null;
-  admission_program_offering_id: string | null;
-};
-
-function createHarness(options: { now?: () => Date } = {}) {
-  let clock = options.now ?? (() => new Date("2026-09-27T10:00:00.000Z"));
-  const receipts = new Map<string, IntakeReceiptRecord>();
-  const leads: FakeLead[] = [];
-  const timeline: Array<{ leadId: string; eventType: string }> = [];
-  const assignments: Array<{ leadId: string; assignee: string }> = [];
-  const counters: Array<{ outcome: string | null; received: number; created: number }> = [];
-  const warnings: string[] = [];
-  const faults = {
-    finalizeFailures: 0,
-    resolveFailures: 0,
-    programme: { ok: true, programmeId: null, offeringId: null } as ProgrammeResolution,
-  };
-  let seq = 0;
-
-  const store: IntakeStore = {
-    async insertReceiptIfAbsent(input: NewIntakeReceipt) {
-      for (const existing of receipts.values()) {
-        if (
-          existing.institution_id === input.institutionId &&
-          existing.provider === input.provider &&
-          existing.idempotency_key === input.idempotencyKey
-        ) {
-          return { receipt: { ...existing }, inserted: false };
-        }
-      }
-      seq += 1;
-      const receipt: IntakeReceiptRecord = {
-        id: `evt-${seq}`,
-        institution_id: input.institutionId,
-        integration_id: input.integrationId,
-        provider: input.provider,
-        idempotency_key: input.idempotencyKey,
-        external_lead_id: input.externalLeadId,
-        result: "RECEIVED",
-        error_category: null,
-        error_summary: null,
-        lead_id: null,
-        existing_lead_id: null,
-        source: null,
-        assignment_mode: null,
-        assigned_to_user_id: null,
-        attempt_number: 0,
-        retry_eligible: false,
-        needs_review: false,
-        last_attempt_at: null,
-        received_at: input.receivedAt,
-        form_or_campaign: input.formOrCampaign,
-        receipt_ref: input.receiptRef,
-        safe_retry_payload: input.safeRetryPayload ?? {},
-        is_test: input.isTest,
-      };
-      receipts.set(receipt.id, receipt);
-      return { receipt: { ...receipt }, inserted: true };
-    },
-    async getReceipt(institutionId, eventId) {
-      const r = receipts.get(eventId);
-      return r && r.institution_id === institutionId ? { ...r } : null;
-    },
-    async claimReceipt(institutionId, eventId, { maxAttempts, staleSeconds }) {
-      const e = receipts.get(eventId);
-      if (!e || e.institution_id !== institutionId) return null;
-      const nowMs = clock().getTime();
-      const staleMs = Math.max(staleSeconds ?? 600, 60) * 1000;
-      const eligible =
-        e.result === "RECEIVED" ||
-        (e.retry_eligible &&
-          !["PROCESSING", "CREATED", "DUPLICATE", "AMBIGUOUS_DUPLICATE", "TEST_EVENT"].includes(e.result)) ||
-        (e.result === "PROCESSING" &&
-          e.last_attempt_at !== null &&
-          Date.parse(e.last_attempt_at) < nowMs - staleMs);
-      const underCap =
-        maxAttempts === null || (e.attempt_number < maxAttempts && e.result !== "PERMANENT_FAILURE");
-      if (!eligible || !underCap) return null;
-      e.result = "PROCESSING";
-      e.attempt_number += 1;
-      e.last_attempt_at = clock().toISOString();
-      return { ...e };
-    },
-    async finalizeReceipt(institutionId, eventId, patch) {
-      if (faults.finalizeFailures > 0) {
-        faults.finalizeFailures -= 1;
-        throw new Error("connection reset");
-      }
-      const e = receipts.get(eventId);
-      if (!e || e.institution_id !== institutionId) throw new Error("not found");
-      Object.assign(e, {
-        result: patch.result,
-        error_category: patch.errorCategory,
-        error_summary: patch.errorSummary,
-        lead_id: patch.leadId,
-        existing_lead_id: patch.existingLeadId,
-        source: patch.source,
-        assignment_mode: patch.assignmentMode,
-        assigned_to_user_id: patch.assignedToUserId,
-        needs_review: patch.needsReview,
-        retry_eligible: patch.retryEligible,
-        safe_retry_payload: patch.safeRetryPayload,
-      });
-    },
-    async hasCreatedReceiptForLead(institutionId, leadId) {
-      return [...receipts.values()].some(
-        (r) => r.institution_id === institutionId && r.lead_id === leadId && r.result === "CREATED",
-      );
-    },
-  };
-
-  async function resolveAndCreateLead(input: ResolveAndCreateInput): Promise<ResolveAndCreateOutcome> {
-    if (faults.resolveFailures > 0) {
-      faults.resolveFailures -= 1;
-      throw new Error("temporary database error");
-    }
-    if (input.externalLeadId) {
-      const byExternal = leads.find((l) => l.external_lead_id === input.externalLeadId);
-      if (byExternal) {
-        return { outcome: "DUPLICATE", reason: "DUPLICATE_EXTERNAL_LEAD_ID", existingLeadId: byExternal.id };
-      }
-    }
-    const byMobile = leads.find((l) => l.mobile === input.mobile);
-    const byEmail = input.email ? leads.find((l) => l.email === input.email) : undefined;
-    if (byMobile && byEmail && byMobile.id !== byEmail.id) {
-      return {
-        outcome: "AMBIGUOUS_DUPLICATE",
-        reason: "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
-        existingLeadId: byMobile.id,
-        emailMatchLeadId: byEmail.id,
-      };
-    }
-    if (byMobile) return { outcome: "DUPLICATE", reason: "DUPLICATE_MOBILE", existingLeadId: byMobile.id };
-    if (byEmail) return { outcome: "DUPLICATE", reason: "DUPLICATE_EMAIL", existingLeadId: byEmail.id };
-    const lead: FakeLead = {
-      id: `lead-${leads.length + 1}`,
-      mobile: input.mobile,
-      email: input.email,
-      external_lead_id: input.externalLeadId,
-      source: input.source,
-      assigned_to_user_id: null,
-      programme_id: input.programmeId,
-      admission_program_offering_id: input.offeringId,
-    };
-    leads.push(lead);
-    return { outcome: "CREATED", lead };
-  }
-
-  const engine = createAdmissionIntakeEngine({
-    store,
-    now: () => clock(),
-    leads: {
-      async resolveProgramme() {
-        return faults.programme;
-      },
-      resolveAndCreateLead,
-      async getLead(_inst, leadId) {
-        const lead = leads.find((l) => l.id === leadId);
-        return lead ? { ...lead } : null;
-      },
-    },
-    assignment: {
-      async resolveAssignee() {
-        return { assigneeUserId: COUNSELLOR, mode: "ROUND_ROBIN", fromPreferred: false };
-      },
-      async assignOnce({ leadId, assigneeUserId }) {
-        const lead = leads.find((l) => l.id === leadId);
-        if (!lead || lead.assigned_to_user_id) return false;
-        lead.assigned_to_user_id = assigneeUserId;
-        assignments.push({ leadId, assignee: assigneeUserId });
-        return true;
-      },
-    },
-    effects: {
-      async bumpCounters(delta) {
-        counters.push({ outcome: delta.outcome, received: delta.received, created: delta.created });
-      },
-      async recordTimeline(_inst, leadId, eventType) {
-        timeline.push({ leadId, eventType });
-      },
-      warn(message) {
-        warnings.push(message);
-      },
-    },
-  });
-
-  return {
-    engine,
-    receipts,
-    leads,
-    timeline,
-    assignments,
-    counters,
-    warnings,
-    faults,
-    setClock(next: () => Date) {
-      clock = next;
-    },
-  };
-}
-
-function payload(overrides: Partial<AdmissionLeadIntakePayload> = {}): AdmissionLeadIntakePayload {
-  return {
-    institutionId: INST,
-    provider: "META_LEAD_ADS",
-    integrationId: INTEGRATION,
-    idempotencyKey: "meta:LG-1",
-    externalLeadId: "LG-1",
-    formOrCampaign: "Form A",
-    source: "META_LEAD_ADS",
-    firstName: "Riya",
-    lastName: "Shah",
-    mobile: "+91 98765 43210",
-    email: "Riya@Example.com",
-    ...overrides,
-  };
-}
-
-/** Mirrors the Meta webhook: a reference-only receipt is persisted before any Graph fetch. */
-async function recordMetaReceipt(h: ReturnType<typeof createHarness>, leadgenId = "LG-1") {
-  const { receipt } = await h.engine.recordReceipt({
-    institutionId: INST,
-    provider: "META_LEAD_ADS",
-    integrationId: INTEGRATION,
-    idempotencyKey: `meta:${leadgenId}`,
-    externalLeadId: leadgenId,
-    formOrCampaign: null,
-    receivedAt: "2026-09-27T10:00:00.000Z",
-    receiptRef: { leadgen_id: leadgenId, page_id: "PAGE-1" },
-    isTest: false,
-  });
-  return receipt;
-}
+import {
+  COUNSELLOR,
+  createIntakeHarness as createHarness,
+  intakePayload as payload,
+  recordMetaReceipt,
+} from "../helpers/intake-harness";
 
 describe("Meta failure injection: receipt survives, retry creates exactly once", () => {
   const graphFailures: Array<[string, () => ReturnType<typeof classifyMetaGraphFailure>, string]> = [
@@ -530,7 +282,7 @@ describe("validation, test events, programme mapping", () => {
   });
 });
 
-describe("Excel/CSV → common intake → CRM lead (end to end with fakes)", () => {
+describe("Excel/CSV â†’ common intake â†’ CRM lead (end to end with fakes)", () => {
   async function xlsxFile(rows: unknown[][]) {
     const XLSX = await import("xlsx");
     const sheet = XLSX.utils.aoa_to_sheet(rows);

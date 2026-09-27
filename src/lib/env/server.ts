@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { matchesCronBearer } from "@/lib/env/cron-auth";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 
 const serverEnvSchema = z.object({
@@ -40,12 +41,7 @@ export function getEmailWorkerBatchSize() {
 }
 
 export function isCronAuthorized(header: string | null) {
-  const secret = getServerEnv().CRON_SECRET;
-  if (!secret || secret.length < 16) {
-    return false;
-  }
-  const expected = `Bearer ${secret}`;
-  return header === expected;
+  return matchesCronBearer(header, getServerEnv().CRON_SECRET);
 }
 
 export function assertSupabaseConfigured() {

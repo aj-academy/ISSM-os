@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  isFirstContactSlaBreached,
+  normalizeFirstContactSlaMinutes,
+} from "@/lib/admissions/first-contact-sla";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { admissionWorkQueueQuerySchema, zodFieldErrors } from "@/lib/validation/admissions";
@@ -156,8 +160,9 @@ export async function listLeadsAwaitingFirstContact(
   ]);
   if (error) throw new AppError("INTERNAL_ERROR");
 
-  const rawSla = (settings as { first_contact_sla_minutes?: number | null } | null)?.first_contact_sla_minutes;
-  const slaMinutes = typeof rawSla === "number" && rawSla > 0 ? rawSla : null;
+  const slaMinutes = normalizeFirstContactSlaMinutes(
+    (settings as { first_contact_sla_minutes?: number | null } | null)?.first_contact_sla_minutes,
+  );
   const now = Date.now();
   return {
     slaMinutes,
@@ -174,7 +179,7 @@ export async function listLeadsAwaitingFirstContact(
         source: row.source as string,
         receivedAt,
         assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
-        slaBreached: slaMinutes !== null && now - Date.parse(receivedAt) > slaMinutes * 60_000,
+        slaBreached: isFirstContactSlaBreached(receivedAt, slaMinutes, now),
       };
     }),
   };

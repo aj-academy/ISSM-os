@@ -58,7 +58,8 @@ describe("concurrency scenarios A–F (contract)", () => {
   it("assignment happens only once on CREATED; duplicates do not assign", () => {
     expect(intake).toContain("admissions_intake_assign_lead_once");
     // Duplicate / ambiguous branches finalize and return before assignment.
-    const createdAssign = engine.indexOf("await assignCreatedLead(receipt, payload, createdLead)");
+    expect(engine).toContain("const assignment = await assignCreatedLead(receipt, payload, lead);");
+    const createdAssign = engine.indexOf("return await completeCreated(receipt, payload, createdLead,");
     const ambiguousReturn = engine.indexOf('result: "AMBIGUOUS_DUPLICATE"');
     const duplicateReturn = engine.lastIndexOf('result: "DUPLICATE"');
     expect(ambiguousReturn).toBeGreaterThan(-1);

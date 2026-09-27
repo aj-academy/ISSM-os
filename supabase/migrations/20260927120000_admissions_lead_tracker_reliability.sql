@@ -104,8 +104,14 @@ drop policy if exists admission_integration_intake_events_insert
 revoke insert, update, delete on table public.admission_integration_intake_events from authenticated;
 
 -- Atomic claim of a receipt for one processing attempt. Only one concurrent
--- caller can move a receipt into PROCESSING. p_max_attempts = null means a
--- manual (operator) retry that is not bound by the automatic attempt cap.
+-- caller can move a receipt into PROCESSING (single UPDATE ... WHERE ...
+-- RETURNING; a concurrent claimer re-evaluates the predicate after the row
+-- lock is released and sees PROCESSING). p_max_attempts = null means a manual
+-- (operator) retry that is not bound by the automatic attempt cap and may
+-- also claim operator-only states (AUTH_ERROR, PERMANENT_FAILURE, INVALID
+-- caused by missing configuration). Automatic callers may only claim
+-- RECEIVED, FAILED, PROVIDER_ERROR, RATE_LIMITED and stale PROCESSING.
+-- Mirrors describeIntakeReceiptDisposition in src/lib/admissions/intake-policy.ts.
 create or replace function public.admissions_intake_claim_receipt(
   p_event_id uuid,
   p_institution_id uuid,
@@ -129,7 +135,13 @@ begin
       e.result = 'RECEIVED'
       or (
         e.retry_eligible = true
-        and e.result not in ('PROCESSING', 'CREATED', 'DUPLICATE', 'AMBIGUOUS_DUPLICATE', 'TEST_EVENT')
+        and e.result not in (
+          'PROCESSING', 'CREATED', 'DUPLICATE', 'AMBIGUOUS_DUPLICATE', 'TEST_EVENT', 'SUCCESS_BATCH'
+        )
+        and (
+          p_max_attempts is null
+          or e.result in ('FAILED', 'PROVIDER_ERROR', 'RATE_LIMITED')
+        )
       )
       or (
         e.result = 'PROCESSING'
@@ -521,8 +533,11 @@ create table if not exists public.admission_domain_events (
   status text not null default 'PENDING',
   attempt_count integer not null default 0,
   last_attempt_at timestamptz,
+  next_attempt_at timestamptz,
+  claim_token uuid,
   processed_at timestamptz,
-  last_error text,
+  last_error_category text,
+  last_error_message text,
   occurred_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   constraint admission_domain_events_type_check check (
@@ -543,12 +558,24 @@ create table if not exists public.admission_domain_events (
     status in ('PENDING', 'PROCESSING', 'PROCESSED', 'FAILED', 'SKIPPED')
   ),
   constraint admission_domain_events_attempts_check check (attempt_count >= 0),
+  constraint admission_domain_events_error_category_check check (
+    last_error_category is null or last_error_category in (
+      'PROVIDER_ERROR', 'RATE_LIMITED', 'AUTH_ERROR', 'INVALID_DATA',
+      'CONFIG_ERROR', 'INTERNAL_ERROR', 'PERMANENT_FAILURE', 'ATTEMPTS_EXHAUSTED'
+    )
+  ),
+  constraint admission_domain_events_error_message_check check (
+    last_error_message is null or char_length(last_error_message) <= 500
+  ),
+  constraint admission_domain_events_claim_check check (
+    (status = 'PROCESSING') = (claim_token is not null)
+  ),
   constraint admission_domain_events_key_uidx unique (institution_id, event_key)
 );
 
 create index if not exists admission_domain_events_pending_idx
-  on public.admission_domain_events (status, occurred_at)
-  where status in ('PENDING', 'FAILED');
+  on public.admission_domain_events (status, next_attempt_at, occurred_at)
+  where status in ('PENDING', 'FAILED', 'PROCESSING');
 
 create index if not exists admission_domain_events_aggregate_idx
   on public.admission_domain_events (institution_id, aggregate_type, aggregate_id, occurred_at desc);
@@ -708,3 +735,143 @@ drop trigger if exists admission_applications_domain_events on public.admission_
 create trigger admission_applications_domain_events
 after insert or update of status on public.admission_applications
 for each row execute function public.admission_applications_emit_domain_events();
+
+-- ---------------------------------------------------------------------------
+-- 9. Outbox consumption contract (service role only; no consumer exists yet).
+--    PENDING → PROCESSING (claim, fenced by claim_token) → PROCESSED | SKIPPED
+--                                                     → FAILED (retry scheduled
+--                                                       by next_attempt_at, or
+--                                                       terminal when null)
+--    Backoff is fixed here (60s · 2^(attempt-1), capped at 1h) so every
+--    consumer uses the same schedule; mirrored in domain-event-policy.ts.
+-- ---------------------------------------------------------------------------
+create or replace function public.admissions_claim_domain_events(
+  p_limit integer default 25,
+  p_event_types text[] default null,
+  p_max_attempts integer default 8,
+  p_stale_seconds integer default 600
+)
+returns setof public.admission_domain_events
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_max integer := greatest(coalesce(p_max_attempts, 8), 1);
+  v_stale interval := make_interval(secs => greatest(coalesce(p_stale_seconds, 600), 60));
+begin
+  -- Abandoned claims that already used every attempt become terminal FAILED.
+  update public.admission_domain_events d
+  set status = 'FAILED',
+      claim_token = null,
+      next_attempt_at = null,
+      last_error_category = 'ATTEMPTS_EXHAUSTED',
+      last_error_message = 'Processing abandoned after the maximum number of attempts'
+  where d.status = 'PROCESSING'
+    and d.attempt_count >= v_max
+    and d.last_attempt_at < now() - v_stale
+    and (p_event_types is null or d.event_type = any (p_event_types));
+
+  return query
+  with candidates as (
+    select d.id
+    from public.admission_domain_events d
+    where (p_event_types is null or d.event_type = any (p_event_types))
+      and d.attempt_count < v_max
+      and (
+        d.status = 'PENDING'
+        or (d.status = 'FAILED' and d.next_attempt_at is not null and d.next_attempt_at <= now())
+        or (d.status = 'PROCESSING' and d.last_attempt_at < now() - v_stale)
+      )
+    order by d.occurred_at, d.id
+    limit least(greatest(coalesce(p_limit, 25), 1), 100)
+    for update skip locked
+  )
+  update public.admission_domain_events d
+  set status = 'PROCESSING',
+      attempt_count = d.attempt_count + 1,
+      last_attempt_at = now(),
+      next_attempt_at = null,
+      claim_token = gen_random_uuid()
+  from candidates c
+  where d.id = c.id
+  returning d.*;
+end;
+$$;
+
+create or replace function public.admissions_complete_domain_event(
+  p_event_id uuid,
+  p_claim_token uuid,
+  p_skipped boolean default false
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.admission_domain_events d
+  set status = case when coalesce(p_skipped, false) then 'SKIPPED' else 'PROCESSED' end,
+      processed_at = now(),
+      claim_token = null,
+      next_attempt_at = null,
+      last_error_category = null,
+      last_error_message = null
+  where d.id = p_event_id
+    and d.status = 'PROCESSING'
+    and d.claim_token = p_claim_token;
+  return found;
+end;
+$$;
+
+create or replace function public.admissions_fail_domain_event(
+  p_event_id uuid,
+  p_claim_token uuid,
+  p_retryable boolean,
+  p_error_category text,
+  p_error_message text,
+  p_max_attempts integer default 8
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_category text := case
+    when p_error_category in (
+      'PROVIDER_ERROR', 'RATE_LIMITED', 'AUTH_ERROR', 'INVALID_DATA',
+      'CONFIG_ERROR', 'INTERNAL_ERROR', 'PERMANENT_FAILURE'
+    ) then p_error_category
+    else 'INTERNAL_ERROR'
+  end;
+begin
+  update public.admission_domain_events d
+  set status = 'FAILED',
+      claim_token = null,
+      next_attempt_at = case
+        when coalesce(p_retryable, false)
+             and d.attempt_count < greatest(coalesce(p_max_attempts, 8), 1)
+          then now() + make_interval(secs => least(60 * power(2, greatest(d.attempt_count - 1, 0)), 3600))
+        else null
+      end,
+      last_error_category = case
+        when coalesce(p_retryable, false)
+             and d.attempt_count >= greatest(coalesce(p_max_attempts, 8), 1)
+          then 'ATTEMPTS_EXHAUSTED'
+        else v_category
+      end,
+      last_error_message = left(coalesce(p_error_message, ''), 500)
+  where d.id = p_event_id
+    and d.status = 'PROCESSING'
+    and d.claim_token = p_claim_token;
+  return found;
+end;
+$$;
+
+revoke all on function public.admissions_claim_domain_events(integer, text[], integer, integer)
+  from public, anon, authenticated;
+revoke all on function public.admissions_complete_domain_event(uuid, uuid, boolean)
+  from public, anon, authenticated;
+revoke all on function public.admissions_fail_domain_event(uuid, uuid, boolean, text, text, integer)
+  from public, anon, authenticated;

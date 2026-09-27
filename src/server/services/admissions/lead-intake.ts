@@ -160,8 +160,8 @@ function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
       return row ? toReceipt(row) : null;
     },
 
-    async finalizeReceipt(institutionId, eventId, patch) {
-      const { error } = await supabase
+    async finalizeReceipt(institutionId, eventId, patch, fence) {
+      const { data, error } = await supabase
         .from(INTAKE_EVENTS)
         .update({
           result: patch.result,
@@ -179,8 +179,25 @@ function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
           processed_at: new Date().toISOString(),
         })
         .eq("id", eventId)
-        .eq("institution_id", institutionId);
+        .eq("institution_id", institutionId)
+        .eq("result", fence.result)
+        .eq("attempt_number", fence.attemptNumber)
+        .select("id");
       if (error) throw new Error(`RECEIPT_FINALIZE_FAILED:${error.code ?? "UNKNOWN"}`);
+      return (data ?? []).length > 0;
+    },
+
+    async recordLeadCheckpoint(institutionId, eventId, leadId, fence) {
+      const { data, error } = await supabase
+        .from(INTAKE_EVENTS)
+        .update({ lead_id: leadId })
+        .eq("id", eventId)
+        .eq("institution_id", institutionId)
+        .eq("result", fence.result)
+        .eq("attempt_number", fence.attemptNumber)
+        .select("id");
+      if (error) throw new Error(`RECEIPT_CHECKPOINT_FAILED:${error.code ?? "UNKNOWN"}`);
+      return (data ?? []).length > 0;
     },
 
     async hasCreatedReceiptForLead(institutionId, leadId) {

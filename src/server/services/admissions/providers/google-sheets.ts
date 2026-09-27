@@ -13,7 +13,7 @@ import {
   classifyProviderNetworkFailure,
   type AdmissionIntakeProviderFailure,
 } from "@/lib/admissions/intake-policy";
-import { applyFieldMappings, resolveIntakeSource } from "@/lib/admissions/lead-intake-helpers";
+import { processGoogleSheetRows } from "@/lib/admissions/google-sheets-rows";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -277,59 +277,32 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
     message: "Sync completed.",
   };
 
-  let rowNumber = startRow - 1;
-  let durableCursor = lastProcessedRow;
-  let stoppedEarly = false;
-  for (const cells of dataRows) {
-    rowNumber += 1;
-    if (cells.every((cell) => !String(cell ?? "").trim())) {
-      durableCursor = rowNumber;
-      continue;
-    }
-    const raw: Record<string, unknown> = {};
-    header.forEach((h, idx) => {
-      if (h) raw[h] = cells[idx] ?? "";
-    });
-    const mapped = applyFieldMappings(raw, mappings);
-    const externalLeadId = `sheet:${spreadsheetId}:${sheetName}:${rowNumber}`;
-    const result = await processAdmissionLeadIntake({
-      institutionId,
-      provider: "GOOGLE_SHEETS",
-      integrationId,
-      idempotencyKey: externalLeadId,
-      externalLeadId,
-      formOrCampaign: `${sheetName}#${rowNumber}`,
-      source: resolveIntakeSource(mapped.source) ?? defaultSourceForProvider("GOOGLE_SHEETS"),
-      firstName: mapped.firstName ?? "",
-      lastName: mapped.lastName ?? "",
-      middleName: mapped.middleName,
-      mobile: mapped.mobile ?? "",
-      email: mapped.email,
-      programmeCode: mapped.programmeCode,
-      offeringCode: mapped.offeringCode,
-      enquirySummary: mapped.enquirySummary,
-      receivedAt: new Date().toISOString(),
-      receiptRef: { spreadsheet_id: spreadsheetId, sheet_name: sheetName, row: rowNumber },
-    });
-    summary.results.push(result);
-
-    if (!result.intakeEventId) {
-      // Receipt not durable — stop so this row is re-read on the next sync.
-      summary.failed += 1;
-      summary.message =
-        "Sync stopped at a transient failure; cursor left before the failed row for safe retry.";
-      stoppedEarly = true;
-      break;
-    }
-    if (result.result === "CREATED") summary.created += 1;
-    else if (result.result === "DUPLICATE" || result.result === "AMBIGUOUS_DUPLICATE") {
-      summary.duplicates += 1;
-    } else if (result.result === "INVALID") summary.invalid += 1;
-    else if (result.result !== "TEST_EVENT") summary.failed += 1;
-    durableCursor = rowNumber;
-  }
-  summary.lastProcessedRow = durableCursor;
-  if (!stoppedEarly && summary.failed > 0) {
+  const rows = await processGoogleSheetRows({
+    institutionId,
+    integrationId,
+    spreadsheetId,
+    sheetName,
+    header,
+    dataRows,
+    startRow,
+    lastProcessedRow,
+    mappings,
+    defaultSource: defaultSourceForProvider("GOOGLE_SHEETS"),
+    intake: processAdmissionLeadIntake,
+  });
+  const durableCursor = rows.durableCursor;
+  Object.assign(summary, {
+    created: rows.created,
+    duplicates: rows.duplicates,
+    invalid: rows.invalid,
+    failed: rows.failed,
+    results: rows.results,
+    lastProcessedRow: durableCursor,
+  });
+  if (rows.stoppedEarly) {
+    summary.message =
+      "Sync stopped at a transient failure; cursor left before the failed row for safe retry.";
+  } else if (summary.failed > 0) {
     summary.message = `Sync completed; ${summary.failed} row(s) failed temporarily and are queued for retry in the Intake Monitor.`;
   }
 
