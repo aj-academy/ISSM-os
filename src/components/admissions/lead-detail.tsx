@@ -42,6 +42,7 @@ import {
   rescheduleFollowupAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
+import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import type {
   AdmissionLeadCrmEvent,
   AdmissionLeadIntakeReceiptSummary,
@@ -59,6 +60,7 @@ import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadDisplayName,
   type AdmissionApplicant,
+  type AdmissionCommunicationJob,
   type AdmissionCrmTask,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadCall,
@@ -113,6 +115,7 @@ export function AdmissionsLeadDetail({
   assignmentEvents = [],
   crmEvents = [],
   intakeReceipts = [],
+  communicationJobs = [],
   roleLabel,
 }: {
   lead: AdmissionLeadListItem;
@@ -129,6 +132,7 @@ export function AdmissionsLeadDetail({
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
   intakeReceipts?: AdmissionLeadIntakeReceiptSummary[];
+  communicationJobs?: AdmissionCommunicationJob[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -487,6 +491,8 @@ export function AdmissionsLeadDetail({
       >
         <AdmissionsTimeline items={timelineItems} empty="No activity recorded yet." />
       </AdmissionsSectionCard>
+
+      {canManageLeadOps ? <CommunicationsHistorySection jobs={communicationJobs} /> : null}
 
       {canManageLeadOps && lead.status !== "CONVERTED" ? (
         <Card>

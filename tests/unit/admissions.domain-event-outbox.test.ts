@@ -32,6 +32,11 @@ const SQL = readFileSync(
   "utf8",
 ).replace(/\r\n/g, "\n");
 
+const EXPANSION_SQL = readFileSync(
+  path.resolve(process.cwd(), "supabase/migrations/20260927180000_admissions_communications_automation.sql"),
+  "utf8",
+).replace(/\r\n/g, "\n");
+
 function fn(name: string) {
   const start = SQL.indexOf(`create or replace function public.${name}(`);
   expect(start, name).toBeGreaterThan(-1);
@@ -39,13 +44,26 @@ function fn(name: string) {
 }
 
 describe("outbox SQL contract", () => {
-  it("statuses and event types match the TS policy", () => {
+  it("statuses match the TS policy; event types expand in the communications migration", () => {
     const status = SQL.match(/admission_domain_events_status_check check \(\s*status in \(([^)]*)\)/)?.[1] ?? "";
     expect(status.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
       [...ADMISSION_DOMAIN_EVENT_STATUSES].sort(),
     );
-    const types = SQL.match(/admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/)?.[1] ?? "";
-    expect(types.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
+    const foundationTypes =
+      SQL.match(/admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/)?.[1] ?? "";
+    const foundation = foundationTypes.split(",").map((s) => s.trim().replace(/'/g, ""));
+    expect(foundation).toEqual([
+      "LEAD_CREATED",
+      "LEAD_ASSIGNED",
+      "LEAD_REASSIGNED",
+      "LEAD_QUALIFIED",
+      "LEAD_CONVERTED",
+      "APPLICATION_CREATED",
+      "APPLICATION_SUBMITTED",
+    ]);
+    const expandedTypes =
+      EXPANSION_SQL.match(/admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/)?.[1] ?? "";
+    expect(expandedTypes.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
       [...ADMISSION_DOMAIN_EVENT_TYPES].sort(),
     );
   });

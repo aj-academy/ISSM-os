@@ -38,6 +38,10 @@ export function integrationSecretsAad(institutionId: string, integrationId: stri
   return `admissions-integration-secrets:${institutionId}:${integrationId}`;
 }
 
+export function communicationChannelSecretsAad(institutionId: string, channelId: string) {
+  return `admissions-communication-channel-secrets:${institutionId}:${channelId}`;
+}
+
 export function isEncryptedSecretEnvelope(value: unknown): value is EncryptedSecretEnvelope {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;

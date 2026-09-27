@@ -18,6 +18,10 @@ import {
   exportLeadImportRejectedCsvAction,
   type AdmissionsLeadImportActionResult,
 } from "@/server/actions/admissions-lead-import";
+import {
+  resumeStaleImportBatchAction,
+  type AdmissionsCommunicationsActionResult,
+} from "@/server/actions/admissions-communications";
 import type { AdmissionLeadImportBatch, AdmissionLeadImportRow } from "@/types/admissions";
 
 const BASE = "/admissions/imports";
@@ -109,6 +113,15 @@ export function AdmissionsLeadImportBatchDetail({
   const [confirmResult, confirmAction, confirmPending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
       const result = await confirmLeadImportAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [resumeResult, resumeAction, resumePending] = useActionState(
+    async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
+      const result = await resumeStaleImportBatchAction(formData);
       if (result.ok) router.refresh();
       return result;
     },
@@ -211,6 +224,16 @@ export function AdmissionsLeadImportBatchDetail({
                 </Button>
               </form>
             ) : null}
+            {canManageLeadOps &&
+            batch.status === "FAILED" &&
+            batch.failure_message === "STALE_IMPORTING" ? (
+              <form action={resumeAction}>
+                <input type="hidden" name="batchId" value={batch.id} />
+                <Button type="submit" disabled={resumePending}>
+                  {resumePending ? "Resuming…" : "Resume stale import"}
+                </Button>
+              </form>
+            ) : null}
           </div>
         }
       >
@@ -227,7 +250,17 @@ export function AdmissionsLeadImportBatchDetail({
         {confirmResult && confirmResult.ok ? (
           <p className="mb-2 text-sm text-[var(--issm-green)]">{confirmResult.message}</p>
         ) : null}
-        {batch.status !== "PREVIEWED" && batch.status !== "COMPLETED" ? (
+        {resumeResult && !resumeResult.ok ? (
+          <p className="mb-2 text-sm text-red-700" role="alert">
+            {resumeResult.message}
+          </p>
+        ) : null}
+        {resumeResult && resumeResult.ok ? (
+          <p className="mb-2 text-sm text-[var(--issm-green)]">{resumeResult.message}</p>
+        ) : null}
+        {batch.status !== "PREVIEWED" &&
+        batch.status !== "COMPLETED" &&
+        !(batch.status === "FAILED" && batch.failure_message === "STALE_IMPORTING") ? (
           <p className="text-sm text-[var(--issm-muted)]">
             Batch status is {batch.status.toLowerCase()}. No further action available.
           </p>
