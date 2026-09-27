@@ -694,12 +694,15 @@ begin
   end if;
 
   -- Lock offering for capacity race safety
-  select o.id, o.name, o.admission_intake_id, o.seat_capacity
+  select o.id, p.name, o.admission_intake_id, o.seat_capacity
   into v_offering
   from public.admission_program_offerings o
+  join public.programmes p
+    on p.id = o.programme_id
+   and p.institution_id = o.institution_id
   where o.id = v_app.admission_program_offering_id
     and o.institution_id = v_inst
-  for update;
+  for update of o;
 
   v_capacity := v_offering.seat_capacity;
   select count(*) into v_confirmed

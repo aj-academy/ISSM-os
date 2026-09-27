@@ -898,8 +898,11 @@ begin
   where a.id = v_before.application_id
     and a.institution_id = v_inst;
 
-  select o.name, o.admission_intake_id into v_offering
+  select p.name, o.admission_intake_id into v_offering
   from public.admission_program_offerings o
+  join public.programmes p
+    on p.id = o.programme_id
+   and p.institution_id = o.institution_id
   where o.id = v_before.admission_program_offering_id
     and o.institution_id = v_inst;
 
@@ -981,6 +984,10 @@ declare
   v_inst uuid := public.current_app_user_institution_id();
   v_row public.admission_offers%rowtype;
 begin
+  if not public.is_admissions_selection_reader() then
+    raise exception 'ADMISSIONS_FORBIDDEN: you do not have access';
+  end if;
+
   select * into v_row
   from public.admission_offers
   where id = p_offer_id
