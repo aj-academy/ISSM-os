@@ -27,6 +27,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toContain("leads");
     expect(staff.map((l) => l.key)).toContain("work");
     expect(staff.map((l) => l.key)).toContain("applications");
+    // Counsellors no longer receive Imports / Integrations / Automation in nav.
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);
     expect(staff.some((l) => l.key === "automation")).toBe(false);
@@ -35,11 +36,19 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.some((l) => l.key === "admin")).toBe(false);
     expect(staff.some((l) => l.key === "settings")).toBe(false);
 
+    // Default without roleLabel (canManageTeam=false, canManageSetup=false) is counsellor profile.
+    const legacyStaff = getAdmissionsNavLinks(false, false);
+    expect(legacyStaff.some((l) => l.key === "imports")).toBe(false);
+    expect(legacyStaff.some((l) => l.key === "integrations")).toBe(false);
+    expect(legacyStaff.some((l) => l.key === "automation")).toBe(false);
+
     const admin = getAdmissionsNavLinks(true, true, "Admin");
     expect(admin.some((l) => l.key === "team")).toBe(true);
     expect(admin.some((l) => l.key === "settings")).toBe(true);
     expect(admin.some((l) => l.key === "admin")).toBe(true);
     expect(admin.some((l) => l.key === "integrations")).toBe(true);
+    expect(admin.some((l) => l.key === "imports")).toBe(true);
+    expect(admin.some((l) => l.key === "automation")).toBe(true);
     expect(admin.some((l) => l.key === "automation-rules")).toBe(true);
     expect(admin.some((l) => l.key === "intake-monitor")).toBe(true);
 
@@ -76,6 +85,24 @@ describe("admissions UI foundation — navigation", () => {
     expect(links.some((l) => l.key === "dashboard")).toBe(true);
     expect(links.some((l) => l.key === "leads")).toBe(true);
     expect(links.some((l) => l.href.startsWith("/super-admin"))).toBe(false);
+  });
+
+  it("syncs offer/interview detail breadcrumbs and confirmed pending handover sidebar", () => {
+    const offerDetail = read("src/app/(protected)/admissions/offers/[offerId]/page.tsx");
+    const interviewDetail = read(
+      "src/app/(protected)/admissions/interviews/[interviewId]/page.tsx",
+    );
+    const confirmed = read("src/app/(protected)/admissions/confirmed/page.tsx");
+    const automationNav = read("src/components/admissions/automation/automation-nav.tsx");
+    expect(offerDetail).toContain("breadcrumbs={[");
+    expect(offerDetail).toContain('{ label: "Offers", href: "/admissions/offers" }');
+    expect(interviewDetail).toContain("breadcrumbs={[");
+    expect(interviewDetail).toContain('{ label: "Interviews", href: "/admissions/interviews" }');
+    expect(confirmed).toContain(
+      'sidebarCurrent={handoverStatus === "PENDING" ? "confirmed-handover" : "confirmed"}',
+    );
+    expect(automationNav).toContain("var(--issm-primary)");
+    expect(automationNav).toContain("var(--issm-surface-muted)");
   });
 
   it("supports responsive admissions shell chrome", () => {
@@ -136,7 +163,12 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(detail).not.toContain("Coming in CRM Operations Phase");
     expect(detail).toContain("Source / Attribution");
     expect(detail).toContain("Log call");
+    expect(detail).toContain("#lead-followups");
+    expect(detail).toContain("#lead-calls");
+    expect(detail).toContain("#lead-convert");
+    expect(detail).toContain("Convert to application");
   });
+
 
   it("renders interview, offer, and confirmed tables", () => {
     const interviews = read("src/components/admissions/interviews-workspace.tsx");

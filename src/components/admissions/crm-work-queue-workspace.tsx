@@ -136,6 +136,26 @@ export function AdmissionsCrmWorkQueueWorkspace({
 
   const isCompletedBucket = filters.bucket === "COMPLETED";
 
+  const bucketEmptyCopy: Record<typeof filters.bucket, { title: string; description: string }> = {
+    TODAY: {
+      title: "No work due today",
+      description: "Nothing scheduled for today. Check Overdue or Upcoming, or open Awaiting first contact.",
+    },
+    OVERDUE: {
+      title: "No overdue items",
+      description: "All follow-ups and tasks are on time for the current filters.",
+    },
+    UPCOMING: {
+      title: "Nothing upcoming",
+      description: "No future follow-ups or tasks match the current filters.",
+    },
+    COMPLETED: {
+      title: "No completed items",
+      description: "Completed follow-ups and tasks will appear here once finished.",
+    },
+  };
+  const emptyCopy = bucketEmptyCopy[filters.bucket];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -230,20 +250,39 @@ export function AdmissionsCrmWorkQueueWorkspace({
         </div>
       </AdmissionsSectionCard>
 
-      {awaitingFirstContact.items.length > 0 ? (
-        <AdmissionsSectionCard
-          title="Awaiting first contact"
-          description={`${awaitingFirstContact.items.length} new lead(s) not yet contacted${
-            awaitingFirstContact.slaMinutes
-              ? ` · first-contact SLA ${awaitingFirstContact.slaMinutes} min`
-              : ""
-          }`}
-        >
+      <AdmissionsSectionCard
+        title="Awaiting first contact"
+        description={
+          awaitingFirstContact.items.length > 0
+            ? `${awaitingFirstContact.items.length} new lead(s) not yet contacted${
+                awaitingFirstContact.slaMinutes
+                  ? ` · first-contact SLA ${awaitingFirstContact.slaMinutes} min`
+                  : ""
+              }`
+            : awaitingFirstContact.slaMinutes
+              ? `New leads waiting for first contact · SLA ${awaitingFirstContact.slaMinutes} min`
+              : "New leads that have not been contacted yet"
+        }
+      >
+        {awaitingFirstContact.items.length === 0 ? (
+          <AdmissionsEmptyState
+            title="No leads awaiting first contact"
+            description="New leads without a logged contact will show up here for quick outreach."
+            action={
+              <Button asChild size="sm" variant="outline">
+                <Link href="/admissions/leads?status=NEW">Browse new leads</Link>
+              </Button>
+            }
+          />
+        ) : (
           <ul className="divide-y text-sm">
             {awaitingFirstContact.items.map((lead) => (
               <li key={lead.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div className="space-y-0.5">
-                  <Link href={`/admissions/leads/${lead.id}`} className="font-semibold underline-offset-2 hover:underline">
+                  <Link
+                    href={`/admissions/leads/${lead.id}`}
+                    className="font-semibold underline-offset-2 hover:underline"
+                  >
                     {lead.leadNumber ? `${lead.leadNumber} · ` : ""}
                     {lead.leadName}
                   </Link>
@@ -260,15 +299,12 @@ export function AdmissionsCrmWorkQueueWorkspace({
               </li>
             ))}
           </ul>
-        </AdmissionsSectionCard>
-      ) : null}
+        )}
+      </AdmissionsSectionCard>
 
       <AdmissionsSectionCard title="Work items" description={`${items.length} item(s)`}>
         {items.length === 0 ? (
-          <AdmissionsEmptyState
-            title="Nothing here"
-            description="No follow-ups or tasks match the current filters."
-          />
+          <AdmissionsEmptyState title={emptyCopy.title} description={emptyCopy.description} />
         ) : (
           <AdmissionsDataTable>
             <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
