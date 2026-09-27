@@ -11,26 +11,13 @@ import {
   applyFieldMappings,
   processAdmissionLeadIntake,
 } from "@/server/services/admissions/lead-intake";
+import {
+  consumeAdmissionApiRateLimit,
+  websiteLeadRateBucketKey,
+} from "@/server/services/admissions/rate-limit";
 import type { AdmissionLeadIntakeResult } from "@/types/admissions";
 
 const MAX_BODY_BYTES = 32 * 1024;
-const RATE_WINDOW_MS = 60_000;
-const RATE_LIMIT = 60;
-
-/** Simple in-memory rate limiter (per process). Survives within a warm instance. */
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-function checkRateLimit(key: string): boolean {
-  const now = Date.now();
-  const bucket = rateBuckets.get(key);
-  if (!bucket || bucket.resetAt < now) {
-    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return true;
-  }
-  if (bucket.count >= RATE_LIMIT) return false;
-  bucket.count += 1;
-  return true;
-}
 
 const DEFAULT_WEBSITE_MAPPINGS = [
   { external_field: "full_name", issm_field: "full_name" },
@@ -72,8 +59,10 @@ export async function processWebsiteLeadApi(input: {
     return { ok: false, reason: "PAYLOAD_TOO_LARGE", status: 413 };
   }
 
-  const rateKey = `${input.institutionId}:${input.clientIp ?? "unknown"}`;
-  if (!checkRateLimit(rateKey)) {
+  const allowed = await consumeAdmissionApiRateLimit({
+    bucketKey: websiteLeadRateBucketKey(input.institutionId, input.clientIp),
+  });
+  if (!allowed) {
     return { ok: false, reason: "RATE_LIMITED", status: 429 };
   }
 
@@ -92,7 +81,6 @@ export async function processWebsiteLeadApi(input: {
     return { ok: false, reason: "UNAUTHORIZED", status: 401 };
   }
 
-  // Reject spoofed source values from public clients — force WEBSITE.
   const mappingsConfigured = await loadFieldMappingsForIntake(
     input.institutionId,
     integration.id,
@@ -132,7 +120,6 @@ export async function processWebsiteLeadApi(input: {
     receivedAt: new Date().toISOString(),
   });
 
-  // Minimal safe response — no internal error detail beyond result codes.
   if (result.result === "CREATED") {
     return { ok: true, result: "CREATED", leadId: result.leadId, status: 201 };
   }
@@ -142,6 +129,15 @@ export async function processWebsiteLeadApi(input: {
       result: "DUPLICATE",
       leadId: result.existingLeadId,
       reason: "DUPLICATE",
+      status: 200,
+    };
+  }
+  if (result.result === "AMBIGUOUS_DUPLICATE") {
+    return {
+      ok: true,
+      result: "AMBIGUOUS_DUPLICATE",
+      leadId: result.existingLeadId,
+      reason: "NEEDS_REVIEW",
       status: 200,
     };
   }

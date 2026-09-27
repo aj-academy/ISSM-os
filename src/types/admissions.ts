@@ -2372,6 +2372,7 @@ export const ADMISSION_INTAKE_RESULTS = [
   "INVALID",
   "FAILED",
   "SUCCESS_BATCH",
+  "AMBIGUOUS_DUPLICATE",
 ] as const;
 export type AdmissionIntakeResultCode = (typeof ADMISSION_INTAKE_RESULTS)[number];
 
@@ -2414,6 +2415,8 @@ export type AdmissionLeadIntakeResult = {
   result: AdmissionIntakeResultCode;
   leadId: string | null;
   existingLeadId: string | null;
+  /** When mobile matches one lead and email matches another. */
+  emailMatchLeadId?: string | null;
   reason: string | null;
   errorCategory: AdmissionIntakeErrorCategory | null;
   source: AdmissionLeadSource | null;
@@ -2421,6 +2424,7 @@ export type AdmissionLeadIntakeResult = {
   intakeEventId: string | null;
   assignmentMode: string | null;
   assignedToUserId: string | null;
+  needsReview?: boolean;
 };
 
 export type AdmissionIntegration = {
@@ -2463,4 +2467,43 @@ export type AdmissionIntegrationIntakeEvent = {
   assigned_to_user_id: string | null;
   received_at: string;
   processed_at: string;
+  attempt_number?: number;
+  retry_of_event_id?: string | null;
+  needs_review?: boolean;
+  safe_retry_payload?: Record<string, unknown>;
 };
+
+/** Canonical ISSM import target fields for interactive column mapping. */
+export const ADMISSION_IMPORT_TARGET_FIELDS = [
+  "student_name",
+  "first_name",
+  "last_name",
+  "middle_name",
+  "mobile",
+  "email",
+  "programme_code",
+  "offering_code",
+  "source",
+  "counsellor_email",
+  "enquiry_summary",
+  "ignore",
+] as const;
+export type AdmissionImportTargetField = (typeof ADMISSION_IMPORT_TARGET_FIELDS)[number];
+
+export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetField, string> = {
+  student_name: "Student Name",
+  first_name: "First Name",
+  last_name: "Last Name",
+  middle_name: "Middle Name",
+  mobile: "Mobile Number",
+  email: "Email",
+  programme_code: "Programme",
+  offering_code: "Offering",
+  source: "Lead Source",
+  counsellor_email: "Counsellor Email",
+  enquiry_summary: "Enquiry Summary",
+  ignore: "Ignore Column",
+};
+
+export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile", "source"] as const;
+/** Name is satisfied by student_name OR (first_name AND last_name). */

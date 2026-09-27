@@ -3,9 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
 import {
   confirmLeadImport,
+  exportLeadImportDuplicateCsv,
   exportLeadImportRejectedCsv,
+  inspectLeadImportFile,
   previewLeadImport,
 } from "@/server/services/admissions/lead-import";
 import type { AdmissionLeadSource } from "@/types/admissions";
@@ -13,6 +16,15 @@ import type { AdmissionLeadSource } from "@/types/admissions";
 export type AdmissionsLeadImportActionResult =
   | { ok: true; message: string; batchId?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+export type AdmissionsLeadImportInspectResult =
+  | {
+      ok: true;
+      headers: string[];
+      suggestedMapping: ImportColumnMapping;
+      sampleRows: Record<string, string>[];
+    }
+  | { ok: false; message: string };
 
 const IMPORTS_PATH = "/admissions/imports";
 const LEADS_PATH = "/admissions/leads";
@@ -24,21 +36,47 @@ function revalidateImportPaths(batchId?: string) {
   if (batchId) revalidatePath(`${IMPORTS_PATH}/${batchId}`);
 }
 
+export async function inspectLeadImportFileAction(
+  formData: FormData,
+): Promise<AdmissionsLeadImportInspectResult> {
+  try {
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      return { ok: false, message: "Choose a CSV, XLS, or XLSX file to upload." };
+    }
+    const inspected = await inspectLeadImportFile(file);
+    return {
+      ok: true,
+      headers: inspected.headers,
+      suggestedMapping: inspected.suggestedMapping,
+      sampleRows: inspected.rows.slice(0, 3),
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
 export async function previewLeadImportAction(
   formData: FormData,
 ): Promise<AdmissionsLeadImportActionResult> {
   try {
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) {
-      return { ok: false, message: "Choose a CSV or XLSX file to upload." };
+      return { ok: false, message: "Choose a CSV, XLS, or XLSX file to upload." };
     }
     const fixedSourceRaw = formData.get("fixedSource");
     const fixedSource =
       typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
         ? (fixedSourceRaw as AdmissionLeadSource)
         : null;
+    const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();
+    let columnMapping: ImportColumnMapping | null = null;
+    if (mappingRaw) {
+      columnMapping = JSON.parse(mappingRaw) as ImportColumnMapping;
+    }
 
-    const summary = await previewLeadImport(file, { fixedSource });
+    const summary = await previewLeadImport(file, { fixedSource, columnMapping });
     revalidateImportPaths(summary.batchId);
     return {
       ok: true,
@@ -84,11 +122,30 @@ export async function exportLeadImportRejectedCsvAction(
   const batchId = String(formData.get("batchId") ?? "");
   try {
     const csv = await exportLeadImportRejectedCsv(batchId);
-    return { ok: true, csv, filename: `lead-import-rejected-${batchId.slice(0, 8)}.csv` };
+    return { ok: true, csv, filename: `lead-import-invalid-${batchId.slice(0, 8)}.csv` };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Admissions lead import export action failed");
+    }
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function exportLeadImportDuplicateCsvAction(
+  formData: FormData,
+): Promise<
+  | { ok: true; csv: string; filename: string }
+  | { ok: false; message: string }
+> {
+  const batchId = String(formData.get("batchId") ?? "");
+  try {
+    const csv = await exportLeadImportDuplicateCsv(batchId);
+    return { ok: true, csv, filename: `lead-import-duplicates-${batchId.slice(0, 8)}.csv` };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead import duplicate export failed");
     }
     return { ok: false, message: safe.message };
   }

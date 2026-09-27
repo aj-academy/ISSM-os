@@ -226,6 +226,26 @@ export function parseReportingFilters(
   };
 }
 
+/**
+ * Reports that can correctly apply cycleId via offering→intake→cycle.
+ * Reports not listed here must not expose a cycle filter in the UI.
+ */
+export const ADMISSIONS_REPORTS_SUPPORTING_CYCLE = [
+  "FUNNEL",
+  "COUNSELLOR",
+  "SOURCE",
+  "PROGRAMME",
+  "LEAD",
+  "APPLICATION",
+] as const;
+
+export type AdmissionsReportSupportingCycle =
+  (typeof ADMISSIONS_REPORTS_SUPPORTING_CYCLE)[number];
+
+export function reportSupportsCycleFilter(reportId: string): boolean {
+  return (ADMISSIONS_REPORTS_SUPPORTING_CYCLE as readonly string[]).includes(reportId);
+}
+
 /** Serializes filters back into a URLSearchParams-compatible record for links/exports. */
 export function reportingFiltersToParams(filters: AdmissionsReportFilters): Record<string, string> {
   const params: Record<string, string> = { datePreset: filters.datePreset };

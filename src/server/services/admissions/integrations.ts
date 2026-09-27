@@ -418,6 +418,7 @@ export async function listIntakeHistory(filters: {
   status?: string | null;
   from?: string | null;
   to?: string | null;
+  needsReview?: boolean | null;
   limit?: number;
 }): Promise<AdmissionIntegrationIntakeEvent[]> {
   requireConfigured();
@@ -438,6 +439,7 @@ export async function listIntakeHistory(filters: {
   if (filters.status) query = query.eq("result", filters.status);
   if (filters.from) query = query.gte("received_at", filters.from);
   if (filters.to) query = query.lte("received_at", filters.to);
+  if (filters.needsReview === true) query = query.eq("needs_review", true);
 
   const { data, error } = await query;
   if (error) {
@@ -445,6 +447,39 @@ export async function listIntakeHistory(filters: {
     throw new AppError("INTERNAL_ERROR");
   }
   return (data ?? []) as AdmissionIntegrationIntakeEvent[];
+}
+
+/**
+ * Loads a prior intake event payload context for safe manual retry.
+ * Returns null when the event is missing or not retryable.
+ */
+export async function getIntakeEventForRetry(eventId: string): Promise<{
+  event: AdmissionIntegrationIntakeEvent;
+  retryable: boolean;
+} | null> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (!ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have access to intake history.");
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+    return null;
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_integration_intake_events")
+    .select("*")
+    .eq("id", eventId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!data) return null;
+  const event = data as AdmissionIntegrationIntakeEvent;
+  const category = event.error_category ?? "";
+  const retryable =
+    event.result === "FAILED" &&
+    ["AUTH_ERROR", "PROVIDER_ERROR", "RATE_LIMITED", "INTERNAL_ERROR"].includes(category);
+  return { event, retryable };
 }
 
 export async function loadIntegrationForWebhook(input: {

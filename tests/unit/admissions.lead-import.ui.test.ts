@@ -38,21 +38,22 @@ describe("admissions lead import UI contracts", () => {
     expect(workspace).toContain("previewLeadImportAction");
     expect(workspace).toContain("canManageLeadOps");
     expect(workspace).toContain("File");
-    expect(workspace).toContain("Uploaded By");
-    expect(workspace).toContain("Date");
-    expect(workspace).toContain("Source");
-    expect(workspace).toContain("Total");
-    expect(workspace).toContain("Imported / Accepted");
-    expect(workspace).toContain("Duplicates");
-    expect(workspace).toContain("Invalid");
+    expect(workspace).toContain("Uploaded");
+    expect(workspace).toContain("By");
+    expect(workspace).toContain("Rows");
     expect(workspace).toContain("Status");
-    expect(workspace).toContain("Action");
+    expect(workspace).toContain("Drag & drop");
+    expect(workspace).toContain("Column mapping");
+    expect(workspace).toContain("Download Sample CSV");
     expect(workspace).not.toMatch(/dummy|mock data|fake lead/i);
   });
 
   it("shows the row-level preview summary, confirm import, and rejected export", () => {
     expect(detail).toContain("confirmLeadImportAction");
     expect(detail).toContain("exportLeadImportRejectedCsvAction");
+    expect(detail).toContain("exportLeadImportDuplicateCsvAction");
+    expect(detail).toContain("Download Invalid Rows");
+    expect(detail).toContain("Download Duplicate Rows");
     expect(detail).toContain("VALID");
     expect(detail).toContain("DUPLICATE");
     expect(detail).toContain("INVALID");

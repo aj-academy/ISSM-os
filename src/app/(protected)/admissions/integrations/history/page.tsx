@@ -1,6 +1,11 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsIntakeHistoryWorkspace } from "@/components/admissions/intake-history-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
+import {
+  ADMISSIONS_REPORT_DATE_PRESETS,
+  resolveReportingDateRange,
+  type AdmissionsReportDatePreset,
+} from "@/lib/admissions/reporting-filters";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
@@ -18,10 +23,26 @@ export default async function AdmissionsIntakeHistoryPage({
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
 
+  const datePresetRaw = typeof params.datePreset === "string" ? params.datePreset : "LAST_7_DAYS";
+  const datePreset = (ADMISSIONS_REPORT_DATE_PRESETS as readonly string[]).includes(datePresetRaw)
+    ? (datePresetRaw as AdmissionsReportDatePreset)
+    : "LAST_7_DAYS";
+  const from = typeof params.from === "string" ? params.from : "";
+  const to = typeof params.to === "string" ? params.to : "";
+  const dateRange = resolveReportingDateRange({
+    datePreset,
+    from: from || null,
+    to: to || null,
+  });
+
   const filters = {
     provider: typeof params.provider === "string" ? params.provider : "",
     status: typeof params.status === "string" ? params.status : "",
     integrationId: typeof params.integrationId === "string" ? params.integrationId : "",
+    datePreset,
+    from,
+    to,
+    needsReview: params.needsReview === "1" || params.needsReview === "true",
   };
 
   let loadError: string | undefined;
@@ -33,6 +54,9 @@ export default async function AdmissionsIntakeHistoryPage({
         provider: filters.provider || null,
         status: filters.status || null,
         integrationId: filters.integrationId || null,
+        from: dateRange.fromIso,
+        to: dateRange.toIso,
+        needsReview: filters.needsReview ? true : null,
         limit: 200,
       });
     } catch (error) {
