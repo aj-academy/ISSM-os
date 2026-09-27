@@ -22,6 +22,12 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
+  OFFERING_PROGRAMME_SELECT,
+  offeringProgrammeLabel,
+  type OfferingProgrammeEmbed,
+  type OfferingProgrammeRow,
+} from "@/server/services/admissions/offering-programme";
+import {
   isAdmissionOfferLogicallyExpired,
   type AdmissionApplicationOfferPanel,
   type AdmissionConfirmationReadiness,
@@ -234,16 +240,13 @@ type OfferJoinRow = AdmissionOffer & {
           | null;
       }[]
     | null;
-  admission_program_offerings?:
-    | { name: string }
-    | { name: string }[]
-    | null;
+  admission_program_offerings?: OfferingProgrammeEmbed;
 };
 
 function mapOfferRow(row: OfferJoinRow): AdmissionOffer {
   const application = one(row.admission_applications);
   const applicant = one(application?.admission_applicants);
-  const offering = one(row.admission_program_offerings);
+  const programme = offeringProgrammeLabel(row.admission_program_offerings);
   const {
     admission_applications: _a,
     admission_program_offerings: _o,
@@ -255,17 +258,20 @@ function mapOfferRow(row: OfferJoinRow): AdmissionOffer {
       application?.application_number ?? rest.snapshot_application_number ?? null,
     applicant_name:
       applicantDisplayName(applicant) || rest.snapshot_applicant_name || null,
-    programme_name: offering?.name ?? rest.snapshot_programme_name ?? null,
+    programme_code: programme.code,
+    programme_name: programme.name ?? rest.snapshot_programme_name ?? null,
   };
 }
 
 const OFFER_LIST_SELECT = `
   *,
-  admission_applications!inner (
+  admission_applications!admission_offers_application_id_fkey!inner (
     application_number,
-    admission_applicants!inner (first_name, middle_name, last_name)
+    admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name)
   ),
-  admission_program_offerings (name)
+  admission_program_offerings!admission_offers_admission_program_offering_id_fkey (
+    ${OFFERING_PROGRAMME_SELECT}
+  )
 `;
 
 async function applyLogicalExpiry(
@@ -312,12 +318,12 @@ async function loadSnapshotForLetter(
     .select(
       `
       application_number,
-      admission_applicants!inner (first_name, middle_name, last_name),
-      admission_program_offerings!inner (
-        name,
-        admission_intakes!inner (
+      admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name),
+      admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+        ${OFFERING_PROGRAMME_SELECT},
+        admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
           name,
-          admission_cycles!inner (name)
+          admission_cycles!admission_intakes_admission_cycle_id_fkey!inner (name)
         )
       )
     `,
@@ -339,25 +345,19 @@ async function loadSnapshotForLetter(
       | null
       | undefined,
   );
-  const offering = one(
-    application?.admission_program_offerings as
-      | {
-          name: string;
-          admission_intakes?:
-            | { name: string; admission_cycles?: { name: string } | { name: string }[] | null }
-            | { name: string; admission_cycles?: { name: string } | { name: string }[] | null }[]
-            | null;
-        }
-      | {
-          name: string;
-          admission_intakes?:
-            | { name: string; admission_cycles?: { name: string } | { name: string }[] | null }
-            | { name: string; admission_cycles?: { name: string } | { name: string }[] | null }[]
-            | null;
-        }[]
-      | null
-      | undefined,
-  );
+  type SnapshotOffering = OfferingProgrammeRow & {
+    admission_intakes?:
+      | { name: string; admission_cycles?: { name: string } | { name: string }[] | null }
+      | { name: string; admission_cycles?: { name: string } | { name: string }[] | null }[]
+      | null;
+  };
+  const offeringEmbed = application?.admission_program_offerings as
+    | SnapshotOffering
+    | SnapshotOffering[]
+    | null
+    | undefined;
+  const offering = one(offeringEmbed);
+  const programme = offeringProgrammeLabel(offeringEmbed);
   const intake = one(offering?.admission_intakes);
   const cycle = one(intake?.admission_cycles);
 
@@ -370,7 +370,7 @@ async function loadSnapshotForLetter(
     instructions_text: offer.instructions_text,
     snapshot_applicant_name: applicantDisplayName(applicant),
     snapshot_application_number: application?.application_number ?? null,
-    snapshot_programme_name: offering?.name ?? null,
+    snapshot_programme_name: programme.name,
     snapshot_intake_name: intake?.name ?? null,
     snapshot_cycle_name: cycle?.name ?? null,
     snapshot_institution_name: institution?.name ?? null,
