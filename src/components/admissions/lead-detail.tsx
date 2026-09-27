@@ -372,10 +372,18 @@ export function AdmissionsLeadDetail({
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            {canManageLeadOps && lead.status !== "CONVERTED" && lead.status !== "CLOSED" ? (
+              <Button asChild size="sm">
+                <Link href="#lead-followups">Schedule Follow-up</Link>
+              </Button>
+            ) : null}
+            <Button asChild variant="outline" size="sm">
+              <Link href="#lead-calls">Log Call</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link href="/admissions/work">My Work</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="ghost" size="sm">
               <Link href="/admissions/leads">Back to leads</Link>
             </Button>
           </div>
@@ -572,7 +580,7 @@ export function AdmissionsLeadDetail({
         </AdmissionsSectionCard>
       ) : null}
 
-      <Card>
+      <Card id="lead-followups">
         <CardHeader>
           <CardTitle>Follow-ups</CardTitle>
           <CardDescription>
@@ -809,7 +817,7 @@ export function AdmissionsLeadDetail({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="lead-calls">
         <CardHeader>
           <CardTitle>Calls</CardTitle>
           <CardDescription>Call outcomes for this lead. No telephony integration.</CardDescription>

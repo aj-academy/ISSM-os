@@ -59,10 +59,10 @@ export default async function AdmissionsConfirmedPage({
 
   return (
     <DashboardShell
-      title="Confirmed admissions"
+      title="Confirmed Admissions"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent="confirmed"
+      sidebarCurrent={handoverStatus === "PENDING" ? "confirmed-handover" : "confirmed"}
       module="ADMISSIONS"
       pageSubtitle="Confirm admissions and hand over students to Academics"
     >
