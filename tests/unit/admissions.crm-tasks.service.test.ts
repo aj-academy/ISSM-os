@@ -11,7 +11,7 @@ function read(file: string) {
 const service = read("src/server/services/admissions/crm-tasks.ts");
 const actions = read("src/server/actions/admissions-crm.ts");
 const access = read("src/lib/admissions/access.ts");
-const migration = read("supabase/migrations/20260926120000_admissions_crm_operations.sql");
+const migration = read("supabase/migrations/20260926120100_admissions_crm_operations.sql");
 
 describe("admissions CRM task contracts", () => {
   it("creates tasks assignable to self, or to others only by a lead-ops manager", () => {
