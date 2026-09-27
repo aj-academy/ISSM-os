@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useId, useState } from "react";
+import { Suspense, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { IssmLogo } from "@/components/shared/issm-logo";
@@ -19,6 +19,55 @@ export type IssmBreadcrumb = {
 };
 
 const ADMISSIONS_SIDEBAR_COLLAPSED_KEY = "issm.admissions.sidebarCollapsed";
+
+function subscribeSidebarCollapsed(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event: StorageEvent) => {
+    if (event.key === ADMISSIONS_SIDEBAR_COLLAPSED_KEY || event.key === null) {
+      onStoreChange();
+    }
+  };
+  window.addEventListener("storage", handler);
+  return () => window.removeEventListener("storage", handler);
+}
+
+function getSidebarCollapsedSnapshot() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarCollapsedServerSnapshot() {
+  return false;
+}
+
+function useAdmissionsSidebarCollapsed() {
+  const collapsed = useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    getSidebarCollapsedSnapshot,
+    getSidebarCollapsedServerSnapshot,
+  );
+
+  function setCollapsed(next: boolean) {
+    try {
+      window.localStorage.setItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      // Notify same-tab listeners via a custom storage-like event.
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: ADMISSIONS_SIDEBAR_COLLAPSED_KEY,
+          newValue: next ? "1" : "0",
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  return [collapsed, setCollapsed] as const;
+}
 
 export function IssmAppShell({
   module,
@@ -67,33 +116,15 @@ export function IssmAppShell({
   const placementsShell = module === "PLACEMENTS" && academicAdminChrome;
 
   const [openForRoute, setOpenForRoute] = useState<string | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useAdmissionsSidebarCollapsed();
   const routeKey = `${sidebarCurrent}:${pageTitle}`;
   const navOpen = openForRoute === routeKey;
   const navId = useId();
   const pathname = usePathname();
   const router = useRouter();
 
-  useEffect(() => {
-    if (!admissionsShell) return;
-    try {
-      const stored = window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY);
-      if (stored === "1") setSidebarCollapsed(true);
-    } catch {
-      // ignore storage failures
-    }
-  }, [admissionsShell]);
-
   function toggleSidebarCollapsed() {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    setSidebarCollapsed(!sidebarCollapsed);
   }
 
   const institutionText = institutionLabel

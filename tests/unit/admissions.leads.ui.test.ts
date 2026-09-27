@@ -36,7 +36,7 @@ describe("admissions leads UI contracts", () => {
     expect(listPage).toContain("guardAdmissionsStaffRoute");
     expect(detailPage).toContain("getLead");
     expect(nav).toContain('href: "/admissions/leads"');
-    expect(nav).toContain('label: "Leads"');
+    expect(nav).toContain('label: "Lead Management"');
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(commandCenter).toContain("/admissions/leads");
   });

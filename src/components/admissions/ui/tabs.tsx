@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
@@ -10,6 +10,16 @@ export type AdmissionsTabItem = {
   content: ReactNode;
   badge?: string | number;
 };
+
+function resolveTabId(
+  tabs: AdmissionsTabItem[],
+  preferred?: string | null,
+  fallback?: string,
+) {
+  if (preferred && tabs.some((t) => t.id === preferred)) return preferred;
+  if (fallback && tabs.some((t) => t.id === fallback)) return fallback;
+  return tabs[0]?.id;
+}
 
 export function AdmissionsTabs({
   tabs,
@@ -30,24 +40,19 @@ export function AdmissionsTabs({
   const searchParams = useSearchParams();
   const urlTab = syncToUrl ? searchParams?.get(paramName) : null;
 
-  const resolveInitial = useCallback(() => {
-    if (urlTab && tabs.some((t) => t.id === urlTab)) return urlTab;
-    if (defaultTabId && tabs.some((t) => t.id === defaultTabId)) return defaultTabId;
-    return tabs[0]?.id;
-  }, [urlTab, tabs, defaultTabId]);
+  const [localTab, setLocalTab] = useState(() =>
+    resolveTabId(tabs, null, defaultTabId),
+  );
 
-  const [active, setActive] = useState(resolveInitial);
-
-  useEffect(() => {
-    const next = resolveInitial();
-    if (next && next !== active) setActive(next);
-    // Only re-sync when the URL tab or available tabs change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlTab, tabs.map((t) => t.id).join("|"), defaultTabId]);
+  const active = syncToUrl
+    ? resolveTabId(tabs, urlTab, defaultTabId)
+    : resolveTabId(tabs, localTab, defaultTabId);
 
   function selectTab(id: string) {
-    setActive(id);
-    if (!syncToUrl) return;
+    if (!syncToUrl) {
+      setLocalTab(id);
+      return;
+    }
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     if (id === tabs[0]?.id) params.delete(paramName);
     else params.set(paramName, id);
