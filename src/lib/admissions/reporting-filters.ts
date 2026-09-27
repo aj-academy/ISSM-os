@@ -46,6 +46,8 @@ export type AdmissionsReportFilters = {
   source: string | null;
   leadStatus: string | null;
   applicationStatus: string | null;
+  /** Lead report only: ASSIGNED | UNASSIGNED | null (all). */
+  assignedState: "ASSIGNED" | "UNASSIGNED" | null;
 };
 
 export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
@@ -60,6 +62,7 @@ export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
   source: null,
   leadStatus: null,
   applicationStatus: null,
+  assignedState: null,
 };
 
 export type AdmissionsResolvedDateRange = {
@@ -215,6 +218,11 @@ export function parseReportingFilters(
     source: readString(get("source")),
     leadStatus: readString(get("leadStatus")),
     applicationStatus: readString(get("applicationStatus")),
+    assignedState: (() => {
+      const raw = readString(get("assignedState"));
+      if (raw === "ASSIGNED" || raw === "UNASSIGNED") return raw;
+      return null;
+    })(),
   };
 }
 
@@ -233,5 +241,6 @@ export function reportingFiltersToParams(filters: AdmissionsReportFilters): Reco
   if (filters.source) params.source = filters.source;
   if (filters.leadStatus) params.leadStatus = filters.leadStatus;
   if (filters.applicationStatus) params.applicationStatus = filters.applicationStatus;
+  if (filters.assignedState) params.assignedState = filters.assignedState;
   return params;
 }

@@ -110,6 +110,12 @@ describe("parseReportingFilters", () => {
     const filters = parseReportingFilters({ datePreset: "NOT_A_PRESET" });
     expect(filters.datePreset).toBe(DEFAULT_ADMISSIONS_REPORT_FILTERS.datePreset);
   });
+
+  it("parses assignedState ASSIGNED/UNASSIGNED and rejects other values", () => {
+    expect(parseReportingFilters({ assignedState: "UNASSIGNED" }).assignedState).toBe("UNASSIGNED");
+    expect(parseReportingFilters({ assignedState: "ASSIGNED" }).assignedState).toBe("ASSIGNED");
+    expect(parseReportingFilters({ assignedState: "MAYBE" }).assignedState).toBeNull();
+  });
 });
 
 describe("reportingFiltersToParams", () => {

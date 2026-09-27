@@ -32,20 +32,30 @@
  * "—" in the UI, not 0%, since 0% would incorrectly imply a real ratio).
  * ---------------------------------------------------------------------------
  * Counsellor attribution rule (documented, single source of truth):
- *   "Assigned Leads" for a counsellor + date range = count of
- *   admission_leads where assigned_to_user_id = counsellor AND
- *   created_at is within the range. This uses the lead's CURRENT owner,
- *   not a point-in-time snapshot — it is simple, avoids reconstructing
- *   ownership history from admission_lead_assignment_events, and is
- *   accurate enough for performance reporting (a lead reassigned mid-cycle
- *   is credited to whoever owns it now, matching who is expected to keep
- *   working it forward). "Newly assigned" activity for a counsellor is
- *   reported separately by counting admission_lead_assignment_events with
- *   event_type in (LEAD_ASSIGNED, LEAD_REASSIGNED, ASSIGNMENT_ENGINE_APPLIED)
- *   and new_owner_user_id = counsellor within the range.
- *   Calls/follow-ups/tasks are attributed to whoever performed them
- *   (staff_user_id / created_by / completed_by), regardless of current
- *   lead ownership.
+ *   "Assigned Leads" for a counsellor + date range = DISTINCT lead_ids from
+ *   admission_lead_assignment_events where:
+ *     - new_owner_user_id = counsellor
+ *     - event_type in (LEAD_ASSIGNED, LEAD_REASSIGNED, ASSIGNMENT_ENGINE_APPLIED)
+ *     - performed_at is within the range
+ *   UNION leads whose CURRENT assigned_to_user_id = counsellor AND
+ *   created_at is within the range (covers create-with-assignee paths that
+ *   already have a matching assignment event in normal flows; the union is
+ *   idempotent).
+ *
+ *   Downstream Applications / Selected / Confirmed for a counsellor are
+ *   attributed only through those assigned leads' converted_application_id
+ *   (lead → application → selection/confirmation). There is no multi-touch
+ *   model.
+ *
+ *   Calls / follow-ups / tasks are attributed to whoever performed them
+ *   (staff_user_id / created_by), regardless of current lead ownership.
+ *   "Follow-ups Completed" = status COMPLETED; "Overdue Follow-ups" =
+ *   status OPEN and due_at < now().
+ *
+ * Primary lead source attribution:
+ *   admission_leads.source only. Duplicates come from
+ *   admission_lead_import_batches.duplicate_rows aggregated by batch source
+ *   filename/period where available — not multi-touch vendor attribution.
  * ---------------------------------------------------------------------------
  */
 
