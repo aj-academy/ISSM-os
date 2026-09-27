@@ -1,52 +1,107 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { NavLink } from "@/lib/navigation/types";
 import { cn } from "@/lib/utils";
 
-function linkActive(link: NavLink, current: string, pathname: string) {
-  if (current === link.key) return true;
-  if (link.key === "dashboard") {
-    return false;
+function matchesLink(link: NavLink, pathname: string, search: string) {
+  const [linkPath, linkQuery = ""] = link.href.split("?");
+  const base = linkPath ?? link.href;
+  const onPath = pathname === base || pathname.startsWith(`${base}/`);
+  if (!onPath) return false;
+  if (!linkQuery) return pathname === base || pathname.startsWith(`${base}/`);
+  const expected = new URLSearchParams(linkQuery);
+  const actual = new URLSearchParams(search);
+  for (const [key, value] of expected.entries()) {
+    if (actual.get(key) !== value) return false;
   }
-  if (link.key === "follow-ups" || link.key === "leads") {
-    // Prefer explicit sidebarCurrent from the page (handles queue deep-links).
-    return false;
+  return true;
+}
+
+function resolveActiveKey(links: NavLink[], current: string, pathname: string, search: string) {
+  // Prefer explicit page sidebarCurrent when it matches a known key.
+  if (links.some((l) => l.key === current)) {
+    // If a more specific query sibling also matches, prefer that.
+    const queryMatch = links.find(
+      (l) => l.href.includes("?") && matchesLink(l, pathname, search),
+    );
+    if (queryMatch) return queryMatch.key;
+    return current;
   }
-  const base = link.href.split("?")[0] ?? link.href;
-  return pathname === base || pathname.startsWith(`${base}/`);
+  const queryMatch = links.find(
+    (l) => l.href.includes("?") && matchesLink(l, pathname, search),
+  );
+  if (queryMatch) return queryMatch.key;
+  const pathMatch = links.find(
+    (l) => !l.href.includes("?") && matchesLink(l, pathname, search),
+  );
+  return pathMatch?.key ?? current;
 }
 
 export function IssmSidebarNav({
   links,
   current,
+  collapsed = false,
 }: {
   links: NavLink[];
   current: string;
+  collapsed?: boolean;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const search = searchParams?.toString() ?? "";
+  const activeKey = resolveActiveKey(links, current, pathname, search);
   const hasGroups = links.some((link) => link.group);
+
+  function renderLink(link: NavLink) {
+    const active = link.key === activeKey;
+    if (link.disabled) {
+      return (
+        <span
+          key={`${link.key}-${link.href}`}
+          className="issm-nav-btn issm-nav-btn-disabled"
+          title={link.disabledHint ?? link.label}
+          aria-disabled="true"
+        >
+          <span className="issm-nav-ico" aria-hidden>
+            {link.icon ?? "•"}
+          </span>
+          {!collapsed ? (
+            <span className="min-w-0">
+              <span className="block truncate">{link.label}</span>
+              {link.disabledHint ? (
+                <span className="block truncate text-[9px] font-medium text-[var(--issm-muted)]">
+                  {link.disabledHint}
+                </span>
+              ) : null}
+            </span>
+          ) : (
+            <span className="sr-only">{link.label}</span>
+          )}
+        </span>
+      );
+    }
+    return (
+      <Link
+        key={`${link.key}-${link.href}`}
+        href={link.href}
+        className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
+        aria-current={active ? "page" : undefined}
+        title={collapsed ? link.label : undefined}
+      >
+        <span className="issm-nav-ico" aria-hidden>
+          {link.icon ?? "•"}
+        </span>
+        {!collapsed ? link.label : <span className="sr-only">{link.label}</span>}
+      </Link>
+    );
+  }
 
   if (!hasGroups) {
     return (
       <nav className="mt-3 flex flex-col" aria-label="Module navigation">
-        {links.map((link) => {
-          const active = linkActive(link, current, pathname);
-          return (
-            <Link
-              key={`${link.key}-${link.href}`}
-              href={link.href}
-              className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
-              aria-current={active ? "page" : undefined}
-            >
-              <span className="issm-nav-ico" aria-hidden>
-                {link.icon ?? "•"}
-              </span>
-              {link.label}
-            </Link>
-          );
-        })}
+        {links.map(renderLink)}
       </nav>
     );
   }
@@ -63,47 +118,8 @@ export function IssmSidebarNav({
     <nav className="mt-2 flex flex-col gap-3" aria-label="Module navigation">
       {groups.map((group) => (
         <div key={group.label} className="issm-nav-group">
-          <p className="issm-nav-group-label">{group.label}</p>
-          <div className="flex flex-col">
-            {group.items.map((link) => {
-              const active = linkActive(link, current, pathname);
-              if (link.disabled) {
-                return (
-                  <span
-                    key={`${link.key}-${link.href}`}
-                    className="issm-nav-btn issm-nav-btn-disabled"
-                    title={link.disabledHint}
-                    aria-disabled="true"
-                  >
-                    <span className="issm-nav-ico" aria-hidden>
-                      {link.icon ?? "•"}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate">{link.label}</span>
-                      {link.disabledHint ? (
-                        <span className="block truncate text-[9px] font-medium text-[var(--issm-muted)]">
-                          {link.disabledHint}
-                        </span>
-                      ) : null}
-                    </span>
-                  </span>
-                );
-              }
-              return (
-                <Link
-                  key={`${link.key}-${link.href}`}
-                  href={link.href}
-                  className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
-                  aria-current={active ? "page" : undefined}
-                >
-                  <span className="issm-nav-ico" aria-hidden>
-                    {link.icon ?? "•"}
-                  </span>
-                  {link.label}
-                </Link>
-              );
-            })}
-          </div>
+          {!collapsed ? <p className="issm-nav-group-label">{group.label}</p> : null}
+          <div className="flex flex-col">{group.items.map(renderLink)}</div>
         </div>
       ))}
     </nav>

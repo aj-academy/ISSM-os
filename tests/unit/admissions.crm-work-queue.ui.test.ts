@@ -37,7 +37,7 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(page).toContain("guardAdmissionsStaffRoute");
     expect(page).toContain("getWorkQueue");
     expect(page).toContain("getWorkQueueCounts");
-    expect(page).toContain('sidebarCurrent="work"');
+    expect(page).toContain("sidebarCurrent={workSidebar}");
   });
 
   it("redirects the legacy activities route to the work queue", () => {

@@ -82,12 +82,19 @@ export default async function AdmissionsWorkQueuePage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
+  const workSidebar =
+    query.activityType === "FOLLOW_UP"
+      ? "work-followups"
+      : query.activityType === "TASK"
+        ? "work-tasks"
+        : "work";
+
   return (
     <DashboardShell
       title="My Work"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent="work"
+      sidebarCurrent={workSidebar}
       module="ADMISSIONS"
       pageSubtitle="Follow-ups, calls & tasks"
     >

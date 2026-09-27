@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 export type AdmissionsTabItem = {
@@ -14,13 +15,45 @@ export function AdmissionsTabs({
   tabs,
   defaultTabId,
   className,
+  /** Sync active tab to ?tab= in the URL for shareable deep links. */
+  syncToUrl = false,
+  paramName = "tab",
 }: {
   tabs: AdmissionsTabItem[];
   defaultTabId?: string;
   className?: string;
+  syncToUrl?: boolean;
+  paramName?: string;
 }) {
-  const initial = defaultTabId && tabs.some((t) => t.id === defaultTabId) ? defaultTabId : tabs[0]?.id;
-  const [active, setActive] = useState(initial);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlTab = syncToUrl ? searchParams?.get(paramName) : null;
+
+  const resolveInitial = useCallback(() => {
+    if (urlTab && tabs.some((t) => t.id === urlTab)) return urlTab;
+    if (defaultTabId && tabs.some((t) => t.id === defaultTabId)) return defaultTabId;
+    return tabs[0]?.id;
+  }, [urlTab, tabs, defaultTabId]);
+
+  const [active, setActive] = useState(resolveInitial);
+
+  useEffect(() => {
+    const next = resolveInitial();
+    if (next && next !== active) setActive(next);
+    // Only re-sync when the URL tab or available tabs change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlTab, tabs.map((t) => t.id).join("|"), defaultTabId]);
+
+  function selectTab(id: string) {
+    setActive(id);
+    if (!syncToUrl) return;
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    if (id === tabs[0]?.id) params.delete(paramName);
+    else params.set(paramName, id);
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
 
   const current = tabs.find((t) => t.id === active) ?? tabs[0];
 
@@ -49,7 +82,7 @@ export function AdmissionsTabs({
                   ? "border-[var(--issm-line)] border-b-white bg-white text-[var(--issm-brand-dark)]"
                   : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
               )}
-              onClick={() => setActive(tab.id)}
+              onClick={() => selectTab(tab.id)}
             >
               {tab.label}
               {tab.badge !== undefined ? (

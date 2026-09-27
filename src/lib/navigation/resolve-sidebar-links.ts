@@ -34,13 +34,15 @@ function canManageAdmissionsSetupNav(roleLabel: string) {
 }
 
 export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLink[] {
-  if (roleLabel === "Global Super Admin") {
+  // Keep Global Super Admin on Admissions CRM nav while inside the Admissions module.
+  if (roleLabel === "Global Super Admin" && module !== "ADMISSIONS") {
     return globalSuperAdminNavLinks;
   }
   if (module === "ADMISSIONS") {
     return getAdmissionsNavLinks(
-      isAdminRoleLabel(roleLabel),
+      isAdminRoleLabel(roleLabel) || roleLabel === "Admissions Admin",
       canManageAdmissionsSetupNav(roleLabel),
+      roleLabel,
     );
   }
   if (module === "PLACEMENTS") {

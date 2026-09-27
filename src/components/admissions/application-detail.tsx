@@ -423,6 +423,7 @@ export function AdmissionsApplicationDetail({
 
       <AdmissionsTabs
         defaultTabId="overview"
+        syncToUrl
         tabs={[
           { id: "overview", label: "Overview", content: overview },
           {

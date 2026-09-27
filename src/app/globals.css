@@ -1,26 +1,49 @@
 @import "tailwindcss";
 
-/* ISSM Admissions-approved design tokens (issm-admission.vercel.app) */
+/*
+ * ISSM brand tokens — sampled from public/issm-logo.png
+ * Primary (logo red): #e81848 · Secondary (logo navy): #283068
+ */
 :root {
-  --issm-brand: #ef3b2c;
-  --issm-brand-dark: #ce2d20;
-  --issm-brand-soft: #fff2f0;
-  --issm-navy: #182b6b;
+  --issm-brand: #e81848;
+  --issm-brand-dark: #c4123c;
+  --issm-brand-soft: #fff0f4;
+  --issm-navy: #283068;
   --issm-ink: #172033;
   --issm-muted: #687386;
   --issm-line: #e7eaf0;
   --issm-border: var(--issm-line);
   --issm-bg: #f6f8fb;
+  --issm-surface: #ffffff;
   --issm-green: #118347;
   --issm-amber: #a95d00;
   --issm-blue: #2557a7;
   --issm-danger: #b42318;
-  --issm-shadow: 0 14px 40px rgba(24, 43, 107, 0.08);
-  --issm-radius: 16px;
+  --issm-info: #2557a7;
+  --issm-shadow: 0 8px 24px rgba(40, 48, 104, 0.07);
+  --issm-radius: 10px;
 
+  /* Canonical aliases used across Admissions CRM */
+  --brand-primary: var(--issm-brand);
+  --brand-secondary: var(--issm-navy);
+  --brand-accent: var(--issm-brand-dark);
   --background: var(--issm-bg);
+  --surface: var(--issm-surface);
+  --border: var(--issm-line);
+  --text-primary: var(--issm-ink);
+  --text-secondary: var(--issm-muted);
+  --success: var(--issm-green);
+  --warning: var(--issm-amber);
+  --danger: var(--issm-danger);
+  --info: var(--issm-info);
+
+  /* Compatibility aliases used by some Admissions workspaces */
+  --issm-primary: var(--issm-brand);
+  --issm-fg: var(--issm-ink);
+  --issm-surface-muted: #f1f3f6;
+
   --foreground: var(--issm-ink);
-  --card: #ffffff;
+  --card: var(--issm-surface);
   --card-foreground: var(--issm-ink);
   --primary: var(--issm-brand);
   --primary-foreground: #ffffff;
@@ -30,7 +53,6 @@
   --muted-foreground: var(--issm-muted);
   --accent: var(--issm-brand-soft);
   --accent-foreground: var(--issm-brand-dark);
-  --border: var(--issm-line);
   --input: #d8dee8;
   --ring: var(--issm-brand);
   --destructive: var(--issm-danger);
@@ -330,6 +352,59 @@ body {
 .issm-shell-admissions .issm-nav-btn {
   font-size: 12px;
   padding: 8px 10px;
+  min-height: 36px;
+}
+
+.issm-shell-admissions {
+  grid-template-columns: 240px 1fr;
+  transition: grid-template-columns 160ms ease;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] {
+  grid-template-columns: 72px 1fr;
+}
+
+.issm-shell-admissions .issm-content {
+  padding: 14px 16px;
+}
+
+.issm-shell-admissions .issm-topbar {
+  height: 56px;
+  padding: 0 16px;
+}
+
+.issm-sidebar-collapse {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 4px 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--issm-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--issm-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.issm-shell-admissions .issm-sidebar-collapse {
+  display: inline-flex;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar-collapse-label,
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand > div {
+  display: none;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-nav-btn {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-nav-group-label {
+  display: none;
 }
 
 .issm-nav-toggle,
@@ -522,6 +597,10 @@ body {
     height: auto;
     position: relative;
     max-height: 40dvh;
+  }
+
+  .issm-shell-admissions .issm-sidebar-collapse {
+    display: none;
   }
 
   .issm-shell-admissions {
