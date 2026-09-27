@@ -54,7 +54,7 @@ export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
   datePreset: "LAST_30_DAYS",
   from: null,
   to: null,
-  cycleId: null,
+  cycleId: null, // Applied on lead/application paths via offering→intake→cycle; omitted from UI where unsupported.
   intakeId: null,
   programmeId: null,
   offeringId: null,

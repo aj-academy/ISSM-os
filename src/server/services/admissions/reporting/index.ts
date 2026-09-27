@@ -156,6 +156,45 @@ function resolvePersonalScope(
 }
 
 /**
+ * Resolves offering ids for an admission cycle so cycleId can be applied on
+ * lead/application paths that join through admission_program_offerings.
+ * Returns null when no cycle filter is requested.
+ * Returns [] when the cycle has no offerings (caller should short-circuit).
+ */
+async function resolveOfferingIdsForCycle(
+  supabase: SupabaseClient,
+  institutionId: string,
+  cycleId: string | null,
+): Promise<string[] | null> {
+  if (!cycleId) return null;
+  const { data: intakes, error: intakeError } = await supabase
+    .from("admission_intakes")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("admission_cycle_id", cycleId);
+  if (intakeError) {
+    logger.error("Admissions reporting cycle->intake resolve failed", {
+      code: intakeError.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const intakeIds = (intakes ?? []).map((row) => row.id as string);
+  if (intakeIds.length === 0) return [];
+  const { data: offerings, error: offeringError } = await supabase
+    .from("admission_program_offerings")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .in("admission_intake_id", intakeIds);
+  if (offeringError) {
+    logger.error("Admissions reporting cycle->offering resolve failed", {
+      code: offeringError.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (offerings ?? []).map((row) => row.id as string);
+}
+
+/**
  * Resolves application ids matching a programme filter (leads/applications
  * have no direct FK chain to programmes other than through the offering).
  * Returns null when no programme filter is requested (no `.in()` needed).
@@ -213,6 +252,12 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
     filters.programmeId,
   );
   const noApplicationsForProgramme = filters.programmeId !== null && applicationIds?.length === 0;
+  const cycleOfferingIds = await resolveOfferingIdsForCycle(
+    supabase,
+    institutionId,
+    filters.cycleId,
+  );
+  const noOfferingsForCycle = filters.cycleId !== null && cycleOfferingIds?.length === 0;
 
   let leadsQuery = supabase
     .from("admission_leads")
@@ -223,6 +268,12 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
   if (filters.programmeId) leadsQuery = leadsQuery.eq("programme_id", filters.programmeId);
   if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
   if (filters.leadStatus) leadsQuery = leadsQuery.eq("status", filters.leadStatus);
+  if (cycleOfferingIds) {
+    leadsQuery =
+      cycleOfferingIds.length === 0
+        ? leadsQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+        : leadsQuery.in("admission_program_offering_id", cycleOfferingIds);
+  }
 
   let applicationsQuery = supabase
     .from("admission_applications")
@@ -238,6 +289,14 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
     applicationsQuery = applicationsQuery.eq("status", filters.applicationStatus);
   }
   if (applicationIds) applicationsQuery = applicationsQuery.in("id", applicationIds);
+  if (noOfferingsForCycle) {
+    applicationsQuery = applicationsQuery.eq("id", "00000000-0000-0000-0000-000000000000");
+  } else if (cycleOfferingIds && cycleOfferingIds.length > 0) {
+    applicationsQuery = applicationsQuery.in(
+      "admission_program_offering_id",
+      cycleOfferingIds,
+    );
+  }
 
   let eligibleQuery = supabase
     .from("admission_eligibility_reviews")
@@ -910,6 +969,17 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
   if (filters.leadStatus) query = query.eq("status", filters.leadStatus);
   if (filters.assignedState === "ASSIGNED") query = query.not("assigned_to_user_id", "is", null);
   if (filters.assignedState === "UNASSIGNED") query = query.is("assigned_to_user_id", null);
+  const cycleOfferingIds = await resolveOfferingIdsForCycle(
+    supabase,
+    institutionId,
+    filters.cycleId,
+  );
+  if (cycleOfferingIds) {
+    query =
+      cycleOfferingIds.length === 0
+        ? query.eq("id", "00000000-0000-0000-0000-000000000000")
+        : query.in("admission_program_offering_id", cycleOfferingIds);
+  }
 
   const { data, error, count } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
@@ -1013,6 +1083,19 @@ export async function getApplicationPipelineReport(
   }
   if (filters.intakeId) {
     query = query.eq("admission_program_offerings.admission_intake_id", filters.intakeId);
+  }
+  if (filters.cycleId && !filters.intakeId) {
+    const cycleOfferingIds = await resolveOfferingIdsForCycle(
+      supabase,
+      institutionId,
+      filters.cycleId,
+    );
+    if (cycleOfferingIds) {
+      query =
+        cycleOfferingIds.length === 0
+          ? query.eq("id", "00000000-0000-0000-0000-000000000000")
+          : query.in("admission_program_offering_id", cycleOfferingIds);
+    }
   }
 
   const { data, error, count } = await query;

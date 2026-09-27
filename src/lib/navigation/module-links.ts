@@ -47,6 +47,13 @@ export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = c
       group: "CRM",
     },
     {
+      href: "/admissions/integrations",
+      label: "Integrations",
+      key: "integrations",
+      icon: "☍",
+      group: "CRM",
+    },
+    {
       href: "/admissions/applications",
       label: "Applications",
       key: "applications",

@@ -91,11 +91,18 @@ export function AdmissionsLeadImportsWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">Bulk lead intake · {roleLabel}</p>
-        <Button asChild size="sm" variant="outline">
-          <a href={`${BASE}/template`} download>
-            Download CSV template
-          </a>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <a href={`${BASE}/template?format=csv`} download>
+              Download Sample CSV
+            </a>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <a href={`${BASE}/template?format=xlsx`} download>
+              Download Sample Excel
+            </a>
+          </Button>
+        </div>
       </div>
 
       {!configured ? (
@@ -118,7 +125,7 @@ export function AdmissionsLeadImportsWorkspace({
       {canManageLeadOps ? (
         <AdmissionsSectionCard
           title="Upload a lead file"
-          description="Upload a CSV or XLSX using the template. You will review and confirm results before leads are created."
+          description="Upload a CSV, XLS, or XLSX using the sample template. Vendor column aliases (Name/Phone/Email ID/Course/Source Name) are mapped automatically. You will review and confirm results before leads are created."
         >
           <form
             ref={formRef}
@@ -133,7 +140,7 @@ export function AdmissionsLeadImportsWorkspace({
                 id="file"
                 name="file"
                 type="file"
-                accept=".csv,.xlsx"
+                accept=".csv,.xlsx,.xls"
                 required
                 className="block text-sm"
               />
