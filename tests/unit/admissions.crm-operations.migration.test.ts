@@ -6,7 +6,7 @@ function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
 }
 
-const migrationPath = "supabase/migrations/20260926120000_admissions_crm_operations.sql";
+const migrationPath = "supabase/migrations/20260926120100_admissions_crm_operations.sql";
 const migration = read(migrationPath);
 
 describe("admissions CRM operations migration", () => {

@@ -8,7 +8,7 @@ function read(file: string) {
 
 const service = read("src/server/services/admissions/lead-calls.ts");
 const actions = read("src/server/actions/admissions-crm.ts");
-const migration = read("supabase/migrations/20260926120000_admissions_crm_operations.sql");
+const migration = read("supabase/migrations/20260926120100_admissions_crm_operations.sql");
 const validation = read("src/lib/validation/admissions.ts");
 
 describe("admissions CRM call logging contracts", () => {
