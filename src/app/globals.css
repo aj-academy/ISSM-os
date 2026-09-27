@@ -339,6 +339,12 @@ body {
   color: var(--issm-brand-dark);
 }
 
+.issm-nav-btn-active {
+  border-left: 3px solid var(--issm-brand);
+  padding-left: 7px;
+  font-weight: 800;
+}
+
 .issm-nav-btn:focus-visible {
   outline: 2px solid var(--issm-brand);
   outline-offset: 1px;
@@ -352,11 +358,12 @@ body {
 .issm-shell-admissions .issm-nav-btn {
   font-size: 12px;
   padding: 8px 10px;
-  min-height: 36px;
+  min-height: 40px;
+  gap: 10px;
 }
 
 .issm-shell-admissions {
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 232px 1fr;
   transition: grid-template-columns 160ms ease;
 }
 
@@ -365,20 +372,55 @@ body {
 }
 
 .issm-shell-admissions .issm-content {
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 
 .issm-shell-admissions .issm-topbar {
-  height: 56px;
-  padding: 0 16px;
+  height: auto;
+  min-height: 52px;
+  padding: 8px 14px;
+}
+
+.issm-brand-admissions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 6px 12px;
+}
+
+.issm-brand-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.issm-brand-logo {
+  width: 64px !important;
+  height: auto !important;
+  max-width: 64px;
+}
+
+.issm-drawer-close {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--issm-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--issm-ink);
+  flex-shrink: 0;
 }
 
 .issm-sidebar-collapse {
   display: none;
   align-items: center;
   gap: 8px;
-  margin: 8px 4px 4px;
-  padding: 6px 8px;
+  margin: 4px 4px 8px;
+  padding: 8px 10px;
   border: 1px solid var(--issm-line);
   border-radius: 8px;
   background: #fff;
@@ -386,6 +428,7 @@ body {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  min-height: 36px;
 }
 
 .issm-shell-admissions .issm-sidebar-collapse {
@@ -393,7 +436,7 @@ body {
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar-collapse-label,
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand > div {
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main > div {
   display: none;
 }
 
@@ -401,19 +444,26 @@ body {
   justify-content: center;
   padding-left: 0;
   padding-right: 0;
+  border-left: 0;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-nav-group-label {
   display: none;
 }
 
-.issm-nav-toggle,
+.issm-nav-toggle {
+  display: none;
+}
+
 .issm-nav-backdrop {
   display: none;
 }
 
 .issm-nav-ico {
   width: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   flex-shrink: 0;
 }
@@ -600,7 +650,7 @@ body {
   }
 
   .issm-shell-admissions .issm-sidebar-collapse {
-    display: none;
+    display: none !important;
   }
 
   .issm-shell-admissions {
@@ -611,39 +661,62 @@ body {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    position: fixed;
-    top: 12px;
-    left: 12px;
-    z-index: 60;
-    height: 34px;
-    padding: 0 12px;
+    position: static;
+    z-index: 1;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    padding: 0;
     border-radius: 8px;
     border: 1px solid var(--issm-line);
     background: #fff;
     color: var(--issm-ink);
-    font-size: 12px;
-    font-weight: 700;
-    box-shadow: 0 4px 14px rgba(16, 24, 40, 0.08);
+    box-shadow: none;
+    flex-shrink: 0;
   }
 
   .issm-shell-admissions .issm-topbar {
-    padding-left: 76px;
+    padding-left: 12px;
+  }
+
+  .issm-shell-admissions .issm-drawer-close {
+    display: inline-flex;
   }
 
   .issm-shell-admissions .issm-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
-    width: min(280px, 86vw);
+    width: min(300px, 82vw);
     max-height: none;
     height: 100dvh;
     z-index: 55;
     transform: translateX(-105%);
     transition: transform 160ms ease;
     box-shadow: 0 18px 50px rgba(16, 24, 40, 0.18);
+    background: #fff;
   }
 
   .issm-shell-admissions[data-nav-open="true"] .issm-sidebar {
     transform: translateX(0);
+  }
+
+  .issm-shell-admissions[data-nav-open="true"] {
+    /* Keep collapsed desktop state from shrinking drawer on tablet */
+  }
+
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-main > div,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-nav-group-label {
+    display: block;
+  }
+
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-nav-btn {
+    justify-content: flex-start;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .issm-nav-backdrop {
+    display: none;
   }
 
   .issm-shell-admissions[data-nav-open="true"] .issm-nav-backdrop {

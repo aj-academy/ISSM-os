@@ -62,7 +62,7 @@ export default async function AdmissionsConfirmedPage({
       title="Confirmed Admissions"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent={handoverStatus === "PENDING" ? "confirmed-handover" : "confirmed"}
+      sidebarCurrent="confirmed"
       module="ADMISSIONS"
       pageSubtitle="Confirm admissions and hand over students to Academics"
     >

@@ -9,6 +9,11 @@ import {
   PLACEMENTS_MY_SELECTION_STATUS,
 } from "@/lib/placement/paths";
 
+/** Operational queue routes (manager/admin process work). */
+export const DOCUMENT_QUEUE_HREF = "/admissions/queues/documents";
+export const ELIGIBILITY_QUEUE_HREF = "/admissions/queues/eligibility";
+export const ASSESSMENT_QUEUE_HREF = "/admissions/queues/assessments";
+
 export type AdmissionsNavProfile =
   | "counsellor"
   | "manager"
@@ -52,18 +57,13 @@ export function resolveAdmissionsNavProfile(roleLabel: string): AdmissionsNavPro
   }
 }
 
-function push(
-  links: NavLink[],
-  link: NavLink,
-  when: boolean = true,
-) {
+function push(links: NavLink[], link: NavLink, when: boolean = true) {
   if (when) links.push(link);
 }
 
 /**
- * Role-aware Admissions sidebar.
- * Backward compatible: getAdmissionsNavLinks(canManageTeam, canManageSetup)
- * still works; pass roleLabel (3rd arg) for counsellor/panel/admin trimming.
+ * Compact primary Admissions sidebar.
+ * Secondary workflows live in page tabs/filters (Lead Management, My Work, queues).
  */
 export function getAdmissionsNavLinks(
   canManageTeam: boolean,
@@ -85,6 +85,11 @@ export function getAdmissionsNavLinks(
     profile === "panel" ||
     profile === "coordinator" ||
     profile === "auditor";
+  const showQueues =
+    profile === "admin" ||
+    profile === "manager" ||
+    profile === "coordinator" ||
+    profile === "reviewer";
   const showIntegrations = profile === "admin";
   const showAutomation = profile === "admin";
   const showReports =
@@ -105,12 +110,11 @@ export function getAdmissionsNavLinks(
 
   const links: NavLink[] = [];
 
-  // —— Overview ——
   push(links, {
     href: MODULE_DASHBOARD.ADMISSIONS,
     label: "Dashboard",
     key: "dashboard",
-    icon: "⌂",
+    icon: "LayoutDashboard",
     group: "Overview",
   });
 
@@ -119,14 +123,14 @@ export function getAdmissionsNavLinks(
       href: "/admissions/interviews?filter=assigned",
       label: "My Assigned Interviews",
       key: "interviews",
-      icon: "◉",
+      icon: "CalendarCheck",
       group: "My Reviews",
     });
     push(links, {
       href: "/admissions/applications",
       label: "Applications",
       key: "applications",
-      icon: "▦",
+      icon: "FileStack",
       group: "My Reviews",
     });
     return links;
@@ -137,27 +141,34 @@ export function getAdmissionsNavLinks(
       href: "/admissions/applications",
       label: "Applications",
       key: "applications",
-      icon: "▦",
+      icon: "FileStack",
       group: "Reviews",
     });
     push(links, {
-      href: "/admissions/applications?status=UNDER_REVIEW",
-      label: "Under Review",
-      key: "applications-review",
-      icon: "▣",
+      href: DOCUMENT_QUEUE_HREF,
+      label: "Documents Queue",
+      key: "documents-queue",
+      icon: "FolderOpen",
+      group: "Reviews",
+    });
+    push(links, {
+      href: ELIGIBILITY_QUEUE_HREF,
+      label: "Eligibility Queue",
+      key: "eligibility-queue",
+      icon: "ShieldCheck",
       group: "Reviews",
     });
     return links;
   }
 
-  // —— Leads ——
+  // —— Leads (primary only; queues are in-page) ——
   push(
     links,
     {
       href: "/admissions/leads",
       label: "Lead Management",
       key: "leads",
-      icon: "☎",
+      icon: "Users",
       group: "Leads",
     },
     showLeads,
@@ -168,51 +179,7 @@ export function getAdmissionsNavLinks(
       href: "/admissions/work",
       label: "My Work",
       key: "work",
-      icon: "✓",
-      group: "Leads",
-    },
-    showMyWork,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/work?activityType=FOLLOW_UP",
-      label: "Follow-ups",
-      key: "work-followups",
-      icon: "↻",
-      group: "Leads",
-    },
-    showMyWork,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/work?activityType=TASK",
-      label: "Tasks",
-      key: "work-tasks",
-      icon: "☑",
-      group: "Leads",
-    },
-    showMyWork,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/leads?queue=UNASSIGNED",
-      label: "Unassigned",
-      key: "leads-unassigned",
-      icon: "⊘",
-      group: "Leads",
-    },
-    profile === "admin" || profile === "manager",
-  );
-  push(
-    links,
-    {
-      href: "/admissions/leads?queue=NEEDS_FOLLOW_UP",
-      label: "Needs Follow-up",
-      key: "leads-needs-followup",
-      icon: "!",
+      icon: "ClipboardList",
       group: "Leads",
     },
     showMyWork,
@@ -223,9 +190,9 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: "/admissions/applications",
-      label: "All Applications",
+      label: "Applications",
       key: "applications",
-      icon: "▦",
+      icon: "FileStack",
       group: "Applications",
     },
     showApplications,
@@ -233,129 +200,79 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
-      href: "/admissions/applications?status=SUBMITTED",
-      label: "Submitted",
-      key: "applications-submitted",
-      icon: "↘",
+      href: DOCUMENT_QUEUE_HREF,
+      label: "Documents Queue",
+      key: "documents-queue",
+      icon: "FolderOpen",
       group: "Applications",
     },
-    showApplications && (profile === "admin" || profile === "manager" || profile === "counsellor"),
+    showQueues,
   );
-
-  // —— Interviews ——
+  push(
+    links,
+    {
+      href: ELIGIBILITY_QUEUE_HREF,
+      label: "Eligibility Queue",
+      key: "eligibility-queue",
+      icon: "ShieldCheck",
+      group: "Applications",
+    },
+    showQueues,
+  );
+  push(
+    links,
+    {
+      href: ASSESSMENT_QUEUE_HREF,
+      label: "Assessment Queue",
+      key: "assessment-queue",
+      icon: "GraduationCap",
+      group: "Applications",
+    },
+    showQueues && profile !== "reviewer",
+  );
   push(
     links,
     {
       href: "/admissions/interviews",
       label: "Interviews",
       key: "interviews",
-      icon: "◉",
-      group: "Interviews",
+      icon: "CalendarCheck",
+      group: "Applications",
     },
     showInterviews,
   );
   push(
     links,
     {
-      href: "/admissions/interviews?filter=upcoming",
-      label: "Upcoming",
-      key: "interviews-upcoming",
-      icon: "◷",
-      group: "Interviews",
-    },
-    showInterviews && profile !== "auditor",
-  );
-
-  // —— Selection / Offers ——
-  push(
-    links,
-    {
       href: "/admissions/offers",
-      label: "All Offers",
+      label: "Offers",
       key: "offers",
-      icon: "✦",
-      group: "Offers",
+      icon: "BadgeCheck",
+      group: "Applications",
     },
     showOffers,
   );
-  push(
-    links,
-    {
-      href: "/admissions/offers?status=DRAFT",
-      label: "Draft",
-      key: "offers-draft",
-      icon: "✎",
-      group: "Offers",
-    },
-    showOffers && (profile === "admin" || profile === "manager" || profile === "coordinator"),
-  );
-  push(
-    links,
-    {
-      href: "/admissions/offers?status=ISSUED",
-      label: "Issued",
-      key: "offers-issued",
-      icon: "↗",
-      group: "Offers",
-    },
-    showOffers,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/offers?status=ACCEPTED",
-      label: "Accepted",
-      key: "offers-accepted",
-      icon: "✔",
-      group: "Offers",
-    },
-    showOffers,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/offers?status=DECLINED",
-      label: "Declined",
-      key: "offers-declined",
-      icon: "✕",
-      group: "Offers",
-    },
-    showOffers && (profile === "admin" || profile === "manager"),
-  );
-
-  // —— Confirmed ——
   push(
     links,
     {
       href: "/admissions/confirmed",
       label: "Confirmed Admissions",
       key: "confirmed",
-      icon: "✔",
-      group: "Admissions",
+      icon: "UserCheck",
+      group: "Applications",
     },
     showConfirmed,
   );
-  push(
-    links,
-    {
-      href: "/admissions/confirmed?handoverStatus=PENDING",
-      label: "Pending Handover",
-      key: "confirmed-handover",
-      icon: "⇢",
-      group: "Admissions",
-    },
-    showConfirmed && (profile === "admin" || profile === "manager"),
-  );
 
-  // —— Integrations (admin) ——
+  // —— Operations ——
   push(
     links,
     {
       href: "/admissions/integrations",
       label: "Integrations",
       key: "integrations",
-      icon: "☍",
-      group: "Integrations",
+      icon: "Plug",
+      group: "Operations",
     },
     showIntegrations,
   );
@@ -365,89 +282,30 @@ export function getAdmissionsNavLinks(
       href: "/admissions/imports",
       label: "Excel / CSV Import",
       key: "imports",
-      icon: "⇪",
-      group: "Integrations",
+      icon: "Upload",
+      group: "Operations",
     },
     showIntegrations,
   );
-  push(
-    links,
-    {
-      href: "/admissions/integrations/history",
-      label: "Intake Monitor",
-      key: "intake-monitor",
-      icon: "⌕",
-      group: "Integrations",
-    },
-    showIntegrations,
-  );
-
-  // —— Automation (admin) ——
   push(
     links,
     {
       href: "/admissions/automation",
       label: "Automation",
       key: "automation",
-      icon: "⟳",
-      group: "Automation",
+      icon: "Workflow",
+      group: "Operations",
     },
     showAutomation,
   );
-  push(
-    links,
-    {
-      href: "/admissions/automation/rules",
-      label: "Rules",
-      key: "automation-rules",
-      icon: "⚙",
-      group: "Automation",
-    },
-    showAutomation,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/automation/templates",
-      label: "Templates",
-      key: "automation-templates",
-      icon: "▤",
-      group: "Automation",
-    },
-    showAutomation,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/automation/channels",
-      label: "WhatsApp / Email",
-      key: "automation-channels",
-      icon: "✉",
-      group: "Automation",
-    },
-    showAutomation,
-  );
-  push(
-    links,
-    {
-      href: "/admissions/automation/operations",
-      label: "Operations",
-      key: "automation-operations",
-      icon: "↺",
-      group: "Automation",
-    },
-    showAutomation,
-  );
-
-  // —— Reports ——
   push(
     links,
     {
       href: "/admissions/reports",
       label: "Reports",
       key: "reports",
-      icon: "▤",
-      group: "Reports",
+      icon: "BarChart3",
+      group: "Operations",
     },
     showReports,
   );
@@ -459,7 +317,7 @@ export function getAdmissionsNavLinks(
       href: "/admissions/team",
       label: "Team",
       key: "team",
-      icon: "◎",
+      icon: "UsersRound",
       group: "Administration",
     },
     showTeam,
@@ -470,7 +328,7 @@ export function getAdmissionsNavLinks(
       href: "/admissions/settings",
       label: "Settings",
       key: "settings",
-      icon: "▣",
+      icon: "Settings",
       group: "Administration",
     },
     showSettings,
@@ -481,7 +339,7 @@ export function getAdmissionsNavLinks(
       href: "/admissions/admin",
       label: "Admin",
       key: "admin",
-      icon: "◈",
+      icon: "Shield",
       group: "Administration",
     },
     showAdminHub,

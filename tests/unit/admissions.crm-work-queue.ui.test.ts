@@ -23,8 +23,8 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("My Work");
     expect(workspace).toContain("Team Work");
     expect(workspace).toContain("canManageLeadOps");
-    expect(workspace).toContain("Awaiting first contact");
-    expect(workspace).toContain("No leads awaiting first contact");
+    expect(workspace).toContain("Awaiting First Contact");
+    expect(workspace).toContain("Due Today");
     expect(workspace).toContain("No work due today");
     expect(workspace).toContain("No overdue items");
     expect(workspace).toContain("Nothing upcoming");
@@ -43,7 +43,7 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(page).toContain("guardAdmissionsStaffRoute");
     expect(page).toContain("getWorkQueue");
     expect(page).toContain("getWorkQueueCounts");
-    expect(page).toContain("sidebarCurrent={workSidebar}");
+    expect(page).toContain('sidebarCurrent="work"');
   });
 
   it("redirects the legacy activities route to the work queue", () => {

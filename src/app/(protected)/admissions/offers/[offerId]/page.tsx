@@ -70,17 +70,7 @@ export default async function AdmissionsOfferDetailPage({
       title={offer.offer_number}
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent={
-        offer.status === "DRAFT"
-          ? "offers-draft"
-          : offer.status === "ISSUED"
-            ? "offers-issued"
-            : offer.status === "ACCEPTED"
-              ? "offers-accepted"
-              : offer.status === "DECLINED"
-                ? "offers-declined"
-                : "offers"
-      }
+      sidebarCurrent="offers"
       module="ADMISSIONS"
       pageSubtitle={`${ADMISSION_OFFER_STATUS_LABELS[offer.status]} · Version ${offer.version}`}
       breadcrumbs={[

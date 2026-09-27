@@ -104,13 +104,13 @@ export function AdmissionsCommandCenter({
             value={kpis.pendingDocuments}
             hint="Uploaded / under review"
             tone="warning"
-            href="/admissions/applications?status=UNDER_REVIEW"
+            href="/admissions/queues/documents"
           />
           <AdmissionsStatCard
             label="Pending Eligibility"
             value={kpis.pendingEligibility}
             tone="warning"
-            href="/admissions/applications?status=UNDER_REVIEW"
+            href="/admissions/queues/eligibility"
           />
           <AdmissionsStatCard
             label="Upcoming Interviews"

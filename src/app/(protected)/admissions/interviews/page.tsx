@@ -47,8 +47,7 @@ export default async function AdmissionsInterviewsPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
-  const sidebarCurrent =
-    filterRaw === "upcoming" ? "interviews-upcoming" : "interviews";
+  const sidebarCurrent = "interviews";
 
   return (
     <DashboardShell

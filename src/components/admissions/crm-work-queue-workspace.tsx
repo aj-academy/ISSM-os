@@ -4,13 +4,10 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsFilterBar,
-  AdmissionsSectionCard,
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import {
@@ -54,7 +51,6 @@ export function AdmissionsCrmWorkQueueWorkspace({
   counts,
   filters,
   staffOptions,
-  institutionId,
   canManageLeadOps,
   configured,
   loadError,
@@ -74,7 +70,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
     activityType: "FOLLOW_UP" | "TASK" | "ALL";
   };
   staffOptions: StaffOption[];
-  institutionId: string;
+  institutionId?: string;
   canManageLeadOps: boolean;
   configured: boolean;
   loadError?: string;
@@ -157,10 +153,10 @@ export function AdmissionsCrmWorkQueueWorkspace({
   const emptyCopy = bucketEmptyCopy[filters.bucket];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--issm-muted)]">
-          CRM work queue · {roleLabel} · {filters.scope === "MY" ? "My Work" : "Team Work"}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="m-0 text-xs text-[var(--issm-muted)]">
+          Daily workspace · {roleLabel} · {filters.scope === "MY" ? "My Work" : "Team Work"}
         </p>
         {canManageLeadOps ? (
           <div className="flex gap-2">
@@ -175,46 +171,70 @@ export function AdmissionsCrmWorkQueueWorkspace({
       </div>
 
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>Connect Supabase before using the work queue.</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsEmptyState
+          title="Database is not configured"
+          description="Connect Supabase before using the work queue."
+        />
       ) : null}
       {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load work queue</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsEmptyState title="Unable to load work queue" description={loadError} />
       ) : null}
 
-      <AdmissionsFilterBar>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <Link
+          href="/admissions/leads?status=NEW"
+          className="rounded-lg border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-amber)] bg-white px-3 py-2 no-underline"
+        >
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Awaiting First Contact
+          </p>
+          <p className="m-0 mt-1 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
+            {awaitingFirstContact.items.length}
+          </p>
+        </Link>
         {buckets.map((bucket) => (
-          <Button
+          <Link
             key={bucket.key}
-            asChild
-            size="sm"
-            variant={filters.bucket === bucket.key ? "default" : "outline"}
+            href={hrefFor({ bucket: bucket.key })}
+            className={
+              filters.bucket === bucket.key
+                ? "rounded-lg border border-[var(--issm-brand)]/40 border-l-4 border-l-[var(--issm-brand)] bg-[var(--issm-brand-soft)] px-3 py-2 no-underline"
+                : "rounded-lg border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-navy)] bg-white px-3 py-2 no-underline"
+            }
           >
-            <Link href={hrefFor({ bucket: bucket.key })}>
-              {bucket.label} ({bucket.count})
-            </Link>
-          </Button>
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              {bucket.key === "TODAY" ? "Due Today" : bucket.label}
+            </p>
+            <p className="m-0 mt-1 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
+              {bucket.count}
+            </p>
+          </Link>
         ))}
-      </AdmissionsFilterBar>
+      </div>
 
-      <AdmissionsSectionCard title="Filters">
-        <div className="flex flex-wrap items-end gap-3">
+      <AdmissionsFilterBar className="items-center">
+        <div className="flex flex-wrap gap-2">
+          {buckets.map((bucket) => (
+            <Button
+              key={bucket.key}
+              asChild
+              size="sm"
+              variant={filters.bucket === bucket.key ? "default" : "outline"}
+            >
+              <Link href={hrefFor({ bucket: bucket.key })}>
+                {bucket.label} ({bucket.count})
+              </Link>
+            </Button>
+          ))}
+        </div>
+        <div className="ml-auto flex flex-wrap items-end gap-2">
           <div className="space-y-1">
-            <label htmlFor="activityType" className="text-xs font-semibold uppercase">
+            <label htmlFor="activityType" className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
               Activity
             </label>
             <select
               id="activityType"
-              className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+              className="h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
               defaultValue={filters.activityType}
               onChange={(event) =>
                 router.push(
@@ -222,23 +242,23 @@ export function AdmissionsCrmWorkQueueWorkspace({
                 )
               }
             >
-              <option value="ALL">All activity</option>
+              <option value="ALL">All</option>
               <option value="FOLLOW_UP">Follow-ups</option>
               <option value="TASK">Tasks</option>
             </select>
           </div>
           {canManageLeadOps && filters.scope === "TEAM" ? (
             <div className="space-y-1">
-              <label htmlFor="counsellorId" className="text-xs font-semibold uppercase">
+              <label htmlFor="counsellorId" className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
                 Counsellor
               </label>
               <select
                 id="counsellorId"
-                className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                className="h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
                 defaultValue={filters.counsellorId}
                 onChange={(event) => router.push(hrefFor({ counsellorId: event.target.value }))}
               >
-                <option value="">All counsellors</option>
+                <option value="">All</option>
                 {staffOptions.map((staff) => (
                   <option key={staff.id} value={staff.id}>
                     {staff.full_name}
@@ -248,49 +268,26 @@ export function AdmissionsCrmWorkQueueWorkspace({
             </div>
           ) : null}
         </div>
-      </AdmissionsSectionCard>
+      </AdmissionsFilterBar>
 
-      <AdmissionsSectionCard
-        title="Awaiting first contact"
-        description={
-          awaitingFirstContact.items.length > 0
-            ? `${awaitingFirstContact.items.length} new lead(s) not yet contacted${
-                awaitingFirstContact.slaMinutes
-                  ? ` · first-contact SLA ${awaitingFirstContact.slaMinutes} min`
-                  : ""
-              }`
-            : awaitingFirstContact.slaMinutes
-              ? `New leads waiting for first contact · SLA ${awaitingFirstContact.slaMinutes} min`
-              : "New leads that have not been contacted yet"
-        }
-      >
-        {awaitingFirstContact.items.length === 0 ? (
-          <AdmissionsEmptyState
-            title="No leads awaiting first contact"
-            description="New leads without a logged contact will show up here for quick outreach."
-            action={
-              <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/leads?status=NEW">Browse new leads</Link>
-              </Button>
-            }
-          />
-        ) : (
-          <ul className="divide-y text-sm">
-            {awaitingFirstContact.items.map((lead) => (
-              <li key={lead.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div className="space-y-0.5">
-                  <Link
-                    href={`/admissions/leads/${lead.id}`}
-                    className="font-semibold underline-offset-2 hover:underline"
-                  >
-                    {lead.leadNumber ? `${lead.leadNumber} · ` : ""}
-                    {lead.leadName}
-                  </Link>
-                  <p className="text-xs text-[var(--issm-muted)]">
-                    {lead.source.replaceAll("_", " ")} · received {formatDateTime(lead.receivedAt)}
-                    {lead.assignedToUserId ? "" : " · unassigned"}
-                  </p>
-                </div>
+      {awaitingFirstContact.items.length > 0 && filters.bucket === "TODAY" ? (
+        <div className="rounded-lg border border-[var(--issm-line)] bg-white px-3 py-2">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="m-0 text-xs font-bold text-[var(--issm-ink)]">Awaiting first contact</p>
+            <Button asChild size="sm" variant="ghost">
+              <Link href="/admissions/leads?status=NEW">View all</Link>
+            </Button>
+          </div>
+          <ul className="m-0 divide-y divide-[var(--issm-line)] p-0">
+            {awaitingFirstContact.items.slice(0, 5).map((lead) => (
+              <li key={lead.id} className="flex list-none flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
+                <Link
+                  href={`/admissions/leads/${lead.id}`}
+                  className="font-semibold text-[var(--issm-ink)] no-underline hover:underline"
+                >
+                  {lead.leadNumber ? `${lead.leadNumber} · ` : ""}
+                  {lead.leadName}
+                </Link>
                 {lead.slaBreached ? (
                   <AdmissionsStatusBadge label="SLA breached" tone="danger" />
                 ) : (
@@ -299,98 +296,95 @@ export function AdmissionsCrmWorkQueueWorkspace({
               </li>
             ))}
           </ul>
-        )}
-      </AdmissionsSectionCard>
+        </div>
+      ) : null}
 
-      <AdmissionsSectionCard title="Work items" description={`${items.length} item(s)`}>
-        {items.length === 0 ? (
-          <AdmissionsEmptyState title={emptyCopy.title} description={emptyCopy.description} />
-        ) : (
-          <AdmissionsDataTable>
-            <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-              <tr>
-                <th className="px-2 py-2 font-semibold">Type</th>
-                <th className="px-2 py-2 font-semibold">Activity</th>
-                <th className="px-2 py-2 font-semibold">Lead</th>
-                <th className="px-2 py-2 font-semibold">Owner</th>
-                <th className="px-2 py-2 font-semibold">Due</th>
-                <th className="px-2 py-2 font-semibold">Status</th>
-                <th className="px-2 py-2 font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={`${item.activityType}-${item.id}`} className="border-b border-[var(--issm-line)]">
-                  <td className="px-2 py-3">{item.activityType === "FOLLOW_UP" ? "Follow-up" : "Task"}</td>
-                  <td className="px-2 py-3 font-semibold">{item.title}</td>
-                  <td className="px-2 py-3">
+      {items.length === 0 ? (
+        <AdmissionsEmptyState
+          title={emptyCopy.title}
+          description={emptyCopy.description}
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/leads">Open Lead Management</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <AdmissionsDataTable>
+          <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
+            <tr>
+              <th className="px-2 py-2 font-semibold">Lead</th>
+              <th className="hidden px-2 py-2 font-semibold sm:table-cell">Work Type</th>
+              <th className="px-2 py-2 font-semibold">Activity</th>
+              <th className="px-2 py-2 font-semibold">Due</th>
+              <th className="hidden px-2 py-2 font-semibold md:table-cell">Owner</th>
+              <th className="px-2 py-2 font-semibold">Status</th>
+              <th className="px-2 py-2 font-semibold">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={`${item.activityType}-${item.id}`} className="border-b border-[var(--issm-line)]">
+                <td className="px-2 py-2.5">
+                  {item.leadId ? (
+                    <Link
+                      href={`/admissions/leads/${item.leadId}`}
+                      className="font-semibold text-[var(--issm-ink)] underline-offset-2 hover:underline"
+                    >
+                      {item.leadNumber ?? item.leadName ?? "Open lead"}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="hidden px-2 py-2.5 sm:table-cell">
+                  {item.activityType === "FOLLOW_UP" ? "Follow-up" : "Task"}
+                </td>
+                <td className="px-2 py-2.5">{item.title}</td>
+                <td className="px-2 py-2.5 whitespace-nowrap">{formatDateTime(item.dueAt)}</td>
+                <td className="hidden px-2 py-2.5 md:table-cell">{item.ownerName ?? "—"}</td>
+                <td className="px-2 py-2.5">
+                  <AdmissionsStatusBadge label={item.status} tone={toneForItemStatus(item.status)} />
+                </td>
+                <td className="px-2 py-2.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {item.leadId ? (
-                      <Link href={`/admissions/leads/${item.leadId}`} className="underline">
-                        {item.leadNumber ?? item.leadName ?? "Open lead"}
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="px-2 py-3">{item.ownerName ?? "—"}</td>
-                  <td className="px-2 py-3">{formatDateTime(item.dueAt)}</td>
-                  <td className="px-2 py-3">
-                    <AdmissionsStatusBadge label={item.status} tone={toneForItemStatus(item.status)} />
-                  </td>
-                  <td className="px-2 py-3">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/admissions/leads/${item.leadId}`}>Open</Link>
+                      </Button>
+                    ) : null}
                     {!isCompletedBucket && item.activityType === "FOLLOW_UP" && item.status === "OPEN" ? (
-                      <div className="flex flex-wrap gap-2">
-                        <form action={followupQuickAction} className="flex items-center gap-1">
-                          <input type="hidden" name="id" value={item.id} />
-                          <input type="hidden" name="intent" value="complete" />
-                          <Button type="submit" size="sm" disabled={followupQuickPending}>
-                            Complete
-                          </Button>
-                        </form>
-                        <form action={followupQuickAction} className="flex items-center gap-1">
-                          <input type="hidden" name="id" value={item.id} />
-                          <input type="hidden" name="institutionId" value={institutionId} />
-                          <input type="hidden" name="intent" value="cancel" />
-                          <Input name="reason" placeholder="Reason" required className="h-8 w-28" />
-                          <Button
-                            type="submit"
-                            size="sm"
-                            variant="outline"
-                            disabled={followupQuickPending}
-                          >
-                            Cancel
-                          </Button>
-                        </form>
-                      </div>
+                      <form action={followupQuickAction}>
+                        <input type="hidden" name="id" value={item.id} />
+                        <input type="hidden" name="intent" value="complete" />
+                        <Button type="submit" size="sm" disabled={followupQuickPending}>
+                          Complete
+                        </Button>
+                      </form>
                     ) : null}
                     {!isCompletedBucket &&
                     item.activityType === "TASK" &&
                     (item.status === "OPEN" || item.status === "IN_PROGRESS") ? (
-                      <div className="flex flex-wrap gap-2">
-                        <form action={taskQuickAction} className="flex items-center gap-1">
-                          <input type="hidden" name="id" value={item.id} />
-                          <input type="hidden" name="intent" value="complete" />
-                          <Button type="submit" size="sm" disabled={taskQuickPending}>
-                            Complete
-                          </Button>
-                        </form>
-                        <form action={taskQuickAction} className="flex items-center gap-1">
-                          <input type="hidden" name="id" value={item.id} />
-                          <input type="hidden" name="institutionId" value={institutionId} />
-                          <input type="hidden" name="intent" value="cancel" />
-                          <Button type="submit" size="sm" variant="outline" disabled={taskQuickPending}>
-                            Cancel
-                          </Button>
-                        </form>
-                      </div>
+                      <form action={taskQuickAction}>
+                        <input type="hidden" name="id" value={item.id} />
+                        <input type="hidden" name="intent" value="complete" />
+                        <Button type="submit" size="sm" disabled={taskQuickPending}>
+                          Complete
+                        </Button>
+                      </form>
                     ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </AdmissionsDataTable>
-        )}
-      </AdmissionsSectionCard>
+                    {item.leadId ? (
+                      <Button asChild size="sm" variant="ghost">
+                        <Link href={`/admissions/leads/${item.leadId}#lead-calls`}>Log Call</Link>
+                      </Button>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </AdmissionsDataTable>
+      )}
     </div>
   );
 }

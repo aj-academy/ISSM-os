@@ -49,8 +49,9 @@ describe("admissions UI foundation — navigation", () => {
     expect(admin.some((l) => l.key === "integrations")).toBe(true);
     expect(admin.some((l) => l.key === "imports")).toBe(true);
     expect(admin.some((l) => l.key === "automation")).toBe(true);
-    expect(admin.some((l) => l.key === "automation-rules")).toBe(true);
-    expect(admin.some((l) => l.key === "intake-monitor")).toBe(true);
+    expect(admin.some((l) => l.key === "documents-queue")).toBe(true);
+    expect(admin.some((l) => l.key === "eligibility-queue")).toBe(true);
+    expect(admin.some((l) => l.key === "assessment-queue")).toBe(true);
 
     expect(resolveSidebarLinks("Counsellor", "ADMISSIONS").some((l) => l.key === "team")).toBe(
       false,
@@ -98,9 +99,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(offerDetail).toContain('{ label: "Offers", href: "/admissions/offers" }');
     expect(interviewDetail).toContain("breadcrumbs={[");
     expect(interviewDetail).toContain('{ label: "Interviews", href: "/admissions/interviews" }');
-    expect(confirmed).toContain(
-      'sidebarCurrent={handoverStatus === "PENDING" ? "confirmed-handover" : "confirmed"}',
-    );
+    expect(confirmed).toContain('sidebarCurrent="confirmed"');
     expect(automationNav).toContain("var(--issm-primary)");
     expect(automationNav).toContain("var(--issm-surface-muted)");
   });
@@ -111,9 +110,13 @@ describe("admissions UI foundation — navigation", () => {
     expect(shell).toContain("issm-shell-admissions");
     expect(shell).toContain("issm-nav-toggle");
     expect(shell).toContain("issm-sidebar-collapse");
+    expect(shell).toContain("issm-drawer-close");
+    expect(shell).not.toContain("Close menu");
+    expect(shell).not.toContain("Search coming soon");
     expect(shell).toContain("Breadcrumb");
     expect(css).toContain(".issm-shell-admissions");
     expect(css).toContain("issm-nav-toggle");
+    expect(css).toContain("min(300px, 82vw)");
     expect(css).toContain("--brand-primary");
     expect(css).toContain("#e81848");
     expect(css).toContain("#283068");
@@ -134,7 +137,8 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("Top Programmes");
     expect(commandCenter).toContain("Top Lead Sources");
     expect(commandCenter).toContain("Counsellor Performance");
-    expect(commandCenter).toContain('href="/admissions/applications?status=UNDER_REVIEW"');
+    expect(commandCenter).toContain('href="/admissions/queues/documents"');
+    expect(commandCenter).toContain('href="/admissions/queues/eligibility"');
     // command-center.ts is a thin adapter over the reporting service now —
     // real queries live in reporting/index.ts, shared with the Reports workspace.
     expect(service).toContain("getDashboardAnalytics");

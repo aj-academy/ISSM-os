@@ -61,12 +61,12 @@ describe("admissions lead import UI contracts", () => {
     expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
   });
 
-  it("adds the Imports link to the CRM nav group for admins", () => {
+  it("adds the Imports link to the Operations nav group for admins", () => {
     expect(nav).toContain('href: "/admissions/imports"');
     expect(nav).toContain('label: "Excel / CSV Import"');
     expect(nav).toContain('key: "imports"');
     expect(nav).toContain("showIntegrations");
-    expect(nav).toContain('group: "Integrations"');
+    expect(nav).toContain('group: "Operations"');
   });
 
   it("links leads workspace to bulk imports for lead-ops managers", () => {

@@ -93,13 +93,7 @@ export default async function AdmissionsLeadsPage({
       title="Lead Management"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent={
-        query.queue === "NEEDS_FOLLOW_UP"
-          ? "leads-needs-followup"
-          : query.queue === "UNASSIGNED"
-            ? "leads-unassigned"
-            : "leads"
-      }
+      sidebarCurrent="leads"
       module="ADMISSIONS"
       pageSubtitle={
         query.queue === "NEEDS_FOLLOW_UP"

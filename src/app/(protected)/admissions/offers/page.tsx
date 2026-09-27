@@ -46,23 +46,12 @@ export default async function AdmissionsOffersPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
-  const offerSidebarCurrent =
-    status === "DRAFT"
-      ? "offers-draft"
-      : status === "ISSUED"
-        ? "offers-issued"
-        : status === "ACCEPTED"
-          ? "offers-accepted"
-          : status === "DECLINED"
-            ? "offers-declined"
-            : "offers";
-
   return (
     <DashboardShell
       title="Offers"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent={offerSidebarCurrent}
+      sidebarCurrent="offers"
       module="ADMISSIONS"
       pageSubtitle="Issue, accept, and manage admission offers"
     >

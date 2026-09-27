@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
 import type { NavLink } from "@/lib/navigation/types";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +21,7 @@ function matchesLink(link: NavLink, pathname: string, search: string) {
 }
 
 function resolveActiveKey(links: NavLink[], current: string, pathname: string, search: string) {
-  // Prefer explicit page sidebarCurrent when it matches a known key.
   if (links.some((l) => l.key === current)) {
-    // If a more specific query sibling also matches, prefer that.
     const queryMatch = links.find(
       (l) => l.href.includes("?") && matchesLink(l, pathname, search),
     );
@@ -43,16 +42,19 @@ export function IssmSidebarNav({
   links,
   current,
   collapsed = false,
+  onNavigate,
 }: {
   links: NavLink[];
   current: string;
   collapsed?: boolean;
+  onNavigate?: () => void;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
   const activeKey = resolveActiveKey(links, current, pathname, search);
   const hasGroups = links.some((link) => link.group);
+  const useLucide = links.some((l) => Boolean(l.icon && l.icon.length > 2));
 
   function renderLink(link: NavLink) {
     const active = link.key === activeKey;
@@ -65,7 +67,7 @@ export function IssmSidebarNav({
           aria-disabled="true"
         >
           <span className="issm-nav-ico" aria-hidden>
-            {link.icon ?? "•"}
+            {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}
           </span>
           {!collapsed ? (
             <span className="min-w-0">
@@ -89,9 +91,10 @@ export function IssmSidebarNav({
         className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
         title={collapsed ? link.label : undefined}
+        onClick={() => onNavigate?.()}
       >
         <span className="issm-nav-ico" aria-hidden>
-          {link.icon ?? "•"}
+          {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}
         </span>
         {!collapsed ? link.label : <span className="sr-only">{link.label}</span>}
       </Link>
