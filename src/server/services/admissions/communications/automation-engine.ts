@@ -52,7 +52,7 @@ async function resolveRecipient(input: {
   }
 
   if (input.recipientType === "LEAD") {
-    let resolvedLeadId = leadId;
+    const resolvedLeadId = leadId;
     if (!resolvedLeadId && applicationId) {
       const { data: app } = await service
         .from("admission_applications")
@@ -132,7 +132,7 @@ async function resolveRecipient(input: {
   if (input.recipientType === "ASSIGNED_COUNSELLOR") {
     let assignedUserId: string | null =
       typeof payload.new_owner_user_id === "string" ? payload.new_owner_user_id : null;
-    let resolvedLeadId = leadId;
+    const resolvedLeadId = leadId;
     if (!assignedUserId && resolvedLeadId) {
       const { data: lead } = await service
         .from("admission_leads")
