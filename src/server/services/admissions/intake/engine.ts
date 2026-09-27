@@ -1,0 +1,793 @@
+/**
+ * Common lead intake engine — receipt-first state machine.
+ *
+ * Every provider (Meta, Google Ads, Sheets, Website API, Excel/CSV import)
+ * goes through this engine:
+ *   1. A durable receipt (admission_integration_intake_events) is persisted as
+ *      RECEIVED before any processing, keyed by (institution, provider,
+ *      idempotency key).
+ *   2. Exactly one caller claims the receipt (PROCESSING, attempt + 1).
+ *   3. The payload is validated / normalized, the programme is resolved from
+ *      existing masters only, and the lead is resolved-or-created under
+ *      advisory locks (duplicate engine).
+ *   4. Only a CREATED outcome is assigned, exactly once.
+ *   5. The receipt is finalized with a terminal or retryable state.
+ *
+ * Persistence is injected (see lead-intake.ts for the Supabase adapters) so
+ * the orchestration can be exercised deterministically in unit tests. This
+ * module must not import server-only modules or secrets.
+ */
+
+import {
+  ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS,
+  ADMISSION_INTAKE_PROCESSING_STALE_SECONDS,
+  describeIntakeReceiptDisposition,
+  isAutoRetryableIntakeResult,
+  isRetryEligibleOutcome,
+  safeIntakeErrorMessage,
+  type AdmissionIntakeProviderFailure,
+} from "@/lib/admissions/intake-policy";
+import {
+  canonicalIntakeMobile,
+  isValidIntakeEmail,
+  isValidIntakeSource,
+  normalizeIntakeEmail,
+} from "@/lib/admissions/lead-intake-helpers";
+import type {
+  AdmissionIntakeErrorCategory,
+  AdmissionIntakeReceiptRef,
+  AdmissionIntakeResultCode,
+  AdmissionLeadIntakePayload,
+  AdmissionLeadIntakeResult,
+  AdmissionLeadSource,
+} from "@/types/admissions";
+
+const MOBILE_DIGITS_MIN = 10;
+const MOBILE_DIGITS_MAX = 15;
+
+export type IntakeReceiptRecord = {
+  id: string;
+  institution_id: string;
+  integration_id: string | null;
+  provider: string;
+  idempotency_key: string;
+  external_lead_id: string | null;
+  result: AdmissionIntakeResultCode;
+  error_category: string | null;
+  error_summary: string | null;
+  lead_id: string | null;
+  existing_lead_id: string | null;
+  source: string | null;
+  assignment_mode: string | null;
+  assigned_to_user_id: string | null;
+  attempt_number: number;
+  retry_eligible: boolean;
+  needs_review: boolean;
+  last_attempt_at: string | null;
+  received_at: string;
+  form_or_campaign: string | null;
+  receipt_ref: AdmissionIntakeReceiptRef;
+  safe_retry_payload: Record<string, unknown>;
+  is_test: boolean;
+};
+
+export type NewIntakeReceipt = {
+  institutionId: string;
+  provider: AdmissionLeadIntakePayload["provider"];
+  integrationId: string | null;
+  idempotencyKey: string;
+  externalLeadId: string | null;
+  formOrCampaign: string | null;
+  receivedAt: string;
+  receiptRef: AdmissionIntakeReceiptRef;
+  isTest: boolean;
+  /** Sanitized payload stored until a terminal outcome, so a crash can be reprocessed. */
+  safeRetryPayload?: Record<string, unknown>;
+};
+
+export type IntakeReceiptFinalize = {
+  result: AdmissionIntakeResultCode;
+  errorCategory: AdmissionIntakeErrorCategory | null;
+  errorSummary: string | null;
+  leadId: string | null;
+  existingLeadId: string | null;
+  source: string | null;
+  assignmentMode: string | null;
+  assignedToUserId: string | null;
+  needsReview: boolean;
+  retryEligible: boolean;
+  safeRetryPayload: Record<string, unknown>;
+  externalProgrammeValue: string | null;
+};
+
+export type IntakeStore = {
+  insertReceiptIfAbsent(input: NewIntakeReceipt): Promise<{ receipt: IntakeReceiptRecord; inserted: boolean }>;
+  getReceipt(institutionId: string, eventId: string): Promise<IntakeReceiptRecord | null>;
+  claimReceipt(
+    institutionId: string,
+    eventId: string,
+    options: { maxAttempts: number | null; staleSeconds: number },
+  ): Promise<IntakeReceiptRecord | null>;
+  finalizeReceipt(institutionId: string, eventId: string, patch: IntakeReceiptFinalize): Promise<void>;
+  /** True when some receipt already recorded CREATED for this lead. */
+  hasCreatedReceiptForLead(institutionId: string, leadId: string): Promise<boolean>;
+};
+
+export type ProgrammeResolution =
+  | { ok: true; programmeId: string | null; offeringId: string | null }
+  | { ok: false; reason: "UNKNOWN_PROGRAMME" | "UNKNOWN_OFFERING" };
+
+export type ResolveAndCreateInput = {
+  institutionId: string;
+  firstName: string;
+  middleName: string | null;
+  lastName: string;
+  email: string | null;
+  mobile: string;
+  programmeId: string | null;
+  offeringId: string | null;
+  source: AdmissionLeadSource;
+  enquirySummary: string | null;
+  externalProvider: string;
+  externalLeadId: string | null;
+  formOrCampaign: string | null;
+  receivedAt: string;
+};
+
+export type ResolveAndCreateOutcome =
+  | { outcome: "CREATED"; lead: { id: string; programme_id: string | null; admission_program_offering_id: string | null } }
+  | { outcome: "DUPLICATE"; reason: string; existingLeadId: string | null }
+  | {
+      outcome: "AMBIGUOUS_DUPLICATE";
+      reason: string;
+      existingLeadId: string | null;
+      emailMatchLeadId: string | null;
+    };
+
+export type IntakeLeadGateway = {
+  resolveProgramme(
+    institutionId: string,
+    input: {
+      integrationId: string | null;
+      programmeId: string | null;
+      offeringId: string | null;
+      programmeCode: string | null;
+      offeringCode: string | null;
+    },
+  ): Promise<ProgrammeResolution>;
+  resolveAndCreateLead(input: ResolveAndCreateInput): Promise<ResolveAndCreateOutcome>;
+  getLead(
+    institutionId: string,
+    leadId: string,
+  ): Promise<{
+    id: string;
+    assigned_to_user_id: string | null;
+    programme_id: string | null;
+    admission_program_offering_id: string | null;
+  } | null>;
+};
+
+export type IntakeAssignmentDecision = {
+  assigneeUserId: string | null;
+  mode: string;
+  fromPreferred: boolean;
+};
+
+export type IntakeAssignmentGateway = {
+  resolveAssignee(input: {
+    institutionId: string;
+    programmeId: string | null;
+    offeringId: string | null;
+    preferredAssigneeId: string | null;
+  }): Promise<IntakeAssignmentDecision>;
+  /** Atomically claims an unassigned lead + writes the assignment event. */
+  assignOnce(input: {
+    institutionId: string;
+    leadId: string;
+    assigneeUserId: string;
+    mode: string;
+    eventType: "ASSIGNMENT_ENGINE_APPLIED" | "LEAD_ASSIGNED";
+    reason: string;
+  }): Promise<boolean>;
+};
+
+export type IntakeCounterDelta = {
+  institutionId: string;
+  integrationId: string;
+  received: number;
+  created: number;
+  duplicate: number;
+  invalid: number;
+  failed: number;
+  outcome: AdmissionIntakeResultCode | null;
+  errorCategory: string | null;
+  errorSummary: string | null;
+};
+
+export type IntakeSideEffects = {
+  bumpCounters(delta: IntakeCounterDelta): Promise<void>;
+  recordTimeline(institutionId: string, leadId: string, eventType: string, remarks: string): Promise<void>;
+  warn(message: string, context?: Record<string, unknown>): void;
+};
+
+export type IntakeEngineDeps = {
+  store: IntakeStore;
+  leads: IntakeLeadGateway;
+  assignment: IntakeAssignmentGateway;
+  effects: IntakeSideEffects;
+  now?: () => Date;
+  maxAutoAttempts?: number;
+  staleSeconds?: number;
+};
+
+export type IntakeProcessOptions = {
+  /** Operator-initiated: not bound by the automatic attempt cap. */
+  manual?: boolean;
+};
+
+type ValidatedPayload = {
+  firstName: string;
+  lastName: string;
+  middleName: string | null;
+  mobile: string;
+  email: string | null;
+  source: AdmissionLeadSource;
+};
+
+export function validateIntakePayload(
+  payload: AdmissionLeadIntakePayload,
+): ({ ok: true } & ValidatedPayload) | { ok: false; reason: string } {
+  const firstName = (payload.firstName ?? "").trim();
+  const lastName = (payload.lastName ?? "").trim();
+  if (!firstName || !lastName) return { ok: false, reason: "MISSING_NAME" };
+  const mobile = canonicalIntakeMobile(payload.mobile);
+  if (mobile.length < MOBILE_DIGITS_MIN || mobile.length > MOBILE_DIGITS_MAX) {
+    return { ok: false, reason: "INVALID_MOBILE" };
+  }
+  const email = normalizeIntakeEmail(payload.email);
+  if (email && !isValidIntakeEmail(email)) return { ok: false, reason: "INVALID_EMAIL" };
+  if (!isValidIntakeSource(payload.source)) return { ok: false, reason: "INVALID_SOURCE" };
+  return {
+    ok: true,
+    firstName,
+    lastName,
+    middleName: payload.middleName?.trim() || null,
+    mobile,
+    email,
+    source: payload.source,
+  };
+}
+
+/** Sanitized, non-secret fields needed to re-run a retry-eligible receipt. */
+export function buildSafeRetryPayload(payload: AdmissionLeadIntakePayload): Record<string, unknown> {
+  return {
+    firstName: payload.firstName ?? "",
+    middleName: payload.middleName ?? null,
+    lastName: payload.lastName ?? "",
+    mobile: payload.mobile ?? "",
+    email: payload.email ?? null,
+    source: payload.source,
+    programmeId: payload.programmeId ?? null,
+    admissionProgramOfferingId: payload.admissionProgramOfferingId ?? null,
+    programmeCode: payload.programmeCode ?? null,
+    offeringCode: payload.offeringCode ?? null,
+    enquirySummary: payload.enquirySummary ?? null,
+    formOrCampaign: payload.formOrCampaign ?? null,
+    preferredAssigneeId: payload.preferredAssigneeId ?? null,
+    externalLeadId: payload.externalLeadId ?? null,
+    integrationId: payload.integrationId ?? null,
+    provider: payload.provider,
+    receivedAt: payload.receivedAt ?? null,
+  };
+}
+
+export function payloadFromSafeRetry(
+  receipt: IntakeReceiptRecord,
+): AdmissionLeadIntakePayload | null {
+  const stored = receipt.safe_retry_payload ?? {};
+  if (!stored.firstName && !stored.mobile) return null;
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return {
+    institutionId: receipt.institution_id,
+    provider: receipt.provider as AdmissionLeadIntakePayload["provider"],
+    integrationId: receipt.integration_id,
+    idempotencyKey: receipt.idempotency_key,
+    externalLeadId: text(stored.externalLeadId) ?? receipt.external_lead_id,
+    formOrCampaign: text(stored.formOrCampaign) ?? receipt.form_or_campaign,
+    source: (text(stored.source) ?? "OTHER") as AdmissionLeadSource,
+    firstName: text(stored.firstName) ?? "",
+    middleName: text(stored.middleName),
+    lastName: text(stored.lastName) ?? "",
+    mobile: text(stored.mobile) ?? "",
+    email: text(stored.email),
+    programmeId: text(stored.programmeId),
+    admissionProgramOfferingId: text(stored.admissionProgramOfferingId),
+    programmeCode: text(stored.programmeCode),
+    offeringCode: text(stored.offeringCode),
+    enquirySummary: text(stored.enquirySummary),
+    preferredAssigneeId: text(stored.preferredAssigneeId),
+    receivedAt: text(stored.receivedAt) ?? receipt.received_at,
+  };
+}
+
+export function intakeResultFromReceipt(
+  receipt: IntakeReceiptRecord,
+  overrides: Partial<AdmissionLeadIntakeResult> = {},
+): AdmissionLeadIntakeResult {
+  return {
+    result: receipt.result,
+    leadId: receipt.lead_id,
+    existingLeadId: receipt.existing_lead_id,
+    reason: receipt.error_summary,
+    errorCategory: (receipt.error_category as AdmissionIntakeErrorCategory | null) ?? null,
+    source: (receipt.source as AdmissionLeadSource | null) ?? null,
+    externalLeadId: receipt.external_lead_id,
+    intakeEventId: receipt.id,
+    assignmentMode: receipt.assignment_mode,
+    assignedToUserId: receipt.assigned_to_user_id,
+    needsReview: receipt.needs_review,
+    retryEligible: receipt.retry_eligible,
+    attemptNumber: receipt.attempt_number,
+    ...overrides,
+  };
+}
+
+function emptyResult(
+  payload: Pick<AdmissionLeadIntakePayload, "source" | "externalLeadId">,
+  overrides: Partial<AdmissionLeadIntakeResult>,
+): AdmissionLeadIntakeResult {
+  return {
+    result: "FAILED",
+    leadId: null,
+    existingLeadId: null,
+    reason: null,
+    errorCategory: "INTERNAL_ERROR",
+    source: payload.source ?? null,
+    externalLeadId: payload.externalLeadId ?? null,
+    intakeEventId: null,
+    assignmentMode: null,
+    assignedToUserId: null,
+    ...overrides,
+  };
+}
+
+export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
+  const now = deps.now ?? (() => new Date());
+  const maxAutoAttempts = deps.maxAutoAttempts ?? ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS;
+  const staleSeconds = deps.staleSeconds ?? ADMISSION_INTAKE_PROCESSING_STALE_SECONDS;
+
+  async function bump(
+    receipt: Pick<IntakeReceiptRecord, "institution_id" | "integration_id">,
+    delta: Partial<Omit<IntakeCounterDelta, "institutionId" | "integrationId">>,
+  ) {
+    if (!receipt.integration_id) return;
+    try {
+      await deps.effects.bumpCounters({
+        institutionId: receipt.institution_id,
+        integrationId: receipt.integration_id,
+        received: 0,
+        created: 0,
+        duplicate: 0,
+        invalid: 0,
+        failed: 0,
+        outcome: null,
+        errorCategory: null,
+        errorSummary: null,
+        ...delta,
+      });
+    } catch {
+      deps.effects.warn("Integration counter update failed");
+    }
+  }
+
+  async function finalize(
+    receipt: IntakeReceiptRecord,
+    patch: IntakeReceiptFinalize,
+  ): Promise<IntakeReceiptRecord> {
+    await deps.store.finalizeReceipt(receipt.institution_id, receipt.id, patch);
+    const result = patch.result;
+    await bump(receipt, {
+      created: result === "CREATED" ? 1 : 0,
+      duplicate: result === "DUPLICATE" || result === "AMBIGUOUS_DUPLICATE" ? 1 : 0,
+      invalid: result === "INVALID" ? 1 : 0,
+      failed:
+        result === "FAILED" ||
+        result === "PROVIDER_ERROR" ||
+        result === "AUTH_ERROR" ||
+        result === "RATE_LIMITED" ||
+        result === "PERMANENT_FAILURE"
+          ? 1
+          : 0,
+      outcome: result,
+      errorCategory: patch.errorCategory,
+      errorSummary: patch.errorSummary,
+    });
+    return {
+      ...receipt,
+      result,
+      error_category: patch.errorCategory,
+      error_summary: patch.errorSummary,
+      lead_id: patch.leadId,
+      existing_lead_id: patch.existingLeadId,
+      source: patch.source,
+      assignment_mode: patch.assignmentMode,
+      assigned_to_user_id: patch.assignedToUserId,
+      needs_review: patch.needsReview,
+      retry_eligible: patch.retryEligible,
+      safe_retry_payload: patch.safeRetryPayload,
+    };
+  }
+
+  function basePatch(receipt: IntakeReceiptRecord): IntakeReceiptFinalize {
+    return {
+      result: "FAILED",
+      errorCategory: null,
+      errorSummary: null,
+      leadId: null,
+      existingLeadId: null,
+      source: receipt.source,
+      assignmentMode: null,
+      assignedToUserId: null,
+      needsReview: false,
+      retryEligible: false,
+      safeRetryPayload: {},
+      externalProgrammeValue: null,
+    };
+  }
+
+  /** Persist a receipt before any processing. Throws when it cannot be stored. */
+  async function recordReceipt(input: NewIntakeReceipt) {
+    const { receipt, inserted } = await deps.store.insertReceiptIfAbsent(input);
+    if (inserted) await bump(receipt, { received: 1 });
+    return { receipt, inserted };
+  }
+
+  /**
+   * Explains a receipt that could not be claimed: replay its stored outcome,
+   * report an in-flight attempt, or convert an exhausted retryable receipt
+   * into PERMANENT_FAILURE (operator retry still allowed).
+   */
+  async function resolveUnclaimed(
+    receipt: IntakeReceiptRecord,
+    options: IntakeProcessOptions,
+  ): Promise<AdmissionLeadIntakeResult> {
+    const disposition = describeIntakeReceiptDisposition(receipt, {
+      manual: options.manual === true,
+      now: now().getTime(),
+      maxAttempts: maxAutoAttempts,
+      staleSeconds,
+    });
+    if (disposition === "IN_FLIGHT" || disposition === "CLAIMABLE") {
+      return intakeResultFromReceipt(receipt, {
+        result: "PROCESSING",
+        reason: "IN_FLIGHT",
+        replayed: true,
+      });
+    }
+    if (disposition === "EXHAUSTED" && (isAutoRetryableIntakeResult(receipt.result) || receipt.result === "PROCESSING")) {
+      const reason = safeIntakeErrorMessage(
+        `RETRY_ATTEMPTS_EXHAUSTED${receipt.error_summary ? `: ${receipt.error_summary}` : ""}`,
+      );
+      const finalized = await finalize(receipt, {
+        ...basePatch(receipt),
+        result: "PERMANENT_FAILURE",
+        errorCategory: "PERMANENT_FAILURE",
+        errorSummary: reason,
+        needsReview: true,
+        retryEligible: true,
+        safeRetryPayload: receipt.safe_retry_payload ?? {},
+      });
+      return intakeResultFromReceipt(finalized);
+    }
+    return intakeResultFromReceipt(receipt, {
+      reason: receipt.error_summary ?? "IDEMPOTENT_REPLAY",
+      replayed: true,
+    });
+  }
+
+  /** Claim a receipt for one attempt; null when another caller owns it or it is final. */
+  async function claim(receipt: IntakeReceiptRecord, options: IntakeProcessOptions) {
+    return deps.store.claimReceipt(receipt.institution_id, receipt.id, {
+      maxAttempts: options.manual ? null : maxAutoAttempts,
+      staleSeconds,
+    });
+  }
+
+  /** Record a provider-level failure (e.g. Meta Graph fetch) on a claimed receipt. */
+  async function failClaimed(
+    receipt: IntakeReceiptRecord,
+    failure: AdmissionIntakeProviderFailure,
+  ): Promise<AdmissionLeadIntakeResult> {
+    const retryEligible = isRetryEligibleOutcome(failure.result, failure.reason);
+    const finalized = await finalize(receipt, {
+      ...basePatch(receipt),
+      result: failure.result,
+      errorCategory: failure.category,
+      errorSummary: safeIntakeErrorMessage(failure.reason),
+      needsReview: failure.result === "AUTH_ERROR" || failure.result === "PERMANENT_FAILURE",
+      retryEligible,
+      safeRetryPayload: receipt.safe_retry_payload ?? {},
+    });
+    return intakeResultFromReceipt(finalized);
+  }
+
+  async function assignCreatedLead(
+    receipt: IntakeReceiptRecord,
+    payload: AdmissionLeadIntakePayload,
+    lead: { id: string; programme_id: string | null; admission_program_offering_id: string | null },
+  ) {
+    try {
+      const decision = await deps.assignment.resolveAssignee({
+        institutionId: receipt.institution_id,
+        programmeId: lead.programme_id,
+        offeringId: lead.admission_program_offering_id,
+        preferredAssigneeId: payload.preferredAssigneeId ?? null,
+      });
+      if (!decision.assigneeUserId) {
+        return { mode: decision.mode, assignedToUserId: null as string | null };
+      }
+      const claimed = await deps.assignment.assignOnce({
+        institutionId: receipt.institution_id,
+        leadId: lead.id,
+        assigneeUserId: decision.assigneeUserId,
+        mode: decision.mode,
+        eventType: decision.fromPreferred ? "LEAD_ASSIGNED" : "ASSIGNMENT_ENGINE_APPLIED",
+        reason: `${decision.fromPreferred ? "Assigned" : "Auto-assigned"} from ${payload.provider} intake`,
+      });
+      if (claimed) return { mode: decision.mode, assignedToUserId: decision.assigneeUserId };
+      const current = await deps.leads.getLead(receipt.institution_id, lead.id);
+      return { mode: decision.mode, assignedToUserId: current?.assigned_to_user_id ?? null };
+    } catch (error) {
+      deps.effects.warn("Intake assignment failed (lead still created)", {
+        leadId: lead.id,
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+      return { mode: null as string | null, assignedToUserId: null as string | null };
+    }
+  }
+
+  /** Runs validation → programme → resolve/create → assignment on a claimed receipt. */
+  async function runClaimed(
+    receipt: IntakeReceiptRecord,
+    payload: AdmissionLeadIntakePayload,
+  ): Promise<AdmissionLeadIntakeResult> {
+    const rawProgramme = payload.programmeCode?.trim() || null;
+    try {
+      if (payload.isTest || receipt.is_test) {
+        const finalized = await finalize(receipt, {
+          ...basePatch(receipt),
+          result: "TEST_EVENT",
+          errorCategory: "TEST_EVENT",
+          errorSummary: "PROVIDER_TEST_SUBMISSION",
+        });
+        return intakeResultFromReceipt(finalized);
+      }
+
+      const validated = validateIntakePayload(payload);
+      if (!validated.ok) {
+        const finalized = await finalize(receipt, {
+          ...basePatch(receipt),
+          result: "INVALID",
+          errorCategory: "INVALID_DATA",
+          errorSummary: validated.reason,
+          source: payload.source ?? null,
+          externalProgrammeValue: rawProgramme,
+        });
+        return intakeResultFromReceipt(finalized);
+      }
+
+      const programme = await deps.leads.resolveProgramme(receipt.institution_id, {
+        integrationId: payload.integrationId ?? null,
+        programmeId: payload.programmeId ?? null,
+        offeringId: payload.admissionProgramOfferingId ?? null,
+        programmeCode: rawProgramme,
+        offeringCode: payload.offeringCode?.trim() || null,
+      });
+      if (!programme.ok) {
+        const finalized = await finalize(receipt, {
+          ...basePatch(receipt),
+          result: "INVALID",
+          errorCategory: "INVALID_DATA",
+          errorSummary: programme.reason,
+          source: validated.source,
+          needsReview: true,
+          retryEligible: true,
+          safeRetryPayload: buildSafeRetryPayload(payload),
+          externalProgrammeValue: rawProgramme ?? payload.offeringCode?.trim() ?? null,
+        });
+        return intakeResultFromReceipt(finalized);
+      }
+
+      const outcome = await deps.leads.resolveAndCreateLead({
+        institutionId: receipt.institution_id,
+        firstName: validated.firstName,
+        middleName: validated.middleName,
+        lastName: validated.lastName,
+        email: validated.email,
+        mobile: validated.mobile,
+        programmeId: programme.programmeId,
+        offeringId: programme.offeringId,
+        source: validated.source,
+        enquirySummary: payload.enquirySummary ?? null,
+        externalProvider: payload.provider,
+        externalLeadId: payload.externalLeadId ?? null,
+        formOrCampaign: payload.formOrCampaign ?? null,
+        receivedAt: payload.receivedAt ?? receipt.received_at,
+      });
+
+      if (outcome.outcome === "AMBIGUOUS_DUPLICATE") {
+        const finalized = await finalize(receipt, {
+          ...basePatch(receipt),
+          result: "AMBIGUOUS_DUPLICATE",
+          errorCategory: "DUPLICATE",
+          errorSummary: outcome.reason || "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
+          existingLeadId: outcome.existingLeadId,
+          source: validated.source,
+          needsReview: true,
+          externalProgrammeValue: rawProgramme,
+        });
+        if (outcome.existingLeadId) {
+          await deps.effects.recordTimeline(
+            receipt.institution_id,
+            outcome.existingLeadId,
+            "INTEGRATION_DUPLICATE",
+            `Ambiguous duplicate from ${payload.provider}; needs review (email matched another lead)`,
+          );
+        }
+        return intakeResultFromReceipt(finalized, { emailMatchLeadId: outcome.emailMatchLeadId });
+      }
+
+      let createdLead: { id: string; programme_id: string | null; admission_program_offering_id: string | null } | null =
+        outcome.outcome === "CREATED" ? outcome.lead : null;
+
+      if (
+        outcome.outcome === "DUPLICATE" &&
+        outcome.reason === "DUPLICATE_EXTERNAL_LEAD_ID" &&
+        outcome.existingLeadId &&
+        !(await deps.store.hasCreatedReceiptForLead(receipt.institution_id, outcome.existingLeadId))
+      ) {
+        // A previous attempt created this lead but crashed before finalizing
+        // its receipt: complete that creation instead of reporting a duplicate.
+        const existing = await deps.leads.getLead(receipt.institution_id, outcome.existingLeadId);
+        if (existing) createdLead = existing;
+      }
+
+      if (!createdLead) {
+        const duplicate = outcome as Extract<ResolveAndCreateOutcome, { outcome: "DUPLICATE" }>;
+        const finalized = await finalize(receipt, {
+          ...basePatch(receipt),
+          result: "DUPLICATE",
+          errorCategory: "DUPLICATE",
+          errorSummary: duplicate.reason || "DUPLICATE",
+          existingLeadId: duplicate.existingLeadId,
+          source: validated.source,
+          externalProgrammeValue: rawProgramme,
+        });
+        if (duplicate.existingLeadId) {
+          await deps.effects.recordTimeline(
+            receipt.institution_id,
+            duplicate.existingLeadId,
+            "INTEGRATION_DUPLICATE",
+            `Duplicate intake from ${payload.provider}; primary source preserved`,
+          );
+        }
+        return intakeResultFromReceipt(finalized);
+      }
+
+      const assignment = await assignCreatedLead(receipt, payload, createdLead);
+
+      const finalized = await finalize(receipt, {
+        ...basePatch(receipt),
+        result: "CREATED",
+        errorCategory: "SUCCESS",
+        errorSummary: null,
+        leadId: createdLead.id,
+        source: validated.source,
+        assignmentMode: assignment.mode,
+        assignedToUserId: assignment.assignedToUserId,
+        externalProgrammeValue: rawProgramme,
+      });
+      await deps.effects.recordTimeline(
+        receipt.institution_id,
+        createdLead.id,
+        payload.provider === "MANUAL_IMPORT" ? "LEAD_IMPORTED" : "LEAD_CREATED_FROM_INTEGRATION",
+        `Created via ${payload.provider}`,
+      );
+      return intakeResultFromReceipt(finalized);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "INTERNAL_ERROR";
+      const reason = safeIntakeErrorMessage(message);
+      try {
+        const finalized = await finalize(receipt, {
+          ...basePatch(receipt),
+          result: "FAILED",
+          errorCategory: "INTERNAL_ERROR",
+          errorSummary: reason,
+          source: payload.source ?? null,
+          retryEligible: true,
+          safeRetryPayload: buildSafeRetryPayload(payload),
+          externalProgrammeValue: rawProgramme,
+        });
+        return intakeResultFromReceipt(finalized);
+      } catch {
+        // Receipt stays PROCESSING; it becomes reclaimable once stale.
+        deps.effects.warn("Intake receipt finalize failed", { eventId: receipt.id });
+        return intakeResultFromReceipt(receipt, {
+          result: "FAILED",
+          errorCategory: "INTERNAL_ERROR",
+          reason,
+          retryEligible: true,
+        });
+      }
+    }
+  }
+
+  /** Authoritative entry point: persist receipt → claim → process → finalize. */
+  async function process(
+    payload: AdmissionLeadIntakePayload,
+    options: IntakeProcessOptions = {},
+  ): Promise<AdmissionLeadIntakeResult> {
+    if (!payload.institutionId || !payload.idempotencyKey || !payload.provider) {
+      return emptyResult(payload, {
+        result: "INVALID",
+        reason: "MISSING_INTAKE_CONTEXT",
+        errorCategory: "INVALID_DATA",
+      });
+    }
+
+    let receipt: IntakeReceiptRecord;
+    try {
+      ({ receipt } = await recordReceipt({
+        institutionId: payload.institutionId,
+        provider: payload.provider,
+        integrationId: payload.integrationId ?? null,
+        idempotencyKey: payload.idempotencyKey,
+        externalLeadId: payload.externalLeadId ?? null,
+        formOrCampaign: payload.formOrCampaign ?? null,
+        receivedAt: payload.receivedAt ?? now().toISOString(),
+        receiptRef: payload.receiptRef ?? {},
+        isTest: payload.isTest === true,
+        safeRetryPayload: payload.isTest ? {} : buildSafeRetryPayload(payload),
+      }));
+    } catch (error) {
+      deps.effects.warn("Intake receipt could not be persisted", {
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+      return emptyResult(payload, {
+        result: "FAILED",
+        reason: "RECEIPT_PERSIST_FAILED",
+        errorCategory: "INTERNAL_ERROR",
+        retryEligible: true,
+      });
+    }
+
+    let claimed: IntakeReceiptRecord | null;
+    try {
+      claimed = await claim(receipt, options);
+    } catch (error) {
+      deps.effects.warn("Intake receipt claim failed; left for retry worker", {
+        eventId: receipt.id,
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+      return intakeResultFromReceipt(receipt, {
+        result: "FAILED",
+        errorCategory: "INTERNAL_ERROR",
+        reason: "RECEIPT_CLAIM_FAILED",
+        retryEligible: true,
+      });
+    }
+    if (!claimed) return resolveUnclaimed(receipt, options);
+    return runClaimed(claimed, payload);
+  }
+
+  return {
+    recordReceipt,
+    claim,
+    resolveUnclaimed,
+    failClaimed,
+    runClaimed,
+    process,
+  };
+}
+
+export type AdmissionIntakeEngine = ReturnType<typeof createAdmissionIntakeEngine>;

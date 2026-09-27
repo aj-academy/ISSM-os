@@ -10,6 +10,7 @@ const serverEnvSchema = z.object({
   CRON_SECRET: z.string().optional().default(""),
   RESEND_WEBHOOK_SECRET: z.string().optional().default(""),
   EMAIL_WORKER_BATCH_SIZE: z.string().optional().default("25"),
+  ADMISSIONS_SECRETS_ENCRYPTION_KEY: z.string().optional().default(""),
 });
 
 export function getServerEnv() {
@@ -22,6 +23,7 @@ export function getServerEnv() {
       CRON_SECRET: process.env.CRON_SECRET,
       RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
       EMAIL_WORKER_BATCH_SIZE: process.env.EMAIL_WORKER_BATCH_SIZE,
+      ADMISSIONS_SECRETS_ENCRYPTION_KEY: process.env.ADMISSIONS_SECRETS_ENCRYPTION_KEY,
     }),
   };
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { getServerEnv } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -8,6 +9,16 @@ import {
   hashVerifyToken,
   safeTimingEqual,
 } from "@/lib/admissions/integration-crypto";
+import { describeIntakeReceiptDisposition } from "@/lib/admissions/intake-policy";
+import { escapeLikePattern } from "@/lib/admissions/lead-intake-helpers";
+import {
+  decryptSecretPayload,
+  encryptSecretPayload,
+  integrationSecretsAad,
+  isEncryptedSecretEnvelope,
+  legacyPlaintextSecrets,
+  parseSecretsEncryptionKey,
+} from "@/lib/admissions/secret-encryption";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
   requireAdmissionsLeadOpsManager,
@@ -236,6 +247,14 @@ export async function upsertIntegrationSecrets(input: {
     throw new AppError("VALIDATION_ERROR", "Provide at least one secret value.");
   }
 
+  const encryptionKey = getSecretsEncryptionKey();
+  if (!encryptionKey) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Integration secret encryption is not configured on the server. Secrets were not saved.",
+    );
+  }
+
   const service = createServiceRoleClient();
   const { data: existing } = await service
     .from("admission_integration_secrets")
@@ -244,16 +263,26 @@ export async function upsertIntegrationSecrets(input: {
     .eq("institution_id", institutionId)
     .maybeSingle();
 
-  const merged = {
-    ...((existing?.secret_payload as Record<string, string> | null) ?? {}),
-    ...cleaned,
-  };
+  const aad = integrationSecretsAad(institutionId, input.integrationId);
+  let previous: Record<string, string> = {};
+  if (existing?.secret_payload) {
+    const decoded = decodeStoredSecrets(existing.secret_payload, encryptionKey, aad);
+    if (decoded === null) {
+      // Never overwrite secrets we cannot read (wrong key / tampered row).
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Existing integration secrets could not be decrypted. Secrets were not changed.",
+      );
+    }
+    previous = decoded;
+  }
+  const merged = { ...previous, ...cleaned };
 
   const { error: upsertError } = await service.from("admission_integration_secrets").upsert(
     {
       integration_id: input.integrationId,
       institution_id: institutionId,
-      secret_payload: merged,
+      secret_payload: encryptSecretPayload(merged, encryptionKey, aad),
       updated_by: ctx.session.user.id,
       updated_at: new Date().toISOString(),
     },
@@ -280,7 +309,32 @@ export async function upsertIntegrationSecrets(input: {
   return { secretsConfigured: true };
 }
 
-/** Service-role secret fetch — never call from client-facing actions that return secrets. */
+function getSecretsEncryptionKey() {
+  return parseSecretsEncryptionKey(getServerEnv().ADMISSIONS_SECRETS_ENCRYPTION_KEY);
+}
+
+/** Returns decrypted secrets, legacy plaintext as-is, or null when unreadable. */
+function decodeStoredSecrets(
+  stored: unknown,
+  key: Buffer | null,
+  aad: string,
+): Record<string, string> | null {
+  if (isEncryptedSecretEnvelope(stored)) {
+    if (!key) return null;
+    try {
+      return decryptSecretPayload(stored, key, aad);
+    } catch {
+      return null;
+    }
+  }
+  return legacyPlaintextSecrets(stored) ?? {};
+}
+
+/**
+ * Service-role secret fetch — never call from client-facing actions that
+ * return secrets. Decrypts AES-256-GCM envelopes; legacy plaintext rows are
+ * returned and opportunistically re-encrypted when the key is configured.
+ */
 export async function loadIntegrationSecrets(
   institutionId: string,
   integrationId: string,
@@ -288,11 +342,34 @@ export async function loadIntegrationSecrets(
   const service = createServiceRoleClient();
   const { data } = await service
     .from("admission_integration_secrets")
-    .select("secret_payload")
+    .select("secret_payload, updated_at")
     .eq("integration_id", integrationId)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  return (data?.secret_payload as Record<string, string> | null) ?? {};
+  if (!data?.secret_payload) return {};
+
+  const key = getSecretsEncryptionKey();
+  const aad = integrationSecretsAad(institutionId, integrationId);
+  const decoded = decodeStoredSecrets(data.secret_payload, key, aad);
+  if (decoded === null) {
+    logger.warn("Integration secrets could not be decrypted", {
+      integrationId,
+      keyConfigured: Boolean(key),
+    });
+    return {};
+  }
+
+  if (key && !isEncryptedSecretEnvelope(data.secret_payload) && Object.keys(decoded).length > 0) {
+    // Optimistic: only replaces the exact plaintext row that was read.
+    const { error } = await service
+      .from("admission_integration_secrets")
+      .update({ secret_payload: encryptSecretPayload(decoded, key, aad) })
+      .eq("integration_id", integrationId)
+      .eq("institution_id", institutionId)
+      .eq("updated_at", data.updated_at as string);
+    if (error) logger.warn("Legacy secret re-encryption skipped", { code: error.code ?? "UNKNOWN" });
+  }
+  return decoded;
 }
 
 export async function listFieldMappings(integrationId: string) {
@@ -387,6 +464,38 @@ export async function upsertProgrammeMapping(input: {
   const supabase = await createAuthenticatedServerClient();
   const externalValue = input.externalValue.trim();
   if (!externalValue) throw new AppError("VALIDATION_ERROR", "External programme value is required.");
+  if (!input.programmeId && !input.admissionProgramOfferingId) {
+    throw new AppError("VALIDATION_ERROR", "Map the value to an existing programme or offering.");
+  }
+
+  const { data: integration } = await supabase
+    .from("admission_integrations")
+    .select("id")
+    .eq("id", input.integrationId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!integration) throw new AppError("NOT_FOUND", "Integration was not found.");
+  if (input.programmeId) {
+    const { data: programme } = await supabase
+      .from("programmes")
+      .select("id")
+      .eq("id", input.programmeId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!programme) throw new AppError("VALIDATION_ERROR", "Programme was not found.");
+  }
+  if (input.admissionProgramOfferingId) {
+    const { data: offering } = await supabase
+      .from("admission_program_offerings")
+      .select("id, programme_id")
+      .eq("id", input.admissionProgramOfferingId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!offering) throw new AppError("VALIDATION_ERROR", "Programme offering was not found.");
+    if (input.programmeId && offering.programme_id !== input.programmeId) {
+      throw new AppError("VALIDATION_ERROR", "Offering does not belong to the selected programme.");
+    }
+  }
 
   // Delete + insert to honour case-insensitive uniqueness without upsert conflict target issues.
   await supabase
@@ -394,7 +503,7 @@ export async function upsertProgrammeMapping(input: {
     .delete()
     .eq("integration_id", input.integrationId)
     .eq("institution_id", institutionId)
-    .ilike("external_value", externalValue);
+    .ilike("external_value", escapeLikePattern(externalValue));
 
   const { data, error } = await supabase
     .from("admission_integration_programme_mappings")
@@ -475,11 +584,16 @@ export async function getIntakeEventForRetry(eventId: string): Promise<{
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) return null;
   const event = data as AdmissionIntegrationIntakeEvent;
-  const category = event.error_category ?? "";
-  const retryable =
-    event.result === "FAILED" &&
-    ["AUTH_ERROR", "PROVIDER_ERROR", "RATE_LIMITED", "INTERNAL_ERROR"].includes(category);
-  return { event, retryable };
+  const disposition = describeIntakeReceiptDisposition(
+    {
+      result: event.result,
+      retry_eligible: event.retry_eligible === true,
+      attempt_number: event.attempt_number ?? 0,
+      last_attempt_at: event.last_attempt_at ?? null,
+    },
+    { manual: true },
+  );
+  return { event, retryable: disposition === "CLAIMABLE" };
 }
 
 export async function loadIntegrationForWebhook(input: {

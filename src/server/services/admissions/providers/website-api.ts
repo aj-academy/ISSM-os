@@ -1,5 +1,12 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
+import {
+  applyFieldMappings,
+  canonicalIntakeMobile,
+  normalizeIntakeEmail,
+} from "@/lib/admissions/lead-intake-helpers";
 import {
   defaultSourceForProvider,
   loadFieldMappingsForIntake,
@@ -7,10 +14,7 @@ import {
   loadIntegrationSecrets,
   safeTimingEqual,
 } from "@/server/services/admissions/integrations";
-import {
-  applyFieldMappings,
-  processAdmissionLeadIntake,
-} from "@/server/services/admissions/lead-intake";
+import { processAdmissionLeadIntake } from "@/server/services/admissions/lead-intake";
 import {
   consumeAdmissionApiRateLimit,
   websiteLeadRateBucketKey,
@@ -36,7 +40,7 @@ const DEFAULT_WEBSITE_MAPPINGS = [
 
 export type WebsiteLeadApiResponse = {
   ok: boolean;
-  result?: AdmissionLeadIntakeResult["result"];
+  result?: AdmissionLeadIntakeResult["result"] | "RECEIVED";
   leadId?: string | null;
   reason?: string | null;
   status: number;
@@ -91,11 +95,20 @@ export async function processWebsiteLeadApi(input: {
 
   const externalLeadId =
     String(input.payload.request_id ?? input.payload.idempotency_key ?? "").trim() ||
-    input.idempotencyKey ||
+    input.idempotencyKey?.trim() ||
     null;
-  const idempotencyKey =
-    externalLeadId ||
-    `website:${input.institutionId}:${mapped.mobile ?? ""}:${mapped.email ?? ""}:${Date.now()}`;
+  if (externalLeadId && externalLeadId.length > 200) {
+    return { ok: false, result: "INVALID", reason: "IDEMPOTENCY_KEY_TOO_LONG", status: 400 };
+  }
+  const formOrCampaign = String(input.payload.form_id ?? input.payload.page ?? "").trim() || null;
+  const idempotencyKey = externalLeadId
+    ? `website:${externalLeadId}`
+    : websiteContentIdempotencyKey({
+        mobile: mapped.mobile,
+        email: mapped.email,
+        programme: mapped.programmeCode ?? mapped.offeringCode ?? null,
+        formOrCampaign,
+      });
 
   const result = await processAdmissionLeadIntake({
     institutionId: input.institutionId,
@@ -103,7 +116,7 @@ export async function processWebsiteLeadApi(input: {
     integrationId: integration.id,
     idempotencyKey,
     externalLeadId,
-    formOrCampaign: String(input.payload.form_id ?? input.payload.page ?? "").trim() || null,
+    formOrCampaign,
     source: defaultSourceForProvider("WEBSITE_API"),
     firstName: mapped.firstName ?? "",
     lastName: mapped.lastName ?? "",
@@ -120,31 +133,48 @@ export async function processWebsiteLeadApi(input: {
     receivedAt: new Date().toISOString(),
   });
 
+  // Existing lead ids are never disclosed to the public caller.
   if (result.result === "CREATED") {
     return { ok: true, result: "CREATED", leadId: result.leadId, status: 201 };
   }
   if (result.result === "DUPLICATE") {
-    return {
-      ok: true,
-      result: "DUPLICATE",
-      leadId: result.existingLeadId,
-      reason: "DUPLICATE",
-      status: 200,
-    };
+    return { ok: true, result: "DUPLICATE", reason: "DUPLICATE", status: 200 };
   }
   if (result.result === "AMBIGUOUS_DUPLICATE") {
-    return {
-      ok: true,
-      result: "AMBIGUOUS_DUPLICATE",
-      leadId: result.existingLeadId,
-      reason: "NEEDS_REVIEW",
-      status: 200,
-    };
+    return { ok: true, result: "AMBIGUOUS_DUPLICATE", reason: "NEEDS_REVIEW", status: 200 };
   }
   if (result.result === "INVALID") {
     return { ok: false, result: "INVALID", reason: result.reason, status: 400 };
   }
-  return { ok: false, result: "FAILED", reason: "FAILED", status: 500 };
+  if (!result.intakeEventId) {
+    // Receipt not durable — the caller must retry.
+    return { ok: false, result: "FAILED", reason: "TEMPORARILY_UNAVAILABLE", status: 503 };
+  }
+  // Durable receipt; processing is in flight or queued for automatic retry.
+  return { ok: true, result: "RECEIVED", reason: "QUEUED", status: 202 };
+}
+
+/**
+ * Deterministic key for submissions without a request id: identical content
+ * on the same UTC day replays the stored outcome instead of creating
+ * receipt noise (the duplicate engine still guards lead creation).
+ */
+export function websiteContentIdempotencyKey(input: {
+  mobile?: string | null;
+  email?: string | null;
+  programme?: string | null;
+  formOrCampaign?: string | null;
+  now?: Date;
+}) {
+  const day = (input.now ?? new Date()).toISOString().slice(0, 10);
+  const material = [
+    canonicalIntakeMobile(input.mobile),
+    normalizeIntakeEmail(input.email) ?? "",
+    (input.programme ?? "").trim().toLowerCase(),
+    (input.formOrCampaign ?? "").trim().toLowerCase(),
+    day,
+  ].join("|");
+  return `website:auto:${createHash("sha256").update(material).digest("hex").slice(0, 40)}`;
 }
 
 export { MAX_BODY_BYTES as WEBSITE_LEAD_API_MAX_BYTES };

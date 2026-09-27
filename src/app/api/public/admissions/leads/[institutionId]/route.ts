@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { processWebsiteLeadApi } from "@/server/services/admissions/providers/website-api";
+import {
+  WEBSITE_LEAD_API_MAX_BYTES,
+  processWebsiteLeadApi,
+} from "@/server/services/admissions/providers/website-api";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +20,18 @@ export async function POST(
   const contentLengthHeader = request.headers.get("content-length");
   const contentLength = contentLengthHeader ? Number(contentLengthHeader) : null;
 
+  if (contentLength !== null && contentLength > WEBSITE_LEAD_API_MAX_BYTES) {
+    return NextResponse.json({ ok: false, reason: "PAYLOAD_TOO_LARGE" }, { status: 413 });
+  }
+  const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > WEBSITE_LEAD_API_MAX_BYTES) {
+    return NextResponse.json({ ok: false, reason: "PAYLOAD_TOO_LARGE" }, { status: 413 });
+  }
   let payload: Record<string, unknown>;
   try {
-    payload = (await request.json()) as Record<string, unknown>;
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    payload = parsed as Record<string, unknown>;
   } catch {
     return NextResponse.json({ ok: false, reason: "MALFORMED" }, { status: 400 });
   }

@@ -21,7 +21,10 @@ import {
   type ImportColumnMapping,
 } from "@/lib/admissions/import-column-mapping";
 import {
-  ADMISSION_LEAD_SOURCES,
+  canonicalIntakeMobile,
+  resolveIntakeSource,
+} from "@/lib/admissions/lead-intake-helpers";
+import {
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
@@ -130,12 +133,9 @@ export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
 const MOBILE_DIGITS_MIN = 10;
 const MOBILE_DIGITS_MAX = 15;
 
+/** Same canonical form the intake engine and admission_leads.mobile_canonical use. */
 function normalizeMobileForCheck(value: string) {
-  return value.replace(/\D/g, "");
-}
-
-function isValidSource(value: string): value is AdmissionLeadSource {
-  return (ADMISSION_LEAD_SOURCES as readonly string[]).includes(value);
+  return canonicalIntakeMobile(value);
 }
 
 type RowValidation = {
@@ -237,14 +237,13 @@ function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSour
     }
   }
 
-  const sourceRaw = (fixedSource ?? row.source ?? "").trim().toUpperCase();
+  const sourceRaw = (fixedSource ?? row.source ?? "").trim();
   let source: AdmissionLeadSource | null = null;
   if (!sourceRaw) {
     reasons.push("Source is required.");
-  } else if (!isValidSource(sourceRaw)) {
-    reasons.push(`Source "${sourceRaw}" is not recognized.`);
   } else {
-    source = sourceRaw;
+    source = resolveIntakeSource(sourceRaw);
+    if (!source) reasons.push(`Source "${sourceRaw}" is not recognized.`);
   }
 
   let programmeId: string | null = null;
@@ -305,7 +304,7 @@ function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSour
 export async function inspectLeadImportFile(file: File) {
   requireConfigured();
   await requireAdmissionsLeadOpsManager();
-  return inspectImportFile(file);
+  return inspectImportFile(file, { rejectOverLimit: true });
 }
 
 export async function previewLeadImport(
@@ -328,7 +327,10 @@ export async function previewLeadImport(
     }
   }
 
-  const rows = await parseImportFile(file, { columnMapping: options.columnMapping });
+  const rows = await parseImportFile(file, {
+    columnMapping: options.columnMapping,
+    rejectOverLimit: true,
+  });
   if (rows.length === 0) {
     throw new AppError("VALIDATION_ERROR", "The file has no data rows.");
   }
@@ -362,13 +364,13 @@ export async function previewLeadImport(
   if (validMobiles.size > 0) {
     const { data, error } = await supabase
       .from("admission_leads")
-      .select("id, mobile_normalized")
+      .select("id, mobile_canonical")
       .eq("institution_id", institutionId)
-      .in("mobile_normalized", [...validMobiles])
+      .in("mobile_canonical", [...validMobiles])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) throw new AppError("INTERNAL_ERROR");
     for (const lead of data ?? []) {
-      const key = (lead.mobile_normalized as string | null) ?? "";
+      const key = (lead.mobile_canonical as string | null) ?? "";
       if (key && !existingLeadsByMobile.has(key)) {
         existingLeadsByMobile.set(key, { id: lead.id as string });
       }
@@ -519,11 +521,16 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("CONFLICT", "This import batch has already been processed.");
   }
 
-  await supabase
+  const { data: claimedBatch } = await supabase
     .from("admission_lead_import_batches")
     .update({ status: "IMPORTING" })
     .eq("id", batch.id)
-    .eq("institution_id", institutionId);
+    .eq("institution_id", institutionId)
+    .eq("status", "PREVIEWED")
+    .select("id");
+  if (!claimedBatch || claimedBatch.length === 0) {
+    throw new AppError("CONFLICT", "This import batch has already been processed.");
+  }
 
   const { data: rows, error: rowsError } = await supabase
     .from("admission_lead_import_rows")
@@ -583,11 +590,15 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
         continue;
       }
       if (intake.result !== "CREATED" || !intake.leadId) {
+        const reason = intake.reason ?? intake.result;
         await supabase
           .from("admission_lead_import_rows")
           .update({
             status: "SKIPPED",
-            validation_reason: intake.reason ?? intake.result,
+            validation_reason:
+              intake.retryEligible && intake.intakeEventId
+                ? `${reason} — queued for retry in the Intake Monitor.`
+                : reason,
           })
           .eq("id", row.id)
           .eq("institution_id", institutionId);

@@ -2,6 +2,18 @@ import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import {
+  GOOGLE_TOKEN_URL,
+  buildGoogleServiceAccountAssertion,
+  parseGoogleServiceAccount,
+} from "@/lib/admissions/google-service-account";
+import {
+  ADMISSION_INTAKE_PROVIDER_TIMEOUT_MS,
+  classifyProviderHttpFailure,
+  classifyProviderNetworkFailure,
+  type AdmissionIntakeProviderFailure,
+} from "@/lib/admissions/intake-policy";
+import { applyFieldMappings, resolveIntakeSource } from "@/lib/admissions/lead-intake-helpers";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -10,10 +22,7 @@ import {
   loadFieldMappingsForIntake,
   loadIntegrationSecrets,
 } from "@/server/services/admissions/integrations";
-import {
-  applyFieldMappings,
-  processAdmissionLeadIntake,
-} from "@/server/services/admissions/lead-intake";
+import { processAdmissionLeadIntake } from "@/server/services/admissions/lead-intake";
 import type { AdmissionLeadIntakeResult } from "@/types/admissions";
 
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -30,35 +39,127 @@ type SyncSummary = {
   message: string;
 };
 
-async function fetchSheetRows(input: {
+type FetchResult =
+  | { ok: true; values: string[][] }
+  | { ok: false; failure: AdmissionIntakeProviderFailure };
+
+async function fetchWithTimeout(url: string, init: RequestInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ADMISSION_INTAKE_PROVIDER_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Service-account JWT grant when configured; otherwise a stored access token. */
+async function resolveSheetsAccessToken(
+  secrets: Record<string, string>,
+): Promise<{ ok: true; token: string } | { ok: false; failure: AdmissionIntakeProviderFailure } | null> {
+  const account = parseGoogleServiceAccount(secrets.service_account_json ?? secrets.SERVICE_ACCOUNT_JSON);
+  if (account) {
+    try {
+      const response = await fetchWithTimeout(GOOGLE_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          assertion: buildGoogleServiceAccountAssertion(account),
+        }).toString(),
+      });
+      if (!response.ok) {
+        // A rejected assertion (400 invalid_grant) is a credential problem.
+        const failure =
+          response.status === 400
+            ? ({ result: "AUTH_ERROR", category: "AUTH_ERROR", reason: "GOOGLE_TOKEN_REJECTED" } as const)
+            : classifyProviderHttpFailure(response.status, "GOOGLE_TOKEN");
+        return { ok: false, failure };
+      }
+      const body = (await response.json().catch(() => null)) as { access_token?: unknown } | null;
+      if (typeof body?.access_token !== "string") {
+        return {
+          ok: false,
+          failure: { result: "PROVIDER_ERROR", category: "PROVIDER_ERROR", reason: "GOOGLE_TOKEN_MALFORMED" },
+        };
+      }
+      return { ok: true, token: body.access_token };
+    } catch (error) {
+      return { ok: false, failure: classifyProviderNetworkFailure(error) };
+    }
+  }
+  const token = secrets.access_token ?? secrets.ACCESS_TOKEN ?? "";
+  return token ? { ok: true, token } : null;
+}
+
+async function fetchSheetValues(input: {
   accessToken: string;
   spreadsheetId: string;
   sheetName: string;
-  startRow: number;
-}): Promise<{ rows: string[][]; header: string[] } | null> {
-  const range = encodeURIComponent(`${input.sheetName}!A${input.startRow}:Z`);
+  range: string;
+}): Promise<FetchResult> {
+  const range = encodeURIComponent(`${input.sheetName}!${input.range}`);
   const url = `${SHEETS_API}/${encodeURIComponent(input.spreadsheetId)}/values/${range}`;
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${input.accessToken}` },
-  });
-  if (!response.ok) {
-    logger.warn("Google Sheets fetch failed", { status: response.status });
-    return null;
+  try {
+    const response = await fetchWithTimeout(url, {
+      headers: { Authorization: `Bearer ${input.accessToken}` },
+    });
+    if (!response.ok) {
+      logger.warn("Google Sheets fetch failed", { status: response.status });
+      return { ok: false, failure: classifyProviderHttpFailure(response.status) };
+    }
+    const body = (await response.json().catch(() => null)) as { values?: unknown } | null;
+    if (!body || (body.values !== undefined && !Array.isArray(body.values))) {
+      return {
+        ok: false,
+        failure: { result: "PROVIDER_ERROR", category: "PROVIDER_ERROR", reason: "SHEETS_MALFORMED_RESPONSE" },
+      };
+    }
+    const values = ((body.values as unknown[] | undefined) ?? []).map((row) =>
+      Array.isArray(row) ? row.map((cell) => (cell == null ? "" : String(cell))) : [],
+    );
+    return { ok: true, values };
+  } catch (error) {
+    return { ok: false, failure: classifyProviderNetworkFailure(error) };
   }
-  const body = (await response.json()) as { values?: string[][] };
-  const values = body.values ?? [];
-  if (values.length === 0) return { rows: [], header: [] };
-  // When starting at row 1, first row is header.
-  if (input.startRow === 1) {
-    const [header = [], ...rows] = values;
-    return { header, rows };
-  }
-  return { header: [], rows: values };
+}
+
+function defaultSheetMappings(header: string[]) {
+  const alias: Record<string, string> = {
+    name: "full_name",
+    student_name: "full_name",
+    full_name: "full_name",
+    first_name: "first_name",
+    last_name: "last_name",
+    phone: "mobile",
+    mobile: "mobile",
+    phone_number: "mobile",
+    email: "email",
+    email_id: "email",
+    course: "programme_code",
+    programme: "programme_code",
+    programme_code: "programme_code",
+    source: "source",
+    source_name: "source",
+  };
+  return header
+    .filter((h) => h.length > 0)
+    .map((h) => {
+      const key = h.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      return { external_field: h, issm_field: alias[key] ?? "ignore" };
+    });
 }
 
 /**
- * Manual "Sync Now" for Google Sheets. Reads only rows after the persisted cursor.
- * Does not schedule recurring jobs.
+ * Manual "Sync Now" for Google Sheets. Reads only rows after the persisted
+ * cursor. Does not schedule recurring jobs.
+ *
+ * Reliability: every row becomes a durable intake receipt (key
+ * sheet:<spreadsheet>:<sheet>:<row>) before processing. Once a row's receipt
+ * is durable the cursor may advance past it — a temporarily failed row keeps
+ * a retry-eligible receipt (with its sanitized payload) that the Intake
+ * Monitor / retry worker re-runs, so it is neither skipped nor stalls the
+ * sync. Only a row whose receipt could not be stored stops the sync.
  */
 export async function syncGoogleSheetsIntegration(integrationId: string): Promise<SyncSummary> {
   const ctx = await requireAdmissionsLeadOpsManager();
@@ -87,23 +188,43 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
     throw new AppError("VALIDATION_ERROR", "Configure a spreadsheet id first.");
   }
 
-  const secrets = await loadIntegrationSecrets(institutionId, integrationId);
-  const accessToken = secrets.access_token ?? secrets.ACCESS_TOKEN ?? "";
-  if (!accessToken) {
-    return {
-      rowsRead: 0,
-      created: 0,
-      duplicates: 0,
-      invalid: 0,
-      failed: 0,
-      lastProcessedRow: 1,
-      results: [],
-      liveVerified: false,
-      message: "LIVE GOOGLE SHEETS CONNECTION NOT VERIFIED — access token not configured.",
-    };
-  }
-
   const service = createServiceRoleClient();
+  const markFailure = async (failure: AdmissionIntakeProviderFailure) => {
+    await auth
+      .from("admission_integrations")
+      .update({
+        status: "ERROR",
+        last_failure_at: new Date().toISOString(),
+        last_error_category: failure.category,
+        last_error_summary: `Google Sheets request failed (${failure.reason})`,
+      })
+      .eq("id", integrationId)
+      .eq("institution_id", institutionId);
+  };
+
+  const emptySummary = (lastProcessedRow: number, message: string, failed = 0): SyncSummary => ({
+    rowsRead: 0,
+    created: 0,
+    duplicates: 0,
+    invalid: 0,
+    failed,
+    lastProcessedRow,
+    results: [],
+    liveVerified: false,
+    message,
+  });
+
+  const secrets = await loadIntegrationSecrets(institutionId, integrationId);
+  const token = await resolveSheetsAccessToken(secrets);
+  if (!token) {
+    return emptySummary(1, "LIVE GOOGLE SHEETS CONNECTION NOT VERIFIED — credentials not configured.");
+  }
+  if (!token.ok) {
+    await markFailure(token.failure);
+    return emptySummary(1, "LIVE GOOGLE SHEETS CONNECTION NOT VERIFIED — provider authentication failed.", 1);
+  }
+  const accessToken = token.token;
+
   const { data: cursor } = await service
     .from("admission_integration_sheet_cursors")
     .select("*")
@@ -111,75 +232,38 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
     .eq("institution_id", institutionId)
     .maybeSingle();
 
-  const lastProcessedRow = (cursor?.last_processed_row as number | undefined) ?? 1;
+  // A cursor belongs to one spreadsheet + sheet; re-pointing the integration restarts from row 2.
+  const cursorMatches =
+    cursor && cursor.spreadsheet_id === spreadsheetId && cursor.sheet_name === sheetName;
+  const lastProcessedRow = cursorMatches ? ((cursor.last_processed_row as number | undefined) ?? 1) : 1;
   // Row 1 is header; data starts at 2. Cursor stores last processed data row number.
   const startRow = Math.max(2, lastProcessedRow + 1);
 
-  // Always read header from row 1 for mapping.
-  const headerFetch = await fetchSheetRows({
-    accessToken,
-    spreadsheetId,
-    sheetName,
-    startRow: 1,
-  });
-  if (!headerFetch) {
-    await auth
-      .from("admission_integrations")
-      .update({
-        status: "ERROR",
-        last_failure_at: new Date().toISOString(),
-        last_error_category: "PROVIDER_ERROR",
-        last_error_summary: "Google Sheets API request failed",
-      })
-      .eq("id", integrationId)
-      .eq("institution_id", institutionId);
-    return {
-      rowsRead: 0,
-      created: 0,
-      duplicates: 0,
-      invalid: 0,
-      failed: 1,
+  const headerFetch = await fetchSheetValues({ accessToken, spreadsheetId, sheetName, range: "1:1" });
+  if (!headerFetch.ok) {
+    await markFailure(headerFetch.failure);
+    return emptySummary(
       lastProcessedRow,
-      results: [],
-      liveVerified: false,
-      message: "LIVE GOOGLE SHEETS CONNECTION NOT VERIFIED — provider request failed.",
-    };
+      "LIVE GOOGLE SHEETS CONNECTION NOT VERIFIED — provider request failed.",
+      1,
+    );
   }
+  const header = (headerFetch.values[0] ?? []).map((h) => String(h).trim());
 
-  const dataFetch = await fetchSheetRows({
+  const dataFetch = await fetchSheetValues({
     accessToken,
     spreadsheetId,
     sheetName,
-    startRow,
+    range: `${startRow}:${startRow + 999}`,
   });
-  const dataRows = dataFetch?.rows ?? [];
-  const header = headerFetch.header.map((h) => String(h).trim());
+  if (!dataFetch.ok) {
+    await markFailure(dataFetch.failure);
+    return emptySummary(lastProcessedRow, "Sync failed while reading rows; cursor unchanged.", 1);
+  }
+  const dataRows = dataFetch.values;
 
   const mappingsConfigured = await loadFieldMappingsForIntake(institutionId, integrationId);
-  const mappings =
-    mappingsConfigured.length > 0
-      ? mappingsConfigured
-      : header.map((h) => {
-          const key = h.toLowerCase().replace(/[^a-z0-9]+/g, "_");
-          const alias: Record<string, string> = {
-            name: "full_name",
-            student_name: "full_name",
-            full_name: "full_name",
-            first_name: "first_name",
-            last_name: "last_name",
-            phone: "mobile",
-            mobile: "mobile",
-            phone_number: "mobile",
-            email: "email",
-            email_id: "email",
-            course: "programme_code",
-            programme: "programme_code",
-            programme_code: "programme_code",
-            source: "source",
-            source_name: "source",
-          };
-          return { external_field: h, issm_field: alias[key] ?? "ignore" };
-        });
+  const mappings = mappingsConfigured.length > 0 ? mappingsConfigured : defaultSheetMappings(header);
 
   const summary: SyncSummary = {
     rowsRead: dataRows.length,
@@ -195,11 +279,16 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
 
   let rowNumber = startRow - 1;
   let durableCursor = lastProcessedRow;
+  let stoppedEarly = false;
   for (const cells of dataRows) {
     rowNumber += 1;
+    if (cells.every((cell) => !String(cell ?? "").trim())) {
+      durableCursor = rowNumber;
+      continue;
+    }
     const raw: Record<string, unknown> = {};
     header.forEach((h, idx) => {
-      raw[h] = cells[idx] ?? "";
+      if (h) raw[h] = cells[idx] ?? "";
     });
     const mapped = applyFieldMappings(raw, mappings);
     const externalLeadId = `sheet:${spreadsheetId}:${sheetName}:${rowNumber}`;
@@ -210,8 +299,7 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
       idempotencyKey: externalLeadId,
       externalLeadId,
       formOrCampaign: `${sheetName}#${rowNumber}`,
-      source:
-        (mapped.source as "GOOGLE_SHEETS") || defaultSourceForProvider("GOOGLE_SHEETS"),
+      source: resolveIntakeSource(mapped.source) ?? defaultSourceForProvider("GOOGLE_SHEETS"),
       firstName: mapped.firstName ?? "",
       lastName: mapped.lastName ?? "",
       middleName: mapped.middleName,
@@ -221,22 +309,29 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
       offeringCode: mapped.offeringCode,
       enquirySummary: mapped.enquirySummary,
       receivedAt: new Date().toISOString(),
+      receiptRef: { spreadsheet_id: spreadsheetId, sheet_name: sheetName, row: rowNumber },
     });
     summary.results.push(result);
+
+    if (!result.intakeEventId) {
+      // Receipt not durable — stop so this row is re-read on the next sync.
+      summary.failed += 1;
+      summary.message =
+        "Sync stopped at a transient failure; cursor left before the failed row for safe retry.";
+      stoppedEarly = true;
+      break;
+    }
     if (result.result === "CREATED") summary.created += 1;
     else if (result.result === "DUPLICATE" || result.result === "AMBIGUOUS_DUPLICATE") {
       summary.duplicates += 1;
     } else if (result.result === "INVALID") summary.invalid += 1;
-    else {
-      // FAILED / transient — do not advance cursor past this row so it can be retried.
-      summary.failed += 1;
-      summary.message =
-        "Sync stopped at a transient failure; cursor left before the failed row for safe retry.";
-      break;
-    }
+    else if (result.result !== "TEST_EVENT") summary.failed += 1;
     durableCursor = rowNumber;
   }
   summary.lastProcessedRow = durableCursor;
+  if (!stoppedEarly && summary.failed > 0) {
+    summary.message = `Sync completed; ${summary.failed} row(s) failed temporarily and are queued for retry in the Intake Monitor.`;
+  }
 
   await service.from("admission_integration_sheet_cursors").upsert(
     {

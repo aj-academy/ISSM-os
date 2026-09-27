@@ -69,14 +69,12 @@ export async function POST(
   });
 
   if (!result.accepted) {
-    return NextResponse.json({ ok: false }, { status: 401 });
+    return NextResponse.json({ ok: false }, { status: result.status });
   }
-  return NextResponse.json({
-    ok: true,
-    processed: result.results.length,
-    results: result.results.map((r) => ({
-      result: r.result,
-      leadId: r.leadId ?? r.existingLeadId,
-    })),
-  });
+  if (!result.persisted) {
+    // Receipts not durable: ask Meta to redeliver (receipts are idempotent).
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
+  // Acknowledgement means "receipt stored", not "lead created".
+  return NextResponse.json({ ok: true, received: result.received });
 }

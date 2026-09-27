@@ -48,9 +48,38 @@ function splitCsvMatrix(text: string): string[][] {
   return rows;
 }
 
+/**
+ * Builds keyed rows from a cell matrix. Blank header cells are skipped
+ * without shifting the remaining columns, and fully blank rows are dropped.
+ */
+function matrixToRows(matrix: Array<Array<string | number | null | undefined>>) {
+  const headerRow = (matrix[0] ?? []).map((cell) => String(cell ?? "").trim());
+  const columns = headerRow
+    .map((header, index) => ({ header, index }))
+    .filter((column) => column.header.length > 0);
+  const dataRows = matrix
+    .slice(1)
+    .filter((cells) => cells.some((cell) => String(cell ?? "").trim().length > 0));
+  const rows = dataRows.slice(0, MAX_ROWS).map((cells) => {
+    const next: Record<string, string> = {};
+    for (const { header, index } of columns) {
+      next[header] = String(cells[index] ?? "").trim();
+    }
+    return next;
+  });
+  return {
+    headers: columns.map((column) => column.header),
+    rows,
+    totalRows: dataRows.length,
+    truncated: dataRows.length > MAX_ROWS,
+  };
+}
+
 async function readWorkbookRows(file: File): Promise<{
   headers: string[];
   rows: Record<string, string>[];
+  totalRows: number;
+  truncated: boolean;
 }> {
   if (file.size > MAX_BYTES) {
     throw new AppError("VALIDATION_ERROR", "Import files must be 2 MB or smaller.");
@@ -74,49 +103,45 @@ async function readWorkbookRows(file: File): Promise<{
 
   if (name.endsWith(".csv")) {
     const text = await file.text();
-    const matrix = splitCsvMatrix(text);
-    if (matrix.length === 0) return { headers: [], rows: [] };
-    const headerRow = (matrix[0] ?? []).map((cell) => String(cell ?? "").trim());
-    const headers = headerRow.filter((h) => h.length > 0);
-    const rows = matrix.slice(1, MAX_ROWS + 1).map((cells) => {
-      const next: Record<string, string> = {};
-      headers.forEach((header, idx) => {
-        next[header] = String(cells[idx] ?? "").trim();
-      });
-      return next;
-    });
-    return { headers, rows };
+    return matrixToRows(splitCsvMatrix(text.replace(/^\uFEFF/, "")));
   }
 
   const XLSX = await import("xlsx");
   const buffer = new Uint8Array(await file.arrayBuffer());
   const workbook = XLSX.read(buffer, { type: "array", cellFormula: false, cellHTML: false });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  if (!sheet) return { headers: [], rows: [] };
+  if (!sheet) return { headers: [], rows: [], totalRows: 0, truncated: false };
   const matrix = XLSX.utils.sheet_to_json<(string | number | null)[]>(sheet, {
     header: 1,
     defval: "",
     raw: false,
   }) as unknown as Array<Array<string | number | null>>;
-  if (matrix.length === 0) return { headers: [], rows: [] };
-  const headerRow = (matrix[0] ?? []).map((cell) => String(cell ?? "").trim());
-  const headers = headerRow.filter((h) => h.length > 0);
-  const rows = matrix.slice(1, MAX_ROWS + 1).map((cells) => {
-    const next: Record<string, string> = {};
-    headers.forEach((header, idx) => {
-      next[header] = String(cells[idx] ?? "").trim();
-    });
-    return next;
-  });
-  return { headers, rows };
+  return matrixToRows(matrix);
+}
+
+export const IMPORT_FILE_MAX_ROWS = MAX_ROWS;
+
+function assertWithinRowLimit(totalRows: number, truncated: boolean, reject: boolean) {
+  if (reject && truncated) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `This file has ${totalRows} data rows. Import at most ${MAX_ROWS} rows per file — split the file and import each part.`,
+    );
+  }
 }
 
 /** Inspect file: original headers + raw rows (for mapping UI). */
-export async function inspectImportFile(file: File) {
-  const { headers, rows } = await readWorkbookRows(file);
+export async function inspectImportFile(
+  file: File,
+  options: { rejectOverLimit?: boolean } = {},
+) {
+  const { headers, rows, totalRows, truncated } = await readWorkbookRows(file);
+  assertWithinRowLimit(totalRows, truncated, options.rejectOverLimit === true);
   return {
     headers,
     rows,
+    totalRows,
+    truncated,
     suggestedMapping: suggestImportColumnMapping(headers),
   };
 }
@@ -128,9 +153,10 @@ export async function inspectImportFile(file: File) {
  */
 export async function parseImportFile(
   file: File,
-  options: { columnMapping?: ImportColumnMapping | null } = {},
+  options: { columnMapping?: ImportColumnMapping | null; rejectOverLimit?: boolean } = {},
 ) {
-  const { rows } = await readWorkbookRows(file);
+  const { rows, totalRows, truncated } = await readWorkbookRows(file);
+  assertWithinRowLimit(totalRows, truncated, options.rejectOverLimit === true);
   if (options.columnMapping && Object.keys(options.columnMapping).length > 0) {
     return rows.map((row) => applyImportColumnMapping(row, options.columnMapping!));
   }

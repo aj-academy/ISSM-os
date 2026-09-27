@@ -4,7 +4,16 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  ADMISSION_INTAKE_AUTO_RETRY_RESULTS,
+  ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS,
+  ADMISSION_INTAKE_PROCESSING_STALE_SECONDS,
+  describeIntakeReceiptDisposition,
+  safeIntakeErrorMessage,
+} from "@/lib/admissions/intake-policy";
+import {
   applyFieldMappings,
+  canonicalIntakeMobile,
+  escapeLikePattern,
   isValidIntakeEmail,
   isValidIntakeSource,
   normalizeIntakeMobile,
@@ -12,23 +21,45 @@ import {
 } from "@/lib/admissions/lead-intake-helpers";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
-  type AdmissionIntakeErrorCategory,
-  type AdmissionLead,
-  type AdmissionLeadIntakePayload,
-  type AdmissionLeadIntakeResult,
-  type AdmissionLeadSource,
+  buildSafeRetryPayload,
+  createAdmissionIntakeEngine,
+  intakeResultFromReceipt,
+  payloadFromSafeRetry,
+  type AdmissionIntakeEngine,
+  type IntakeAssignmentGateway,
+  type IntakeLeadGateway,
+  type IntakeProcessOptions,
+  type IntakeReceiptRecord,
+  type IntakeSideEffects,
+  type IntakeStore,
+  type ProgrammeResolution,
+  type ResolveAndCreateOutcome,
+} from "@/server/services/admissions/intake/engine";
+import {
+  findProgrammeRuleAssignee,
+  listEligibleAssignees,
+  pickLoadBalancedAssignee,
+} from "@/server/services/admissions/lead-assignment-core";
+import type {
+  AdmissionLeadIntakePayload,
+  AdmissionLeadIntakeResult,
 } from "@/types/admissions";
 
 export {
   applyFieldMappings,
+  canonicalIntakeMobile,
   isValidIntakeEmail,
   isValidIntakeSource,
   normalizeIntakeMobile,
   type MappedIntakeFields,
 };
 
-const MOBILE_DIGITS_MIN = 10;
-const MOBILE_DIGITS_MAX = 15;
+const INTAKE_EVENTS = "admission_integration_intake_events";
+const RECEIPT_COLUMNS =
+  "id, institution_id, integration_id, provider, idempotency_key, external_lead_id, result, error_category, error_summary, lead_id, existing_lead_id, source, assignment_mode, assigned_to_user_id, attempt_number, retry_eligible, needs_review, last_attempt_at, received_at, form_or_campaign, receipt_ref, safe_retry_payload, is_test";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -36,696 +67,439 @@ function requireConfigured() {
   }
 }
 
-function validatePayload(payload: AdmissionLeadIntakePayload): {
-  ok: true;
-  firstName: string;
-  lastName: string;
-  middleName: string | null;
-  mobile: string;
-  email: string | null;
-  source: AdmissionLeadSource;
-} | { ok: false; reason: string; category: AdmissionIntakeErrorCategory } {
-  const firstName = (payload.firstName ?? "").trim();
-  const lastName = (payload.lastName ?? "").trim();
-  if (!firstName || !lastName) {
-    return { ok: false, reason: "MISSING_NAME", category: "INVALID_DATA" };
-  }
-  const mobileDigits = normalizeIntakeMobile(payload.mobile ?? "");
-  if (mobileDigits.length < MOBILE_DIGITS_MIN || mobileDigits.length > MOBILE_DIGITS_MAX) {
-    return { ok: false, reason: "INVALID_MOBILE", category: "INVALID_DATA" };
-  }
-  const emailRaw = payload.email?.trim() || null;
-  if (emailRaw && !isValidIntakeEmail(emailRaw)) {
-    return { ok: false, reason: "INVALID_EMAIL", category: "INVALID_DATA" };
-  }
-  if (!isValidIntakeSource(payload.source)) {
-    return { ok: false, reason: "INVALID_SOURCE", category: "INVALID_DATA" };
-  }
+function toReceipt(row: Record<string, unknown>): IntakeReceiptRecord {
   return {
-    ok: true,
-    firstName,
-    lastName,
-    middleName: payload.middleName?.trim() || null,
-    mobile: mobileDigits,
-    email: emailRaw ? emailRaw.toLowerCase() : null,
-    source: payload.source,
+    id: row.id as string,
+    institution_id: row.institution_id as string,
+    integration_id: (row.integration_id as string | null) ?? null,
+    provider: row.provider as string,
+    idempotency_key: row.idempotency_key as string,
+    external_lead_id: (row.external_lead_id as string | null) ?? null,
+    result: row.result as IntakeReceiptRecord["result"],
+    error_category: (row.error_category as string | null) ?? null,
+    error_summary: (row.error_summary as string | null) ?? null,
+    lead_id: (row.lead_id as string | null) ?? null,
+    existing_lead_id: (row.existing_lead_id as string | null) ?? null,
+    source: (row.source as string | null) ?? null,
+    assignment_mode: (row.assignment_mode as string | null) ?? null,
+    assigned_to_user_id: (row.assigned_to_user_id as string | null) ?? null,
+    attempt_number: Number(row.attempt_number ?? 0),
+    retry_eligible: row.retry_eligible === true,
+    needs_review: row.needs_review === true,
+    last_attempt_at: (row.last_attempt_at as string | null) ?? null,
+    received_at: row.received_at as string,
+    form_or_campaign: (row.form_or_campaign as string | null) ?? null,
+    receipt_ref: (row.receipt_ref as IntakeReceiptRecord["receipt_ref"]) ?? {},
+    safe_retry_payload: (row.safe_retry_payload as Record<string, unknown>) ?? {},
+    is_test: row.is_test === true,
   };
 }
 
-async function resolveProgrammeIds(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  institutionId: string,
-  payload: AdmissionLeadIntakePayload,
-): Promise<
-  | { ok: true; programmeId: string | null; offeringId: string | null }
-  | { ok: false; reason: string }
-> {
-  let programmeId = payload.programmeId ?? null;
-  let offeringId = payload.admissionProgramOfferingId ?? null;
+function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
+  return {
+    async insertReceiptIfAbsent(input) {
+      const { data, error } = await supabase
+        .from(INTAKE_EVENTS)
+        .upsert(
+          {
+            institution_id: input.institutionId,
+            integration_id: input.integrationId,
+            provider: input.provider,
+            idempotency_key: input.idempotencyKey,
+            external_lead_id: input.externalLeadId,
+            form_or_campaign: input.formOrCampaign,
+            received_at: input.receivedAt,
+            receipt_ref: input.receiptRef,
+            is_test: input.isTest,
+            safe_retry_payload: input.safeRetryPayload ?? {},
+            result: "RECEIVED",
+            attempt_number: 0,
+            processed_at: null,
+          },
+          { onConflict: "institution_id,provider,idempotency_key", ignoreDuplicates: true },
+        )
+        .select(RECEIPT_COLUMNS);
+      if (error) throw new Error(`RECEIPT_INSERT_FAILED:${error.code ?? "UNKNOWN"}`);
+      const insertedRow = (data ?? [])[0] as Record<string, unknown> | undefined;
+      if (insertedRow) return { receipt: toReceipt(insertedRow), inserted: true };
 
-  if (!programmeId && payload.programmeCode) {
+      const { data: existing, error: existingError } = await supabase
+        .from(INTAKE_EVENTS)
+        .select(RECEIPT_COLUMNS)
+        .eq("institution_id", input.institutionId)
+        .eq("provider", input.provider)
+        .eq("idempotency_key", input.idempotencyKey)
+        .maybeSingle();
+      if (existingError || !existing) {
+        throw new Error(`RECEIPT_LOOKUP_FAILED:${existingError?.code ?? "MISSING"}`);
+      }
+      return { receipt: toReceipt(existing as Record<string, unknown>), inserted: false };
+    },
+
+    async getReceipt(institutionId, eventId) {
+      if (!UUID_RE.test(eventId)) return null;
+      const { data, error } = await supabase
+        .from(INTAKE_EVENTS)
+        .select(RECEIPT_COLUMNS)
+        .eq("id", eventId)
+        .eq("institution_id", institutionId)
+        .maybeSingle();
+      if (error) throw new Error(`RECEIPT_LOOKUP_FAILED:${error.code ?? "UNKNOWN"}`);
+      return data ? toReceipt(data as Record<string, unknown>) : null;
+    },
+
+    async claimReceipt(institutionId, eventId, options) {
+      const { data, error } = await supabase.rpc("admissions_intake_claim_receipt", {
+        p_event_id: eventId,
+        p_institution_id: institutionId,
+        p_max_attempts: options.maxAttempts,
+        p_stale_seconds: options.staleSeconds,
+      });
+      if (error) throw new Error(`RECEIPT_CLAIM_FAILED:${error.code ?? "UNKNOWN"}`);
+      const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null | undefined;
+      return row ? toReceipt(row) : null;
+    },
+
+    async finalizeReceipt(institutionId, eventId, patch) {
+      const { error } = await supabase
+        .from(INTAKE_EVENTS)
+        .update({
+          result: patch.result,
+          error_category: patch.errorCategory,
+          error_summary: patch.errorSummary,
+          lead_id: patch.leadId,
+          existing_lead_id: patch.existingLeadId,
+          source: patch.source,
+          assignment_mode: patch.assignmentMode,
+          assigned_to_user_id: patch.assignedToUserId,
+          needs_review: patch.needsReview,
+          retry_eligible: patch.retryEligible,
+          safe_retry_payload: patch.safeRetryPayload,
+          external_programme_value: patch.externalProgrammeValue,
+          processed_at: new Date().toISOString(),
+        })
+        .eq("id", eventId)
+        .eq("institution_id", institutionId);
+      if (error) throw new Error(`RECEIPT_FINALIZE_FAILED:${error.code ?? "UNKNOWN"}`);
+    },
+
+    async hasCreatedReceiptForLead(institutionId, leadId) {
+      const { data, error } = await supabase
+        .from(INTAKE_EVENTS)
+        .select("id")
+        .eq("institution_id", institutionId)
+        .eq("lead_id", leadId)
+        .eq("result", "CREATED")
+        .limit(1);
+      if (error) throw new Error(`RECEIPT_LOOKUP_FAILED:${error.code ?? "UNKNOWN"}`);
+      return (data ?? []).length > 0;
+    },
+  };
+}
+
+async function resolveProgrammeFromMasters(
+  supabase: ServiceClient,
+  institutionId: string,
+  input: Parameters<IntakeLeadGateway["resolveProgramme"]>[1],
+): Promise<ProgrammeResolution> {
+  let programmeId: string | null = null;
+  let offeringId: string | null = null;
+
+  if (input.offeringId) {
+    if (!UUID_RE.test(input.offeringId)) return { ok: false, reason: "UNKNOWN_OFFERING" };
+    const { data } = await supabase
+      .from("admission_program_offerings")
+      .select("id, programme_id")
+      .eq("id", input.offeringId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!data) return { ok: false, reason: "UNKNOWN_OFFERING" };
+    offeringId = data.id as string;
+    programmeId = (data.programme_id as string | null) ?? null;
+  }
+
+  if (input.programmeId) {
+    if (!UUID_RE.test(input.programmeId)) return { ok: false, reason: "UNKNOWN_PROGRAMME" };
     const { data } = await supabase
       .from("programmes")
       .select("id")
+      .eq("id", input.programmeId)
       .eq("institution_id", institutionId)
-      .ilike("code", payload.programmeCode.trim())
       .maybeSingle();
     if (!data) return { ok: false, reason: "UNKNOWN_PROGRAMME" };
+    if (programmeId && programmeId !== data.id) return { ok: false, reason: "UNKNOWN_OFFERING" };
     programmeId = data.id as string;
   }
 
-  if (!offeringId && payload.offeringCode) {
-    // Offerings don't have a code column — accept "INTAKE:PROGRAMME" composite when provided.
-    const parts = payload.offeringCode.split(":");
-    if (parts.length === 2) {
-      const [intakeCode, programmeCode] = parts;
-      const { data: intake } = await supabase
-        .from("admission_intakes")
-        .select("id")
+  if (!programmeId && !offeringId && input.programmeCode) {
+    const pattern = escapeLikePattern(input.programmeCode);
+    // Integration-specific mapping wins over a direct programme code match.
+    if (input.integrationId) {
+      const { data: mapping } = await supabase
+        .from("admission_integration_programme_mappings")
+        .select("programme_id, admission_program_offering_id")
         .eq("institution_id", institutionId)
-        .ilike("code", intakeCode!.trim())
+        .eq("integration_id", input.integrationId)
+        .ilike("external_value", pattern)
+        .limit(1)
         .maybeSingle();
-      const { data: programme } = await supabase
+      if (mapping) {
+        programmeId = (mapping.programme_id as string | null) ?? null;
+        offeringId = (mapping.admission_program_offering_id as string | null) ?? null;
+        if (offeringId && !programmeId) {
+          const { data: offering } = await supabase
+            .from("admission_program_offerings")
+            .select("programme_id")
+            .eq("id", offeringId)
+            .eq("institution_id", institutionId)
+            .maybeSingle();
+          programmeId = (offering?.programme_id as string | null) ?? null;
+        }
+      }
+    }
+    if (!programmeId && !offeringId) {
+      const { data: matches } = await supabase
         .from("programmes")
         .select("id")
         .eq("institution_id", institutionId)
-        .ilike("code", programmeCode!.trim())
-        .maybeSingle();
-      if (!intake || !programme) return { ok: false, reason: "UNKNOWN_OFFERING" };
-      const { data: offering } = await supabase
-        .from("admission_program_offerings")
-        .select("id, programme_id")
-        .eq("institution_id", institutionId)
-        .eq("admission_intake_id", intake.id)
-        .eq("programme_id", programme.id)
-        .maybeSingle();
-      if (!offering) return { ok: false, reason: "UNKNOWN_OFFERING" };
-      offeringId = offering.id as string;
-      programmeId = programmeId ?? (offering.programme_id as string);
-    } else {
-      return { ok: false, reason: "UNKNOWN_OFFERING" };
+        .ilike("code", pattern)
+        .limit(2);
+      if (!matches || matches.length !== 1) return { ok: false, reason: "UNKNOWN_PROGRAMME" };
+      programmeId = matches[0]!.id as string;
     }
   }
 
-  if (payload.integrationId && payload.programmeCode) {
-    const { data: mapping } = await supabase
-      .from("admission_integration_programme_mappings")
-      .select("programme_id, admission_program_offering_id, default_source")
-      .eq("institution_id", institutionId)
-      .eq("integration_id", payload.integrationId)
-      .ilike("external_value", payload.programmeCode.trim())
-      .maybeSingle();
-    if (mapping) {
-      programmeId = (mapping.programme_id as string | null) ?? programmeId;
-      offeringId = (mapping.admission_program_offering_id as string | null) ?? offeringId;
+  if (!offeringId && input.offeringCode) {
+    // Offerings have no code column — accept the "INTAKE:PROGRAMME" composite.
+    const parts = input.offeringCode.split(":");
+    if (parts.length !== 2 || !parts[0]!.trim() || !parts[1]!.trim()) {
+      return { ok: false, reason: "UNKNOWN_OFFERING" };
     }
+    const [intakeCode, programmeCode] = parts;
+    const [{ data: intake }, { data: programme }] = await Promise.all([
+      supabase
+        .from("admission_intakes")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .ilike("code", escapeLikePattern(intakeCode!.trim()))
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("programmes")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .ilike("code", escapeLikePattern(programmeCode!.trim()))
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (!intake || !programme) return { ok: false, reason: "UNKNOWN_OFFERING" };
+    const { data: offering } = await supabase
+      .from("admission_program_offerings")
+      .select("id, programme_id")
+      .eq("institution_id", institutionId)
+      .eq("admission_intake_id", intake.id)
+      .eq("programme_id", programme.id)
+      .maybeSingle();
+    if (!offering) return { ok: false, reason: "UNKNOWN_OFFERING" };
+    offeringId = offering.id as string;
+    programmeId = programmeId ?? (offering.programme_id as string);
   }
 
   return { ok: true, programmeId, offeringId };
 }
 
-async function recordIntakeEvent(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  payload: AdmissionLeadIntakePayload,
-  result: AdmissionLeadIntakeResult,
-  options: { attemptNumber?: number; retryOfEventId?: string | null } = {},
-): Promise<string | null> {
-  const needsReview =
-    result.result === "AMBIGUOUS_DUPLICATE" || result.needsReview === true;
-  // Persist only non-secret fields needed for a safe manual retry.
-  const safeRetryPayload =
-    result.result === "FAILED"
-      ? {
-          firstName: payload.firstName,
-          middleName: payload.middleName ?? null,
-          lastName: payload.lastName,
-          mobile: payload.mobile,
-          email: payload.email ?? null,
-          source: payload.source,
-          programmeId: payload.programmeId ?? null,
-          admissionProgramOfferingId: payload.admissionProgramOfferingId ?? null,
-          programmeCode: payload.programmeCode ?? null,
-          offeringCode: payload.offeringCode ?? null,
-          enquirySummary: payload.enquirySummary ?? null,
-          formOrCampaign: payload.formOrCampaign ?? null,
-          preferredAssigneeId: payload.preferredAssigneeId ?? null,
-          externalLeadId: payload.externalLeadId ?? null,
-          integrationId: payload.integrationId ?? null,
-          provider: payload.provider,
-        }
-      : {};
-  const { data, error } = await supabase
-    .from("admission_integration_intake_events")
-    .insert({
-      institution_id: payload.institutionId,
-      integration_id: payload.integrationId ?? null,
-      provider: payload.provider,
-      external_lead_id: payload.externalLeadId ?? null,
-      idempotency_key: payload.idempotencyKey,
-      result: result.result,
-      error_category: result.errorCategory,
-      error_summary: result.reason,
-      lead_id: result.leadId,
-      existing_lead_id: result.existingLeadId,
-      form_or_campaign: payload.formOrCampaign ?? null,
-      source: result.source,
-      assignment_mode: result.assignmentMode,
-      assigned_to_user_id: result.assignedToUserId,
-      received_at: payload.receivedAt ?? new Date().toISOString(),
-      processed_at: new Date().toISOString(),
-      attempt_number: options.attemptNumber ?? 1,
-      retry_of_event_id: options.retryOfEventId ?? null,
-      needs_review: needsReview,
-      safe_retry_payload: safeRetryPayload,
-    })
-    .select("id")
-    .maybeSingle();
-  if (error) {
-    // Unique violation = prior idempotent success
-    if (error.code === "23505") {
-      const { data: existing } = await supabase
-        .from("admission_integration_intake_events")
-        .select(
-          "id, result, lead_id, existing_lead_id, error_summary, source, assignment_mode, assigned_to_user_id, error_category, needs_review",
-        )
-        .eq("institution_id", payload.institutionId)
-        .eq("provider", payload.provider)
-        .eq("idempotency_key", payload.idempotencyKey)
+function createSupabaseLeadGateway(supabase: ServiceClient): IntakeLeadGateway {
+  return {
+    resolveProgramme: (institutionId, input) =>
+      resolveProgrammeFromMasters(supabase, institutionId, input),
+
+    async resolveAndCreateLead(input): Promise<ResolveAndCreateOutcome> {
+      const { data, error } = await supabase.rpc("admissions_intake_resolve_and_create_lead", {
+        p_institution_id: input.institutionId,
+        p_first_name: input.firstName,
+        p_middle_name: input.middleName,
+        p_last_name: input.lastName,
+        p_email: input.email,
+        p_mobile: input.mobile,
+        p_programme_id: input.programmeId,
+        p_admission_program_offering_id: input.offeringId,
+        p_source: input.source,
+        p_enquiry_summary: input.enquirySummary,
+        p_external_provider: input.externalProvider,
+        p_external_lead_id: input.externalLeadId,
+        p_external_form_or_campaign: input.formOrCampaign,
+        p_intake_received_at: input.receivedAt,
+      });
+      if (error || !data) {
+        throw new Error(safeIntakeErrorMessage(error?.message ?? "Lead intake resolve failed"));
+      }
+      const resolved = data as {
+        outcome: string;
+        reason: string | null;
+        existing_lead_id: string | null;
+        email_match_lead_id?: string | null;
+        lead: { id: string; programme_id: string | null; admission_program_offering_id: string | null } | null;
+      };
+      if (resolved.outcome === "CREATED" && resolved.lead) {
+        return { outcome: "CREATED", lead: resolved.lead };
+      }
+      if (resolved.outcome === "AMBIGUOUS_DUPLICATE") {
+        return {
+          outcome: "AMBIGUOUS_DUPLICATE",
+          reason: resolved.reason ?? "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
+          existingLeadId: resolved.existing_lead_id,
+          emailMatchLeadId: resolved.email_match_lead_id ?? null,
+        };
+      }
+      if (resolved.outcome === "DUPLICATE") {
+        return {
+          outcome: "DUPLICATE",
+          reason: resolved.reason ?? "DUPLICATE",
+          existingLeadId: resolved.existing_lead_id,
+        };
+      }
+      throw new Error(resolved.reason ?? "Lead creation failed");
+    },
+
+    async getLead(institutionId, leadId) {
+      const { data } = await supabase
+        .from("admission_leads")
+        .select("id, assigned_to_user_id, programme_id, admission_program_offering_id")
+        .eq("id", leadId)
+        .eq("institution_id", institutionId)
         .maybeSingle();
-      if (existing) return existing.id as string;
-    }
-    logger.warn("Intake event insert failed", { code: error.code ?? "UNKNOWN" });
-    return null;
-  }
-  return (data?.id as string | null) ?? null;
-}
-
-async function bumpIntegrationCounters(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  integrationId: string | null | undefined,
-  institutionId: string,
-  result: AdmissionLeadIntakeResult["result"],
-  errorCategory: string | null,
-  errorSummary: string | null,
-) {
-  if (!integrationId) return;
-  const { data: current } = await supabase
-    .from("admission_integrations")
-    .select(
-      "received_count, created_count, duplicate_count, invalid_count, failed_count, status",
-    )
-    .eq("id", integrationId)
-    .eq("institution_id", institutionId)
-    .maybeSingle();
-  if (!current) return;
-
-  const patch: Record<string, unknown> = {
-    received_count: ((current.received_count as number) ?? 0) + 1,
-    updated_at: new Date().toISOString(),
+      return (data as Awaited<ReturnType<IntakeLeadGateway["getLead"]>>) ?? null;
+    },
   };
-  if (result === "CREATED") {
-    patch.created_count = ((current.created_count as number) ?? 0) + 1;
-    patch.last_success_at = new Date().toISOString();
-    patch.last_error_category = null;
-    patch.last_error_summary = null;
-    if (current.status !== "DISABLED") patch.status = "CONNECTED";
-  } else if (result === "DUPLICATE" || result === "AMBIGUOUS_DUPLICATE") {
-    patch.duplicate_count = ((current.duplicate_count as number) ?? 0) + 1;
-    patch.last_success_at = new Date().toISOString();
-    if (result === "AMBIGUOUS_DUPLICATE") {
-      patch.last_error_category = "DUPLICATE";
-      patch.last_error_summary = errorSummary;
-    }
-  } else if (result === "INVALID") {
-    patch.invalid_count = ((current.invalid_count as number) ?? 0) + 1;
-    patch.last_failure_at = new Date().toISOString();
-    patch.last_error_category = errorCategory;
-    patch.last_error_summary = errorSummary;
-  } else if (result === "FAILED") {
-    patch.failed_count = ((current.failed_count as number) ?? 0) + 1;
-    patch.last_failure_at = new Date().toISOString();
-    patch.last_error_category = errorCategory;
-    patch.last_error_summary = errorSummary;
-    if (current.status !== "DISABLED") patch.status = "ERROR";
-  }
-
-  await supabase
-    .from("admission_integrations")
-    .update(patch)
-    .eq("id", integrationId)
-    .eq("institution_id", institutionId);
 }
 
-async function recordCrmTimeline(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  institutionId: string,
-  leadId: string,
-  eventType: string,
-  remarks: string,
-) {
-  try {
-    await supabase.from("admission_lead_crm_events").insert({
-      institution_id: institutionId,
-      lead_id: leadId,
-      event_type: eventType,
-      remarks,
-      performed_at: new Date().toISOString(),
-    });
-  } catch {
-    // CRM events table may not be migrated yet in some envs — non-fatal.
-  }
+function createSupabaseAssignmentGateway(supabase: ServiceClient): IntakeAssignmentGateway {
+  return {
+    async resolveAssignee(input) {
+      const { data: settings } = await supabase
+        .from("admission_lead_assignment_settings")
+        .select("mode, fallback_mode")
+        .eq("institution_id", input.institutionId)
+        .maybeSingle();
+      const mode = (settings?.mode as string | null) ?? "MANUAL";
+      const fallbackMode = (settings?.fallback_mode as string | null) ?? "MANUAL";
+      const eligible = await listEligibleAssignees(supabase, input.institutionId);
+
+      if (input.preferredAssigneeId && eligible.some((c) => c.id === input.preferredAssigneeId)) {
+        return { assigneeUserId: input.preferredAssigneeId, mode, fromPreferred: true };
+      }
+      if (mode === "MANUAL" || eligible.length === 0) {
+        return { assigneeUserId: null, mode, fromPreferred: false };
+      }
+      if (mode === "ROUND_ROBIN") {
+        const { data, error } = await supabase.rpc("admissions_next_round_robin_assignee_intake", {
+          p_institution_id: input.institutionId,
+          p_eligible_user_ids: eligible.map((c) => c.id),
+        });
+        if (error) throw new Error("ROUND_ROBIN_FAILED");
+        return { assigneeUserId: (data as string | null) ?? null, mode, fromPreferred: false };
+      }
+      if (mode === "LOAD_BALANCED") {
+        const assigneeUserId = await pickLoadBalancedAssignee(supabase, input.institutionId, eligible);
+        return { assigneeUserId, mode, fromPreferred: false };
+      }
+      // PROGRAMME_BASED
+      const ruleAssignee = await findProgrammeRuleAssignee(
+        supabase,
+        input.institutionId,
+        input.programmeId,
+        input.offeringId,
+      );
+      if (ruleAssignee && eligible.some((c) => c.id === ruleAssignee)) {
+        return { assigneeUserId: ruleAssignee, mode, fromPreferred: false };
+      }
+      if (fallbackMode === "LOAD_BALANCED") {
+        const assigneeUserId = await pickLoadBalancedAssignee(supabase, input.institutionId, eligible);
+        return { assigneeUserId, mode, fromPreferred: false };
+      }
+      return { assigneeUserId: null, mode, fromPreferred: false };
+    },
+
+    async assignOnce(input) {
+      const { data, error } = await supabase.rpc("admissions_intake_assign_lead_once", {
+        p_institution_id: input.institutionId,
+        p_lead_id: input.leadId,
+        p_assignee_user_id: input.assigneeUserId,
+        p_mode: input.mode,
+        p_event_type: input.eventType,
+        p_reason: input.reason,
+      });
+      if (error) throw new Error(`ASSIGN_ONCE_FAILED:${error.code ?? "UNKNOWN"}`);
+      return data === true;
+    },
+  };
 }
 
-async function listActiveCounsellorIds(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  institutionId: string,
-): Promise<string[]> {
-  const { data } = await supabase
-    .from("admissions_staff_memberships")
-    .select("user_id")
-    .eq("institution_id", institutionId)
-    .eq("status", "ACTIVE")
-    .eq("role_code", "COUNSELLOR");
-  return (data ?? []).map((row: { user_id: string }) => row.user_id);
+function createSupabaseSideEffects(supabase: ServiceClient): IntakeSideEffects {
+  return {
+    async bumpCounters(delta) {
+      const { error } = await supabase.rpc("admissions_bump_integration_counters", {
+        p_institution_id: delta.institutionId,
+        p_integration_id: delta.integrationId,
+        p_received: delta.received,
+        p_created: delta.created,
+        p_duplicate: delta.duplicate,
+        p_invalid: delta.invalid,
+        p_failed: delta.failed,
+        p_outcome: delta.outcome,
+        p_error_category: delta.errorCategory,
+        p_error_summary: delta.errorSummary,
+      });
+      if (error) throw new Error("COUNTER_UPDATE_FAILED");
+    },
+    async recordTimeline(institutionId, leadId, eventType, remarks) {
+      const { error } = await supabase.from("admission_lead_crm_events").insert({
+        institution_id: institutionId,
+        lead_id: leadId,
+        event_type: eventType,
+        remarks,
+        performed_at: new Date().toISOString(),
+      });
+      if (error) logger.warn("Intake CRM timeline write failed", { code: error.code ?? "UNKNOWN" });
+    },
+    warn(message, context) {
+      logger.warn(message, context);
+    },
+  };
 }
 
-async function persistAssignmentEvent(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  input: {
-    institutionId: string;
-    leadId: string;
-    assigneeId: string;
-    mode: string;
-    reason: string;
-  },
-) {
-  await supabase
-    .from("admission_leads")
-    .update({ assigned_to_user_id: input.assigneeId })
-    .eq("id", input.leadId)
-    .eq("institution_id", input.institutionId)
-    .is("assigned_to_user_id", null);
-
-  await supabase.from("admission_lead_assignment_events").insert({
-    institution_id: input.institutionId,
-    lead_id: input.leadId,
-    event_type: input.mode === "MANUAL" ? "LEAD_ASSIGNED" : "ASSIGNMENT_ENGINE_APPLIED",
-    previous_owner_user_id: null,
-    new_owner_user_id: input.assigneeId,
-    assignment_mode: input.mode,
-    reason: input.reason,
+/** Builds the common intake engine bound to the service-role client. */
+export function getAdmissionIntakeEngine(): AdmissionIntakeEngine {
+  requireConfigured();
+  const supabase = createServiceRoleClient();
+  return createAdmissionIntakeEngine({
+    store: createSupabaseIntakeStore(supabase),
+    leads: createSupabaseLeadGateway(supabase),
+    assignment: createSupabaseAssignmentGateway(supabase),
+    effects: createSupabaseSideEffects(supabase),
   });
 }
 
-/**
- * Applies the institution assignment engine for a newly created intake lead.
- * Uses service-role-safe helpers (no session-bound RPCs).
- */
-async function assignCreatedIntakeLead(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  input: {
-    institutionId: string;
-    leadId: string;
-    programmeId: string | null;
-    preferredAssigneeId: string | null;
-    provider: string;
-  },
-): Promise<string | null> {
-  const { data: settings } = await supabase
-    .from("admission_lead_assignment_settings")
-    .select("mode")
-    .eq("institution_id", input.institutionId)
-    .maybeSingle();
-  const mode = (settings?.mode as string | null) ?? "MANUAL";
-
-  if (input.preferredAssigneeId) {
-    await persistAssignmentEvent(supabase, {
-      institutionId: input.institutionId,
-      leadId: input.leadId,
-      assigneeId: input.preferredAssigneeId,
-      mode,
-      reason: `Assigned from ${input.provider} intake`,
-    });
-    return input.preferredAssigneeId;
-  }
-
-  if (mode === "MANUAL") return null;
-
-  if (mode === "ROUND_ROBIN") {
-    const eligible = await listActiveCounsellorIds(supabase, input.institutionId);
-    if (eligible.length === 0) return null;
-    const { data: assignee } = await supabase.rpc("admissions_next_round_robin_assignee_intake", {
-      p_institution_id: input.institutionId,
-      p_eligible_user_ids: eligible,
-    });
-    if (!assignee) return null;
-    await persistAssignmentEvent(supabase, {
-      institutionId: input.institutionId,
-      leadId: input.leadId,
-      assigneeId: assignee as string,
-      mode: "ROUND_ROBIN",
-      reason: `Auto-assigned from ${input.provider} intake`,
-    });
-    return assignee as string;
-  }
-
-  if (mode === "PROGRAMME_BASED" && input.programmeId) {
-    const { data: rule } = await supabase
-      .from("admission_lead_programme_assignment_rules")
-      .select("counsellor_user_id")
-      .eq("institution_id", input.institutionId)
-      .eq("programme_id", input.programmeId)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    if (!rule?.counsellor_user_id) return null;
-    await persistAssignmentEvent(supabase, {
-      institutionId: input.institutionId,
-      leadId: input.leadId,
-      assigneeId: rule.counsellor_user_id as string,
-      mode: "PROGRAMME_BASED",
-      reason: `Programme-based assignment from ${input.provider}`,
-    });
-    return rule.counsellor_user_id as string;
-  }
-
-  if (mode === "LOAD_BALANCED") {
-    const counsellors = await listActiveCounsellorIds(supabase, input.institutionId);
-    let best: string | null = null;
-    let bestCount = Number.POSITIVE_INFINITY;
-    for (const userId of counsellors) {
-      const { count } = await supabase
-        .from("admission_leads")
-        .select("id", { count: "exact", head: true })
-        .eq("institution_id", input.institutionId)
-        .eq("assigned_to_user_id", userId)
-        .not("status", "in", "(CONVERTED,CLOSED,NOT_INTERESTED)");
-      const openCount = count ?? 0;
-      if (openCount < bestCount) {
-        bestCount = openCount;
-        best = userId;
-      }
-    }
-    if (!best) return null;
-    await persistAssignmentEvent(supabase, {
-      institutionId: input.institutionId,
-      leadId: input.leadId,
-      assigneeId: best,
-      mode: "LOAD_BALANCED",
-      reason: `Load-balanced assignment from ${input.provider}`,
-    });
-    return best;
-  }
-
-  return null;
+export async function getAdmissionIntakeReceipt(institutionId: string, eventId: string) {
+  requireConfigured();
+  return createSupabaseIntakeStore(createServiceRoleClient()).getReceipt(institutionId, eventId);
 }
 
 /**
  * Authoritative common lead intake engine.
  *
  * All external providers (Meta / Google / Sheets / Website / Manual import)
- * MUST call this instead of inserting into admission_leads directly.
- *
- * Uses the service-role client so webhook/public callers can write under
- * controlled server authorization (callers must already validate signatures /
- * API keys and resolve institutionId themselves).
+ * MUST call this instead of inserting into admission_leads directly. Callers
+ * must already have verified signatures / API keys and resolved institutionId.
+ * A durable receipt is persisted before processing; replays of the same
+ * idempotency key return the stored outcome, and retryable outcomes are
+ * re-attempted on the same receipt.
  */
 export async function processAdmissionLeadIntake(
   payload: AdmissionLeadIntakePayload,
+  options: IntakeProcessOptions = {},
 ): Promise<AdmissionLeadIntakeResult> {
-  requireConfigured();
-
-  const base: AdmissionLeadIntakeResult = {
-    result: "FAILED",
-    leadId: null,
-    existingLeadId: null,
-    reason: null,
-    errorCategory: "INTERNAL_ERROR",
-    source: payload.source ?? null,
-    externalLeadId: payload.externalLeadId ?? null,
-    intakeEventId: null,
-    assignmentMode: null,
-    assignedToUserId: null,
-  };
-
-  if (!payload.institutionId || !payload.idempotencyKey || !payload.provider) {
-    return {
-      ...base,
-      result: "INVALID",
-      reason: "MISSING_INTAKE_CONTEXT",
-      errorCategory: "INVALID_DATA",
-    };
-  }
-
-  const supabase = createServiceRoleClient();
-
-  // Idempotency short-circuit
-  const { data: prior } = await supabase
-    .from("admission_integration_intake_events")
-    .select(
-      "id, result, lead_id, existing_lead_id, error_summary, error_category, source, assignment_mode, assigned_to_user_id",
-    )
-    .eq("institution_id", payload.institutionId)
-    .eq("provider", payload.provider)
-    .eq("idempotency_key", payload.idempotencyKey)
-    .maybeSingle();
-  if (prior) {
-    return {
-      result: prior.result as AdmissionLeadIntakeResult["result"],
-      leadId: (prior.lead_id as string | null) ?? null,
-      existingLeadId: (prior.existing_lead_id as string | null) ?? null,
-      reason: (prior.error_summary as string | null) ?? "IDEMPOTENT_REPLAY",
-      errorCategory: (prior.error_category as AdmissionIntakeErrorCategory | null) ?? null,
-      source: (prior.source as AdmissionLeadSource | null) ?? payload.source,
-      externalLeadId: payload.externalLeadId ?? null,
-      intakeEventId: prior.id as string,
-      assignmentMode: (prior.assignment_mode as string | null) ?? null,
-      assignedToUserId: (prior.assigned_to_user_id as string | null) ?? null,
-    };
-  }
-
-  const validated = validatePayload(payload);
-  if (!validated.ok) {
-    const result: AdmissionLeadIntakeResult = {
-      ...base,
-      result: "INVALID",
-      reason: validated.reason,
-      errorCategory: validated.category,
-    };
-    result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-    await bumpIntegrationCounters(
-      supabase,
-      payload.integrationId,
-      payload.institutionId,
-      "INVALID",
-      validated.category,
-      validated.reason,
-    );
-    return result;
-  }
-
-  const programme = await resolveProgrammeIds(supabase, payload.institutionId, payload);
-  if (!programme.ok) {
-    const result: AdmissionLeadIntakeResult = {
-      ...base,
-      result: "INVALID",
-      reason: programme.reason,
-      errorCategory: "INVALID_DATA",
-      source: validated.source,
-    };
-    result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-    await bumpIntegrationCounters(
-      supabase,
-      payload.integrationId,
-      payload.institutionId,
-      "INVALID",
-      "INVALID_DATA",
-      programme.reason,
-    );
-    return result;
-  }
-
-  try {
-    // Concurrent-safe resolve+create: advisory locks + indexed normalized lookups.
-    const { data: resolveRaw, error: resolveError } = await supabase.rpc(
-      "admissions_intake_resolve_and_create_lead",
-      {
-        p_institution_id: payload.institutionId,
-        p_first_name: validated.firstName,
-        p_middle_name: validated.middleName,
-        p_last_name: validated.lastName,
-        p_email: validated.email,
-        p_mobile: validated.mobile,
-        p_programme_id: programme.programmeId,
-        p_admission_program_offering_id: programme.offeringId,
-        p_source: validated.source,
-        p_enquiry_summary: payload.enquirySummary ?? null,
-        p_external_provider: payload.provider,
-        p_external_lead_id: payload.externalLeadId ?? null,
-        p_external_form_or_campaign: payload.formOrCampaign ?? null,
-        p_intake_received_at: payload.receivedAt ?? new Date().toISOString(),
-      },
-    );
-    if (resolveError || !resolveRaw) {
-      throw new Error(resolveError?.message ?? "Lead intake resolve failed");
-    }
-    const resolved = resolveRaw as {
-      outcome: string;
-      reason: string | null;
-      existing_lead_id: string | null;
-      email_match_lead_id?: string | null;
-      lead: AdmissionLead | null;
-    };
-
-    if (resolved.outcome === "AMBIGUOUS_DUPLICATE") {
-      const result: AdmissionLeadIntakeResult = {
-        ...base,
-        result: "AMBIGUOUS_DUPLICATE",
-        existingLeadId: resolved.existing_lead_id,
-        emailMatchLeadId: resolved.email_match_lead_id ?? null,
-        reason: resolved.reason ?? "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
-        errorCategory: "DUPLICATE",
-        source: validated.source,
-        needsReview: true,
-      };
-      result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-      await bumpIntegrationCounters(
-        supabase,
-        payload.integrationId,
-        payload.institutionId,
-        "AMBIGUOUS_DUPLICATE",
-        "DUPLICATE",
-        result.reason,
-      );
-      if (resolved.existing_lead_id) {
-        await recordCrmTimeline(
-          supabase,
-          payload.institutionId,
-          resolved.existing_lead_id,
-          "INTEGRATION_DUPLICATE",
-          `Ambiguous duplicate from ${payload.provider}; needs review (email matched another lead)`,
-        );
-      }
-      return result;
-    }
-
-    if (resolved.outcome === "DUPLICATE") {
-      const result: AdmissionLeadIntakeResult = {
-        ...base,
-        result: "DUPLICATE",
-        existingLeadId: resolved.existing_lead_id,
-        reason: resolved.reason ?? "DUPLICATE",
-        errorCategory: "DUPLICATE",
-        source: validated.source,
-      };
-      result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-      await bumpIntegrationCounters(
-        supabase,
-        payload.integrationId,
-        payload.institutionId,
-        "DUPLICATE",
-        "DUPLICATE",
-        result.reason,
-      );
-      if (resolved.existing_lead_id) {
-        await recordCrmTimeline(
-          supabase,
-          payload.institutionId,
-          resolved.existing_lead_id,
-          "INTEGRATION_DUPLICATE",
-          `Duplicate intake from ${payload.provider}; primary source preserved`,
-        );
-      }
-      return result;
-    }
-
-    if (resolved.outcome !== "CREATED" || !resolved.lead) {
-      throw new Error(resolved.reason ?? "Lead creation failed");
-    }
-    const created = resolved.lead;
-
-    let assignmentMode: string | null = null;
-    let assignedToUserId: string | null = null;
-    try {
-      assignedToUserId = await assignCreatedIntakeLead(supabase, {
-        institutionId: payload.institutionId,
-        leadId: created.id,
-        programmeId: programme.programmeId,
-        preferredAssigneeId: payload.preferredAssigneeId ?? null,
-        provider: payload.provider,
-      });
-      const { data: settings } = await supabase
-        .from("admission_lead_assignment_settings")
-        .select("mode")
-        .eq("institution_id", payload.institutionId)
-        .maybeSingle();
-      assignmentMode = (settings?.mode as string | null) ?? "MANUAL";
-    } catch (assignError) {
-      logger.warn("Intake assignment failed (lead still created)", {
-        leadId: created.id,
-        message: assignError instanceof Error ? assignError.message : "unknown",
-      });
-    }
-
-    const result: AdmissionLeadIntakeResult = {
-      result: "CREATED",
-      leadId: created.id,
-      existingLeadId: null,
-      reason: null,
-      errorCategory: "SUCCESS",
-      source: validated.source,
-      externalLeadId: payload.externalLeadId ?? null,
-      intakeEventId: null,
-      assignmentMode,
-      assignedToUserId,
-    };
-    result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-    await bumpIntegrationCounters(
-      supabase,
-      payload.integrationId,
-      payload.institutionId,
-      "CREATED",
-      null,
-      null,
-    );
-    await recordCrmTimeline(
-      supabase,
-      payload.institutionId,
-      created.id,
-      payload.provider === "MANUAL_IMPORT"
-        ? "LEAD_IMPORTED"
-        : "LEAD_CREATED_FROM_INTEGRATION",
-      `Created via ${payload.provider}`,
-    );
-    return result;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "INTERNAL_ERROR";
-    // Never leak secrets
-    const safe = message.replace(/token|secret|password|key=/gi, "[redacted]");
-    const result: AdmissionLeadIntakeResult = {
-      ...base,
-      result: "FAILED",
-      reason: safe.slice(0, 240),
-      errorCategory: "INTERNAL_ERROR",
-      source: validated.source,
-    };
-    result.intakeEventId = await recordIntakeEvent(supabase, payload, result);
-    await bumpIntegrationCounters(
-      supabase,
-      payload.integrationId,
-      payload.institutionId,
-      "FAILED",
-      "INTERNAL_ERROR",
-      result.reason,
-    );
-    return result;
-  }
+  return getAdmissionIntakeEngine().process(payload, options);
 }
 
 /** Categories that may be manually retried without creating duplicates. */
@@ -734,150 +508,123 @@ export const ADMISSION_INTAKE_RETRYABLE_CATEGORIES = [
   "PROVIDER_ERROR",
   "RATE_LIMITED",
   "INTERNAL_ERROR",
+  "PERMANENT_FAILURE",
 ] as const;
 
+function notRetryable(receipt: IntakeReceiptRecord | null, reason: string): AdmissionLeadIntakeResult {
+  if (receipt) return intakeResultFromReceipt(receipt, { reason, replayed: true });
+  return {
+    result: "FAILED",
+    leadId: null,
+    existingLeadId: null,
+    reason,
+    errorCategory: "INTERNAL_ERROR",
+    source: null,
+    externalLeadId: null,
+    intakeEventId: null,
+    assignmentMode: null,
+    assignedToUserId: null,
+  };
+}
+
+async function reprocessReceipt(
+  receipt: IntakeReceiptRecord,
+  options: IntakeProcessOptions,
+): Promise<AdmissionLeadIntakeResult> {
+  if (receipt.provider === "META_LEAD_ADS") {
+    const { processMetaLeadReceipt } = await import(
+      "@/server/services/admissions/providers/meta-lead-ads"
+    );
+    return processMetaLeadReceipt({
+      institutionId: receipt.institution_id,
+      eventId: receipt.id,
+      manual: options.manual === true,
+    });
+  }
+  const payload = payloadFromSafeRetry(receipt);
+  if (!payload) return notRetryable(receipt, "RETRY_PAYLOAD_UNAVAILABLE");
+  return getAdmissionIntakeEngine().process(payload, options);
+}
+
 /**
- * Manual retry for a prior FAILED intake event. Reuses the original idempotency
- * key when the prior result was FAILED so a successful prior CREATED cannot be
- * duplicated. Non-retryable results are rejected.
+ * Operator retry of a receipt from the Intake Monitor. Reuses the original
+ * receipt and idempotency key so a retry can never create a second lead.
+ * Non-retryable outcomes (INVALID data, DUPLICATE, AMBIGUOUS_DUPLICATE,
+ * CREATED, TEST_EVENT) are refused.
  */
 export async function retryAdmissionLeadIntakeEvent(input: {
   institutionId: string;
   eventId: string;
-  /** Fresh normalized payload for provider re-processing. Optional when safe_retry_payload exists. */
-  payload?: AdmissionLeadIntakePayload | null;
 }): Promise<AdmissionLeadIntakeResult> {
   requireConfigured();
-  const supabase = createServiceRoleClient();
-  const { data: prior, error } = await supabase
-    .from("admission_integration_intake_events")
-    .select("*")
-    .eq("id", input.eventId)
-    .eq("institution_id", input.institutionId)
-    .maybeSingle();
-  if (error || !prior) {
-    return {
-      result: "FAILED",
-      leadId: null,
-      existingLeadId: null,
-      reason: "RETRY_EVENT_NOT_FOUND",
-      errorCategory: "INTERNAL_ERROR",
-      source: null,
-      externalLeadId: null,
-      intakeEventId: null,
-      assignmentMode: null,
-      assignedToUserId: null,
-    };
-  }
-  const category = (prior.error_category as string | null) ?? "";
-  const priorResult = prior.result as string;
-  if (
-    priorResult === "INVALID" ||
-    priorResult === "DUPLICATE" ||
-    priorResult === "AMBIGUOUS_DUPLICATE" ||
-    priorResult === "CREATED"
-  ) {
-    return {
-      result: priorResult as AdmissionLeadIntakeResult["result"],
-      leadId: (prior.lead_id as string | null) ?? null,
-      existingLeadId: (prior.existing_lead_id as string | null) ?? null,
-      reason: "RETRY_NOT_ALLOWED",
-      errorCategory: (prior.error_category as AdmissionIntakeErrorCategory | null) ?? null,
-      source: (prior.source as AdmissionLeadSource | null) ?? null,
-      externalLeadId: (prior.external_lead_id as string | null) ?? null,
-      intakeEventId: prior.id as string,
-      assignmentMode: (prior.assignment_mode as string | null) ?? null,
-      assignedToUserId: (prior.assigned_to_user_id as string | null) ?? null,
-    };
-  }
-  if (
-    !(ADMISSION_INTAKE_RETRYABLE_CATEGORIES as readonly string[]).includes(category) &&
-    priorResult !== "FAILED"
-  ) {
-    return {
-      result: "FAILED",
-      leadId: null,
-      existingLeadId: null,
-      reason: "RETRY_CATEGORY_NOT_ALLOWED",
-      errorCategory: "INTERNAL_ERROR",
-      source: null,
-      externalLeadId: null,
-      intakeEventId: prior.id as string,
-      assignmentMode: null,
-      assignedToUserId: null,
-    };
-  }
-
-  const stored = (prior.safe_retry_payload ?? {}) as Record<string, unknown>;
-  const basePayload: AdmissionLeadIntakePayload | null =
-    input.payload ??
-    (stored.firstName && stored.lastName && stored.mobile
-      ? {
-          institutionId: input.institutionId,
-          provider: (stored.provider as AdmissionLeadIntakePayload["provider"]) ??
-            (prior.provider as AdmissionLeadIntakePayload["provider"]),
-          integrationId:
-            (stored.integrationId as string | null) ??
-            (prior.integration_id as string | null) ??
-            null,
-          idempotencyKey: prior.idempotency_key as string,
-          externalLeadId:
-            (stored.externalLeadId as string | null) ??
-            (prior.external_lead_id as string | null) ??
-            null,
-          formOrCampaign: (stored.formOrCampaign as string | null) ?? null,
-          source: (stored.source as AdmissionLeadSource) ?? "OTHER",
-          firstName: String(stored.firstName),
-          middleName: (stored.middleName as string | null) ?? null,
-          lastName: String(stored.lastName),
-          mobile: String(stored.mobile),
-          email: (stored.email as string | null) ?? null,
-          programmeId: (stored.programmeId as string | null) ?? null,
-          admissionProgramOfferingId:
-            (stored.admissionProgramOfferingId as string | null) ?? null,
-          programmeCode: (stored.programmeCode as string | null) ?? null,
-          offeringCode: (stored.offeringCode as string | null) ?? null,
-          enquirySummary: (stored.enquirySummary as string | null) ?? null,
-          preferredAssigneeId: (stored.preferredAssigneeId as string | null) ?? null,
-        }
-      : null);
-
-  if (!basePayload) {
-    return {
-      result: "FAILED",
-      leadId: null,
-      existingLeadId: null,
-      reason: "RETRY_PAYLOAD_UNAVAILABLE",
-      errorCategory: "INTERNAL_ERROR",
-      source: null,
-      externalLeadId: (prior.external_lead_id as string | null) ?? null,
-      intakeEventId: prior.id as string,
-      assignmentMode: null,
-      assignedToUserId: null,
-    };
-  }
-
-  // Use a distinct idempotency key for the retry attempt while still protecting
-  // via external lead id / mobile locks inside the resolve RPC.
-  const attemptNumber = ((prior.attempt_number as number | null) ?? 1) + 1;
-  const retryPayload: AdmissionLeadIntakePayload = {
-    ...basePayload,
-    institutionId: input.institutionId,
-    idempotencyKey: `${prior.idempotency_key as string}:retry:${attemptNumber}`,
-    externalLeadId:
-      basePayload.externalLeadId ?? (prior.external_lead_id as string | null) ?? null,
-  };
-  const result = await processAdmissionLeadIntake(retryPayload);
-  // Annotate attempt linkage when a new event was written.
-  if (result.intakeEventId) {
-    await supabase
-      .from("admission_integration_intake_events")
-      .update({
-        attempt_number: attemptNumber,
-        retry_of_event_id: input.eventId,
-      })
-      .eq("id", result.intakeEventId)
-      .eq("institution_id", input.institutionId);
-  }
-  return result;
+  const store = createSupabaseIntakeStore(createServiceRoleClient());
+  const receipt = await store.getReceipt(input.institutionId, input.eventId);
+  if (!receipt) return notRetryable(null, "RETRY_EVENT_NOT_FOUND");
+  const disposition = describeIntakeReceiptDisposition(receipt, { manual: true });
+  if (disposition === "REPLAY") return notRetryable(receipt, "RETRY_NOT_ALLOWED");
+  if (disposition === "IN_FLIGHT") return notRetryable(receipt, "RETRY_IN_FLIGHT");
+  return reprocessReceipt(receipt, { manual: true });
 }
+
+/**
+ * Bounded automatic retry pass (called by the CRON-authorized internal worker
+ * route). Picks RECEIVED receipts that were never processed and receipts in
+ * an automatically retryable state below the attempt cap.
+ */
+export async function processPendingIntakeReceipts(options: { limit?: number } = {}) {
+  requireConfigured();
+  const supabase = createServiceRoleClient();
+  const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
+  const receivedBefore = new Date(Date.now() - 60_000).toISOString();
+
+  const [{ data: received }, { data: retryable }, { data: stale }] = await Promise.all([
+    supabase
+      .from(INTAKE_EVENTS)
+      .select(RECEIPT_COLUMNS)
+      .eq("result", "RECEIVED")
+      .lt("received_at", receivedBefore)
+      .order("received_at", { ascending: true })
+      .limit(limit),
+    supabase
+      .from(INTAKE_EVENTS)
+      .select(RECEIPT_COLUMNS)
+      .eq("retry_eligible", true)
+      .in("result", [...ADMISSION_INTAKE_AUTO_RETRY_RESULTS])
+      .lt("attempt_number", ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS)
+      .order("last_attempt_at", { ascending: true, nullsFirst: true })
+      .limit(limit),
+    supabase
+      .from(INTAKE_EVENTS)
+      .select(RECEIPT_COLUMNS)
+      .eq("result", "PROCESSING")
+      .lt(
+        "last_attempt_at",
+        new Date(Date.now() - ADMISSION_INTAKE_PROCESSING_STALE_SECONDS * 1000).toISOString(),
+      )
+      .limit(limit),
+  ]);
+
+  const receipts = [...(received ?? []), ...(retryable ?? []), ...(stale ?? [])]
+    .map((row) => toReceipt(row as Record<string, unknown>))
+    .slice(0, limit);
+
+  const summary = { picked: receipts.length, created: 0, duplicate: 0, retryable: 0, other: 0 };
+  for (const receipt of receipts) {
+    try {
+      const result = await reprocessReceipt(receipt, { manual: false });
+      if (result.result === "CREATED") summary.created += 1;
+      else if (result.result === "DUPLICATE" || result.result === "AMBIGUOUS_DUPLICATE") summary.duplicate += 1;
+      else if (result.retryEligible) summary.retryable += 1;
+      else summary.other += 1;
+    } catch (error) {
+      summary.retryable += 1;
+      logger.warn("Intake retry worker attempt failed", {
+        eventId: receipt.id,
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+    }
+  }
+  return summary;
+}
+
+export { buildSafeRetryPayload };

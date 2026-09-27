@@ -2113,6 +2113,8 @@ export type AdmissionLeadAssignmentSettings = {
   institution_id: string;
   mode: AdmissionLeadAssignmentMode;
   fallback_mode: AdmissionLeadAssignmentFallbackMode;
+  /** Optional first-contact SLA; null = not configured (no invented timing). */
+  first_contact_sla_minutes?: number | null;
   updated_at: string;
   updated_by: string | null;
 };
@@ -2366,15 +2368,44 @@ export const ADMISSION_INTEGRATION_STATUSES = [
 ] as const;
 export type AdmissionIntegrationStatus = (typeof ADMISSION_INTEGRATION_STATUSES)[number];
 
+/**
+ * Intake receipt state model. A receipt is persisted as RECEIVED before any
+ * processing, moves to PROCESSING for exactly one attempt at a time, and ends
+ * in a terminal or retryable state. FAILED = temporary internal error
+ * (retryable); SUCCESS_BATCH is legacy.
+ */
 export const ADMISSION_INTAKE_RESULTS = [
+  "RECEIVED",
+  "PROCESSING",
   "CREATED",
   "DUPLICATE",
+  "AMBIGUOUS_DUPLICATE",
   "INVALID",
   "FAILED",
+  "PROVIDER_ERROR",
+  "AUTH_ERROR",
+  "RATE_LIMITED",
+  "PERMANENT_FAILURE",
+  "TEST_EVENT",
   "SUCCESS_BATCH",
-  "AMBIGUOUS_DUPLICATE",
 ] as const;
 export type AdmissionIntakeResultCode = (typeof ADMISSION_INTAKE_RESULTS)[number];
+
+export const ADMISSION_INTAKE_RESULT_LABELS: Record<AdmissionIntakeResultCode, string> = {
+  RECEIVED: "Received",
+  PROCESSING: "Processing",
+  CREATED: "Created",
+  DUPLICATE: "Duplicate",
+  AMBIGUOUS_DUPLICATE: "Needs Review",
+  INVALID: "Invalid",
+  FAILED: "Temporary Failure",
+  PROVIDER_ERROR: "Provider Error",
+  AUTH_ERROR: "Auth Error",
+  RATE_LIMITED: "Rate Limited",
+  PERMANENT_FAILURE: "Permanent Failure",
+  TEST_EVENT: "Test Event",
+  SUCCESS_BATCH: "Success (batch)",
+};
 
 export const ADMISSION_INTAKE_ERROR_CATEGORIES = [
   "INVALID_DATA",
@@ -2382,10 +2413,15 @@ export const ADMISSION_INTAKE_ERROR_CATEGORIES = [
   "PROVIDER_ERROR",
   "RATE_LIMITED",
   "INTERNAL_ERROR",
+  "PERMANENT_FAILURE",
   "DUPLICATE",
+  "TEST_EVENT",
   "SUCCESS",
 ] as const;
 export type AdmissionIntakeErrorCategory = (typeof ADMISSION_INTAKE_ERROR_CATEGORIES)[number];
+
+/** Non-PII provider reference persisted on the receipt (never tokens/keys). */
+export type AdmissionIntakeReceiptRef = Record<string, string | number | boolean | null>;
 
 export type AdmissionLeadIntakePayload = {
   institutionId: string;
@@ -2409,6 +2445,10 @@ export type AdmissionLeadIntakePayload = {
   receivedAt?: string | null;
   /** Safe non-PII metadata only (form id, campaign id). Never tokens. */
   metadata?: Record<string, string | number | boolean | null> | null;
+  /** Provider marked this submission as a test (recorded, never becomes a lead). */
+  isTest?: boolean;
+  /** Non-PII provider reference stored on the receipt for re-processing. */
+  receiptRef?: AdmissionIntakeReceiptRef | null;
 };
 
 export type AdmissionLeadIntakeResult = {
@@ -2425,6 +2465,11 @@ export type AdmissionLeadIntakeResult = {
   assignmentMode: string | null;
   assignedToUserId: string | null;
   needsReview?: boolean;
+  /** True when a stored receipt outcome was returned without reprocessing. */
+  replayed?: boolean;
+  /** True when this outcome may be retried (automatically or by an operator). */
+  retryEligible?: boolean;
+  attemptNumber?: number;
 };
 
 export type AdmissionIntegration = {
@@ -2466,11 +2511,16 @@ export type AdmissionIntegrationIntakeEvent = {
   assignment_mode: string | null;
   assigned_to_user_id: string | null;
   received_at: string;
-  processed_at: string;
+  processed_at: string | null;
   attempt_number?: number;
   retry_of_event_id?: string | null;
   needs_review?: boolean;
   safe_retry_payload?: Record<string, unknown>;
+  last_attempt_at?: string | null;
+  retry_eligible?: boolean;
+  receipt_ref?: AdmissionIntakeReceiptRef;
+  is_test?: boolean;
+  external_programme_value?: string | null;
 };
 
 /** Canonical ISSM import target fields for interactive column mapping. */

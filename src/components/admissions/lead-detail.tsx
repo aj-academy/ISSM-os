@@ -42,7 +42,10 @@ import {
   rescheduleFollowupAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
-import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
+import type {
+  AdmissionLeadCrmEvent,
+  AdmissionLeadIntakeReceiptSummary,
+} from "@/server/services/admissions/crm-events";
 import {
   ADMISSION_CRM_TASK_STATUS_LABELS,
   ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
@@ -80,6 +83,13 @@ function formatDateTime(value: string | null) {
   });
 }
 
+const INTAKE_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], string>> = {
+  LEAD_RECEIVED: "Lead received",
+  LEAD_IMPORTED: "Lead imported",
+  LEAD_CREATED_FROM_INTEGRATION: "Lead created from integration",
+  INTEGRATION_DUPLICATE: "Repeat enquiry from integration (duplicate)",
+};
+
 function isFollowupOpenDue(followup: AdmissionLeadFollowupRecord) {
   return followup.status === "OPEN" && Boolean(followup.due_at);
 }
@@ -102,6 +112,7 @@ export function AdmissionsLeadDetail({
   canManageLeadOps = false,
   assignmentEvents = [],
   crmEvents = [],
+  intakeReceipts = [],
   roleLabel,
 }: {
   lead: AdmissionLeadListItem;
@@ -117,6 +128,7 @@ export function AdmissionsLeadDetail({
   canManageLeadOps?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
+  intakeReceipts?: AdmissionLeadIntakeReceiptSummary[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -325,6 +337,16 @@ export function AdmissionsLeadDetail({
         tone: "warning" as const,
         time: event.performed_at,
       })),
+    ...crmEvents
+      .filter((event) => INTAKE_TIMELINE_TITLES[event.event_type])
+      .map((event) => ({
+        id: `crm-event-${event.id}`,
+        title: INTAKE_TIMELINE_TITLES[event.event_type]!,
+        detail: event.remarks ?? undefined,
+        meta: formatDateTime(event.performed_at),
+        tone: event.event_type === "INTEGRATION_DUPLICATE" ? ("warning" as const) : ("neutral" as const),
+        time: event.performed_at,
+      })),
   ]
     .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     .map(({ time: _time, ...rest }) => rest);
@@ -430,6 +452,32 @@ export function AdmissionsLeadDetail({
               <dd className="m-0">{formatDateTime(lead.updated_at)}</dd>
             </div>
           </dl>
+          {intakeReceipts.length > 0 ? (
+            <div className="mt-3 space-y-2 border-t pt-3">
+              <p className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Provider receipts
+              </p>
+              <ul className="space-y-1 text-xs">
+                {intakeReceipts.map((receipt) => (
+                  <li key={receipt.id} className="flex flex-wrap gap-x-2">
+                    <span className="font-semibold">{receipt.provider.replaceAll("_", " ")}</span>
+                    <span>{receipt.relation === "CREATED" ? "created this lead" : "matched as duplicate"}</span>
+                    <span className="font-mono">{receipt.external_lead_id ?? "—"}</span>
+                    {receipt.form_or_campaign ? <span>· {receipt.form_or_campaign}</span> : null}
+                    <span className="text-[var(--issm-muted)]">
+                      · received {formatDateTime(receipt.received_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                href="/admissions/integrations/history"
+                className="text-xs underline underline-offset-2"
+              >
+                Open Intake Monitor
+              </Link>
+            </div>
+          ) : null}
         </AdmissionsSectionCard>
       </div>
 

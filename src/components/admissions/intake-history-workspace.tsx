@@ -17,11 +17,14 @@ import {
   ADMISSIONS_REPORT_DATE_PRESET_LABELS,
   type AdmissionsReportDatePreset,
 } from "@/lib/admissions/reporting-filters";
+import { describeIntakeReceiptDisposition } from "@/lib/admissions/intake-policy";
 import { retryIntakeEventAction } from "@/server/actions/admissions-integrations";
 import {
   ADMISSION_INTEGRATION_PROVIDER_LABELS,
   ADMISSION_INTEGRATION_PROVIDERS,
+  ADMISSION_INTAKE_RESULT_LABELS,
   ADMISSION_INTAKE_RESULTS,
+  type AdmissionIntakeResultCode,
   type AdmissionIntegrationIntakeEvent,
   type AdmissionIntegrationProvider,
 } from "@/types/admissions";
@@ -38,17 +41,41 @@ function toneForResult(result: string) {
     case "SUCCESS_BATCH":
       return "success" as const;
     case "DUPLICATE":
+    case "RECEIVED":
+    case "PROCESSING":
       return "info" as const;
     case "AMBIGUOUS_DUPLICATE":
-      return "warning" as const;
     case "INVALID":
+    case "FAILED":
+    case "RATE_LIMITED":
       return "warning" as const;
+    case "TEST_EVENT":
+      return "neutral" as const;
     default:
       return "danger" as const;
   }
 }
 
-function formatDateTime(value: string) {
+function resultLabel(result: string) {
+  return ADMISSION_INTAKE_RESULT_LABELS[result as AdmissionIntakeResultCode] ?? result;
+}
+
+/** Monitor summary states — receipts, not leads. */
+const MONITOR_STATES: Array<{ label: string; results: string[] }> = [
+  { label: "Received", results: ["RECEIVED"] },
+  { label: "Processing", results: ["PROCESSING"] },
+  { label: "Created", results: ["CREATED"] },
+  { label: "Duplicate", results: ["DUPLICATE"] },
+  { label: "Needs Review", results: ["AMBIGUOUS_DUPLICATE"] },
+  { label: "Invalid", results: ["INVALID"] },
+  { label: "Provider Error", results: ["PROVIDER_ERROR", "FAILED"] },
+  { label: "Auth Error", results: ["AUTH_ERROR"] },
+  { label: "Rate Limited", results: ["RATE_LIMITED"] },
+  { label: "Permanent Failure", results: ["PERMANENT_FAILURE"] },
+];
+
+function formatDateTime(value: string | null | undefined) {
+  if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return date.toLocaleString(undefined, {
@@ -61,9 +88,21 @@ function formatDateTime(value: string) {
 }
 
 function isRetryable(event: AdmissionIntegrationIntakeEvent) {
-  if (event.result !== "FAILED") return false;
-  const category = event.error_category ?? "";
-  return ["AUTH_ERROR", "PROVIDER_ERROR", "RATE_LIMITED", "INTERNAL_ERROR"].includes(category);
+  return (
+    describeIntakeReceiptDisposition(
+      {
+        result: event.result,
+        retry_eligible: event.retry_eligible === true,
+        attempt_number: event.attempt_number ?? 0,
+        last_attempt_at: event.last_attempt_at ?? null,
+      },
+      { manual: true },
+    ) === "CLAIMABLE"
+  );
+}
+
+function externalReference(event: AdmissionIntegrationIntakeEvent) {
+  return event.external_lead_id ?? "—";
 }
 
 export function AdmissionsIntakeHistoryWorkspace({
@@ -189,7 +228,7 @@ export function AdmissionsIntakeHistoryWorkspace({
               <option value="">All results</option>
               {ADMISSION_INTAKE_RESULTS.map((result) => (
                 <option key={result} value={result}>
-                  {result}
+                  {resultLabel(result)}
                 </option>
               ))}
             </select>
@@ -223,6 +262,27 @@ export function AdmissionsIntakeHistoryWorkspace({
         </p>
       ) : null}
 
+      {events.length > 0 ? (
+        <AdmissionsSectionCard
+          title="Receipt states"
+          description="Counts of provider receipts in the current view. Receipts are not leads — only Created receipts produced a new lead."
+        >
+          <div className="flex flex-wrap gap-2 text-sm">
+            {MONITOR_STATES.map((state) => {
+              const count = events.filter((event) => state.results.includes(event.result)).length;
+              return (
+                <span
+                  key={state.label}
+                  className="rounded border border-[var(--issm-line)] px-2 py-1"
+                >
+                  {state.label}: <span className="font-semibold">{count}</span>
+                </span>
+              );
+            })}
+          </div>
+        </AdmissionsSectionCard>
+      ) : null}
+
       <AdmissionsSectionCard title="Intake events" description={`${events.length} event(s)`}>
         {events.length === 0 ? (
           <AdmissionsEmptyState
@@ -235,13 +295,16 @@ export function AdmissionsIntakeHistoryWorkspace({
               <tr>
                 <th className="px-2 py-2 font-semibold">Received</th>
                 <th className="px-2 py-2 font-semibold">Provider</th>
+                <th className="px-2 py-2 font-semibold">Integration</th>
+                <th className="px-2 py-2 font-semibold">External ref</th>
                 <th className="px-2 py-2 font-semibold">Form / Campaign</th>
                 <th className="px-2 py-2 font-semibold">Result</th>
+                <th className="px-2 py-2 font-semibold">Attempts</th>
+                <th className="px-2 py-2 font-semibold">Last attempt</th>
                 <th className="px-2 py-2 font-semibold">Lead</th>
                 <th className="px-2 py-2 font-semibold">Reason</th>
-                <th className="px-2 py-2 font-semibold">Attempt</th>
                 <th className="px-2 py-2 font-semibold">Assignment</th>
-                <th className="px-2 py-2 font-semibold">Actions</th>
+                <th className="px-2 py-2 font-semibold">Retry</th>
               </tr>
             </thead>
             <tbody>
@@ -249,18 +312,24 @@ export function AdmissionsIntakeHistoryWorkspace({
                 <tr key={event.id} className="border-b border-[var(--issm-line)]">
                   <td className="px-2 py-3">{formatDateTime(event.received_at)}</td>
                   <td className="px-2 py-3">{event.provider}</td>
+                  <td className="px-2 py-3 font-mono text-xs">
+                    {event.integration_id ? event.integration_id.slice(0, 8) : "—"}
+                  </td>
+                  <td className="px-2 py-3 font-mono text-xs">{externalReference(event)}</td>
                   <td className="px-2 py-3">{event.form_or_campaign ?? "—"}</td>
                   <td className="px-2 py-3">
                     <div className="flex flex-wrap items-center gap-1">
                       <AdmissionsStatusBadge
-                        label={event.result}
+                        label={resultLabel(event.result)}
                         tone={toneForResult(event.result)}
                       />
-                      {event.needs_review ? (
+                      {event.needs_review && event.result !== "AMBIGUOUS_DUPLICATE" ? (
                         <AdmissionsStatusBadge label="NEEDS REVIEW" tone="warning" />
                       ) : null}
                     </div>
                   </td>
+                  <td className="px-2 py-3">{event.attempt_number ?? 0}</td>
+                  <td className="px-2 py-3">{formatDateTime(event.last_attempt_at)}</td>
                   <td className="px-2 py-3">
                     {event.lead_id || event.existing_lead_id ? (
                       <Link
@@ -274,7 +343,6 @@ export function AdmissionsIntakeHistoryWorkspace({
                     )}
                   </td>
                   <td className="px-2 py-3">{event.error_summary ?? "—"}</td>
-                  <td className="px-2 py-3">{event.attempt_number ?? 1}</td>
                   <td className="px-2 py-3">
                     {event.assignment_mode
                       ? `${event.assignment_mode}${event.assigned_to_user_id ? ` → ${event.assigned_to_user_id.slice(0, 8)}` : ""}`

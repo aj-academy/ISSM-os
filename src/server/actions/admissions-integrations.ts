@@ -13,7 +13,10 @@ import {
   upsertProgrammeMapping,
 } from "@/server/services/admissions/integrations";
 import { syncGoogleSheetsIntegration } from "@/server/services/admissions/providers/google-sheets";
-import type { AdmissionIntegrationStatus } from "@/types/admissions";
+import {
+  ADMISSION_INTAKE_RESULT_LABELS,
+  type AdmissionIntegrationStatus,
+} from "@/types/admissions";
 
 export type AdmissionsIntegrationActionResult =
   | { ok: true; message: string; apiKeyOnce?: string }
@@ -209,6 +212,9 @@ export async function retryIntakeEventAction(
     if (result.reason === "RETRY_EVENT_NOT_FOUND") {
       return { ok: false, message: "Intake event was not found." };
     }
+    if (result.reason === "RETRY_IN_FLIGHT" || result.reason === "IN_FLIGHT") {
+      return { ok: false, message: "This intake event is being processed right now. Try again shortly." };
+    }
     if (result.reason === "RETRY_PAYLOAD_UNAVAILABLE") {
       return {
         ok: false,
@@ -217,7 +223,7 @@ export async function retryIntakeEventAction(
     }
     return {
       ok: true,
-      message: `Retry finished with result ${result.result}${result.reason ? `: ${result.reason}` : ""}.`,
+      message: `Retry finished: ${ADMISSION_INTAKE_RESULT_LABELS[result.result] ?? result.result}${result.reason ? ` (${result.reason})` : ""}.`,
     };
   } catch (error) {
     const safe = toSafeClientError(error);

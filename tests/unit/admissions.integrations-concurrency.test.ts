@@ -16,6 +16,7 @@ function read(file: string) {
 
 const rpc = read("supabase/migrations/20260926150000_admissions_integrations_hardening.sql");
 const intake = read("src/server/services/admissions/lead-intake.ts");
+const engine = read("src/server/services/admissions/intake/engine.ts");
 const leadImport = read("src/server/services/admissions/lead-import.ts");
 
 describe("concurrency scenarios A–F (contract)", () => {
@@ -38,7 +39,7 @@ describe("concurrency scenarios A–F (contract)", () => {
   it("D/E: Meta + Google / Website + Meta share the same resolve RPC (cross-provider)", () => {
     expect(intake).toContain("admissions_intake_resolve_and_create_lead");
     expect(read("src/server/services/admissions/providers/meta-lead-ads.ts")).toContain(
-      "processAdmissionLeadIntake",
+      "getAdmissionIntakeEngine",
     );
     expect(read("src/server/services/admissions/providers/google-ads.ts")).toContain(
       "processAdmissionLeadIntake",
@@ -55,11 +56,14 @@ describe("concurrency scenarios A–F (contract)", () => {
   });
 
   it("assignment happens only once on CREATED; duplicates do not assign", () => {
-    expect(intake).toContain("assignCreatedIntakeLead");
-    // Duplicate returns before assignment.
-    const createdAssign = intake.indexOf("assignedToUserId = await assignCreatedIntakeLead");
-    const ambiguousReturn = intake.indexOf('result: "AMBIGUOUS_DUPLICATE"');
+    expect(intake).toContain("admissions_intake_assign_lead_once");
+    // Duplicate / ambiguous branches finalize and return before assignment.
+    const createdAssign = engine.indexOf("await assignCreatedLead(receipt, payload, createdLead)");
+    const ambiguousReturn = engine.indexOf('result: "AMBIGUOUS_DUPLICATE"');
+    const duplicateReturn = engine.lastIndexOf('result: "DUPLICATE"');
+    expect(ambiguousReturn).toBeGreaterThan(-1);
     expect(createdAssign).toBeGreaterThan(ambiguousReturn);
+    expect(createdAssign).toBeGreaterThan(duplicateReturn);
   });
 });
 

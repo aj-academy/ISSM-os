@@ -657,6 +657,10 @@ export const admissionsLeadAssignmentSettingsUpdateSchema = z
   .object({
     mode: z.enum(ADMISSION_LEAD_ASSIGNMENT_MODES),
     fallbackMode: z.enum(ADMISSION_LEAD_ASSIGNMENT_FALLBACK_MODES),
+    firstContactSlaMinutes: z
+      .union([z.coerce.number().int().min(1).max(10080), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value === "" || value == null ? null : value)),
   })
   .strict();
 

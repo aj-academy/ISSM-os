@@ -8,7 +8,8 @@ const MAX_BYTES = 128 * 1024;
 /**
  * Google Ads Lead Form inbound webhook.
  * Path: /api/webhooks/admissions/google-ads/[institutionId]
- * Auth: Bearer <webhook_key> or X-ISSM-Webhook-Key
+ * Auth: body `google_key` (Google Ads lead form webhook key); legacy
+ * Bearer <webhook_key> / X-ISSM-Webhook-Key for custom relays.
  */
 export async function POST(
   request: Request,
@@ -39,13 +40,16 @@ export async function POST(
   });
 
   if (!result.accepted) {
-    const status = result.error === "Invalid authentication." ? 401 : 400;
-    return NextResponse.json({ ok: false }, { status });
+    return NextResponse.json(
+      result.status === 400 ? { ok: false, reason: result.error } : { ok: false },
+      { status: result.status },
+    );
+  }
+  if (!result.persisted) {
+    // Receipt not durable: a non-2xx makes Google redeliver the lead.
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
 
-  return NextResponse.json({
-    ok: true,
-    result: result.result?.result,
-    leadId: result.result?.leadId ?? result.result?.existingLeadId ?? null,
-  });
+  // Acknowledgement means "receipt stored"; lead creation is tracked on the receipt.
+  return NextResponse.json({ ok: true });
 }

@@ -13,7 +13,10 @@ function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
 }
 
-const intake = read("src/server/services/admissions/lead-intake.ts");
+// Supabase adapters + the dependency-injected receipt-first engine core.
+const intake = `${read("src/server/services/admissions/lead-intake.ts")}\n${read(
+  "src/server/services/admissions/intake/engine.ts",
+)}`;
 const integrations = read("src/server/services/admissions/integrations.ts");
 const meta = read("src/server/services/admissions/providers/meta-lead-ads.ts");
 const googleAds = read("src/server/services/admissions/providers/google-ads.ts");
@@ -75,7 +78,8 @@ describe("admissions common lead intake engine", () => {
     const createIdx = intake.indexOf("admissions_intake_resolve_and_create_lead");
     expect(dupIdx).toBeGreaterThan(-1);
     expect(createIdx).toBeGreaterThan(-1);
-    expect(intake).toContain("assignCreatedIntakeLead");
+    expect(intake).toContain("assignCreatedLead");
+    expect(intake).toContain("admissions_intake_assign_lead_once");
   });
 });
 
@@ -124,14 +128,16 @@ describe("provider adapters — Meta / Google / Sheets / Website", () => {
     expect(read("src/app/api/webhooks/admissions/meta/[institutionId]/route.ts")).toContain(
       "x-hub-signature-256",
     );
-    expect(meta).toContain("processAdmissionLeadIntake");
+    // Receipt first, then the common engine on the claimed receipt.
+    expect(meta).toContain("engine.recordReceipt");
+    expect(meta).toContain("engine.runClaimed");
     expect(meta).toContain("idempotencyKey: `meta:");
   });
 
   it("authenticates Google Ads with webhook key and is retry-safe", () => {
     expect(googleAds).toContain("webhook_key");
     expect(googleAds).toContain("Invalid authentication");
-    expect(googleAds).toContain("idempotencyKey: `google_ads:");
+    expect(googleAds).toContain("`google_ads:${parsed.leadId}`");
     expect(googleAds).toContain("processAdmissionLeadIntake");
   });
 
@@ -213,7 +219,9 @@ describe("intake error categories", () => {
       "PROVIDER_ERROR",
       "RATE_LIMITED",
       "INTERNAL_ERROR",
+      "PERMANENT_FAILURE",
       "DUPLICATE",
+      "TEST_EVENT",
       "SUCCESS",
     ]);
   });

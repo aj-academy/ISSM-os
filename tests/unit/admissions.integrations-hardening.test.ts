@@ -17,7 +17,9 @@ function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
 }
 
-const intake = read("src/server/services/admissions/lead-intake.ts");
+const intake = `${read("src/server/services/admissions/lead-intake.ts")}\n${read(
+  "src/server/services/admissions/intake/engine.ts",
+)}`;
 const hardeningMigration = read(
   "supabase/migrations/20260926150000_admissions_integrations_hardening.sql",
 );
@@ -51,7 +53,7 @@ describe("P1 duplicate hardening — indexed + concurrent-safe", () => {
   it("returns AMBIGUOUS_DUPLICATE when mobile and email match different open leads", () => {
     expect(intake).toContain("AMBIGUOUS_DUPLICATE");
     expect(intake).toContain("AMBIGUOUS_MOBILE_EMAIL_CONFLICT");
-    expect(intake).toContain("needsReview: true");
+    expect(intake).toMatch(/result: "AMBIGUOUS_DUPLICATE",[\s\S]{0,300}needsReview: true/);
     expect(ADMISSION_INTAKE_RESULTS).toContain("AMBIGUOUS_DUPLICATE");
   });
 
@@ -76,7 +78,7 @@ describe("concurrency contract — mandatory scenarios encoded", () => {
   it("documents assignment only on CREATED path (not duplicates)", () => {
     const ambiguousIdx = intake.indexOf('result: "AMBIGUOUS_DUPLICATE"');
     const dupIdx = intake.lastIndexOf('result: "DUPLICATE"');
-    const callIdx = intake.indexOf("assignedToUserId = await assignCreatedIntakeLead");
+    const callIdx = intake.indexOf("await assignCreatedLead(receipt, payload, createdLead)");
     expect(ambiguousIdx).toBeGreaterThan(-1);
     expect(dupIdx).toBeGreaterThan(-1);
     expect(callIdx).toBeGreaterThan(dupIdx);
@@ -124,7 +126,8 @@ describe("Excel/CSV interactive mapping + exports", () => {
     expect(importWorkspace).toContain("Column mapping");
     expect(leadImport).toContain("FRIENDLY_TEMPLATE_HEADERS");
     expect(leadImport).toContain("Student Name");
-    expect(leadImport).toContain("mobile_normalized");
+    // Canonical mobile (country-code aware) + normalized email for duplicate preview.
+    expect(leadImport).toContain("mobile_canonical");
     expect(leadImport).toContain("email_normalized");
     expect(batchDetail).toContain("Download Invalid Rows");
     expect(batchDetail).toContain("Download Duplicate Rows");

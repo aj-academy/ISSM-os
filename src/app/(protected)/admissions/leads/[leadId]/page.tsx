@@ -15,7 +15,10 @@ import {
 } from "@/server/services/admissions/leads";
 import { listCallsForLead } from "@/server/services/admissions/lead-calls";
 import { listTasksForLead } from "@/server/services/admissions/crm-tasks";
-import { listCrmEvents } from "@/server/services/admissions/crm-events";
+import {
+  listCrmEvents,
+  listIntakeReceiptsForLead,
+} from "@/server/services/admissions/crm-events";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +40,21 @@ export default async function AdmissionsLeadDetailPage({
   let calls: Awaited<ReturnType<typeof listCallsForLead>> = [];
   let tasks: Awaited<ReturnType<typeof listTasksForLead>> = [];
   let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
+  let intakeReceipts: Awaited<ReturnType<typeof listIntakeReceiptsForLead>> = [];
 
   try {
     lead = await getLead(leadId);
-    const [followupRows, staff, offerings, duplicates, events, callRows, taskRows, crmEventRows] =
-      await Promise.all([
+    const [
+      followupRows,
+      staff,
+      offerings,
+      duplicates,
+      events,
+      callRows,
+      taskRows,
+      crmEventRows,
+      receiptRows,
+    ] = await Promise.all([
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
@@ -53,6 +66,7 @@ export default async function AdmissionsLeadDetailPage({
         listCallsForLead({ leadId }),
         listTasksForLead(leadId),
         listCrmEvents(leadId),
+        listIntakeReceiptsForLead(leadId),
       ]);
     followups = followupRows;
     staffOptions = staff;
@@ -62,6 +76,7 @@ export default async function AdmissionsLeadDetailPage({
     calls = callRows;
     tasks = taskRows;
     crmEvents = crmEventRows;
+    intakeReceipts = receiptRows;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -99,6 +114,7 @@ export default async function AdmissionsLeadDetailPage({
         canManageLeadOps={ctx.canManageLeadOps}
         assignmentEvents={assignmentEvents}
         crmEvents={crmEvents}
+        intakeReceipts={intakeReceipts}
         roleLabel={roleLabel}
       />
     </DashboardShell>

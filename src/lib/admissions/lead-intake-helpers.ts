@@ -12,12 +12,76 @@ export function normalizeIntakeMobile(value: string) {
   return value.replace(/\D/g, "");
 }
 
+/**
+ * Canonical mobile used for storage and duplicate detection. Mirrors the SQL
+ * function public.admissions_canonical_mobile — keep both in sync.
+ * Digits only; an international "00" prefix is dropped; India is the default
+ * country: 12 digits starting 91 and 11 digits starting 0 become the 10-digit
+ * national number. Other international numbers keep their full digit string.
+ */
+export function canonicalIntakeMobile(value: string | null | undefined) {
+  let digits = (value ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  return digits;
+}
+
+export function normalizeIntakeEmail(value: string | null | undefined) {
+  const next = (value ?? "").trim().toLowerCase();
+  return next.length > 0 ? next : null;
+}
+
 export function isValidIntakeEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 export function isValidIntakeSource(value: string): value is AdmissionLeadSource {
   return (ADMISSION_LEAD_SOURCES as readonly string[]).includes(value);
+}
+
+const SOURCE_ALIASES: Record<string, AdmissionLeadSource> = {
+  FACEBOOK: "META_LEAD_ADS",
+  FB: "META_LEAD_ADS",
+  INSTAGRAM: "META_LEAD_ADS",
+  META: "META_LEAD_ADS",
+  META_ADS: "META_LEAD_ADS",
+  FACEBOOK_ADS: "META_LEAD_ADS",
+  GOOGLE: "GOOGLE_ADS",
+  GOOGLE_AD: "GOOGLE_ADS",
+  ADWORDS: "GOOGLE_ADS",
+  GOOGLE_SHEET: "GOOGLE_SHEETS",
+  SHEETS: "GOOGLE_SHEETS",
+  WEB: "WEBSITE",
+  WEBSITE_FORM: "WEBSITE",
+  WALKIN: "WALK_IN",
+  CALL: "PHONE",
+  TELEPHONE: "PHONE",
+  EVENT: "COLLEGE_EVENT",
+  SOCIAL: "SOCIAL_MEDIA",
+  IMPORT: "MANUAL_IMPORT",
+  EXCEL: "MANUAL_IMPORT",
+};
+
+/**
+ * Maps a free-text provider/vendor source value onto the lead source enum.
+ * Returns null when the value is empty or unrecognized so callers can apply
+ * their own policy (provider default for integrations, row error for imports).
+ */
+export function resolveIntakeSource(value: string | null | undefined): AdmissionLeadSource | null {
+  const key = (value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+  if (!key) return null;
+  if (isValidIntakeSource(key)) return key;
+  return SOURCE_ALIASES[key] ?? null;
+}
+
+/** Escapes LIKE/ILIKE wildcards so external values match literally. */
+export function escapeLikePattern(value: string) {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 function splitFullName(fullName: string): {

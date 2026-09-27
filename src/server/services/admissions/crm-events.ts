@@ -21,6 +21,10 @@ export const ADMISSION_LEAD_CRM_EVENT_TYPES = [
   "TASK_CREATED",
   "TASK_COMPLETED",
   "TASK_CANCELLED",
+  "LEAD_RECEIVED",
+  "LEAD_IMPORTED",
+  "LEAD_CREATED_FROM_INTEGRATION",
+  "INTEGRATION_DUPLICATE",
 ] as const;
 export type AdmissionLeadCrmEventType = (typeof ADMISSION_LEAD_CRM_EVENT_TYPES)[number];
 
@@ -84,6 +88,59 @@ export async function recordCrmEvent(
 function one<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+/** Provider receipt summary for Lead 360 — no payloads, credentials or tokens. */
+export type AdmissionLeadIntakeReceiptSummary = {
+  id: string;
+  provider: string;
+  integration_id: string | null;
+  external_lead_id: string | null;
+  form_or_campaign: string | null;
+  result: string;
+  received_at: string;
+  processed_at: string | null;
+  attempt_number: number;
+  relation: "CREATED" | "DUPLICATE";
+};
+
+/**
+ * Intake receipts that created this lead or matched it as a duplicate.
+ * Readable only by lead-ops managers (RLS on the intake events table);
+ * other roles get an empty list.
+ */
+export async function listIntakeReceiptsForLead(
+  leadId: string,
+): Promise<AdmissionLeadIntakeReceiptSummary[]> {
+  const ctx = await requireAdmissionsUser();
+  if (!ctx.canManageLeadOps) return [];
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId)) return [];
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_integration_intake_events")
+    .select(
+      "id, provider, integration_id, external_lead_id, form_or_campaign, result, received_at, processed_at, attempt_number, lead_id",
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .or(`lead_id.eq.${leadId},existing_lead_id.eq.${leadId}`)
+    .order("received_at", { ascending: false })
+    .limit(50);
+  if (error) {
+    logger.warn("Lead intake receipts lookup failed", { code: error.code ?? "UNKNOWN" });
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    provider: row.provider as string,
+    integration_id: (row.integration_id as string | null) ?? null,
+    external_lead_id: (row.external_lead_id as string | null) ?? null,
+    form_or_campaign: (row.form_or_campaign as string | null) ?? null,
+    result: row.result as string,
+    received_at: row.received_at as string,
+    processed_at: (row.processed_at as string | null) ?? null,
+    attempt_number: Number(row.attempt_number ?? 0),
+    relation: row.lead_id === leadId ? "CREATED" : "DUPLICATE",
+  }));
 }
 
 /** Lists durable CRM events for a lead, newest first, for the Lead 360 timeline. */
