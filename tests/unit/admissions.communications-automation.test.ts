@@ -22,6 +22,17 @@ import {
 
 vi.mock("server-only", () => ({}));
 
+const processDomainEventBatch = vi.fn();
+const processClaimedJobs = vi.fn();
+
+vi.mock("@/server/services/admissions/communications/domain-event-worker", () => ({
+  processDomainEventBatch: (...args: unknown[]) => processDomainEventBatch(...args),
+}));
+
+vi.mock("@/server/services/admissions/communications/worker", () => ({
+  processClaimedJobs: (...args: unknown[]) => processClaimedJobs(...args),
+}));
+
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8").replace(/\r\n/g, "\n");
 }
@@ -144,9 +155,6 @@ describe("communications workers cron auth", () => {
   const domainUrl = "http://localhost/api/internal/admissions-domain-event-worker";
   const commUrl = "http://localhost/api/internal/admissions-communication-worker";
 
-  const processDomainEventBatch = vi.fn();
-  const processClaimedJobs = vi.fn();
-
   beforeEach(() => {
     processDomainEventBatch.mockReset();
     processClaimedJobs.mockReset();
@@ -161,38 +169,27 @@ describe("communications workers cron auth", () => {
     });
     processClaimedJobs.mockResolvedValue({ claimed: 0, sent: 0, failed: 0, skipped: 0 });
     vi.stubEnv("CRON_SECRET", SECRET);
-    vi.doMock("@/server/services/admissions/communications/domain-event-worker", () => ({
-      processDomainEventBatch: (...args: unknown[]) => processDomainEventBatch(...args),
-    }));
-    vi.doMock("@/server/services/admissions/communications/worker", () => ({
-      processClaimedJobs: (...args: unknown[]) => processClaimedJobs(...args),
-    }));
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.resetModules();
   });
 
   it("rejects unauthorized domain-event worker calls", async () => {
     const { POST } = await import("@/app/api/internal/admissions-domain-event-worker/route");
     const res = await POST(new Request(domainUrl, { method: "POST" }));
     expect(res.status).toBe(401);
+    expect(processDomainEventBatch).not.toHaveBeenCalled();
   });
 
   it("rejects unauthorized communication worker calls", async () => {
     const { POST } = await import("@/app/api/internal/admissions-communication-worker/route");
     const res = await POST(new Request(commUrl, { method: "POST" }));
     expect(res.status).toBe(401);
+    expect(processClaimedJobs).not.toHaveBeenCalled();
   });
 
   it("runs domain-event worker with correct bearer", async () => {
-    vi.resetModules();
-    vi.doMock("server-only", () => ({}));
-    vi.doMock("@/server/services/admissions/communications/domain-event-worker", () => ({
-      processDomainEventBatch: (...args: unknown[]) => processDomainEventBatch(...args),
-    }));
-    vi.stubEnv("CRON_SECRET", SECRET);
     const { POST } = await import("@/app/api/internal/admissions-domain-event-worker/route");
     const res = await POST(
       new Request(domainUrl, { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }),
@@ -202,12 +199,6 @@ describe("communications workers cron auth", () => {
   });
 
   it("runs communication worker with correct bearer", async () => {
-    vi.resetModules();
-    vi.doMock("server-only", () => ({}));
-    vi.doMock("@/server/services/admissions/communications/worker", () => ({
-      processClaimedJobs: (...args: unknown[]) => processClaimedJobs(...args),
-    }));
-    vi.stubEnv("CRON_SECRET", SECRET);
     const { POST } = await import("@/app/api/internal/admissions-communication-worker/route");
     const res = await POST(
       new Request(commUrl, { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }),
@@ -228,14 +219,14 @@ describe("client components never expose secrets", () => {
     expect(channels).not.toContain("decryptSecretPayload");
     expect(templates).not.toContain("access_token");
     expect(history).not.toContain("secret");
-    expect(history).not.toContain("recipient_address");
     expect(history).toContain("recipient_address_redacted");
+    expect(history).not.toMatch(/job\.recipient_address[^_]/);
   });
 
   it("whatsapp webhook does not echo secrets", () => {
     const route = read("src/app/api/webhooks/admissions/whatsapp/[institutionId]/route.ts");
     expect(route).toContain("verifyWhatsAppWebhookChallenge");
-    expect(route).toContain('return NextResponse.json({ ok: true })');
+    expect(route).toContain("return NextResponse.json({ ok: true })");
     expect(route).not.toContain("access_token");
     expect(route).not.toMatch(/json\(\{[^}]*secret/);
   });

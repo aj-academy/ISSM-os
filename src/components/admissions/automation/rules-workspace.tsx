@@ -119,7 +119,11 @@ export function AutomationRulesWorkspace({
                     tone={rule.enabled ? "success" : "neutral"}
                   />
                   {canManage ? (
-                    <form action={toggleAutomationRuleAction}>
+                    <form
+                      action={async (formData) => {
+                        await toggleAutomationRuleAction(formData);
+                      }}
+                    >
                       <input type="hidden" name="ruleId" value={rule.id} />
                       <input type="hidden" name="enabled" value={rule.enabled ? "false" : "true"} />
                       <Button type="submit" size="sm" variant="outline">
