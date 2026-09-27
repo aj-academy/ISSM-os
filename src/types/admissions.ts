@@ -1595,6 +1595,7 @@ export type AdmissionOffer = {
   updated_by: string | null;
   applicant_name?: string | null;
   application_number?: string | null;
+  programme_code?: string | null;
   programme_name?: string | null;
 };
 
@@ -1933,6 +1934,7 @@ export type AdmissionApplicationConfirmationPanel = {
 export type AdmissionConfirmationListItem = AdmissionConfirmation & {
   applicant_name?: string | null;
   application_number?: string | null;
+  programme_code?: string | null;
   programme_name?: string | null;
   /** Present when filter status is READY (no confirmation row yet). */
   ready_application?: boolean;
