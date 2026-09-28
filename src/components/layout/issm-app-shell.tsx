@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
@@ -43,6 +43,70 @@ function getSidebarCollapsedSnapshot() {
 
 function getSidebarCollapsedServerSnapshot() {
   return false;
+}
+
+function AdmissionsTopbarSearch() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchQueryKey = searchParams.get("search") ?? "";
+
+  return <AdmissionsTopbarSearchFields key={`${pathname}:${searchQueryKey}`} initialQuery={searchQueryKey} />;
+}
+
+function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }) {
+  const [query, setQuery] = useState(initialQuery);
+
+  function onAdmissionsSearch(raw: string) {
+    const q = raw.trim();
+    let href = "/admissions/leads";
+    if (q) {
+      if (/^APP[-_]/i.test(q)) {
+        href = `/admissions/applications?search=${encodeURIComponent(q)}`;
+      } else if (/^ADM[-_]/i.test(q)) {
+        href = `/admissions/confirmed?search=${encodeURIComponent(q)}`;
+      } else if (/^OFF[-_]/i.test(q)) {
+        href = `/admissions/offers?search=${encodeURIComponent(q)}`;
+      } else {
+        // Name / mobile / email / lead number → leads search
+        href = `/admissions/leads?search=${encodeURIComponent(q)}`;
+      }
+    }
+    // Full navigation so same-path query changes (e.g. leads?search=A → leads?search=B) always apply.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- soft-nav drops same-path search updates
+    window.location.assign(href);
+  }
+
+  return (
+    <form
+      className="flex min-w-0 max-w-[min(100%,16rem)] flex-1 items-center gap-1 sm:max-w-none sm:flex-none"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const next = String(formData.get("q") ?? query);
+        setQuery(next);
+        onAdmissionsSearch(next);
+      }}
+    >
+      <label htmlFor="issm-admissions-search" className="sr-only">
+        Search leads, applications, offers, admissions
+      </label>
+      <input
+        id="issm-admissions-search"
+        name="q"
+        type="search"
+        placeholder="Lead / App / Name / Mobile"
+        className="h-8 w-full min-w-0 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] text-[var(--issm-ink)] outline-none focus:border-[var(--issm-brand)] sm:w-40 md:w-48"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <button
+        type="submit"
+        className="h-8 shrink-0 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] font-bold text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
+      >
+        Search
+      </button>
+    </form>
+  );
 }
 
 function useAdmissionsSidebarCollapsed() {
@@ -116,7 +180,11 @@ export function IssmAppShell({
   const [sidebarCollapsed, setSidebarCollapsed] = useAdmissionsSidebarCollapsed();
   const navId = useId();
   const pathname = usePathname();
-  const router = useRouter();
+  const [navPathname, setNavPathname] = useState(pathname);
+  if (pathname !== navPathname) {
+    setNavPathname(pathname);
+    if (navOpen) setNavOpen(false);
+  }
 
   useEffect(() => {
     if (!admissionsShell || !navOpen) return;
@@ -149,28 +217,6 @@ export function IssmAppShell({
       : admissionsShell
         ? "issm-shell issm-shell-admissions scrollbar-hidden"
         : "issm-shell scrollbar-hidden";
-
-  function onAdmissionsSearch(formData: FormData) {
-    const q = String(formData.get("q") ?? "").trim();
-    if (!q) {
-      router.push("/admissions/leads");
-      return;
-    }
-    if (/^APP[-_]/i.test(q)) {
-      router.push(`/admissions/applications?search=${encodeURIComponent(q)}`);
-      return;
-    }
-    if (/^ADM[-_]/i.test(q)) {
-      router.push(`/admissions/confirmed?search=${encodeURIComponent(q)}`);
-      return;
-    }
-    if (/^OFF[-_]/i.test(q)) {
-      router.push(`/admissions/offers?search=${encodeURIComponent(q)}`);
-      return;
-    }
-    // Name / mobile / email / lead number → leads search
-    router.push(`/admissions/leads?search=${encodeURIComponent(q)}`);
-  }
 
   const brandBlock = (
     <div
@@ -324,33 +370,9 @@ export function IssmAppShell({
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               {admissionsShell ? (
-                <form
-                  className="hidden items-center gap-1 xl:flex"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const formData = new FormData(event.currentTarget);
-                    onAdmissionsSearch(formData);
-                  }}
-                >
-                  <label htmlFor="issm-admissions-search" className="sr-only">
-                    Search leads, applications, offers, admissions
-                  </label>
-                  <input
-                    id="issm-admissions-search"
-                    name="q"
-                    type="search"
-                    placeholder="Lead / App / Name / Mobile"
-                    className="h-8 w-48 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] text-[var(--issm-ink)] outline-none focus:border-[var(--issm-brand)]"
-                    defaultValue=""
-                    key={pathname}
-                  />
-                  <button
-                    type="submit"
-                    className="h-8 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] font-bold text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
-                  >
-                    Search
-                  </button>
-                </form>
+                <Suspense fallback={null}>
+                  <AdmissionsTopbarSearch />
+                </Suspense>
               ) : null}
               <Link
                 href="/"

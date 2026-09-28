@@ -5,8 +5,10 @@
 | Setting | Value |
 |---|---|
 | Production branch | `main` |
-| Preview deployments | **Disabled** (team currently deploys production `main` only) |
+| Preview deployments | **Selective** via `vercel.json` → `scripts/vercel-ignore-build.mjs` |
 | Vercel projects | **One** project for ISSM College OS |
+
+Ignored Build Step exits `1` (build) for `main` and `cursor/admissions-ui-ux-reconstruction-*`; all other branches exit `0` (skip). Do not broadly re-enable every feature preview.
 
 Do not create separate Vercel projects per module.
 
