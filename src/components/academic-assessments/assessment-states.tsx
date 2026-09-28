@@ -6,16 +6,20 @@ import { canCreateAssessment, type AssessmentWorkspaceRole } from "@/lib/academi
 const EMPTY_MESSAGE: Record<AssessmentWorkspaceRole, string> = {
   ACADEMIC_ADMIN: "No assessments have been created yet.",
   FACULTY_COORDINATOR: "No assessments are available for your academic scope.",
+  FACULTY: "No assessments are available for your assigned subjects.",
 };
 
 export function AssessmentEmptyState({
   role,
   createHref,
   filtered = false,
+  canCreate = canCreateAssessment(role),
 }: {
   role: AssessmentWorkspaceRole;
   createHref: string;
   filtered?: boolean;
+  /** Narrower than the role matrix, e.g. Faculty without a current assignment. */
+  canCreate?: boolean;
 }) {
   return (
     <div
@@ -29,7 +33,7 @@ export function AssessmentEmptyState({
         <p className="text-[13px] text-[var(--issm-muted)]">
           Adjust or clear the filters to see more assessments.
         </p>
-      ) : canCreateAssessment(role) ? (
+      ) : canCreate ? (
         <Button asChild size="compact">
           <Link href={createHref}>Create Assessment</Link>
         </Button>
@@ -55,6 +59,26 @@ export function AssessmentErrorState({
       <p className="text-[14px] font-semibold">{title}</p>
       {message ? <p className="text-[13px]">{message}</p> : null}
       {action}
+    </div>
+  );
+}
+
+/** Explains why the workspace is unavailable (e.g. no faculty profile or assignment). */
+export function AssessmentAccessNotice({
+  title = "Assessments are not available yet.",
+  message,
+}: {
+  title?: string;
+  message: string;
+}) {
+  return (
+    <div
+      role="status"
+      data-access-notice="true"
+      className="flex flex-col items-start gap-1 rounded-md border border-[var(--issm-line)] bg-[#f9fafc] px-4 py-3"
+    >
+      <p className="text-[14px] font-semibold text-[var(--issm-ink)]">{title}</p>
+      <p className="text-[13px] text-[var(--issm-muted)]">{message}</p>
     </div>
   );
 }

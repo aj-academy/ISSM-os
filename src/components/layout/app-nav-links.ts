@@ -57,6 +57,12 @@ export const facultyNavLinks: NavLink[] = [
     key: "attendance",
     icon: "✓",
   },
+  {
+    href: academicsPath("/academics/faculty/assessments"),
+    label: "Assessments",
+    key: "assessments",
+    icon: "✎",
+  },
   { href: academicsPath("/academics/faculty/profile"), label: "My Profile", key: "profile", icon: "◉" },
   {
     href: academicsPath("/academics/faculty/notifications"),

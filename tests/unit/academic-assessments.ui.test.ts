@@ -121,13 +121,15 @@ describe("Assessments navigation", () => {
     ).toBe(true);
   });
 
-  it("ANAV-03 Faculty and Student nav do not get Assessments yet", () => {
-    for (const links of [facultyNavLinks, studentNavLinks]) {
-      expect(links.some((l) => /assessment/i.test(`${l.key} ${l.label} ${l.href}`))).toBe(false);
-    }
-    for (const role of ["Faculty", "Student"]) {
-      expect(resolveSidebarLinks(role, "ACADEMICS").some((l) => /assessment/i.test(l.href))).toBe(false);
-    }
+  it("ANAV-03 Student nav does not get Assessments yet", () => {
+    expect(studentNavLinks.some((l) => /assessment/i.test(`${l.key} ${l.label} ${l.href}`))).toBe(false);
+    expect(resolveSidebarLinks("Student", "ACADEMICS").some((l) => /assessment/i.test(l.href))).toBe(false);
+  });
+
+  it("ANAV-04 Faculty nav has Assessments with an icon", () => {
+    const link = facultyNavLinks.find((l) => l.key === "assessments");
+    expect(link).toMatchObject({ label: "Assessments", href: "/academics/faculty/assessments" });
+    expect(link?.icon).toBeTruthy();
   });
 });
 

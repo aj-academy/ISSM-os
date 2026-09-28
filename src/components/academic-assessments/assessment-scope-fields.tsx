@@ -9,6 +9,11 @@ import {
   type AssessmentScopeOptions,
   type AssessmentScopeSelection,
 } from "@/lib/academic/assessment-form";
+import {
+  facultyAssignmentLabel,
+  facultyAssignmentWindowLabel,
+  type FacultyAssessmentAssignment,
+} from "@/lib/academic/assessment-faculty";
 
 const SCOPE_FIELDS: Array<{
   field: keyof AssessmentScopeSelection;
@@ -90,6 +95,59 @@ export function AssessmentScopeFields({
           );
         })}
       </div>
+    </fieldset>
+  );
+}
+
+/** Faculty scope comes only from one of their own teaching assignments. */
+export function FacultyAssignmentScopeField({
+  idPrefix,
+  assignments,
+  selectedId,
+  error,
+  onChange,
+  disabled = false,
+}: {
+  idPrefix: string;
+  assignments: readonly FacultyAssessmentAssignment[];
+  selectedId: string;
+  error?: string;
+  onChange: (assignmentId: string) => void;
+  disabled?: boolean;
+}) {
+  const id = `${idPrefix}-facultyAssignment`;
+  const selected = assignments.find((assignment) => assignment.id === selectedId) ?? null;
+  const hint = selected
+    ? `This assignment is valid ${facultyAssignmentWindowLabel(selected)}. The start date must fall in that period.`
+    : "Only your current teaching assignments are listed.";
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="text-[13px] font-semibold text-[var(--issm-ink)]">Academic scope</legend>
+      <p className="text-[12px] text-[var(--issm-muted)]">
+        One assessment covers one subject in one section. The scope cannot be changed after the
+        assessment is created.
+      </p>
+      <AssessmentField id={id} label="Assigned Academic Scope" required error={error} hint={hint}>
+        <select
+          name="facultyAssignment"
+          required
+          aria-required
+          value={selectedId}
+          disabled={disabled || assignments.length === 0}
+          onChange={(event) => onChange(event.target.value)}
+          className={assessmentInputClass}
+          {...assessmentFieldA11y(id, error, hint)}
+        >
+          <option value="">
+            {assignments.length === 0 ? "No current teaching assignments" : "Select subject and class"}
+          </option>
+          {assignments.map((assignment) => (
+            <option key={assignment.id} value={assignment.id}>
+              {facultyAssignmentLabel(assignment)}
+            </option>
+          ))}
+        </select>
+      </AssessmentField>
     </fieldset>
   );
 }

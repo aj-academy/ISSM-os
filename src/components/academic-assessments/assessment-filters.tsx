@@ -28,27 +28,38 @@ const labelClass = "space-y-1 text-[12px] text-[var(--issm-muted)]";
 const controlClass =
   "block h-8 rounded-md border border-[var(--issm-line)] bg-white px-2 text-[13px] text-[var(--issm-ink)]";
 
-const SCOPE_FILTERS: Array<{
-  field: keyof AssessmentScopeSelection;
-  label: string;
-  choices: "programmes" | "batches" | "semesters" | "sections" | "subjects";
-  width: string;
-}> = [
-  { field: "programmeId", label: "Programme", choices: "programmes", width: "min-w-[140px]" },
-  { field: "batchId", label: "Batch", choices: "batches", width: "min-w-[120px]" },
-  { field: "semesterId", label: "Semester", choices: "semesters", width: "min-w-[120px]" },
-  { field: "sectionId", label: "Section", choices: "sections", width: "min-w-[110px]" },
-  { field: "subjectId", label: "Subject", choices: "subjects", width: "min-w-[160px]" },
+type ScopeField = keyof AssessmentScopeSelection;
+
+const SCOPE_FILTERS: Record<
+  ScopeField,
+  { label: string; choices: "programmes" | "batches" | "semesters" | "sections" | "subjects"; width: string }
+> = {
+  programmeId: { label: "Programme", choices: "programmes", width: "min-w-[140px]" },
+  batchId: { label: "Batch", choices: "batches", width: "min-w-[120px]" },
+  semesterId: { label: "Semester", choices: "semesters", width: "min-w-[120px]" },
+  sectionId: { label: "Section", choices: "sections", width: "min-w-[110px]" },
+  subjectId: { label: "Subject", choices: "subjects", width: "min-w-[160px]" },
+};
+
+const ALL_SCOPE_FIELDS: readonly ScopeField[] = [
+  "programmeId",
+  "batchId",
+  "semesterId",
+  "sectionId",
+  "subjectId",
 ];
 
 export function AssessmentFilters({
   basePath,
   filters,
   options,
+  scopeFields = ALL_SCOPE_FIELDS,
 }: {
   basePath: string;
   filters: AssessmentListFilters;
   options: AssessmentScopeOptions;
+  /** Scope selects to render, in order. Faculty only get subject and section. */
+  scopeFields?: readonly ScopeField[];
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -134,24 +145,27 @@ export function AssessmentFilters({
           ))}
         </select>
       </label>
-      {SCOPE_FILTERS.map(({ field, label, choices: key, width }) => (
-        <label key={field} className={labelClass}>
-          {label}
-          <select
-            name={field}
-            value={local[field]}
-            onChange={(event) => setScope(field, event.target.value)}
-            className={`${controlClass} ${width}`}
-          >
-            <option value="">All</option>
-            {choices[key].map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
+      {scopeFields.map((field) => {
+        const { label, choices: key, width } = SCOPE_FILTERS[field];
+        return (
+          <label key={field} className={labelClass}>
+            {label}
+            <select
+              name={field}
+              value={local[field]}
+              onChange={(event) => setScope(field, event.target.value)}
+              className={`${controlClass} ${width}`}
+            >
+              <option value="">All</option>
+              {choices[key].map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
       <label className={labelClass}>
         From
         <input

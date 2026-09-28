@@ -12,12 +12,21 @@ import { AssessmentScheduleFields } from "@/components/academic-assessments/asse
 import {
   AssessmentScopeFields,
   AssessmentScopeSummary,
+  FacultyAssignmentScopeField,
 } from "@/components/academic-assessments/assessment-scope-fields";
 import { Button } from "@/components/ui/button";
+import {
+  facultyAssignmentScope,
+  findFacultyAssignmentForScope,
+  validateFacultyCreateAssessmentForm,
+  validateFacultyDraftAssessmentForm,
+  type FacultyAssessmentAssignment,
+} from "@/lib/academic/assessment-faculty";
 import {
   assessmentInstantToFormParts,
   changeAssessmentScope,
   EMPTY_ASSESSMENT_FORM,
+  EMPTY_ASSESSMENT_SCOPE,
   EMPTY_ASSESSMENT_SCOPE_OPTIONS,
   validateCreateAssessmentForm,
   validateDraftAssessmentForm,
@@ -53,14 +62,20 @@ export type AcademicAssessmentFormProps = {
   timeZone: string | null;
   /** Omitted until persistence is wired; submit stays disabled while absent. */
   onSubmit?: AssessmentFormSubmitHandler;
+  /**
+   * Faculty mode: scope is chosen from these assignments only, and the start
+   * date must fall inside the chosen (or, on edit, the matching) assignment.
+   */
+  facultyAssignments?: readonly FacultyAssessmentAssignment[];
 } & (
-  | { mode: "create"; scopeOptions: AssessmentScopeOptions; assessment?: undefined }
+  | { mode: "create"; scopeOptions?: AssessmentScopeOptions; assessment?: undefined }
   | { mode: "edit"; assessment: AssessmentDetail; scopeOptions?: undefined }
 );
 
 function initialValues(props: AcademicAssessmentFormProps): AssessmentFormValues {
   if (props.mode === "create") {
-    return EMPTY_ASSESSMENT_FORM;
+    const only = props.facultyAssignments?.length === 1 ? props.facultyAssignments[0] : null;
+    return only ? { ...EMPTY_ASSESSMENT_FORM, ...facultyAssignmentScope(only) } : EMPTY_ASSESSMENT_FORM;
   }
   const { assessment, timeZone } = props;
   const start = assessmentInstantToFormParts(assessment.startsAt, timeZone);
@@ -83,7 +98,7 @@ function initialValues(props: AcademicAssessmentFormProps): AssessmentFormValues
 }
 
 export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
-  const { mode, basePath, cancelHref, timeZone, onSubmit } = props;
+  const { mode, basePath, cancelHref, timeZone, onSubmit, facultyAssignments } = props;
   const router = useRouter();
   const idPrefix = useId();
   const [values, setValues] = useState<AssessmentFormValues>(() => initialValues(props));
@@ -91,6 +106,9 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
   const [pending, startTransition] = useTransition();
   const wired = typeof onSubmit === "function";
   const scopeOptions = props.scopeOptions ?? EMPTY_ASSESSMENT_SCOPE_OPTIONS;
+  const facultyAssignment = facultyAssignments
+    ? findFacultyAssignmentForScope(facultyAssignments, values)
+    : null;
 
   function setField<K extends keyof AssessmentFormValues>(field: K, value: AssessmentFormValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -98,6 +116,14 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
 
   function setScope(field: keyof AssessmentScopeSelection, value: string) {
     setValues((current) => ({ ...current, ...changeAssessmentScope(scopeOptions, current, field, value) }));
+  }
+
+  function selectFacultyAssignment(assignmentId: string) {
+    const assignment = facultyAssignments?.find((row) => row.id === assignmentId);
+    setValues((current) => ({
+      ...current,
+      ...(assignment ? facultyAssignmentScope(assignment) : EMPTY_ASSESSMENT_SCOPE),
+    }));
   }
 
   function applyResult(result: AssessmentMutationResult) {
@@ -112,7 +138,9 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
   function submit(intent: SubmitIntent) {
     if (!onSubmit) return;
     if (mode === "create") {
-      const validated = validateCreateAssessmentForm(values);
+      const validated = facultyAssignments
+        ? validateFacultyCreateAssessmentForm(values, facultyAssignments)
+        : validateCreateAssessmentForm(values);
       if (!validated.ok) {
         setErrors(validated.errors);
         return;
@@ -128,7 +156,9 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
       });
       return;
     }
-    const validated = validateDraftAssessmentForm(props.assessment.id, values);
+    const validated = facultyAssignments
+      ? validateFacultyDraftAssessmentForm(props.assessment.id, values, facultyAssignment)
+      : validateDraftAssessmentForm(props.assessment.id, values);
     if (!validated.ok) {
       setErrors(validated.errors);
       return;
@@ -163,7 +193,16 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
         </p>
       ) : null}
 
-      {mode === "create" ? (
+      {mode === "create" && facultyAssignments ? (
+        <FacultyAssignmentScopeField
+          idPrefix={idPrefix}
+          assignments={facultyAssignments}
+          selectedId={facultyAssignment?.id ?? ""}
+          error={errors.scope}
+          onChange={selectFacultyAssignment}
+          disabled={pending}
+        />
+      ) : mode === "create" ? (
         <AssessmentScopeFields
           idPrefix={idPrefix}
           options={scopeOptions}
