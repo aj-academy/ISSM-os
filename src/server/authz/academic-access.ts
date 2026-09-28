@@ -1,6 +1,12 @@
 import "server-only";
 
 import { assertCanManageAcademicMapping } from "@/lib/academic/authz";
+import {
+  findFacultySubjectAssignment,
+  isCivilDate,
+  type FacultyAccessProfile,
+  type FacultySubjectTarget,
+} from "@/lib/academic/faculty-access";
 import { AppError } from "@/lib/errors/app-error";
 import { anyScopeMatches } from "@/lib/academic/scope";
 import {
@@ -10,6 +16,7 @@ import {
   type SessionUser,
 } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { institutionCivilToday } from "@/server/services/timetable/timezone";
 import { hasAnyRole, isGlobalSuperAdminRole, hasModuleAdminFor } from "@/types/roles";
 import type { CoordinatorScope, FacultyAssignment, StudentAcademicEnrolment } from "@/types/academic-mapping";
 
@@ -99,6 +106,76 @@ export async function assertFacultySectionAccess(input: {
   if (!allowed) {
     throw new AppError("FORBIDDEN", "You are not assigned to this class.");
   }
+}
+
+/**
+ * Faculty-only subject + class authorization. Deliberately has no admin or
+ * coordinator bypass; those roles must authorize through their own helpers.
+ */
+export async function assertFacultySubjectAccess(
+  input: FacultySubjectTarget & { onDate?: string },
+) {
+  const session = await requireActiveUser();
+  const denied = () =>
+    new AppError("FORBIDDEN", "You are not assigned to this subject and class.");
+
+  if (session.user.institution_id !== input.institutionId) {
+    throw denied();
+  }
+  if (input.onDate !== undefined && !isCivilDate(input.onDate)) {
+    throw new AppError("VALIDATION_ERROR", "Date must be YYYY-MM-DD.");
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const { data: profile, error: profileError } = await supabase
+    .from("faculty_profiles")
+    .select("id, institution_id, status")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  if (profileError) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!profile || profile.status !== "ACTIVE") {
+    throw new AppError("FORBIDDEN", "An active faculty profile is required.");
+  }
+
+  let onDate = input.onDate;
+  if (onDate === undefined) {
+    const today = await institutionCivilToday(input.institutionId);
+    if (!today) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Institution timezone is required to resolve faculty assignment dates.",
+      );
+    }
+    onDate = today;
+  }
+
+  const { data, error } = await supabase
+    .from("faculty_assignments")
+    .select("*")
+    .eq("faculty_profile_id", profile.id)
+    .eq("status", "ACTIVE")
+    .eq("institution_id", input.institutionId)
+    .eq("programme_id", input.programmeId)
+    .eq("batch_id", input.batchId)
+    .eq("semester_id", input.semesterId)
+    .eq("section_id", input.sectionId)
+    .eq("subject_id", input.subjectId);
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const assignment = findFacultySubjectAssignment(
+    profile as FacultyAccessProfile,
+    (data ?? []) as FacultyAssignment[],
+    input,
+    onDate,
+  );
+  if (!assignment) {
+    throw denied();
+  }
+  return { session, facultyProfileId: profile.id as string, assignment, onDate };
 }
 
 export async function assertFacultyStudentAccess(studentProfileId: string) {
