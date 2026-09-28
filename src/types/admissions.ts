@@ -2557,3 +2557,112 @@ export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetF
 
 export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile", "source"] as const;
 /** Name is satisfied by student_name OR (first_name AND last_name). */
+
+// ---------------------------------------------------------------------------
+// Communications automation
+// ---------------------------------------------------------------------------
+
+export const ADMISSION_COMMUNICATION_CHANNELS = ["WHATSAPP", "EMAIL"] as const;
+export type AdmissionCommunicationChannel = (typeof ADMISSION_COMMUNICATION_CHANNELS)[number];
+
+export const ADMISSION_COMMUNICATION_CHANNEL_LABELS: Record<AdmissionCommunicationChannel, string> = {
+  WHATSAPP: "WhatsApp",
+  EMAIL: "Email",
+};
+
+export const ADMISSION_COMMUNICATION_JOB_STATUSES = [
+  "PENDING",
+  "PROCESSING",
+  "SENT",
+  "DELIVERED",
+  "READ",
+  "FAILED",
+  "CANCELLED",
+  "SKIPPED",
+] as const;
+export type AdmissionCommunicationJobStatus = (typeof ADMISSION_COMMUNICATION_JOB_STATUSES)[number];
+
+export const ADMISSION_COMMUNICATION_RECIPIENT_TYPES = [
+  "LEAD",
+  "APPLICANT",
+  "ASSIGNED_COUNSELLOR",
+  "CUSTOM_EMAIL",
+] as const;
+export type AdmissionCommunicationRecipientType =
+  (typeof ADMISSION_COMMUNICATION_RECIPIENT_TYPES)[number];
+
+export const ADMISSION_COMMUNICATION_TRIGGER_SOURCES = ["AUTOMATION", "MANUAL", "REMINDER"] as const;
+export type AdmissionCommunicationTriggerSource =
+  (typeof ADMISSION_COMMUNICATION_TRIGGER_SOURCES)[number];
+
+export type AdmissionCommunicationTemplate = {
+  id: string;
+  institution_id: string;
+  name: string;
+  channel: AdmissionCommunicationChannel;
+  active: boolean;
+  subject: string | null;
+  body_html: string | null;
+  body_text: string | null;
+  whatsapp_template_name: string | null;
+  whatsapp_language: string | null;
+  variable_map: Record<string, string>;
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionAutomationRule = {
+  id: string;
+  institution_id: string;
+  name: string;
+  event_type: string;
+  enabled: boolean;
+  channel: AdmissionCommunicationChannel;
+  template_id: string;
+  recipient_type: AdmissionCommunicationRecipientType;
+  conditions: Record<string, unknown>;
+  delay_seconds: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionCommunicationChannelRow = {
+  id: string;
+  institution_id: string;
+  channel: AdmissionCommunicationChannel;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  secrets_configured: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionCommunicationJob = {
+  id: string;
+  institution_id: string;
+  domain_event_id: string | null;
+  rule_id: string | null;
+  template_id: string;
+  channel: AdmissionCommunicationChannel;
+  status: AdmissionCommunicationJobStatus;
+  recipient_type: AdmissionCommunicationRecipientType;
+  recipient_key: string;
+  recipient_address_redacted: string | null;
+  lead_id: string | null;
+  application_id: string | null;
+  idempotency_key: string;
+  attempt_count: number;
+  claim_token: string | null;
+  next_attempt_at: string | null;
+  provider_message_id: string | null;
+  last_error_category: string | null;
+  last_error_message: string | null;
+  scheduled_for: string;
+  trigger_source: AdmissionCommunicationTriggerSource;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+  created_at: string;
+  updated_at: string;
+};

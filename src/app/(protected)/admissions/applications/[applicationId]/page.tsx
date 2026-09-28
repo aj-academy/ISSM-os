@@ -20,6 +20,7 @@ import { getApplicationConfirmationPanel } from "@/server/services/admissions/ad
 import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
+import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 
 export const dynamic = "force-dynamic";
 
@@ -165,6 +166,7 @@ export default async function AdmissionsApplicationDetailPage({
     canExecute: false,
   };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
+  let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
 
   try {
     [
@@ -192,6 +194,13 @@ export default async function AdmissionsApplicationDetailPage({
     ]);
     if (ctx.canScheduleInterviews) {
       eligiblePanelMembers = await listEligiblePanelMembers();
+    }
+    if (ctx.canManageLeadOps) {
+      try {
+        communicationJobs = await listCommunicationJobs({ applicationId, limit: 20 });
+      } catch {
+        communicationJobs = [];
+      }
     }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
@@ -241,6 +250,7 @@ export default async function AdmissionsApplicationDetailPage({
         confirmationPanel={confirmationPanel}
         handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
+        communicationJobs={communicationJobs}
         roleLabel={roleLabel}
       />
     </DashboardShell>

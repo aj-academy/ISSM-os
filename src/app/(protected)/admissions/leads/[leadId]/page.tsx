@@ -19,6 +19,7 @@ import {
   listCrmEvents,
   listIntakeReceiptsForLead,
 } from "@/server/services/admissions/crm-events";
+import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export default async function AdmissionsLeadDetailPage({
   let tasks: Awaited<ReturnType<typeof listTasksForLead>> = [];
   let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
   let intakeReceipts: Awaited<ReturnType<typeof listIntakeReceiptsForLead>> = [];
+  let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
 
   try {
     lead = await getLead(leadId);
@@ -77,6 +79,13 @@ export default async function AdmissionsLeadDetailPage({
     tasks = taskRows;
     crmEvents = crmEventRows;
     intakeReceipts = receiptRows;
+    if (ctx.canManageLeadOps) {
+      try {
+        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
+      } catch {
+        communicationJobs = [];
+      }
+    }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -115,6 +124,7 @@ export default async function AdmissionsLeadDetailPage({
         assignmentEvents={assignmentEvents}
         crmEvents={crmEvents}
         intakeReceipts={intakeReceipts}
+        communicationJobs={communicationJobs}
         roleLabel={roleLabel}
       />
     </DashboardShell>

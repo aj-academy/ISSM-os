@@ -4,6 +4,7 @@ import {
   ADMISSION_DOMAIN_EVENT_MAX_ATTEMPTS,
   ADMISSION_DOMAIN_EVENT_STALE_SECONDS,
   safeDomainEventErrorMessage,
+  type AdmissionDomainEventAggregateType,
   type AdmissionDomainEventErrorCategory,
   type AdmissionDomainEventStatus,
   type AdmissionDomainEventType,
@@ -11,15 +12,15 @@ import {
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 
 /**
- * Service-role access to the Admissions domain event outbox. Consumers (the
- * later communications phase) claim a batch, then complete or fail each event
+ * Service-role access to the Admissions domain event outbox. Consumers
+ * (communications automation) claim a batch, then complete or fail each event
  * with the claim token; a stale or foreign token never changes the row.
  */
 export type AdmissionDomainEvent = {
   id: string;
   institution_id: string;
   event_type: AdmissionDomainEventType;
-  aggregate_type: "ADMISSION_LEAD" | "ADMISSION_APPLICATION";
+  aggregate_type: AdmissionDomainEventAggregateType;
   aggregate_id: string;
   event_key: string;
   payload: Record<string, unknown>;
