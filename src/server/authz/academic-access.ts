@@ -20,7 +20,7 @@ import { institutionCivilToday } from "@/server/services/timetable/timezone";
 import { hasAnyRole, isGlobalSuperAdminRole, hasModuleAdminFor } from "@/types/roles";
 import type { CoordinatorScope, FacultyAssignment, StudentAcademicEnrolment } from "@/types/academic-mapping";
 
-function isAcademicAdminSession(session: SessionUser) {
+export function isAcademicAdminSession(session: SessionUser) {
   return (
     isGlobalSuperAdminRole(session.roles) ||
     hasModuleAdminFor(session.moduleRoles, "ACADEMICS")
