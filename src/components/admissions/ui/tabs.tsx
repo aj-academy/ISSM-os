@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 export type AdmissionsTabItem = {
@@ -10,17 +11,54 @@ export type AdmissionsTabItem = {
   badge?: string | number;
 };
 
+function resolveTabId(
+  tabs: AdmissionsTabItem[],
+  preferred?: string | null,
+  fallback?: string,
+) {
+  if (preferred && tabs.some((t) => t.id === preferred)) return preferred;
+  if (fallback && tabs.some((t) => t.id === fallback)) return fallback;
+  return tabs[0]?.id;
+}
+
 export function AdmissionsTabs({
   tabs,
   defaultTabId,
   className,
+  /** Sync active tab to ?tab= in the URL for shareable deep links. */
+  syncToUrl = false,
+  paramName = "tab",
 }: {
   tabs: AdmissionsTabItem[];
   defaultTabId?: string;
   className?: string;
+  syncToUrl?: boolean;
+  paramName?: string;
 }) {
-  const initial = defaultTabId && tabs.some((t) => t.id === defaultTabId) ? defaultTabId : tabs[0]?.id;
-  const [active, setActive] = useState(initial);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlTab = syncToUrl ? searchParams?.get(paramName) : null;
+
+  const [localTab, setLocalTab] = useState(() =>
+    resolveTabId(tabs, null, defaultTabId),
+  );
+
+  const active = syncToUrl
+    ? resolveTabId(tabs, urlTab, defaultTabId)
+    : resolveTabId(tabs, localTab, defaultTabId);
+
+  function selectTab(id: string) {
+    if (!syncToUrl) {
+      setLocalTab(id);
+      return;
+    }
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    if (id === tabs[0]?.id) params.delete(paramName);
+    else params.set(paramName, id);
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
 
   const current = tabs.find((t) => t.id === active) ?? tabs[0];
 
@@ -49,7 +87,7 @@ export function AdmissionsTabs({
                   ? "border-[var(--issm-line)] border-b-white bg-white text-[var(--issm-brand-dark)]"
                   : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
               )}
-              onClick={() => setActive(tab.id)}
+              onClick={() => selectTab(tab.id)}
             >
               {tab.label}
               {tab.badge !== undefined ? (

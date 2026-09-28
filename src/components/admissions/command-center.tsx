@@ -104,11 +104,13 @@ export function AdmissionsCommandCenter({
             value={kpis.pendingDocuments}
             hint="Uploaded / under review"
             tone="warning"
+            href="/admissions/queues/documents"
           />
           <AdmissionsStatCard
             label="Pending Eligibility"
             value={kpis.pendingEligibility}
             tone="warning"
+            href="/admissions/queues/eligibility"
           />
           <AdmissionsStatCard
             label="Upcoming Interviews"
@@ -126,7 +128,7 @@ export function AdmissionsCommandCenter({
 
       <section className="grid gap-4 lg:grid-cols-2" aria-label="Operational queues">
         <AdmissionsMetricCard
-          title="Operational queues"
+          title="Needs Attention"
           action={
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/work">Open My Work</Link>

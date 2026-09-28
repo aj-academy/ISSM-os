@@ -3,7 +3,7 @@ import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsLeadDetail } from "@/components/admissions/lead-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
+import { ADMISSIONS_STAFF_ROLE_LABELS, admissionLeadDisplayName } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
 import { listAssignmentEvents } from "@/server/services/admissions/lead-assignment";
@@ -100,14 +100,20 @@ export default async function AdmissionsLeadDetailPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
+  const leadName = admissionLeadDisplayName(lead);
+
   return (
     <DashboardShell
-      title="Lead detail"
+      title={leadName || lead.lead_number}
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="leads"
       module="ADMISSIONS"
-      pageSubtitle={lead.lead_number}
+      pageSubtitle={`${lead.lead_number}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`}
+      breadcrumbs={[
+        { label: "Lead Management", href: "/admissions/leads" },
+        { label: lead.lead_number },
+      ]}
     >
       <AdmissionsLeadDetail
         lead={lead}

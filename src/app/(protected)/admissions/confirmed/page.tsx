@@ -59,7 +59,7 @@ export default async function AdmissionsConfirmedPage({
 
   return (
     <DashboardShell
-      title="Confirmed admissions"
+      title="Confirmed Admissions"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="confirmed"
