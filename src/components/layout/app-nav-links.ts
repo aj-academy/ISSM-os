@@ -29,6 +29,12 @@ export const coordinatorNavLinks: NavLink[] = [
     icon: "✓",
   },
   {
+    href: academicsPath("/academics/coordinator/assessments"),
+    label: "Assessments",
+    key: "assessments",
+    icon: "✎",
+  },
+  {
     href: academicsPath("/academics/coordinator/notifications"),
     label: "Notifications",
     key: "notifications",

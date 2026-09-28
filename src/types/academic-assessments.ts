@@ -10,13 +10,13 @@ export const ACADEMIC_ASSESSMENT_TYPES = [
 export type AcademicAssessmentType = (typeof ACADEMIC_ASSESSMENT_TYPES)[number];
 
 export const ACADEMIC_ASSESSMENT_TYPE_LABELS: Record<AcademicAssessmentType, string> = {
-  INTERNAL_TEST: "Internal test",
+  INTERNAL_TEST: "Internal Test",
   ASSIGNMENT: "Assignment",
   QUIZ: "Quiz",
   PRACTICAL: "Practical",
   PROJECT: "Project",
-  MODEL_EXAM: "Model exam",
-  SEMESTER_EXAM: "Semester exam",
+  MODEL_EXAM: "Model Exam",
+  SEMESTER_EXAM: "Semester Exam",
 };
 
 export const ACADEMIC_ASSESSMENT_STATUSES = [
