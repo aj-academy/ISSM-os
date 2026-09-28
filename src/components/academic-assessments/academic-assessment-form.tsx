@@ -1,0 +1,303 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useId, useState, useTransition, type FormEvent } from "react";
+import {
+  AssessmentField,
+  assessmentFieldA11y,
+  assessmentInputClass,
+} from "@/components/academic-assessments/assessment-field";
+import { AssessmentScheduleFields } from "@/components/academic-assessments/assessment-schedule-fields";
+import {
+  AssessmentScopeFields,
+  AssessmentScopeSummary,
+} from "@/components/academic-assessments/assessment-scope-fields";
+import { Button } from "@/components/ui/button";
+import {
+  assessmentInstantToFormParts,
+  changeAssessmentScope,
+  EMPTY_ASSESSMENT_FORM,
+  EMPTY_ASSESSMENT_SCOPE_OPTIONS,
+  validateCreateAssessmentForm,
+  validateDraftAssessmentForm,
+  type AssessmentFormErrors,
+  type AssessmentFormValues,
+  type AssessmentScheduleValues,
+  type AssessmentScopeOptions,
+  type AssessmentScopeSelection,
+} from "@/lib/academic/assessment-form";
+import type {
+  AssessmentFormSubmitHandler,
+  AssessmentMutationResult,
+} from "@/lib/academic/assessment-service-contract";
+import {
+  assessmentActionHref,
+  formatAssessmentMaximumMarks,
+  type AssessmentDetail,
+} from "@/lib/academic/assessment-ui";
+import { ACADEMIC_ASSESSMENT_MAX_MARKS_LIMIT } from "@/lib/validation/academic-assessments";
+import {
+  ACADEMIC_ASSESSMENT_TYPE_LABELS,
+  ACADEMIC_ASSESSMENT_TYPES,
+  type AcademicAssessmentType,
+} from "@/types/academic-assessments";
+
+type SubmitIntent = "draft" | "schedule";
+
+const MAXIMUM_MARKS_HINT = `Greater than 0, up to ${ACADEMIC_ASSESSMENT_MAX_MARKS_LIMIT}, at most 2 decimal places.`;
+
+export type AcademicAssessmentFormProps = {
+  basePath: string;
+  cancelHref: string;
+  timeZone: string | null;
+  /** Omitted until persistence is wired; submit stays disabled while absent. */
+  onSubmit?: AssessmentFormSubmitHandler;
+} & (
+  | { mode: "create"; scopeOptions: AssessmentScopeOptions; assessment?: undefined }
+  | { mode: "edit"; assessment: AssessmentDetail; scopeOptions?: undefined }
+);
+
+function initialValues(props: AcademicAssessmentFormProps): AssessmentFormValues {
+  if (props.mode === "create") {
+    return EMPTY_ASSESSMENT_FORM;
+  }
+  const { assessment, timeZone } = props;
+  const start = assessmentInstantToFormParts(assessment.startsAt, timeZone);
+  const end = assessmentInstantToFormParts(assessment.endsAt, timeZone);
+  return {
+    programmeId: assessment.programmeId,
+    batchId: assessment.batchId,
+    semesterId: assessment.semesterId,
+    sectionId: assessment.sectionId,
+    subjectId: assessment.subjectId,
+    title: assessment.title,
+    assessmentType: assessment.assessmentType,
+    startDate: start.date,
+    startTime: start.time,
+    endDate: end.date,
+    endTime: end.time,
+    maximumMarks: formatAssessmentMaximumMarks(assessment.maximumMarks),
+    instructions: assessment.instructions ?? "",
+  };
+}
+
+export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
+  const { mode, basePath, cancelHref, timeZone, onSubmit } = props;
+  const router = useRouter();
+  const idPrefix = useId();
+  const [values, setValues] = useState<AssessmentFormValues>(() => initialValues(props));
+  const [errors, setErrors] = useState<AssessmentFormErrors>({});
+  const [pending, startTransition] = useTransition();
+  const wired = typeof onSubmit === "function";
+  const scopeOptions = props.scopeOptions ?? EMPTY_ASSESSMENT_SCOPE_OPTIONS;
+
+  function setField<K extends keyof AssessmentFormValues>(field: K, value: AssessmentFormValues[K]) {
+    setValues((current) => ({ ...current, [field]: value }));
+  }
+
+  function setScope(field: keyof AssessmentScopeSelection, value: string) {
+    setValues((current) => ({ ...current, ...changeAssessmentScope(scopeOptions, current, field, value) }));
+  }
+
+  function applyResult(result: AssessmentMutationResult) {
+    if (result.ok) {
+      router.push(assessmentActionHref(basePath, result.id, "VIEW"));
+      router.refresh();
+      return;
+    }
+    setErrors({ ...(result.fieldErrors ?? {}), form: result.message });
+  }
+
+  function submit(intent: SubmitIntent) {
+    if (!onSubmit) return;
+    if (mode === "create") {
+      const validated = validateCreateAssessmentForm(values);
+      if (!validated.ok) {
+        setErrors(validated.errors);
+        return;
+      }
+      setErrors({});
+      startTransition(async () => {
+        applyResult(
+          await onSubmit({
+            mode: "create",
+            input: { ...validated.data, scheduleOnCreate: intent === "schedule" },
+          }),
+        );
+      });
+      return;
+    }
+    const validated = validateDraftAssessmentForm(props.assessment.id, values);
+    if (!validated.ok) {
+      setErrors(validated.errors);
+      return;
+    }
+    setErrors({});
+    startTransition(async () => {
+      applyResult(await onSubmit({ mode: "edit", input: validated.data }));
+    });
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    submit(submitter?.value === "schedule" ? "schedule" : "draft");
+  }
+
+  const fieldId = (field: keyof AssessmentFormValues) => `${idPrefix}-${field}`;
+  const submitDisabled = !wired || pending;
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      data-wiring-state={wired ? "wired" : "unwired"}
+      data-form-mode={mode}
+      aria-describedby={errors.form ? `${idPrefix}-form-error` : undefined}
+      className="space-y-4 rounded-md border border-[var(--issm-line)] bg-white p-4"
+    >
+      {errors.form ? (
+        <p id={`${idPrefix}-form-error`} role="alert" className="text-[13px] text-destructive">
+          {errors.form}
+        </p>
+      ) : null}
+
+      {mode === "create" ? (
+        <AssessmentScopeFields
+          idPrefix={idPrefix}
+          options={scopeOptions}
+          selection={values}
+          errors={errors}
+          onChange={setScope}
+          disabled={pending}
+        />
+      ) : (
+        <AssessmentScopeSummary scope={props.assessment} />
+      )}
+
+      <fieldset className="space-y-2" disabled={pending}>
+        <legend className="text-[13px] font-semibold text-[var(--issm-ink)]">Details</legend>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <AssessmentField
+            id={fieldId("title")}
+            label="Title"
+            required
+            error={errors.title}
+            className="sm:col-span-2"
+          >
+            <input
+              type="text"
+              name="title"
+              required
+              aria-required
+              maxLength={160}
+              value={values.title}
+              onChange={(event) => setField("title", event.target.value)}
+              className={assessmentInputClass}
+              {...assessmentFieldA11y(fieldId("title"), errors.title)}
+            />
+          </AssessmentField>
+          <AssessmentField
+            id={fieldId("assessmentType")}
+            label="Assessment Type"
+            required
+            error={errors.assessmentType}
+          >
+            <select
+              name="assessmentType"
+              required
+              aria-required
+              value={values.assessmentType}
+              onChange={(event) =>
+                setField("assessmentType", event.target.value as AcademicAssessmentType | "")
+              }
+              className={assessmentInputClass}
+              {...assessmentFieldA11y(fieldId("assessmentType"), errors.assessmentType)}
+            >
+              <option value="">Select type</option>
+              {ACADEMIC_ASSESSMENT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {ACADEMIC_ASSESSMENT_TYPE_LABELS[type]}
+                </option>
+              ))}
+            </select>
+          </AssessmentField>
+          <AssessmentField
+            id={fieldId("maximumMarks")}
+            label="Maximum Marks"
+            required
+            error={errors.maximumMarks}
+            hint={MAXIMUM_MARKS_HINT}
+          >
+            <input
+              type="number"
+              name="maximumMarks"
+              inputMode="decimal"
+              min="0.01"
+              max={ACADEMIC_ASSESSMENT_MAX_MARKS_LIMIT}
+              step="0.01"
+              required
+              aria-required
+              value={values.maximumMarks}
+              onChange={(event) => setField("maximumMarks", event.target.value)}
+              className={assessmentInputClass}
+              {...assessmentFieldA11y(fieldId("maximumMarks"), errors.maximumMarks, MAXIMUM_MARKS_HINT)}
+            />
+          </AssessmentField>
+        </div>
+      </fieldset>
+
+      <AssessmentScheduleFields
+        idPrefix={idPrefix}
+        values={values}
+        errors={errors}
+        disabled={pending}
+        timeZoneLabel={timeZone}
+        onChange={(field: keyof AssessmentScheduleValues, value) => setField(field, value)}
+      />
+
+      <AssessmentField id={fieldId("instructions")} label="Instructions" error={errors.instructions}>
+        <textarea
+          name="instructions"
+          rows={4}
+          maxLength={4000}
+          value={values.instructions}
+          onChange={(event) => setField("instructions", event.target.value)}
+          disabled={pending}
+          className="block w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px] text-[var(--issm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[invalid=true]:border-destructive"
+          {...assessmentFieldA11y(fieldId("instructions"), errors.instructions)}
+        />
+      </AssessmentField>
+
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] pt-3">
+        <Button asChild size="compact" variant="ghost">
+          <Link href={cancelHref}>Cancel</Link>
+        </Button>
+        <Button
+          type="submit"
+          name="intent"
+          value="draft"
+          size="compact"
+          variant={mode === "create" ? "outline" : "default"}
+          disabled={submitDisabled}
+          aria-disabled={submitDisabled}
+        >
+          Save Draft
+        </Button>
+        {mode === "create" ? (
+          <Button
+            type="submit"
+            name="intent"
+            value="schedule"
+            size="compact"
+            disabled={submitDisabled}
+            aria-disabled={submitDisabled}
+          >
+            Save &amp; Schedule
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
+}

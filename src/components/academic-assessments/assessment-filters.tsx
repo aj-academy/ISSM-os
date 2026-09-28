@@ -1,0 +1,190 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  assessmentFilterChoices,
+  changeAssessmentFilterScope,
+  type AssessmentScopeOptions,
+  type AssessmentScopeSelection,
+} from "@/lib/academic/assessment-form";
+import {
+  assessmentListHref,
+  EMPTY_ASSESSMENT_FILTERS,
+  hasActiveAssessmentFilters,
+  type AssessmentListFilters,
+} from "@/lib/academic/assessment-ui";
+import {
+  ACADEMIC_ASSESSMENT_STATUS_LABELS,
+  ACADEMIC_ASSESSMENT_STATUSES,
+  ACADEMIC_ASSESSMENT_TYPE_LABELS,
+  ACADEMIC_ASSESSMENT_TYPES,
+  type AcademicAssessmentStatus,
+  type AcademicAssessmentType,
+} from "@/types/academic-assessments";
+
+const labelClass = "space-y-1 text-[12px] text-[var(--issm-muted)]";
+const controlClass =
+  "block h-8 rounded-md border border-[var(--issm-line)] bg-white px-2 text-[13px] text-[var(--issm-ink)]";
+
+const SCOPE_FILTERS: Array<{
+  field: keyof AssessmentScopeSelection;
+  label: string;
+  choices: "programmes" | "batches" | "semesters" | "sections" | "subjects";
+  width: string;
+}> = [
+  { field: "programmeId", label: "Programme", choices: "programmes", width: "min-w-[140px]" },
+  { field: "batchId", label: "Batch", choices: "batches", width: "min-w-[120px]" },
+  { field: "semesterId", label: "Semester", choices: "semesters", width: "min-w-[120px]" },
+  { field: "sectionId", label: "Section", choices: "sections", width: "min-w-[110px]" },
+  { field: "subjectId", label: "Subject", choices: "subjects", width: "min-w-[160px]" },
+];
+
+export function AssessmentFilters({
+  basePath,
+  filters,
+  options,
+}: {
+  basePath: string;
+  filters: AssessmentListFilters;
+  options: AssessmentScopeOptions;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [local, setLocal] = useState<AssessmentListFilters>(filters);
+  const choices = assessmentFilterChoices(options, local);
+
+  function setScope(field: keyof AssessmentScopeSelection, value: string) {
+    setLocal((current) => ({ ...current, ...changeAssessmentFilterScope(options, current, field, value) }));
+  }
+
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    startTransition(() => {
+      router.push(assessmentListHref(basePath, local, { page: 1 }));
+    });
+  }
+
+  function clear() {
+    setLocal(EMPTY_ASSESSMENT_FILTERS);
+    startTransition(() => {
+      router.push(basePath);
+    });
+  }
+
+  return (
+    <form
+      role="search"
+      aria-label="Filter assessments"
+      onSubmit={apply}
+      className="flex flex-wrap items-end gap-2 rounded-md border border-[var(--issm-line)] bg-white p-2"
+    >
+      <label className={labelClass}>
+        Search
+        <input
+          type="search"
+          name="q"
+          value={local.search}
+          maxLength={120}
+          onChange={(event) => setLocal((current) => ({ ...current, search: event.target.value }))}
+          placeholder="Assessment title"
+          className={`${controlClass} min-w-[180px]`}
+        />
+      </label>
+      <label className={labelClass}>
+        Status
+        <select
+          name="status"
+          value={local.status}
+          onChange={(event) =>
+            setLocal((current) => ({
+              ...current,
+              status: event.target.value as AcademicAssessmentStatus | "",
+            }))
+          }
+          className={`${controlClass} min-w-[120px]`}
+        >
+          <option value="">All</option>
+          {ACADEMIC_ASSESSMENT_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {ACADEMIC_ASSESSMENT_STATUS_LABELS[status]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={labelClass}>
+        Assessment Type
+        <select
+          name="type"
+          value={local.assessmentType}
+          onChange={(event) =>
+            setLocal((current) => ({
+              ...current,
+              assessmentType: event.target.value as AcademicAssessmentType | "",
+            }))
+          }
+          className={`${controlClass} min-w-[140px]`}
+        >
+          <option value="">All</option>
+          {ACADEMIC_ASSESSMENT_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {ACADEMIC_ASSESSMENT_TYPE_LABELS[type]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {SCOPE_FILTERS.map(({ field, label, choices: key, width }) => (
+        <label key={field} className={labelClass}>
+          {label}
+          <select
+            name={field}
+            value={local[field]}
+            onChange={(event) => setScope(field, event.target.value)}
+            className={`${controlClass} ${width}`}
+          >
+            <option value="">All</option>
+            {choices[key].map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
+      <label className={labelClass}>
+        From
+        <input
+          type="date"
+          name="from"
+          value={local.fromDate}
+          onChange={(event) => setLocal((current) => ({ ...current, fromDate: event.target.value }))}
+          className={controlClass}
+        />
+      </label>
+      <label className={labelClass}>
+        To
+        <input
+          type="date"
+          name="to"
+          value={local.toDate}
+          onChange={(event) => setLocal((current) => ({ ...current, toDate: event.target.value }))}
+          className={controlClass}
+        />
+      </label>
+      <Button type="submit" size="sm" disabled={pending} className="h-8">
+        Apply
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-8"
+        disabled={pending || (!hasActiveAssessmentFilters(filters) && !hasActiveAssessmentFilters(local))}
+        onClick={clear}
+      >
+        Clear Filters
+      </Button>
+    </form>
+  );
+}
