@@ -6,7 +6,11 @@ import { admissionWorkQueueQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
-import { getWorkQueue, getWorkQueueCounts } from "@/server/services/admissions/work-queue";
+import {
+  getWorkQueue,
+  getWorkQueueCounts,
+  listLeadsAwaitingFirstContact,
+} from "@/server/services/admissions/work-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +49,14 @@ export default async function AdmissionsWorkQueuePage({
     COMPLETED: 0,
   };
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
+  let awaitingFirstContact: Awaited<ReturnType<typeof listLeadsAwaitingFirstContact>> = {
+    items: [],
+    slaMinutes: null,
+  };
 
   if (configured) {
     try {
-      const [rows, bucketCounts, staff] = await Promise.all([
+      const [rows, bucketCounts, staff, awaiting] = await Promise.all([
         getWorkQueue(effectiveQuery),
         getWorkQueueCounts(scope, {
           counsellorId: query.counsellorId || undefined,
@@ -56,10 +64,12 @@ export default async function AdmissionsWorkQueuePage({
           activityType: query.activityType,
         }),
         ctx.canManageLeadOps ? listAssignableLeadStaff() : Promise.resolve([]),
+        listLeadsAwaitingFirstContact(scope),
       ]);
       items = rows;
       counts = bucketCounts;
       staffOptions = staff;
+      awaitingFirstContact = awaiting;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Work queue could not be loaded.";
     }
@@ -83,6 +93,7 @@ export default async function AdmissionsWorkQueuePage({
     >
       <AdmissionsCrmWorkQueueWorkspace
         items={items}
+        awaitingFirstContact={awaitingFirstContact}
         counts={counts}
         filters={{
           scope,

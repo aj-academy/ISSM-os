@@ -21,6 +21,7 @@ import { ApplicationSelectionPanel } from "@/components/admissions/application-s
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
+import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import {
   cancelApplicationAction,
@@ -39,6 +40,7 @@ import {
   type AdmissionApplicationInterviewPanel,
   type AdmissionApplicationOfferPanel,
   type AdmissionApplicationSelectionPanel,
+  type AdmissionCommunicationJob,
   type AdmissionDocumentChecklistItem,
   type AdmissionDocumentCompleteness,
   type AdmissionEligibilityReviewDetail,
@@ -95,6 +97,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel,
   handoverPanel,
   eligiblePanelMembers,
+  communicationJobs = [],
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
@@ -121,6 +124,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
+  communicationJobs?: AdmissionCommunicationJob[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -522,6 +526,11 @@ export function AdmissionsApplicationDetail({
                 canManage={canManageConfirmations}
               />
             ),
+          },
+          {
+            id: "communications",
+            label: "Communications",
+            content: <CommunicationsHistorySection jobs={communicationJobs} />,
           },
           {
             id: "history",

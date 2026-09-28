@@ -19,6 +19,7 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { recordCrmEvent } from "@/server/services/admissions/crm-events";
 import type { AdmissionLeadFollowupRecord } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -180,6 +181,15 @@ export async function createScheduledFollowup(input: unknown, clientInstitutionI
     follow_up_type: data.followUpType,
     due_at: dueAt,
   });
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: data.leadId,
+    eventType: "FOLLOW_UP_CREATED",
+    performedBy: ctx.session.user.id,
+    followupId: row!.id,
+    toValue: dueAt,
+    remarks: data.summary,
+  });
   return row as AdmissionLeadFollowupRecord;
 }
 
@@ -199,7 +209,17 @@ export async function completeFollowup(input: unknown) {
   await audit(ctx.session, "FOLLOWUP_COMPLETED", data.id, null, {
     outcome: data.outcome,
   });
-  return row as AdmissionLeadFollowupRecord;
+  const completedRow = row as AdmissionLeadFollowupRecord;
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: completedRow.lead_id,
+    eventType: "FOLLOW_UP_COMPLETED",
+    performedBy: ctx.session.user.id,
+    followupId: data.id,
+    toValue: data.outcome ?? null,
+    remarks: data.remarks ?? null,
+  });
+  return completedRow;
 }
 
 export async function rescheduleFollowup(input: unknown, clientInstitutionId: string) {
@@ -233,6 +253,15 @@ export async function rescheduleFollowup(input: unknown, clientInstitutionId: st
 
   await audit(ctx.session, "FOLLOWUP_RESCHEDULED", row!.id, { due_at: before.due_at }, {
     due_at: dueAt,
+  });
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: before.lead_id,
+    eventType: "FOLLOW_UP_RESCHEDULED",
+    performedBy: ctx.session.user.id,
+    followupId: row!.id,
+    fromValue: before.due_at,
+    toValue: dueAt,
   });
   return row as AdmissionLeadFollowupRecord;
 }
@@ -273,6 +302,14 @@ export async function cancelFollowup(input: unknown, clientInstitutionId: string
   if (error) mapWriteError(error, "Unable to cancel follow-up.");
 
   await audit(ctx.session, "FOLLOWUP_CANCELLED", row!.id, null, { reason: data.reason });
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: before.lead_id,
+    eventType: "FOLLOW_UP_CANCELLED",
+    performedBy: ctx.session.user.id,
+    followupId: row!.id,
+    remarks: data.reason,
+  });
   return row as AdmissionLeadFollowupRecord;
 }
 

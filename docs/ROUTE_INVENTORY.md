@@ -24,7 +24,7 @@
 | `/modules/denied` | GLOBAL | Module denied | Authenticated | No module grant | FUNCTIONAL |
 | `/api/health` | GLOBAL | Health | Public | Liveness | FUNCTIONAL |
 
-Also present (internal): `/api/internal/email-worker`, `/api/webhooks/resend`, `/api/imports/[jobId]/errors`.
+Also present (internal): `/api/internal/email-worker`, `/api/internal/admissions-intake-worker` (CRON_SECRET bearer), `/api/webhooks/resend`, `/api/imports/[jobId]/errors`.
 
 ---
 

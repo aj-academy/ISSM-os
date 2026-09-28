@@ -1,0 +1,269 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { toSafeClientError } from "@/lib/errors/app-error";
+import {
+  ensureDefaultCommunicationChannels,
+  upsertCommunicationChannelConfig,
+  upsertCommunicationChannelSecrets,
+} from "@/server/services/admissions/communications/channels";
+import {
+  createManualJob,
+  listCommunicationJobs,
+  retryCommunicationJob,
+} from "@/server/services/admissions/communications/jobs";
+import {
+  createAutomationRule,
+  setAutomationRuleEnabled,
+  updateAutomationRule,
+} from "@/server/services/admissions/communications/rules";
+import {
+  createCommunicationTemplate,
+  updateCommunicationTemplate,
+} from "@/server/services/admissions/communications/templates";
+import { resumeStaleImportBatch } from "@/server/services/admissions/communications/import-recovery";
+import type {
+  AdmissionCommunicationChannel,
+  AdmissionCommunicationRecipientType,
+} from "@/types/admissions";
+
+export type AdmissionsCommunicationsActionResult =
+  | { ok: true; message: string }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+const BASE = "/admissions/automation";
+
+function revalidateAutomationPaths() {
+  revalidatePath(BASE);
+  revalidatePath(`${BASE}/rules`);
+  revalidatePath(`${BASE}/templates`);
+  revalidatePath(`${BASE}/channels`);
+  revalidatePath(`${BASE}/operations`);
+  revalidatePath("/admissions/imports");
+  revalidatePath("/admissions/leads");
+  revalidatePath("/admissions/applications");
+}
+
+export async function ensureCommunicationChannelsAction(): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    await ensureDefaultCommunicationChannels();
+    revalidateAutomationPaths();
+    return { ok: true, message: "Channels ready." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function saveCommunicationTemplateAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const templateId = String(formData.get("templateId") ?? "").trim();
+    const name = String(formData.get("name") ?? "");
+    const channel = String(formData.get("channel") ?? "") as AdmissionCommunicationChannel;
+    const subject = String(formData.get("subject") ?? "");
+    const bodyText = String(formData.get("bodyText") ?? "");
+    const bodyHtml = String(formData.get("bodyHtml") ?? "");
+    const whatsappTemplateName = String(formData.get("whatsappTemplateName") ?? "");
+    const whatsappLanguage = String(formData.get("whatsappLanguage") ?? "en");
+    const active = String(formData.get("active") ?? "true") === "true";
+
+    if (templateId) {
+      await updateCommunicationTemplate({
+        templateId,
+        name,
+        subject,
+        bodyText,
+        bodyHtml,
+        whatsappTemplateName,
+        whatsappLanguage,
+        active,
+      });
+    } else {
+      await createCommunicationTemplate({
+        name,
+        channel,
+        subject,
+        bodyText,
+        bodyHtml,
+        whatsappTemplateName,
+        whatsappLanguage,
+        active,
+      });
+    }
+    revalidateAutomationPaths();
+    return { ok: true, message: "Template saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function saveAutomationRuleAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const ruleId = String(formData.get("ruleId") ?? "").trim();
+    const name = String(formData.get("name") ?? "");
+    const eventType = String(formData.get("eventType") ?? "");
+    const channel = String(formData.get("channel") ?? "") as AdmissionCommunicationChannel;
+    const templateId = String(formData.get("templateId") ?? "");
+    const recipientType = String(
+      formData.get("recipientType") ?? "",
+    ) as AdmissionCommunicationRecipientType;
+    const delaySeconds = Number(formData.get("delaySeconds") ?? 0);
+    const enabled = String(formData.get("enabled") ?? "true") === "true";
+    const customEmail = String(formData.get("customEmail") ?? "").trim();
+    const conditions: Record<string, unknown> = {};
+    if (customEmail) conditions.custom_email = customEmail;
+
+    if (ruleId) {
+      await updateAutomationRule({
+        ruleId,
+        name,
+        templateId,
+        recipientType,
+        conditions,
+        delaySeconds,
+        enabled,
+      });
+    } else {
+      await createAutomationRule({
+        name,
+        eventType,
+        channel,
+        templateId,
+        recipientType,
+        conditions,
+        delaySeconds,
+        enabled,
+      });
+    }
+    revalidateAutomationPaths();
+    return { ok: true, message: "Rule saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function toggleAutomationRuleAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const ruleId = String(formData.get("ruleId") ?? "");
+    const enabled = String(formData.get("enabled") ?? "false") === "true";
+    await setAutomationRuleEnabled(ruleId, enabled);
+    revalidateAutomationPaths();
+    return { ok: true, message: enabled ? "Rule enabled." : "Rule disabled." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function saveCommunicationChannelAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const channel = String(formData.get("channel") ?? "") as AdmissionCommunicationChannel;
+    const enabled = String(formData.get("enabled") ?? "false") === "true";
+    const phoneNumberId = String(formData.get("phoneNumberId") ?? "").trim();
+    const fromEmail = String(formData.get("fromEmail") ?? "").trim();
+    const config: Record<string, unknown> = {};
+    if (phoneNumberId) config.phone_number_id = phoneNumberId;
+    if (fromEmail) config.from_email = fromEmail;
+    await upsertCommunicationChannelConfig({ channel, enabled, config });
+    revalidateAutomationPaths();
+    return { ok: true, message: "Channel updated." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function saveCommunicationChannelSecretsAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const channel = String(formData.get("channel") ?? "") as AdmissionCommunicationChannel;
+    const secrets: Record<string, string> = {};
+    for (const [key, value] of formData.entries()) {
+      if (!key.startsWith("secret_")) continue;
+      if (typeof value !== "string") continue;
+      secrets[key.slice("secret_".length)] = value;
+    }
+    await upsertCommunicationChannelSecrets({ channel, secrets });
+    revalidateAutomationPaths();
+    return { ok: true, message: "Secrets saved. Values are not shown again." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createManualCommunicationAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    await createManualJob({
+      templateId: String(formData.get("templateId") ?? ""),
+      channel: String(formData.get("channel") ?? "") as AdmissionCommunicationChannel,
+      recipientType: String(
+        formData.get("recipientType") ?? "",
+      ) as AdmissionCommunicationRecipientType,
+      recipientKey: String(formData.get("recipientKey") ?? ""),
+      recipientAddress: String(formData.get("recipientAddress") ?? ""),
+      leadId: String(formData.get("leadId") ?? "") || null,
+      applicationId: String(formData.get("applicationId") ?? "") || null,
+    });
+    revalidateAutomationPaths();
+    return { ok: true, message: "Message queued." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function retryCommunicationJobAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    await retryCommunicationJob(String(formData.get("jobId") ?? ""));
+    revalidateAutomationPaths();
+    return { ok: true, message: "Job queued for retry." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function resumeStaleImportBatchAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const batch = await resumeStaleImportBatch(String(formData.get("batchId") ?? ""));
+    revalidatePath("/admissions/imports");
+    revalidatePath(`/admissions/imports/${batch.id}`);
+    return { ok: true, message: "Stale import resumed." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+/** Thin re-export for operations workspace server-side filters. */
+export async function listCommunicationJobsAction(filters: {
+  leadId?: string;
+  applicationId?: string;
+  status?: string;
+  channel?: string;
+}) {
+  return listCommunicationJobs({
+    leadId: filters.leadId,
+    applicationId: filters.applicationId,
+    status: (filters.status as "ALL") ?? "ALL",
+    channel: (filters.channel as "ALL") ?? "ALL",
+  });
+}

@@ -36,6 +36,11 @@ const ADMIN_LINKS: Array<{
     href: "/admissions/imports",
   },
   {
+    title: "Integrations",
+    description: "Meta, Google Ads, Sheets, Website API — common lead intake.",
+    href: "/admissions/integrations",
+  },
+  {
     title: "Applications",
     description: "Review and manage applicant applications end to end.",
     href: "/admissions/applications",

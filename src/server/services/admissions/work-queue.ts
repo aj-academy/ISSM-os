@@ -1,9 +1,14 @@
 import "server-only";
 
+import {
+  isFirstContactSlaBreached,
+  normalizeFirstContactSlaMinutes,
+} from "@/lib/admissions/first-contact-sla";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { admissionWorkQueueQuerySchema, zodFieldErrors } from "@/lib/validation/admissions";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listCrmTasksForWorkQueue } from "@/server/services/admissions/crm-tasks";
 import { listFollowups } from "@/server/services/admissions/lead-followups";
 import {
@@ -106,6 +111,78 @@ export async function getWorkQueue(input: unknown): Promise<AdmissionWorkQueueIt
     const bTime = b.dueAt ? new Date(b.dueAt).getTime() : Number.POSITIVE_INFINITY;
     return aTime - bTime;
   });
+}
+
+export type AdmissionAwaitingFirstContactLead = {
+  id: string;
+  leadNumber: string | null;
+  leadName: string;
+  source: string;
+  receivedAt: string;
+  assignedToUserId: string | null;
+  slaBreached: boolean;
+};
+
+/**
+ * NEW leads (from any provider or manual entry) that nobody has contacted
+ * yet. Surfaced on My Work so provider leads are actionable before any
+ * follow-up exists. No due time is invented; when the institution configures
+ * first_contact_sla_minutes, leads older than that are flagged.
+ */
+export async function listLeadsAwaitingFirstContact(
+  scope: "MY" | "TEAM",
+): Promise<{ items: AdmissionAwaitingFirstContactLead[]; slaMinutes: number | null }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  let query = supabase
+    .from("admission_leads")
+    .select(
+      "id, lead_number, first_name, middle_name, last_name, source, created_at, intake_received_at, assigned_to_user_id",
+    )
+    .eq("institution_id", institutionId)
+    .eq("status", "NEW")
+    .order("created_at", { ascending: true })
+    .limit(50);
+  if (scope === "MY" || !ctx.canManageLeadOps) {
+    query = query.eq("assigned_to_user_id", ctx.session.user.id);
+  }
+
+  const [{ data, error }, { data: settings }] = await Promise.all([
+    query,
+    supabase
+      .from("admission_lead_assignment_settings")
+      .select("first_contact_sla_minutes")
+      .eq("institution_id", institutionId)
+      .maybeSingle(),
+  ]);
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  const slaMinutes = normalizeFirstContactSlaMinutes(
+    (settings as { first_contact_sla_minutes?: number | null } | null)?.first_contact_sla_minutes,
+  );
+  const now = Date.now();
+  return {
+    slaMinutes,
+    items: (data ?? []).map((row) => {
+      const receivedAt = (row.intake_received_at as string | null) ?? (row.created_at as string);
+      return {
+        id: row.id as string,
+        leadNumber: (row.lead_number as string | null) ?? null,
+        leadName: admissionLeadDisplayName({
+          first_name: (row.first_name as string) ?? "",
+          middle_name: (row.middle_name as string | null) ?? null,
+          last_name: (row.last_name as string) ?? "",
+        }),
+        source: row.source as string,
+        receivedAt,
+        assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
+        slaBreached: isFirstContactSlaBreached(receivedAt, slaMinutes, now),
+      };
+    }),
+  };
 }
 
 export async function getWorkQueueCounts(

@@ -17,6 +17,7 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { recordCrmEvent } from "@/server/services/admissions/crm-events";
 import type { AdmissionLeadCall } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -142,6 +143,15 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
   await audit(ctx.session, "LEAD_CALL_LOGGED", row!.id, {
     lead_id: data.leadId,
     outcome: data.outcome,
+  });
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: data.leadId,
+    eventType: "CALL_LOGGED",
+    performedBy: ctx.session.user.id,
+    callId: row!.id,
+    toValue: data.outcome,
+    remarks: data.remarks ?? null,
   });
 
   let createdFollowupId: string | null = null;

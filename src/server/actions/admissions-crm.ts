@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { admissionsFormPayload } from "@/lib/admissions/form-payload";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -27,7 +28,12 @@ const LEADS_PATH = "/admissions/leads";
 const DASHBOARD_PATH = "/admissions/dashboard";
 
 function formObject(formData: FormData) {
-  return Object.fromEntries(formData.entries());
+  return admissionsFormPayload(formData, { dropEmpty: ["assignedToUserId"] });
+}
+
+/** Id-based follow-up / task operations: leadId is only used for revalidation. */
+function idFormObject(formData: FormData) {
+  return admissionsFormPayload(formData, { omit: ["leadId"], dropEmpty: ["assignedToUserId"] });
 }
 
 async function run(
@@ -68,7 +74,7 @@ export async function completeFollowupAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Follow-up completed.",
-    () => completeFollowup(formObject(formData)),
+    () => completeFollowup(idFormObject(formData)),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
@@ -77,7 +83,7 @@ export async function rescheduleFollowupAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Follow-up rescheduled.",
-    () => rescheduleFollowup(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => rescheduleFollowup(idFormObject(formData), String(formData.get("institutionId") ?? "")),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
@@ -86,7 +92,7 @@ export async function cancelFollowupAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Follow-up cancelled.",
-    () => cancelFollowup(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => cancelFollowup(idFormObject(formData), String(formData.get("institutionId") ?? "")),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
@@ -113,7 +119,7 @@ export async function updateCrmTaskAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task updated.",
-    () => updateCrmTask(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => updateCrmTask(idFormObject(formData), String(formData.get("institutionId") ?? "")),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
@@ -122,7 +128,7 @@ export async function completeCrmTaskAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task completed.",
-    () => completeCrmTask(formObject(formData)),
+    () => completeCrmTask(idFormObject(formData)),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
@@ -131,7 +137,7 @@ export async function cancelCrmTaskAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task cancelled.",
-    () => cancelCrmTask(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => cancelCrmTask(idFormObject(formData), String(formData.get("institutionId") ?? "")),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
@@ -140,7 +146,7 @@ export async function reassignCrmTaskAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task reassigned.",
-    () => reassignCrmTask(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => reassignCrmTask(idFormObject(formData), String(formData.get("institutionId") ?? "")),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }

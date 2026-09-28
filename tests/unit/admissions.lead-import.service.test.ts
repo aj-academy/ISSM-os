@@ -18,32 +18,39 @@ function read(file: string) {
 const service = read("src/server/services/admissions/lead-import.ts");
 const actions = read("src/server/actions/admissions-lead-import.ts");
 
-const TEMPLATE_HEADERS = [
-  "first_name",
-  "last_name",
-  "middle_name",
-  "mobile",
-  "email",
-  "programme_code",
-  "offering_code",
-  "source",
-  "counsellor_email",
-  "enquiry_summary",
+const FRIENDLY_TEMPLATE_HEADERS = [
+  "Student Name",
+  "Mobile Number",
+  "Email",
+  "Programme",
+  "Offering",
+  "Lead Source",
+  "Counsellor Email",
+  "Enquiry Summary",
 ];
 
 describe("admissions bulk lead import service", () => {
   it("declares the documented template headers and produces a parseable sample row via the shared CSV helper", () => {
-    for (const header of TEMPLATE_HEADERS) {
+    for (const header of FRIENDLY_TEMPLATE_HEADERS) {
       expect(service).toContain(`"${header}"`);
     }
-    const csv = toCsv(TEMPLATE_HEADERS, [
-      ["Riya", "Shah", "", "9876543210", "riya@example.com", "MBA", "FALL26:MBA", "WEBSITE", "counsellor@example.com", "Interested."],
+    const csv = toCsv(FRIENDLY_TEMPLATE_HEADERS, [
+      [
+        "Riya Shah",
+        "9876543210",
+        "riya.sample@example.com",
+        "MBA",
+        "FALL26:MBA",
+        "MANUAL_IMPORT",
+        "counsellor@example.com",
+        "SAMPLE DATA",
+      ],
     ]);
     const rows = parseCsv(csv);
     expect(rows).toHaveLength(1);
-    expect(rows[0].first_name).toBe("Riya");
-    expect(rows[0].mobile).toBe("9876543210");
-    expect(rows[0].source).toBe("WEBSITE");
+    expect(rows[0].student_name).toBe("Riya Shah");
+    expect(rows[0].mobile_number).toBe("9876543210");
+    expect(rows[0].lead_source).toBe("MANUAL_IMPORT");
   });
 
   it("declares the documented import row and batch statuses", () => {
@@ -107,16 +114,16 @@ describe("admissions bulk lead import service", () => {
     expect(service).not.toContain("arrayBuffer()");
   });
 
-  it("imports only VALID rows on confirm, continues past per-row failures, and never hard-deletes", () => {
+  it("imports only VALID rows on confirm via common intake engine, continues past per-row failures, and never hard-deletes", () => {
     expect(service).toContain('.eq("status", "VALID")');
     expect(service).toContain('status: "SKIPPED"');
-    expect(service).toContain("create_admission_lead");
-    expect(service).toContain("applyAssignmentToLead");
+    expect(service).toContain("processAdmissionLeadIntake");
+    expect(service).toContain('provider: "MANUAL_IMPORT"');
     expect(service).not.toMatch(/\.delete\(/);
   });
 
-  it("does not build WhatsApp/email/Meta/Google/finance integrations", () => {
-    for (const forbidden of [/whatsapp/i, /meta\.com/i, /googleapis/i, /stripe/i, /razorpay/i]) {
+  it("does not build WhatsApp/email/finance integrations inside the import service", () => {
+    for (const forbidden of [/whatsapp/i, /stripe/i, /razorpay/i]) {
       expect(service).not.toMatch(forbidden);
       expect(actions).not.toMatch(forbidden);
     }

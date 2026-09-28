@@ -42,6 +42,11 @@ import {
   rescheduleFollowupAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
+import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
+import type {
+  AdmissionLeadCrmEvent,
+  AdmissionLeadIntakeReceiptSummary,
+} from "@/server/services/admissions/crm-events";
 import {
   ADMISSION_CRM_TASK_STATUS_LABELS,
   ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
@@ -55,6 +60,7 @@ import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadDisplayName,
   type AdmissionApplicant,
+  type AdmissionCommunicationJob,
   type AdmissionCrmTask,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadCall,
@@ -79,6 +85,13 @@ function formatDateTime(value: string | null) {
   });
 }
 
+const INTAKE_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], string>> = {
+  LEAD_RECEIVED: "Lead received",
+  LEAD_IMPORTED: "Lead imported",
+  LEAD_CREATED_FROM_INTEGRATION: "Lead created from integration",
+  INTEGRATION_DUPLICATE: "Repeat enquiry from integration (duplicate)",
+};
+
 function isFollowupOpenDue(followup: AdmissionLeadFollowupRecord) {
   return followup.status === "OPEN" && Boolean(followup.due_at);
 }
@@ -100,6 +113,9 @@ export function AdmissionsLeadDetail({
   canManageApplications,
   canManageLeadOps = false,
   assignmentEvents = [],
+  crmEvents = [],
+  intakeReceipts = [],
+  communicationJobs = [],
   roleLabel,
 }: {
   lead: AdmissionLeadListItem;
@@ -114,6 +130,9 @@ export function AdmissionsLeadDetail({
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
+  crmEvents?: AdmissionLeadCrmEvent[];
+  intakeReceipts?: AdmissionLeadIntakeReceiptSummary[];
+  communicationJobs?: AdmissionCommunicationJob[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -305,6 +324,33 @@ export function AdmissionsLeadDetail({
             : ("neutral" as const),
       time: task.due_at ?? task.created_at,
     })),
+    // Reschedule is not otherwise visible on the timeline (the follow-up item
+    // above only reflects its current due date), so surface it distinctly.
+    ...crmEvents
+      .filter((event) => event.event_type === "FOLLOW_UP_RESCHEDULED")
+      .map((event) => ({
+        id: `crm-event-${event.id}`,
+        title: "Follow-up rescheduled",
+        detail:
+          event.from_value && event.to_value
+            ? `${formatDateTime(event.from_value)} → ${formatDateTime(event.to_value)}`
+            : undefined,
+        meta: `${formatDateTime(event.performed_at)}${
+          event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+        }`,
+        tone: "warning" as const,
+        time: event.performed_at,
+      })),
+    ...crmEvents
+      .filter((event) => INTAKE_TIMELINE_TITLES[event.event_type])
+      .map((event) => ({
+        id: `crm-event-${event.id}`,
+        title: INTAKE_TIMELINE_TITLES[event.event_type]!,
+        detail: event.remarks ?? undefined,
+        meta: formatDateTime(event.performed_at),
+        tone: event.event_type === "INTEGRATION_DUPLICATE" ? ("warning" as const) : ("neutral" as const),
+        time: event.performed_at,
+      })),
   ]
     .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     .map(({ time: _time, ...rest }) => rest);
@@ -370,18 +416,38 @@ export function AdmissionsLeadDetail({
         </AdmissionsSectionCard>
 
         <AdmissionsSectionCard title="Source / Attribution">
-          <dl className="grid gap-2 text-sm">
+          <dl className="grid gap-2 text-sm md:grid-cols-2">
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Source
+                Primary source
               </dt>
               <dd className="m-0 font-semibold">{ADMISSION_LEAD_SOURCE_LABELS[lead.source]}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Created
+                Received at
               </dt>
-              <dd className="m-0">{formatDateTime(lead.created_at)}</dd>
+              <dd className="m-0">
+                {formatDateTime(lead.intake_received_at ?? lead.created_at)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                External provider
+              </dt>
+              <dd className="m-0">{lead.external_provider ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Form / Campaign
+              </dt>
+              <dd className="m-0">{lead.external_form_or_campaign ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                External lead id
+              </dt>
+              <dd className="m-0 font-mono text-xs">{lead.external_lead_id ?? "—"}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
@@ -390,6 +456,32 @@ export function AdmissionsLeadDetail({
               <dd className="m-0">{formatDateTime(lead.updated_at)}</dd>
             </div>
           </dl>
+          {intakeReceipts.length > 0 ? (
+            <div className="mt-3 space-y-2 border-t pt-3">
+              <p className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Provider receipts
+              </p>
+              <ul className="space-y-1 text-xs">
+                {intakeReceipts.map((receipt) => (
+                  <li key={receipt.id} className="flex flex-wrap gap-x-2">
+                    <span className="font-semibold">{receipt.provider.replaceAll("_", " ")}</span>
+                    <span>{receipt.relation === "CREATED" ? "created this lead" : "matched as duplicate"}</span>
+                    <span className="font-mono">{receipt.external_lead_id ?? "—"}</span>
+                    {receipt.form_or_campaign ? <span>· {receipt.form_or_campaign}</span> : null}
+                    <span className="text-[var(--issm-muted)]">
+                      · received {formatDateTime(receipt.received_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                href="/admissions/integrations/history"
+                className="text-xs underline underline-offset-2"
+              >
+                Open Intake Monitor
+              </Link>
+            </div>
+          ) : null}
         </AdmissionsSectionCard>
       </div>
 
@@ -399,6 +491,8 @@ export function AdmissionsLeadDetail({
       >
         <AdmissionsTimeline items={timelineItems} empty="No activity recorded yet." />
       </AdmissionsSectionCard>
+
+      {canManageLeadOps ? <CommunicationsHistorySection jobs={communicationJobs} /> : null}
 
       {canManageLeadOps && lead.status !== "CONVERTED" ? (
         <Card>

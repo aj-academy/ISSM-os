@@ -101,6 +101,21 @@ export function AdmissionsLeadAssignmentSetupPanel({
                 ))}
               </select>
             </div>
+            <div className="space-y-1">
+              <label htmlFor="firstContactSlaMinutes" className="text-xs font-semibold uppercase">
+                First-contact SLA (minutes, optional)
+              </label>
+              <input
+                id="firstContactSlaMinutes"
+                name="firstContactSlaMinutes"
+                type="number"
+                min={1}
+                max={10080}
+                defaultValue={settings.first_contact_sla_minutes ?? ""}
+                placeholder="Not set"
+                className="h-10 w-40 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+              />
+            </div>
             <Button type="submit" disabled={settingsPending}>
               {settingsPending ? "Saving…" : "Save settings"}
             </Button>

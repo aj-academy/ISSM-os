@@ -21,6 +21,13 @@ export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = c
       group: "Overview",
     },
     {
+      href: "/admissions/reports",
+      label: "Reports",
+      key: "reports",
+      icon: "▤",
+      group: "Overview",
+    },
+    {
       href: "/admissions/leads",
       label: "Leads",
       key: "leads",
@@ -39,6 +46,20 @@ export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = c
       label: "Imports",
       key: "imports",
       icon: "⇪",
+      group: "CRM",
+    },
+    {
+      href: "/admissions/integrations",
+      label: "Integrations",
+      key: "integrations",
+      icon: "☍",
+      group: "CRM",
+    },
+    {
+      href: "/admissions/automation",
+      label: "Automation",
+      key: "automation",
+      icon: "⟳",
       group: "CRM",
     },
     {

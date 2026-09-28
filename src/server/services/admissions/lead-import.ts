@@ -15,11 +15,16 @@ import {
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { parseImportFile } from "@/server/services/imports/parse-file";
-import { applyAssignmentToLead, getAssignmentSettings } from "@/server/services/admissions/lead-assignment";
+import { parseImportFile, inspectImportFile } from "@/server/services/imports/parse-file";
 import {
-  ADMISSION_LEAD_SOURCES,
-  type AdmissionLead,
+  validateImportColumnMapping,
+  type ImportColumnMapping,
+} from "@/lib/admissions/import-column-mapping";
+import {
+  canonicalIntakeMobile,
+  resolveIntakeSource,
+} from "@/lib/admissions/lead-intake-helpers";
+import {
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
@@ -28,17 +33,15 @@ import {
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
-const TEMPLATE_HEADERS = [
-  "first_name",
-  "last_name",
-  "middle_name",
-  "mobile",
-  "email",
-  "programme_code",
-  "offering_code",
-  "source",
-  "counsellor_email",
-  "enquiry_summary",
+const FRIENDLY_TEMPLATE_HEADERS = [
+  "Student Name",
+  "Mobile Number",
+  "Email",
+  "Programme",
+  "Offering",
+  "Lead Source",
+  "Counsellor Email",
+  "Enquiry Summary",
 ] as const;
 
 const OPEN_LEAD_STATUSES_EXCLUDED = ["CLOSED", "NOT_INTERESTED"] as const;
@@ -84,39 +87,55 @@ async function audit(
 }
 
 /**
- * CSV template for bulk lead import. `student_name` is accepted as an
- * alternate to `first_name`/`last_name` (split on the first space at
- * preview time) but is not part of the canonical template.
+ * CSV template for bulk lead import using human-friendly headers.
+ * Interactive mapping + aliases accept vendor headers at upload time.
  */
 export function getLeadImportTemplateCsv(): string {
   return toCsv(
-    [...TEMPLATE_HEADERS],
+    [...FRIENDLY_TEMPLATE_HEADERS],
     [
       [
-        "Riya",
-        "Shah",
-        "",
+        "Riya Shah",
         "9876543210",
-        "riya@example.com",
+        "riya.sample@example.com",
         "MBA",
         "FALL26:MBA",
-        "WEBSITE",
+        "MANUAL_IMPORT",
         "counsellor@example.com",
-        "Interested in the evening MBA cohort.",
+        "SAMPLE DATA — interested in evening MBA.",
       ],
     ],
   );
 }
 
+/** XLSX sample template with the same friendly headers. */
+export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    [...FRIENDLY_TEMPLATE_HEADERS],
+    [
+      "Riya Shah",
+      "9876543210",
+      "riya.sample@example.com",
+      "MBA",
+      "FALL26:MBA",
+      "MANUAL_IMPORT",
+      "counsellor@example.com",
+      "SAMPLE DATA — interested in evening MBA.",
+    ],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, "Leads");
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  return new Uint8Array(buffer);
+}
+
 const MOBILE_DIGITS_MIN = 10;
 const MOBILE_DIGITS_MAX = 15;
 
+/** Same canonical form the intake engine and admission_leads.mobile_canonical use. */
 function normalizeMobileForCheck(value: string) {
-  return value.replace(/\D/g, "");
-}
-
-function isValidSource(value: string): value is AdmissionLeadSource {
-  return (ADMISSION_LEAD_SOURCES as readonly string[]).includes(value);
+  return canonicalIntakeMobile(value);
 }
 
 type RowValidation = {
@@ -218,14 +237,13 @@ function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSour
     }
   }
 
-  const sourceRaw = (fixedSource ?? row.source ?? "").trim().toUpperCase();
+  const sourceRaw = (fixedSource ?? row.source ?? "").trim();
   let source: AdmissionLeadSource | null = null;
   if (!sourceRaw) {
     reasons.push("Source is required.");
-  } else if (!isValidSource(sourceRaw)) {
-    reasons.push(`Source "${sourceRaw}" is not recognized.`);
   } else {
-    source = sourceRaw;
+    source = resolveIntakeSource(sourceRaw);
+    if (!source) reasons.push(`Source "${sourceRaw}" is not recognized.`);
   }
 
   let programmeId: string | null = null;
@@ -283,14 +301,36 @@ function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSour
   return { status: "VALID", reason: null, normalized };
 }
 
+export async function inspectLeadImportFile(file: File) {
+  requireConfigured();
+  await requireAdmissionsLeadOpsManager();
+  return inspectImportFile(file, { rejectOverLimit: true });
+}
+
 export async function previewLeadImport(
   file: File,
-  options: { fixedSource?: AdmissionLeadSource | null } = {},
+  options: {
+    fixedSource?: AdmissionLeadSource | null;
+    columnMapping?: ImportColumnMapping | null;
+  } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
-  const rows = await parseImportFile(file);
+
+  if (options.columnMapping && Object.keys(options.columnMapping).length > 0) {
+    const mappingError = validateImportColumnMapping(options.columnMapping, {
+      requireSource: !options.fixedSource,
+    });
+    if (mappingError) {
+      throw new AppError("VALIDATION_ERROR", mappingError);
+    }
+  }
+
+  const rows = await parseImportFile(file, {
+    columnMapping: options.columnMapping,
+    rejectOverLimit: true,
+  });
   if (rows.length === 0) {
     throw new AppError("VALIDATION_ERROR", "The file has no data rows.");
   }
@@ -320,24 +360,35 @@ export async function previewLeadImport(
 
   const existingLeadsByMobile = new Map<string, { id: string }>();
   const existingLeadsByEmail = new Map<string, { id: string }>();
-  if (validMobiles.size > 0 || validEmails.size > 0) {
-    const filters: string[] = [];
-    if (validMobiles.size > 0) {
-      filters.push(`mobile.in.(${[...validMobiles].join(",")})`);
-    }
-    if (validEmails.size > 0) {
-      filters.push(`email.in.(${[...validEmails].join(",")})`);
-    }
+  // Indexed normalized lookups — no table-wide open-lead scan, no arbitrary row limit.
+  if (validMobiles.size > 0) {
     const { data, error } = await supabase
       .from("admission_leads")
-      .select("id, mobile, email, status")
+      .select("id, mobile_canonical")
       .eq("institution_id", institutionId)
-      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`)
-      .or(filters.join(","));
+      .in("mobile_canonical", [...validMobiles])
+      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) throw new AppError("INTERNAL_ERROR");
     for (const lead of data ?? []) {
-      if (lead.mobile) existingLeadsByMobile.set(normalizeMobileForCheck(lead.mobile), { id: lead.id });
-      if (lead.email) existingLeadsByEmail.set(lead.email.toLowerCase(), { id: lead.id });
+      const key = (lead.mobile_canonical as string | null) ?? "";
+      if (key && !existingLeadsByMobile.has(key)) {
+        existingLeadsByMobile.set(key, { id: lead.id as string });
+      }
+    }
+  }
+  if (validEmails.size > 0) {
+    const { data, error } = await supabase
+      .from("admission_leads")
+      .select("id, email_normalized")
+      .eq("institution_id", institutionId)
+      .in("email_normalized", [...validEmails])
+      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    for (const lead of data ?? []) {
+      const key = (lead.email_normalized as string | null) ?? "";
+      if (key && !existingLeadsByEmail.has(key)) {
+        existingLeadsByEmail.set(key, { id: lead.id as string });
+      }
     }
   }
 
@@ -361,7 +412,16 @@ export async function previewLeadImport(
       const seenMobileAt = mobileDigits ? seenMobiles.get(mobileDigits) : undefined;
       const seenEmailAt = email ? seenEmails.get(email) : undefined;
 
-      if (existingByMobile || existingByEmail) {
+      if (
+        existingByMobile &&
+        existingByEmail &&
+        existingByMobile.id !== existingByEmail.id
+      ) {
+        status = "DUPLICATE";
+        existingLeadId = existingByMobile.id;
+        matchReason =
+          "AMBIGUOUS_DUPLICATE: mobile matches one open lead and email matches another — needs review.";
+      } else if (existingByMobile || existingByEmail) {
         status = "DUPLICATE";
         existingLeadId = (existingByMobile ?? existingByEmail)?.id ?? null;
         matchReason = existingByMobile && existingByEmail
@@ -402,6 +462,7 @@ export async function previewLeadImport(
       institution_id: institutionId,
       source_filename: file.name,
       fixed_source: options.fixedSource ?? null,
+      column_mapping: options.columnMapping ?? {},
       status: "PREVIEWED",
       total_rows: totalRows,
       valid_rows: validCount,
@@ -460,11 +521,16 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("CONFLICT", "This import batch has already been processed.");
   }
 
-  await supabase
+  const { data: claimedBatch } = await supabase
     .from("admission_lead_import_batches")
     .update({ status: "IMPORTING" })
     .eq("id", batch.id)
-    .eq("institution_id", institutionId);
+    .eq("institution_id", institutionId)
+    .eq("status", "PREVIEWED")
+    .select("id");
+  if (!claimedBatch || claimedBatch.length === 0) {
+    throw new AppError("CONFLICT", "This import batch has already been processed.");
+  }
 
   const { data: rows, error: rowsError } = await supabase
     .from("admission_lead_import_rows")
@@ -478,7 +544,6 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const settings = await getAssignmentSettings();
   let acceptedCount = 0;
 
   for (const row of rows ?? []) {
@@ -488,56 +553,75 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
         throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
       }
 
-      const { data: leadRow, error: createError } = await supabase.rpc("create_admission_lead", {
-        p_first_name: normalized.firstName,
-        p_middle_name: normalized.middleName ?? null,
-        p_last_name: normalized.lastName,
-        p_email: normalized.email ?? null,
-        p_mobile: normalized.mobile,
-        p_alternate_mobile: null,
-        p_programme_id: normalized.programmeId ?? null,
-        p_admission_program_offering_id: normalized.admissionProgramOfferingId ?? null,
-        p_source: normalized.source,
-        p_enquiry_summary: normalized.enquirySummary ?? null,
-        p_assigned_to_user_id: null,
-        p_next_follow_up_at: null,
+      // Route through the common intake engine so imports share duplicate /
+      // idempotency / assignment / audit behaviour with Meta/Google/Website.
+      const { processAdmissionLeadIntake } = await import(
+        "@/server/services/admissions/lead-intake"
+      );
+      const intake = await processAdmissionLeadIntake({
+        institutionId,
+        provider: "MANUAL_IMPORT",
+        idempotencyKey: `import:${batch.id}:${row.row_number}`,
+        externalLeadId: `import:${batch.id}:${row.row_number}`,
+        formOrCampaign: batch.source_filename,
+        source: normalized.source,
+        firstName: normalized.firstName,
+        middleName: normalized.middleName ?? null,
+        lastName: normalized.lastName,
+        mobile: normalized.mobile,
+        email: normalized.email ?? null,
+        programmeId: normalized.programmeId ?? null,
+        admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
+        enquirySummary: normalized.enquirySummary ?? null,
+        preferredAssigneeId: normalized.counsellorUserId ?? null,
+        receivedAt: new Date().toISOString(),
       });
-      if (createError || !leadRow) {
-        throw new Error(createError?.message ?? "Lead creation failed.");
-      }
-      const createdLead = leadRow as AdmissionLead;
 
-      let assignedTo: string | null = null;
-      try {
-        const assignmentResult = await applyAssignmentToLead(createdLead.id, settings.mode, {
-          preferredAssigneeId: normalized.counsellorUserId ?? null,
-          importBatchId: batch.id,
-        });
-        assignedTo = assignmentResult?.assigned_to_user_id ?? null;
-      } catch (assignError) {
-        logger.warn("Lead import assignment engine failed for a row", {
-          leadId: createdLead.id,
-          message: assignError instanceof Error ? assignError.message : "unknown",
-        });
+      if (intake.result === "DUPLICATE") {
+        await supabase
+          .from("admission_lead_import_rows")
+          .update({
+            status: "SKIPPED",
+            validation_reason: intake.reason ?? "DUPLICATE",
+            created_lead_id: intake.existingLeadId,
+          })
+          .eq("id", row.id)
+          .eq("institution_id", institutionId);
+        continue;
+      }
+      if (intake.result !== "CREATED" || !intake.leadId) {
+        const reason = intake.reason ?? intake.result;
+        await supabase
+          .from("admission_lead_import_rows")
+          .update({
+            status: "SKIPPED",
+            validation_reason:
+              intake.retryEligible && intake.intakeEventId
+                ? `${reason} — queued for retry in the Intake Monitor.`
+                : reason,
+          })
+          .eq("id", row.id)
+          .eq("institution_id", institutionId);
+        continue;
       }
 
       await supabase
         .from("admission_lead_import_rows")
         .update({
           status: "ACCEPTED",
-          created_lead_id: createdLead.id,
-          assigned_to_user_id: assignedTo,
+          created_lead_id: intake.leadId,
+          assigned_to_user_id: intake.assignedToUserId,
         })
         .eq("id", row.id)
         .eq("institution_id", institutionId);
 
       await supabase.from("admission_lead_assignment_events").insert({
         institution_id: institutionId,
-        lead_id: createdLead.id,
+        lead_id: intake.leadId,
         event_type: "LEAD_IMPORTED",
         previous_owner_user_id: null,
-        new_owner_user_id: assignedTo,
-        assignment_mode: assignedTo ? settings.mode : null,
+        new_owner_user_id: intake.assignedToUserId,
+        assignment_mode: intake.assignmentMode,
         reason: `Imported from batch ${batch.source_filename}.`,
         import_batch_id: batch.id,
         performed_by: ctx.session.user.id,
@@ -628,13 +712,58 @@ export async function getLeadImportBatch(batchId: string): Promise<{
 }
 
 export async function exportLeadImportRejectedCsv(batchId: string): Promise<string> {
+  return exportLeadImportRowsCsv(batchId, "INVALID");
+}
+
+export async function exportLeadImportDuplicateCsv(batchId: string): Promise<string> {
+  return exportLeadImportRowsCsv(batchId, "DUPLICATE");
+}
+
+async function exportLeadImportRowsCsv(
+  batchId: string,
+  status: "INVALID" | "DUPLICATE",
+): Promise<string> {
   const { rows } = await getLeadImportBatch(batchId);
-  const rejected = rows.filter((row) => row.status === "INVALID" || row.status === "DUPLICATE");
-  const headers = [...TEMPLATE_HEADERS, "status", "reason"];
-  const csvRows = rejected.map((row) => {
-    const payload = row.sanitized_payload ?? {};
-    const reason = row.status === "INVALID" ? row.validation_reason ?? "" : row.match_reason ?? "";
-    return [...TEMPLATE_HEADERS.map((header) => payload[header] ?? ""), row.status, reason];
+  const filtered =
+    status === "INVALID"
+      ? rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED")
+      : rows.filter((row) => row.status === "DUPLICATE");
+  const headers = [
+    "Student Name",
+    "Mobile Number",
+    "Email",
+    "Programme",
+    "Offering",
+    "Lead Source",
+    "status",
+    "reason",
+    "existing_lead_id",
+  ];
+  const csvRows = filtered.map((row) => {
+    const normalized = (row.normalized_payload ?? {}) as Record<string, unknown>;
+    const sanitized = (row.sanitized_payload ?? {}) as Record<string, string>;
+    const first = String(normalized.firstName ?? sanitized.first_name ?? "");
+    const last = String(normalized.lastName ?? sanitized.last_name ?? "");
+    const studentName =
+      `${first} ${last}`.trim() ||
+      sanitized.student_name ||
+      sanitized["Student Name"] ||
+      "";
+    const reason =
+      status === "INVALID"
+        ? row.validation_reason ?? ""
+        : row.match_reason ?? "";
+    return [
+      studentName,
+      String(normalized.mobile ?? sanitized.mobile ?? sanitized["Mobile Number"] ?? ""),
+      String(normalized.email ?? sanitized.email ?? sanitized.Email ?? ""),
+      String(sanitized.programme_code ?? sanitized.Programme ?? ""),
+      String(sanitized.offering_code ?? sanitized.Offering ?? ""),
+      String(normalized.source ?? sanitized.source ?? sanitized["Lead Source"] ?? ""),
+      row.status,
+      reason,
+      row.existing_lead_id ?? "",
+    ];
   });
   return toCsv(headers, csvRows);
 }

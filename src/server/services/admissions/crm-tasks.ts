@@ -22,6 +22,7 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { recordCrmEvent } from "@/server/services/admissions/crm-events";
 import type { AdmissionCrmTask } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -177,6 +178,16 @@ export async function createCrmTask(input: unknown, clientInstitutionId: string)
     title: data.title,
     assigned_to_user_id: assignedToUserId,
   });
+  if (data.leadId) {
+    await recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      eventType: "TASK_CREATED",
+      performedBy: ctx.session.user.id,
+      taskId: row!.id,
+      remarks: data.title,
+    });
+  }
   return row as AdmissionCrmTask;
 }
 
@@ -267,6 +278,16 @@ export async function changeCrmTaskStatus(input: unknown, clientInstitutionId: s
   await audit(ctx.session, "CRM_TASK_STATUS_CHANGED", row!.id, { status: before.status }, {
     status: row!.status,
   });
+  if (before.lead_id && data.status === "CANCELLED") {
+    await recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: before.lead_id,
+      eventType: "TASK_CANCELLED",
+      performedBy: ctx.session.user.id,
+      taskId: row!.id,
+      remarks: before.title,
+    });
+  }
   return row as AdmissionCrmTask;
 }
 
@@ -317,7 +338,18 @@ export async function completeCrmTask(input: unknown) {
   if (error) mapRpcError(error);
 
   await audit(ctx.session, "CRM_TASK_COMPLETED", id, null, { status: "COMPLETED" });
-  return row as AdmissionCrmTask;
+  const completedTask = row as AdmissionCrmTask;
+  if (completedTask.lead_id) {
+    await recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: completedTask.lead_id,
+      eventType: "TASK_COMPLETED",
+      performedBy: ctx.session.user.id,
+      taskId: id,
+      remarks: completedTask.title,
+    });
+  }
+  return completedTask;
 }
 
 export async function cancelCrmTask(input: unknown, clientInstitutionId: string) {
