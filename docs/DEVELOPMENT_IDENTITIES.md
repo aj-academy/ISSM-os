@@ -23,6 +23,10 @@ gitignored `.env.identities.local`. Runtime Supabase keys stay in `.env.local`.
 | `academics-student-ui@issm.test` | ACADEMICS | `STUDENT` | Student UI |
 | `admissions-admin-ui@issm.test` | ADMISSIONS | `MODULE_ADMIN` | Admissions Admin UI |
 | `admissions-officer-ui@issm.test` | ADMISSIONS | `ADMISSIONS_ADMIN` | Admissions Officer (operational) |
+| `admissions-manager-ui@issm.test` | ADMISSIONS | `ADMISSIONS_MANAGER` | Admissions Manager UAT |
+| `admissions-counsellor-ui@issm.test` | ADMISSIONS | `COUNSELLOR` | Counsellor UAT |
+| `admissions-reviewer-ui@issm.test` | ADMISSIONS | `APPLICATION_REVIEWER` | Application Reviewer UAT |
+| `admissions-panel-ui@issm.test` | ADMISSIONS | `PANEL_MEMBER` | Interview Panel Member UAT |
 | `placements-admin-ui@issm.test` | PLACEMENTS | `MODULE_ADMIN` | Placement Head (display) |
 | `placements-coordinator-ui@issm.test` | PLACEMENTS | `PLACEMENT_COORDINATOR` | Placement Coordinator |
 | `placements-student-ui@issm.test` | PLACEMENTS | `STUDENT` | Placement Student |

@@ -23,10 +23,28 @@ describe("LOGIN-ROLE catalogues", () => {
     ]);
   });
 
-  it("LOGIN-ROLE-02 admissions exposes Admin plus Admissions Officer display", () => {
-    expect(ADMISSIONS_LOGIN_ROLES.map((r) => r.code)).toEqual(["MODULE_ADMIN", "ADMISSIONS_ADMIN"]);
-    expect(ADMISSIONS_LOGIN_ROLES.map((r) => r.label)).toEqual(["Admin", "Admissions Officer"]);
-    expect(isLoginRoleForModule("ADMISSIONS", "COUNSELLOR")).toBe(false);
+  it("LOGIN-ROLE-02 admissions exposes Admin, Officer, and UAT staff roles", () => {
+    expect(ADMISSIONS_LOGIN_ROLES.map((r) => r.code)).toEqual([
+      "MODULE_ADMIN",
+      "ADMISSIONS_ADMIN",
+      "ADMISSIONS_MANAGER",
+      "COUNSELLOR",
+      "APPLICATION_REVIEWER",
+      "PANEL_MEMBER",
+    ]);
+    expect(ADMISSIONS_LOGIN_ROLES.map((r) => r.label)).toEqual([
+      "Admin",
+      "Admissions Officer",
+      "Admissions Manager",
+      "Counsellor",
+      "Application Reviewer",
+      "Interview Panel Member",
+    ]);
+    expect(isLoginRoleForModule("ADMISSIONS", "COUNSELLOR")).toBe(true);
+    expect(isLoginRoleForModule("ADMISSIONS", "ADMISSIONS_MANAGER")).toBe(true);
+    expect(isLoginRoleForModule("ADMISSIONS", "APPLICATION_REVIEWER")).toBe(true);
+    expect(isLoginRoleForModule("ADMISSIONS", "PANEL_MEMBER")).toBe(true);
+    expect(workspaceForModuleRole("ADMISSIONS", "COUNSELLOR")).toBe("/admissions/dashboard");
   });
 
   it("PLACEMENT-LOGIN-01/02/03/04 placement dropdown labels and MODULE_ADMIN mapping", () => {

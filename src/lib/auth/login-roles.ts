@@ -22,10 +22,14 @@ export const ACADEMICS_LOGIN_ROLES: LoginRoleOption[] = [
   { code: "STUDENT", label: "Student" },
 ];
 
-/** Admin = MODULE_ADMIN. Operational staff role display clarified as Officer. */
+/** Admin = MODULE_ADMIN. Operational staff use canonical Admissions staff roles. */
 export const ADMISSIONS_LOGIN_ROLES: LoginRoleOption[] = [
   { code: "MODULE_ADMIN", label: "Admin" },
   { code: "ADMISSIONS_ADMIN", label: "Admissions Officer" },
+  { code: "ADMISSIONS_MANAGER", label: "Admissions Manager" },
+  { code: "COUNSELLOR", label: "Counsellor" },
+  { code: "APPLICATION_REVIEWER", label: "Application Reviewer" },
+  { code: "PANEL_MEMBER", label: "Interview Panel Member" },
 ];
 
 /**
