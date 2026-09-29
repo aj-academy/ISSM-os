@@ -452,11 +452,15 @@ describe("Excel / CSV import confirm", () => {
   it("confirm atomically claims PREVIEWED → IMPORTING, so a double submit is rejected", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("src/server/services/admissions/lead-import.ts", "utf8").replace(/\r\n/g, "\n");
-    expect(source).toMatch(
-      /\.update\(\{ status: "IMPORTING" \}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.select\("id"\)/,
+    const chunks = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8").replace(
+      /\r\n/g,
+      "\n",
     );
-    expect(source).toContain('idempotencyKey: `import:${batch.id}:${row.row_number}`');
-    expect(source).toContain("processAdmissionLeadIntake");
+    expect(source).toMatch(
+      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.select\("id"\)/,
+    );
+    expect(chunks).toContain('idempotencyKey: `import:${batch.id}:${row.row_number}`');
+    expect(chunks).toContain("processAdmissionLeadIntake");
     expect(source.match(/rejectOverLimit: true/g)?.length).toBeGreaterThanOrEqual(2);
   });
 

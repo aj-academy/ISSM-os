@@ -1096,36 +1096,38 @@ export function AdmissionsLeadDetail({
               </form>
             ) : null}
 
-            <form action={assignAction} className="flex flex-wrap items-end gap-3">
-              <input type="hidden" name="institutionId" value={institutionId} />
-              <input type="hidden" name="id" value={lead.id} />
-              <div className="space-y-1">
-                <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
-                  Assign staff
-                </label>
-                <select
-                  id="assignedToUserId"
-                  name="assignedToUserId"
-                  className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  defaultValue={lead.assigned_to_user_id ?? ""}
-                >
-                  <option value="">Unassigned</option>
-                  {staffOptions.map((staff) => (
-                    <option key={staff.id} value={staff.id}>
-                      {staff.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button type="submit" variant="outline" disabled={assignPending}>
-                Save assignment
-              </Button>
-              {assignResult && !assignResult.ok ? (
-                <p className="w-full text-sm text-red-700" role="alert">
-                  {assignResult.message}
-                </p>
-              ) : null}
-            </form>
+            {canManageLeadOps ? (
+              <form action={assignAction} className="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="institutionId" value={institutionId} />
+                <input type="hidden" name="id" value={lead.id} />
+                <div className="space-y-1">
+                  <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
+                    Assign staff
+                  </label>
+                  <select
+                    id="assignedToUserId"
+                    name="assignedToUserId"
+                    className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    defaultValue={lead.assigned_to_user_id ?? ""}
+                  >
+                    <option value="">Unassigned</option>
+                    {staffOptions.map((staff) => (
+                      <option key={staff.id} value={staff.id}>
+                        {staff.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="submit" variant="outline" disabled={assignPending}>
+                  Save assignment
+                </Button>
+                {assignResult && !assignResult.ok ? (
+                  <p className="w-full text-sm text-red-700" role="alert">
+                    {assignResult.message}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

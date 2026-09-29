@@ -8,6 +8,7 @@ import {
   handoverConfirmSchema,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import {
   requireAdmissionsConfirmationManager,
   requireAdmissionsUser,
@@ -29,6 +30,7 @@ import type {
   AdmissionStudentHandoverStatus,
 } from "@/types/admissions";
 import { admissionApplicantDisplayName } from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
 
 export { admissionNumberToRegisterNumber } from "@/lib/admissions/student-identity-match";
 
@@ -895,4 +897,92 @@ export async function retryStudentHandover(
   clientInstitutionId?: string,
 ) {
   return handoverConfirmedAdmission(confirmationIdOrInput, clientInstitutionId);
+}
+
+export type HandoverReviewOutcome =
+  | { outcome: "RELEASED"; handover: AdmissionStudentHandover }
+  | { outcome: "STILL_BLOCKED"; identityStatus: string; message: string };
+
+/**
+ * Controlled exit from NEEDS_REVIEW. The manager fixes the underlying
+ * identity data outside this flow, then records a reason here. Identity is
+ * re-resolved with the same rules as the handover itself; no user is linked
+ * by hand. Only a clean result releases the handover to NEEDS_RETRY, and
+ * every review is appended to handover history.
+ */
+export async function resolveHandoverReview(input: {
+  confirmationId: string;
+  reason: string;
+}): Promise<HandoverReviewOutcome> {
+  requireConfigured();
+  const ctx = await requireAdmissionsConfirmationManager();
+  const confirmationId = parseOrThrow(handoverConfirmSchema, {
+    confirmationId: input.confirmationId,
+  }).confirmationId;
+  const reason = String(input.reason ?? "").trim();
+  if (reason.length < 5 || reason.length > 500) {
+    throw new AppError("VALIDATION_ERROR", "Describe how the identity issue was resolved (5–500 characters).", {
+      fieldErrors: { reason: "Enter a review note between 5 and 500 characters." },
+    });
+  }
+  const institutionId = ctx.session.user.institution_id;
+  const actorUserId = ctx.session.user.id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { handover } = await getStudentHandover(confirmationId);
+  if (!handover) throw new AppError("NOT_FOUND", "Handover was not found.");
+  if (handover.status !== "NEEDS_REVIEW") {
+    throw new AppError("CONFLICT", "Only handovers in NEEDS_REVIEW can be reviewed.");
+  }
+
+  const identity = await resolveApplicantIdentity(handover.applicant_id);
+  const blocked =
+    identity.status === "AMBIGUOUS" ||
+    identity.status === "CONFLICT" ||
+    identity.status === "CROSS_INSTITUTION";
+
+  if (blocked) {
+    const message = identity.notes[0] ?? `Identity resolution is still blocked: ${identity.status}.`;
+    await writeHandoverEvent(supabase, {
+      institutionId,
+      handoverId: handover.id,
+      eventType: "HANDOVER_REVIEW_STILL_BLOCKED",
+      reason: `IDENTITY_${identity.status}`,
+      remarks: `${reason} — ${message}`.slice(0, 1000),
+      performedBy: actorUserId,
+    });
+    return { outcome: "STILL_BLOCKED", identityStatus: identity.status, message };
+  }
+
+  const { data: released, error } = await supabase
+    .from("admission_student_handovers")
+    .update({ status: "NEEDS_RETRY", updated_by: actorUserId })
+    .eq("id", handover.id)
+    .eq("institution_id", institutionId)
+    .eq("status", "NEEDS_REVIEW")
+    .select("*")
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!released) throw new AppError("CONFLICT", "Handover changed during review. Refresh and try again.");
+
+  await writeHandoverEvent(supabase, {
+    institutionId,
+    handoverId: handover.id,
+    eventType: "HANDOVER_REVIEW_RESOLVED",
+    reason: `IDENTITY_${identity.status}`,
+    remarks: reason,
+    performedBy: actorUserId,
+  });
+  await writeAuditLog({
+    institutionId,
+    actorUserId,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "STUDENT_HANDOVER_REVIEW_RESOLVED",
+    entityType: "ADMISSION_STUDENT_HANDOVER",
+    entityId: handover.id,
+    before: { status: "NEEDS_REVIEW", failure_code: handover.failure_code },
+    after: { status: "NEEDS_RETRY", identity_status: identity.status },
+    reason,
+  });
+  return { outcome: "RELEASED", handover: released as AdmissionStudentHandover };
 }

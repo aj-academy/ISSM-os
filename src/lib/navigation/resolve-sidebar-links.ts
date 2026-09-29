@@ -25,6 +25,19 @@ function isAdminRoleLabel(roleLabel: string) {
   );
 }
 
+/**
+ * Mirrors `canManageAdmissionsTeam`: Team / Admin pages require an ADMISSIONS
+ * module-admin assignment or a global super admin — not an Admissions staff role.
+ */
+function canManageAdmissionsTeamNav(roleLabel: string) {
+  return (
+    roleLabel === "Admin" ||
+    roleLabel === "Module Admin" ||
+    roleLabel === "Super Admin" ||
+    roleLabel === "Global Super Admin"
+  );
+}
+
 function canManageAdmissionsSetupNav(roleLabel: string) {
   return (
     isAdminRoleLabel(roleLabel) ||
@@ -40,7 +53,7 @@ export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLin
   }
   if (module === "ADMISSIONS") {
     return getAdmissionsNavLinks(
-      isAdminRoleLabel(roleLabel) || roleLabel === "Admissions Admin",
+      canManageAdmissionsTeamNav(roleLabel),
       canManageAdmissionsSetupNav(roleLabel),
       roleLabel,
     );

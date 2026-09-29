@@ -2,7 +2,9 @@ import "server-only";
 
 import {
   isRetryableCommunicationFailure,
+  plainTextToHtmlTemplate,
   renderTemplate,
+  renderTemplateHtml,
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
 import { createEmailProvider } from "@/server/services/email/resend-provider";
@@ -24,8 +26,10 @@ export async function sendCommunicationEmail(
 ): Promise<EmailSendResult> {
   const subject = renderTemplate(input.template.subject ?? "Admissions update", input.vars);
   const text = renderTemplate(input.template.body_text ?? "", input.vars);
-  const html = renderTemplate(
-    input.template.body_html ?? `<p>${input.template.body_text ?? ""}</p>`,
+  const html = renderTemplateHtml(
+    input.template.body_html?.trim()
+      ? input.template.body_html
+      : plainTextToHtmlTemplate(input.template.body_text ?? ""),
     input.vars,
   );
   if (!input.to.trim()) {

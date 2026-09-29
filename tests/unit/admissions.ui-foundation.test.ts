@@ -62,9 +62,27 @@ describe("admissions UI foundation — navigation", () => {
     expect(
       resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "settings"),
     ).toBe(true);
+    // Integrations / Automation pages authorize canManageLeadOps (Admin + Manager).
     expect(
       resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "integrations"),
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "automation"),
+    ).toBe(true);
+  });
+
+  it("shows Team / Admin hub only to roles the pages authorize (module / global admin)", () => {
+    for (const label of ["Admissions Admin", "Admissions Manager", "Counsellor"]) {
+      const links = resolveSidebarLinks(label, "ADMISSIONS");
+      expect(links.some((l) => l.key === "team")).toBe(false);
+      expect(links.some((l) => l.key === "admin")).toBe(false);
+    }
+    for (const label of ["Admin", "Global Super Admin", "Super Admin"]) {
+      const links = resolveSidebarLinks(label, "ADMISSIONS");
+      expect(links.some((l) => l.key === "team")).toBe(true);
+      expect(links.some((l) => l.key === "admin")).toBe(true);
+    }
+    expect(getAdmissionsNavLinks(false, false, "Admin").some((l) => l.key === "team")).toBe(false);
   });
 
   it("restricts panel and reviewer navigation to relevant work", () => {

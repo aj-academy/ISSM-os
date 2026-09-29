@@ -58,6 +58,7 @@ describe("admissions bulk lead import service", () => {
       "PREVIEWED",
       "IMPORTING",
       "COMPLETED",
+      "PARTIAL",
       "FAILED",
       "CANCELLED",
     ]);
@@ -115,11 +116,14 @@ describe("admissions bulk lead import service", () => {
   });
 
   it("imports only VALID rows on confirm via common intake engine, continues past per-row failures, and never hard-deletes", () => {
-    expect(service).toContain('.eq("status", "VALID")');
-    expect(service).toContain('status: "SKIPPED"');
-    expect(service).toContain("processAdmissionLeadIntake");
-    expect(service).toContain('provider: "MANUAL_IMPORT"');
+    const chunks = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
+    expect(service).toContain("processLeadImportChunk");
+    expect(chunks).toContain('.eq("status", "VALID")');
+    expect(chunks).toContain('status: "SKIPPED"');
+    expect(chunks).toContain("processAdmissionLeadIntake");
+    expect(chunks).toContain('provider: "MANUAL_IMPORT"');
     expect(service).not.toMatch(/\.delete\(/);
+    expect(chunks).not.toMatch(/\.delete\(/);
   });
 
   it("does not build WhatsApp/email/finance integrations inside the import service", () => {

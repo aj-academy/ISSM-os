@@ -422,24 +422,26 @@ export function AdmissionsLeadsWorkspace({
                   ))}
                 </select>
               </div>
-              <div className="space-y-1">
-                <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
-                  Assigned staff
-                </label>
-                <select
-                  id="assignedToUserId"
-                  name="assignedToUserId"
-                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  defaultValue=""
-                >
-                  <option value="">Unassigned</option>
-                  {staffOptions.map((staff) => (
-                    <option key={staff.id} value={staff.id}>
-                      {staff.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {canManageLeadOps ? (
+                <div className="space-y-1">
+                  <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
+                    Assigned staff
+                  </label>
+                  <select
+                    id="assignedToUserId"
+                    name="assignedToUserId"
+                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    defaultValue=""
+                  >
+                    <option value="">Unassigned</option>
+                    {staffOptions.map((staff) => (
+                      <option key={staff.id} value={staff.id}>
+                        {staff.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <div className="space-y-1">
                 <label htmlFor="nextFollowUpAt" className="text-xs font-semibold uppercase">
                   Next follow-up

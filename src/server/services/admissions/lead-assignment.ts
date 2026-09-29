@@ -229,7 +229,7 @@ export async function listProgrammeAssignmentRules(): Promise<
   return (data ?? []).map((row) => mapProgrammeRuleRow(row as Record<string, unknown>));
 }
 
-async function assertAssigneeEligible(
+export async function assertAssigneeEligible(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
   assigneeUserId: string,

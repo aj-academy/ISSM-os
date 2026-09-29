@@ -14,6 +14,7 @@ import {
 } from "@/components/admissions/ui";
 import {
   confirmLeadImportAction,
+  continueLeadImportAction,
   exportLeadImportDuplicateCsvAction,
   exportLeadImportRejectedCsvAction,
   type AdmissionsLeadImportActionResult,
@@ -64,7 +65,10 @@ function toneForBatchStatus(status: AdmissionLeadImportBatch["status"]) {
     case "COMPLETED":
       return "success" as const;
     case "PREVIEWED":
+    case "IMPORTING":
       return "info" as const;
+    case "PARTIAL":
+      return "warning" as const;
     case "FAILED":
     case "CANCELLED":
       return "danger" as const;
@@ -114,6 +118,15 @@ export function AdmissionsLeadImportBatchDetail({
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
       const result = await confirmLeadImportAction(formData);
       if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const [continueResult, continueAction, continuePending] = useActionState(
+    async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
+      const result = await continueLeadImportAction(formData);
+      router.refresh();
       return result;
     },
     null,
@@ -224,6 +237,14 @@ export function AdmissionsLeadImportBatchDetail({
                 </Button>
               </form>
             ) : null}
+            {canManageLeadOps && batch.status === "IMPORTING" ? (
+              <form action={continueAction}>
+                <input type="hidden" name="batchId" value={batch.id} />
+                <Button type="submit" disabled={continuePending}>
+                  {continuePending ? "Importing…" : "Continue import"}
+                </Button>
+              </form>
+            ) : null}
             {canManageLeadOps &&
             batch.status === "FAILED" &&
             batch.failure_message === "STALE_IMPORTING" ? (
@@ -250,6 +271,14 @@ export function AdmissionsLeadImportBatchDetail({
         {confirmResult && confirmResult.ok ? (
           <p className="mb-2 text-sm text-[var(--issm-green)]">{confirmResult.message}</p>
         ) : null}
+        {continueResult ? (
+          <p
+            className={`mb-2 text-sm ${continueResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}
+            role={continueResult.ok ? "status" : "alert"}
+          >
+            {continueResult.message}
+          </p>
+        ) : null}
         {resumeResult && !resumeResult.ok ? (
           <p className="mb-2 text-sm text-red-700" role="alert">
             {resumeResult.message}
@@ -258,8 +287,23 @@ export function AdmissionsLeadImportBatchDetail({
         {resumeResult && resumeResult.ok ? (
           <p className="mb-2 text-sm text-[var(--issm-green)]">{resumeResult.message}</p>
         ) : null}
+        {batch.status === "IMPORTING" ? (
+          <p className="text-sm text-[var(--issm-muted)]" role="status">
+            Importing in the background: {batch.processed_rows} of {batch.valid_rows} valid rows processed
+            {batch.failed_rows > 0 ? ` (${batch.failed_rows} failed)` : ""}. The Admissions worker continues
+            automatically when scheduled; use Continue import to process the next chunk now.
+          </p>
+        ) : null}
+        {batch.status === "PARTIAL" ? (
+          <p className="text-sm text-[var(--issm-muted)]">
+            Import finished with {batch.accepted_rows} leads created and {batch.failed_rows} rows failed. Failed
+            rows are listed below and can be downloaded.
+          </p>
+        ) : null}
         {batch.status !== "PREVIEWED" &&
         batch.status !== "COMPLETED" &&
+        batch.status !== "IMPORTING" &&
+        batch.status !== "PARTIAL" &&
         !(batch.status === "FAILED" && batch.failure_message === "STALE_IMPORTING") ? (
           <p className="text-sm text-[var(--issm-muted)]">
             Batch status is {batch.status.toLowerCase()}. No further action available.

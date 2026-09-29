@@ -7,6 +7,7 @@ import {
   ADMISSION_COMMUNICATION_CHANNELS,
   ADMISSION_COMMUNICATION_RECIPIENT_TYPES,
   ADMISSION_DOMAIN_EVENT_TYPES,
+  normalizeAutomationRuleConditions,
   type AdmissionDomainEventType,
 } from "@/lib/admissions/communications/policy";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
@@ -21,6 +22,16 @@ function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
+}
+
+function validatedConditions(input: Parameters<typeof normalizeAutomationRuleConditions>[0]) {
+  const result = normalizeAutomationRuleConditions(input);
+  if (!result.ok) {
+    throw new AppError("VALIDATION_ERROR", result.message, {
+      fieldErrors: { [result.field]: result.message },
+    });
+  }
+  return result.conditions;
 }
 
 function asRule(row: unknown): AdmissionAutomationRule {
@@ -79,6 +90,12 @@ export async function createAutomationRule(input: {
   if (!ADMISSION_COMMUNICATION_RECIPIENT_TYPES.includes(input.recipientType)) {
     throw new AppError("VALIDATION_ERROR", "Invalid recipient type.");
   }
+  const conditions = validatedConditions({
+    eventType: input.eventType,
+    channel: input.channel,
+    recipientType: input.recipientType,
+    conditions: input.conditions,
+  });
   const delay = Math.max(0, Math.min(input.delaySeconds ?? 0, 604800));
 
   const supabase = await createAuthenticatedServerClient();
@@ -91,9 +108,9 @@ export async function createAutomationRule(input: {
       channel: input.channel,
       template_id: input.templateId,
       recipient_type: input.recipientType,
-      conditions: input.conditions ?? {},
+      conditions,
       delay_seconds: delay,
-      enabled: input.enabled !== false,
+      enabled: input.enabled === true,
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
     })
@@ -134,12 +151,27 @@ export async function updateAutomationRule(input: {
     }
     patch.recipient_type = input.recipientType;
   }
-  if (input.conditions !== undefined) patch.conditions = input.conditions;
   if (input.delaySeconds !== undefined) {
     patch.delay_seconds = Math.max(0, Math.min(input.delaySeconds, 604800));
   }
 
   const supabase = await createAuthenticatedServerClient();
+  if (input.conditions !== undefined || input.recipientType !== undefined) {
+    const { data: existing } = await supabase
+      .from("admission_automation_rules")
+      .select("event_type, channel, recipient_type, conditions")
+      .eq("id", input.ruleId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .maybeSingle();
+    if (!existing) throw new AppError("NOT_FOUND", "Rule was not found.");
+    patch.conditions = validatedConditions({
+      eventType: existing.event_type,
+      channel: existing.channel,
+      recipientType: input.recipientType ?? existing.recipient_type,
+      conditions: input.conditions ?? (existing.conditions as Record<string, unknown> | null),
+    });
+  }
+
   const { data, error } = await supabase
     .from("admission_automation_rules")
     .update(patch)

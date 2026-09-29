@@ -24,6 +24,7 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
@@ -396,12 +397,39 @@ export async function searchLeadDuplicates(input: unknown) {
   };
 }
 
+/**
+ * Owner changes are lead-ops manager work; other lead writers may only claim
+ * an unassigned lead for themselves. Any new owner must be eligible staff of
+ * the caller's institution.
+ */
+async function assertCanSetLeadOwner(
+  ctx: AdmissionsAccessContext,
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  previousOwner: string | null,
+  nextOwner: string | null,
+) {
+  if (previousOwner === nextOwner) return;
+  if (!ctx.canManageLeadOps) {
+    const selfClaim = previousOwner === null && nextOwner === ctx.session.user.id;
+    if (!selfClaim) {
+      throw new AppError(
+        "FORBIDDEN",
+        "Only an Admissions Manager or Admin can assign or reassign a lead to other staff.",
+      );
+    }
+  }
+  if (nextOwner) {
+    await assertAssigneeEligible(supabase, ctx.session.user.institution_id, nextOwner);
+  }
+}
+
 export async function createLead(input: unknown, clientInstitutionId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsLeadsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
+  await assertCanSetLeadOwner(ctx, supabase, null, data.assignedToUserId ?? null);
   const { data: row, error } = await supabase.rpc("create_admission_lead", {
     p_first_name: data.firstName,
     p_middle_name: data.middleName,
@@ -439,6 +467,11 @@ export async function updateLead(input: unknown, clientInstitutionId: string) {
   if (before.status === "CONVERTED") {
     throw new AppError("VALIDATION_ERROR", "Converted leads cannot be edited.");
   }
+  const previousOwner = (before.assigned_to_user_id as string | null) ?? null;
+  const ownerProvided =
+    typeof input === "object" && input !== null && "assignedToUserId" in input;
+  const nextOwner = ownerProvided ? (data.assignedToUserId ?? null) : previousOwner;
+  await assertCanSetLeadOwner(ctx, supabase, previousOwner, nextOwner);
 
   const { data: row, error } = await supabase
     .from("admission_leads")
@@ -453,7 +486,7 @@ export async function updateLead(input: unknown, clientInstitutionId: string) {
       admission_program_offering_id: data.admissionProgramOfferingId,
       source: data.source,
       enquiry_summary: data.enquirySummary,
-      assigned_to_user_id: data.assignedToUserId,
+      assigned_to_user_id: nextOwner,
       next_follow_up_at: data.nextFollowUpAt
         ? new Date(data.nextFollowUpAt).toISOString()
         : null,
@@ -525,6 +558,10 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   if (before.status === "CONVERTED") {
     throw new AppError("VALIDATION_ERROR", "Converted leads cannot be reassigned.");
   }
+  const previousOwner = (before.assigned_to_user_id as string | null) ?? null;
+  const nextOwner = data.assignedToUserId ?? null;
+  if (previousOwner === nextOwner) return before as AdmissionLead;
+  await assertCanSetLeadOwner(ctx, supabase, previousOwner, nextOwner);
 
   const { data: row, error } = await supabase
     .from("admission_leads")

@@ -521,9 +521,19 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("CONFLICT", "This import batch has already been processed.");
   }
 
+  const nowIso = new Date().toISOString();
   const { data: claimedBatch } = await supabase
     .from("admission_lead_import_batches")
-    .update({ status: "IMPORTING" })
+    .update({
+      status: "IMPORTING",
+      confirmed_at: nowIso,
+      confirmed_by: ctx.session.user.id,
+      last_heartbeat_at: nowIso,
+      processed_rows: 0,
+      failed_rows: 0,
+      lease_token: null,
+      lease_expires_at: null,
+    })
     .eq("id", batch.id)
     .eq("institution_id", institutionId)
     .eq("status", "PREVIEWED")
@@ -532,136 +542,50 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("CONFLICT", "This import batch has already been processed.");
   }
 
-  const { data: rows, error: rowsError } = await supabase
-    .from("admission_lead_import_rows")
-    .select("*")
-    .eq("batch_id", batch.id)
-    .eq("institution_id", institutionId)
-    .eq("status", "VALID")
-    .order("row_number", { ascending: true });
-  if (rowsError) {
-    logger.error("Lead import rows fetch failed", { code: rowsError.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
+  // First chunk runs inline so small files finish immediately; larger files
+  // continue in the Admissions worker (lease + heartbeat, crash-safe).
+  const { processLeadImportChunk } = await import("@/server/services/admissions/lead-import-chunks");
+  await processLeadImportChunk({ batchId: batch.id, institutionId });
 
-  let acceptedCount = 0;
+  return reloadImportBatch(supabase, batch.id, institutionId);
+}
 
-  for (const row of rows ?? []) {
-    const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
-    try {
-      if (!normalized.firstName || !normalized.lastName || !normalized.mobile || !normalized.source) {
-        throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
-      }
-
-      // Route through the common intake engine so imports share duplicate /
-      // idempotency / assignment / audit behaviour with Meta/Google/Website.
-      const { processAdmissionLeadIntake } = await import(
-        "@/server/services/admissions/lead-intake"
-      );
-      const intake = await processAdmissionLeadIntake({
-        institutionId,
-        provider: "MANUAL_IMPORT",
-        idempotencyKey: `import:${batch.id}:${row.row_number}`,
-        externalLeadId: `import:${batch.id}:${row.row_number}`,
-        formOrCampaign: batch.source_filename,
-        source: normalized.source,
-        firstName: normalized.firstName,
-        middleName: normalized.middleName ?? null,
-        lastName: normalized.lastName,
-        mobile: normalized.mobile,
-        email: normalized.email ?? null,
-        programmeId: normalized.programmeId ?? null,
-        admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
-        enquirySummary: normalized.enquirySummary ?? null,
-        preferredAssigneeId: normalized.counsellorUserId ?? null,
-        receivedAt: new Date().toISOString(),
-      });
-
-      if (intake.result === "DUPLICATE") {
-        await supabase
-          .from("admission_lead_import_rows")
-          .update({
-            status: "SKIPPED",
-            validation_reason: intake.reason ?? "DUPLICATE",
-            created_lead_id: intake.existingLeadId,
-          })
-          .eq("id", row.id)
-          .eq("institution_id", institutionId);
-        continue;
-      }
-      if (intake.result !== "CREATED" || !intake.leadId) {
-        const reason = intake.reason ?? intake.result;
-        await supabase
-          .from("admission_lead_import_rows")
-          .update({
-            status: "SKIPPED",
-            validation_reason:
-              intake.retryEligible && intake.intakeEventId
-                ? `${reason} — queued for retry in the Intake Monitor.`
-                : reason,
-          })
-          .eq("id", row.id)
-          .eq("institution_id", institutionId);
-        continue;
-      }
-
-      await supabase
-        .from("admission_lead_import_rows")
-        .update({
-          status: "ACCEPTED",
-          created_lead_id: intake.leadId,
-          assigned_to_user_id: intake.assignedToUserId,
-        })
-        .eq("id", row.id)
-        .eq("institution_id", institutionId);
-
-      await supabase.from("admission_lead_assignment_events").insert({
-        institution_id: institutionId,
-        lead_id: intake.leadId,
-        event_type: "LEAD_IMPORTED",
-        previous_owner_user_id: null,
-        new_owner_user_id: intake.assignedToUserId,
-        assignment_mode: intake.assignmentMode,
-        reason: `Imported from batch ${batch.source_filename}.`,
-        import_batch_id: batch.id,
-        performed_by: ctx.session.user.id,
-      });
-
-      acceptedCount += 1;
-    } catch (error) {
-      const message =
-        error instanceof AppError ? error.safeMessage : error instanceof Error ? error.message : "Import failed for this row.";
-      await supabase
-        .from("admission_lead_import_rows")
-        .update({ status: "SKIPPED", validation_reason: message })
-        .eq("id", row.id)
-        .eq("institution_id", institutionId);
-    }
-  }
-
-  const { data: finalBatch, error: finalError } = await supabase
+async function reloadImportBatch(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  batchId: string,
+  institutionId: string,
+) {
+  const { data: current, error: currentError } = await supabase
     .from("admission_lead_import_batches")
-    .update({
-      status: "COMPLETED",
-      accepted_rows: acceptedCount,
-      confirmed_at: new Date().toISOString(),
-      confirmed_by: ctx.session.user.id,
-    })
-    .eq("id", batch.id)
-    .eq("institution_id", institutionId)
     .select("*")
+    .eq("id", batchId)
+    .eq("institution_id", institutionId)
     .single();
-  if (finalError || !finalBatch) {
-    logger.error("Lead import batch finalize failed", { code: finalError?.code ?? "UNKNOWN" });
+  if (currentError || !current) {
+    logger.error("Lead import batch reload failed", { code: currentError?.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");
   }
+  return current as AdmissionLeadImportBatch;
+}
 
-  await audit(ctx.session, "LEAD_IMPORT_CONFIRMED", batch.id, {
-    accepted_rows: acceptedCount,
-    total_valid_rows: (rows ?? []).length,
-  });
-
-  return finalBatch as AdmissionLeadImportBatch;
+/** Runs the next chunk of an IMPORTING batch on demand (same lease as the worker). */
+export async function continueLeadImport(input: unknown): Promise<AdmissionLeadImportBatch> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const current = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
+  if (!current) throw new AppError("NOT_FOUND", "Import batch was not found.");
+  if (current.status !== "IMPORTING") {
+    throw new AppError("CONFLICT", "Only an import in progress can be continued.");
+  }
+  const { processLeadImportChunk } = await import("@/server/services/admissions/lead-import-chunks");
+  const result = await processLeadImportChunk({ batchId: data.batchId, institutionId });
+  if (!result) {
+    throw new AppError("CONFLICT", "This import is already being processed. Refresh in a moment.");
+  }
+  return reloadImportBatch(supabase, data.batchId, institutionId);
 }
 
 export async function listLeadImportBatches(): Promise<AdmissionLeadImportBatch[]> {

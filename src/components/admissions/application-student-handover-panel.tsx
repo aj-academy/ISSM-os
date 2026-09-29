@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import {
   handoverConfirmedAdmissionAction,
+  resolveHandoverReviewAction,
   retryStudentHandoverAction,
   type AdmissionsStudentHandoverActionResult,
 } from "@/server/actions/admissions-student-handover";
@@ -72,6 +73,16 @@ export function ApplicationStudentHandoverPanel({
     canManage && confirmationId && readiness.canExecute && needsRetry && !!handover;
   const showFirstRun =
     canManage && confirmationId && readiness.canExecute && !handover;
+  const showReview = canManage && confirmationId && handover?.status === "NEEDS_REVIEW";
+
+  const [reviewResult, reviewAction, reviewPending] = useActionState(
+    async (_prev: AdmissionsStudentHandoverActionResult | null, formData: FormData) => {
+      const next = await resolveHandoverReviewAction(formData);
+      router.refresh();
+      return next;
+    },
+    null,
+  );
 
   const [result, action, pending] = useActionState(
     async (_prev: AdmissionsStudentHandoverActionResult | null, formData: FormData) => {
@@ -237,6 +248,38 @@ export function ApplicationStudentHandoverPanel({
             <Button type="submit" disabled={pending}>
               {pending ? "Retrying…" : "Retry Handover"}
             </Button>
+          </form>
+        ) : null}
+
+        {showReview ? (
+          <form action={reviewAction} className="space-y-3 rounded border border-amber-700/40 bg-amber-50 p-3">
+            <input type="hidden" name="applicationId" value={applicationId} />
+            <input type="hidden" name="confirmationId" value={confirmationId!} />
+            <p className="text-sm font-semibold text-amber-950">Resolve identity review</p>
+            <p className="text-xs text-amber-950/80">
+              Fix the duplicate or conflicting account first (for example correct the applicant
+              email or deactivate the wrong user). Then record what you changed. Identity is
+              re-checked with the standard rules; accounts are never linked manually here.
+            </p>
+            <label className="block text-sm">
+              Review note
+              <textarea
+                name="reason"
+                required
+                minLength={5}
+                maxLength={500}
+                rows={3}
+                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white p-2 text-sm"
+              />
+            </label>
+            <Button type="submit" disabled={reviewPending}>
+              {reviewPending ? "Checking…" : "Re-check identity"}
+            </Button>
+            {reviewResult ? (
+              <p className={`text-sm ${reviewResult.ok ? "text-emerald-700" : "text-red-700"}`} role="status">
+                {reviewResult.message}
+              </p>
+            ) : null}
           </form>
         ) : null}
 

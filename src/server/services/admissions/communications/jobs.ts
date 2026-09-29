@@ -5,19 +5,28 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   ADMISSION_COMMUNICATION_MAX_ATTEMPTS,
+  ADMISSION_COMMUNICATION_RECIPIENT_TYPES,
   ADMISSION_COMMUNICATION_STALE_SECONDS,
   communicationJobIdempotencyKey,
+  isValidCommunicationEmail,
   type AdmissionCommunicationChannel,
   type AdmissionCommunicationRecipientType,
 } from "@/lib/admissions/communications/policy";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  loadInstitutionApplicant,
+  loadInstitutionUser,
+  verifyInstitutionReferences,
+} from "@/server/services/admissions/communications/scope";
 import type {
   AdmissionCommunicationJob,
   AdmissionCommunicationJobStatus,
   AdmissionCommunicationTriggerSource,
 } from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -120,19 +129,106 @@ export function redactRecipientAddress(address: string, channel: AdmissionCommun
   return `***${digits.slice(-4)}`;
 }
 
+type ManualRecipient = {
+  recipientKey: string;
+  address: string;
+  leadId: string | null;
+  applicationId: string | null;
+};
+
+/**
+ * Manual sends never trust a client-supplied recipient key or address: the
+ * recipient is derived from lead / application ids proven to belong to the
+ * caller's institution.
+ */
+async function resolveManualRecipient(input: {
+  institutionId: string;
+  channel: AdmissionCommunicationChannel;
+  recipientType: AdmissionCommunicationRecipientType;
+  leadId?: string | null;
+  applicationId?: string | null;
+  customEmail?: string | null;
+}): Promise<ManualRecipient> {
+  const service = createServiceRoleClient();
+  const scoped = await verifyInstitutionReferences(service, input.institutionId, {
+    leadId: input.leadId,
+    applicationId: input.applicationId,
+  });
+  if (!scoped) throw new AppError("NOT_FOUND", "Lead or application was not found.");
+  const { leadId, applicationId } = scoped;
+  const unavailable = () => new AppError("VALIDATION_ERROR", "Recipient contact is unavailable.");
+
+  if (input.recipientType === "CUSTOM_EMAIL") {
+    const email = (input.customEmail ?? "").trim();
+    if (input.channel !== "EMAIL") {
+      throw new AppError("VALIDATION_ERROR", "Custom recipients are email only.");
+    }
+    if (!isValidCommunicationEmail(email)) {
+      throw new AppError("VALIDATION_ERROR", "Enter a valid recipient email.", {
+        fieldErrors: { customEmail: "Enter a valid email address." },
+      });
+    }
+    return { recipientKey: `custom:${email.toLowerCase()}`, address: email, leadId, applicationId };
+  }
+
+  if (input.recipientType === "LEAD" || input.recipientType === "ASSIGNED_COUNSELLOR") {
+    if (!leadId) throw new AppError("VALIDATION_ERROR", "A lead is required for this recipient.");
+    const { data: lead } = await service
+      .from("admission_leads")
+      .select("id, mobile, email, assigned_to_user_id")
+      .eq("id", leadId)
+      .eq("institution_id", input.institutionId)
+      .maybeSingle();
+    if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+    if (input.recipientType === "ASSIGNED_COUNSELLOR") {
+      if (input.channel !== "EMAIL") {
+        throw new AppError("VALIDATION_ERROR", "Counsellor notifications are email only.");
+      }
+      if (!lead.assigned_to_user_id) throw unavailable();
+      const user = await loadInstitutionUser(service, input.institutionId, lead.assigned_to_user_id);
+      if (!user?.email) throw unavailable();
+      return { recipientKey: `counsellor:${user.id}`, address: user.email, leadId, applicationId };
+    }
+    const address = input.channel === "WHATSAPP" ? lead.mobile : lead.email;
+    if (!address) throw unavailable();
+    const suffix = input.channel === "WHATSAPP" ? "mobile" : "email";
+    return { recipientKey: `lead:${lead.id}:${suffix}`, address, leadId, applicationId };
+  }
+
+  if (!applicationId) {
+    throw new AppError("VALIDATION_ERROR", "An application is required for this recipient.");
+  }
+  const { data: app } = await service
+    .from("admission_applications")
+    .select("applicant_id")
+    .eq("id", applicationId)
+    .eq("institution_id", input.institutionId)
+    .maybeSingle();
+  const applicant = app?.applicant_id
+    ? await loadInstitutionApplicant(service, input.institutionId, app.applicant_id)
+    : null;
+  if (!applicant) throw new AppError("NOT_FOUND", "Applicant was not found.");
+  const address = input.channel === "WHATSAPP" ? applicant.mobile : applicant.email;
+  if (!address) throw unavailable();
+  const suffix = input.channel === "WHATSAPP" ? "mobile" : "email";
+  return { recipientKey: `applicant:${applicant.id}:${suffix}`, address, leadId, applicationId };
+}
+
 export async function createManualJob(input: {
   templateId: string;
   channel: AdmissionCommunicationChannel;
   recipientType: AdmissionCommunicationRecipientType;
-  recipientKey: string;
-  recipientAddress: string;
   leadId?: string | null;
   applicationId?: string | null;
+  customEmail?: string | null;
   scheduledFor?: string | null;
 }): Promise<AdmissionCommunicationJob> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
+  if (!ADMISSION_COMMUNICATION_RECIPIENT_TYPES.includes(input.recipientType)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid recipient type.");
+  }
   const supabase = await createAuthenticatedServerClient();
 
   const { data: template } = await supabase
@@ -148,8 +244,10 @@ export async function createManualJob(input: {
     throw new AppError("VALIDATION_ERROR", "Template channel does not match.");
   }
 
-  const idempotencyKey = `manual:${input.templateId}:${input.recipientKey}:${Date.now()}`;
-  const { data, error } = await supabase
+  const recipient = await resolveManualRecipient({ ...input, institutionId });
+  const idempotencyKey = `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
+  const service = createServiceRoleClient();
+  const { data, error } = await service
     .from("admission_communication_jobs")
     .insert({
       institution_id: institutionId,
@@ -159,10 +257,10 @@ export async function createManualJob(input: {
       channel: input.channel,
       status: "PENDING",
       recipient_type: input.recipientType,
-      recipient_key: input.recipientKey,
-      recipient_address_redacted: redactRecipientAddress(input.recipientAddress, input.channel),
-      lead_id: input.leadId ?? null,
-      application_id: input.applicationId ?? null,
+      recipient_key: recipient.recipientKey,
+      recipient_address_redacted: redactRecipientAddress(recipient.address, input.channel),
+      lead_id: recipient.leadId,
+      application_id: recipient.applicationId,
       idempotency_key: idempotencyKey,
       scheduled_for: input.scheduledFor ?? new Date().toISOString(),
       trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
@@ -173,41 +271,75 @@ export async function createManualJob(input: {
     logger.error("createManualJob failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "COMMUNICATION_JOB_QUEUED",
+    entityType: "ADMISSION_COMMUNICATION_JOB",
+    entityId: (data as AdmissionCommunicationJob).id,
+    after: { channel: input.channel, recipient_type: input.recipientType, trigger_source: "MANUAL" },
+  });
   return data as AdmissionCommunicationJob;
 }
 
+/**
+ * Re-queues the same job (no duplicate communication). Attempt numbers keep
+ * increasing so earlier attempt rows stay intact; `retry_attempt_base`
+ * restarts the retry budget from the current attempt count.
+ */
 export async function retryCommunicationJob(jobId: string): Promise<AdmissionCommunicationJob> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
+  const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
   const { data: existing } = await supabase
     .from("admission_communication_jobs")
     .select("*")
     .eq("id", jobId)
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
     .maybeSingle();
   if (!existing) throw new AppError("NOT_FOUND", "Job was not found.");
   if (!["FAILED", "CANCELLED"].includes(existing.status)) {
     throw new AppError("CONFLICT", "Only failed or cancelled jobs can be retried.");
   }
 
-  const { data, error } = await supabase
+  const now = new Date().toISOString();
+  const service = createServiceRoleClient();
+  const { data, error } = await service
     .from("admission_communication_jobs")
     .update({
       status: "PENDING",
       claim_token: null,
       next_attempt_at: null,
+      retry_attempt_base: existing.attempt_count,
       last_error_category: null,
       last_error_message: null,
-      scheduled_for: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      scheduled_for: now,
+      updated_at: now,
     })
     .eq("id", jobId)
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
+    .eq("status", existing.status)
+    .eq("attempt_count", existing.attempt_count)
     .select("*")
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
-  if (!data) throw new AppError("NOT_FOUND", "Job was not found.");
+  if (!data) throw new AppError("CONFLICT", "Job changed while retrying. Refresh and try again.");
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "COMMUNICATION_JOB_RETRIED",
+    entityType: "ADMISSION_COMMUNICATION_JOB",
+    entityId: jobId,
+    before: {
+      status: existing.status,
+      attempt_count: existing.attempt_count,
+      last_error_category: existing.last_error_category,
+    },
+    after: { status: "PENDING", retry_attempt_base: existing.attempt_count },
+  });
   return data as AdmissionCommunicationJob;
 }
 

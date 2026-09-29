@@ -92,16 +92,18 @@ export function getAdmissionsNavLinks(
     profile === "reviewer";
   const showAssessmentQueue =
     profile === "admin" || profile === "manager" || profile === "coordinator";
-  const showIntegrations = profile === "admin";
-  const showAutomation = profile === "admin";
+  // Integrations / Automation pages serve lead-ops managers (Admin + Manager).
+  const showIntegrations = profile === "admin" || profile === "manager";
+  const showAutomation = profile === "admin" || profile === "manager";
   const showReports =
     profile === "admin" ||
     profile === "manager" ||
     profile === "auditor" ||
     profile === "counsellor";
-  const showTeam = canManageTeam || profile === "admin";
+  // Team / Admin hub pages are guarded for module / global admins only.
+  const showTeam = canManageTeam;
   const showSettings = canManageSetup || profile === "admin" || profile === "manager";
-  const showAdminHub = canManageTeam || profile === "admin";
+  const showAdminHub = canManageTeam;
   const showLeads = isOps || profile === "limited" || profile === "auditor";
   const showMyWork = isOps;
   const showApplications = isProcess;
