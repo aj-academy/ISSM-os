@@ -41,6 +41,11 @@ const ADMIN_LINKS: Array<{
     href: "/admissions/integrations",
   },
   {
+    title: "Automation",
+    description: "Journey rules, WhatsApp and Email templates, channel setup and delivery history.",
+    href: "/admissions/automation",
+  },
+  {
     title: "Applications",
     description: "Review and manage applicant applications end to end.",
     href: "/admissions/applications",

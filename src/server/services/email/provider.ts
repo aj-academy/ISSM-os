@@ -4,6 +4,9 @@ export type EmailMessage = {
   text: string;
   html: string;
   idempotencyKey: string;
+  /** Overrides EMAIL_FROM (e.g. an institution's configured sender). */
+  from?: string;
+  replyTo?: string;
 };
 
 export type ProviderResult =

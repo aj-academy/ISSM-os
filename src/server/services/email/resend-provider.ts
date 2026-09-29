@@ -5,8 +5,14 @@ import { isRetryableProviderError, sanitizeProviderError } from "@/lib/notificat
 import type { EmailMessage, EmailProvider, ProviderResult } from "@/server/services/email/provider";
 
 export class ResendProvider implements EmailProvider {
+  /** `apiKey` overrides RESEND_API_KEY (e.g. an institution's encrypted key). */
+  constructor(private readonly options: { apiKey?: string } = {}) {}
+
   async send(message: EmailMessage): Promise<ProviderResult> {
-    if (!isResendConfigured()) {
+    const env = getServerEnv();
+    const apiKey = this.options.apiKey || (isResendConfigured() ? env.RESEND_API_KEY : "");
+    const from = message.from || env.EMAIL_FROM;
+    if (!apiKey || !from.includes("@")) {
       return {
         ok: false,
         retryable: false,
@@ -14,21 +20,21 @@ export class ResendProvider implements EmailProvider {
         message: "Email provider is not configured.",
       };
     }
-    const env = getServerEnv();
     try {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
           "Idempotency-Key": message.idempotencyKey,
         },
         body: JSON.stringify({
-          from: env.EMAIL_FROM,
+          from,
           to: [message.to],
           subject: message.subject,
           text: message.text,
           html: message.html,
+          ...(message.replyTo ? { reply_to: message.replyTo } : {}),
         }),
       });
       const payload = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
@@ -53,6 +59,6 @@ export class ResendProvider implements EmailProvider {
   }
 }
 
-export function createEmailProvider(): EmailProvider {
-  return new ResendProvider();
+export function createEmailProvider(options: { apiKey?: string } = {}): EmailProvider {
+  return new ResendProvider(options);
 }
