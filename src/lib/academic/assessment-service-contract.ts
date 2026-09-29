@@ -1,4 +1,8 @@
 import type {
+  StudentAssessmentRecord,
+  StudentAssessmentScope,
+} from "@/lib/academic/assessment-student";
+import type {
   AssessmentDetail,
   AssessmentListFilters,
   AssessmentListItem,
@@ -75,6 +79,25 @@ export interface FacultyAssessmentService {
   scheduleAssessment(input: { id: string }): Promise<AssessmentMutationResult>;
   rescheduleAssessment(input: RescheduleAcademicAssessmentInput): Promise<AssessmentMutationResult>;
   completeAssessment(input: { id: string }): Promise<AssessmentMutationResult>;
+}
+
+export type StudentAssessmentRecordList = {
+  persistence: AssessmentPersistenceState;
+  records: StudentAssessmentRecord[];
+};
+
+export type StudentAssessmentRecordResult = {
+  persistence: AssessmentPersistenceState;
+  record: StudentAssessmentRecord | null;
+};
+
+/**
+ * Read-only. The scope always comes from the caller's resolved ACTIVE enrolment,
+ * never from request input; there are deliberately no mutation operations.
+ */
+export interface StudentAssessmentService {
+  listMyAssessments(scope: StudentAssessmentScope): Promise<StudentAssessmentRecordList>;
+  getMyAssessment(scope: StudentAssessmentScope, id: string): Promise<StudentAssessmentRecordResult>;
 }
 
 /** Client-side handler surface the form and action components accept. */

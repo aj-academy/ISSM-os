@@ -1,6 +1,6 @@
 import type { AssessmentSummaryCounts, AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
 
-type SummaryCard = { label: string; value: number; note?: string };
+export type SummaryCard = { label: string; value: number; note?: string };
 
 function summaryCards(summary: AssessmentSummaryCounts, role: AssessmentWorkspaceRole): SummaryCard[] {
   if (role === "FACULTY") {
@@ -27,12 +27,14 @@ export function AssessmentSummaryCards({
   summary: AssessmentSummaryCounts;
   role?: AssessmentWorkspaceRole;
 }) {
-  const cards = summaryCards(summary, role);
+  return <AssessmentMetricCards cards={summaryCards(summary, role)} />;
+}
+
+export function AssessmentMetricCards({ cards }: { cards: SummaryCard[] }) {
+  const columns =
+    cards.length <= 3 ? "lg:grid-cols-3" : cards.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-5";
   return (
-    <ul
-      aria-label="Assessment summary"
-      className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${cards.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-5"}`}
-    >
+    <ul aria-label="Assessment summary" className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${columns}`}>
       {cards.map((card) => (
         <li key={card.label} className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
           <p className="text-[12px] text-[var(--issm-muted)]">{card.label}</p>

@@ -11,12 +11,15 @@ const EMPTY_MESSAGE: Record<AssessmentWorkspaceRole, string> = {
 
 export function AssessmentEmptyState({
   role,
-  createHref,
+  message,
+  createHref = "",
   filtered = false,
-  canCreate = canCreateAssessment(role),
+  canCreate = role ? canCreateAssessment(role) : false,
 }: {
-  role: AssessmentWorkspaceRole;
-  createHref: string;
+  /** Staff role for the default message and Create CTA; omit for read-only audiences. */
+  role?: AssessmentWorkspaceRole;
+  message?: string;
+  createHref?: string;
   filtered?: boolean;
   /** Narrower than the role matrix, e.g. Faculty without a current assignment. */
   canCreate?: boolean;
@@ -27,13 +30,15 @@ export function AssessmentEmptyState({
       className="flex flex-col items-center gap-3 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-10 text-center"
     >
       <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
-        {filtered ? "No assessments match these filters." : EMPTY_MESSAGE[role]}
+        {filtered
+          ? "No assessments match these filters."
+          : (message ?? (role ? EMPTY_MESSAGE[role] : "No assessments are available."))}
       </p>
       {filtered ? (
         <p className="text-[13px] text-[var(--issm-muted)]">
           Adjust or clear the filters to see more assessments.
         </p>
-      ) : canCreate ? (
+      ) : canCreate && createHref ? (
         <Button asChild size="compact">
           <Link href={createHref}>Create Assessment</Link>
         </Button>
