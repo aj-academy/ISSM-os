@@ -31,7 +31,7 @@ describe("concurrency scenarios A–F (contract)", () => {
   it("C: same external ID twice is idempotent via unique index + unique_violation handler", () => {
     expect(rpc).toContain("DUPLICATE_EXTERNAL_LEAD_ID");
     expect(rpc).toContain("unique_violation");
-    expect(read("supabase/migrations/20260926140000_admissions_lead_source_integrations.sql")).toContain(
+    expect(read("supabase/migrations/20260926140100_admissions_lead_source_integrations.sql")).toContain(
       "admission_leads_inst_external_uidx",
     );
   });
