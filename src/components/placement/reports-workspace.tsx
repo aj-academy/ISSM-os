@@ -50,6 +50,7 @@ import {
   placementReportsHref,
   placementReportSwitchHref,
 } from "@/lib/placement/reports-page-query";
+import { placementReportExportHref } from "@/lib/placement/reports-export";
 import type {
   PlacementCompanyReportRow,
   PlacementDriveReportRow,
@@ -108,6 +109,21 @@ export function ReportsWorkspace({
   const filtered = hasActivePlacementReportFilters(report, query);
   const clearHref = placementReportClearHref({ report, pageSize, basePath });
   const canRender = configured && !loadError && !query.dateError;
+  const exportHref =
+    configured && !query.dateError
+      ? placementReportExportHref({
+          report: query.report,
+          search: query.search,
+          companyStatus: query.companyStatus,
+          companyId: query.companyId,
+          driveId: query.driveId,
+          driveStatus: query.driveStatus,
+          offerStatus: query.offerStatus,
+          joiningStatus: query.joiningStatus,
+          dateFrom: query.dateFrom,
+          dateTo: query.dateTo,
+        })
+      : null;
 
   function pageHref(nextPage: number) {
     return placementReportsHref({ basePath, report, page: nextPage, pageSize, filters: query });
@@ -115,11 +131,18 @@ export function ReportsWorkspace({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--issm-navy)]">Placement Reports</h2>
-        <p className="mt-1 text-sm text-[var(--issm-muted)]">
-          Review company, drive, and student placement outcomes.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[var(--issm-navy)]">Placement Reports</h2>
+          <p className="mt-1 text-sm text-[var(--issm-muted)]">
+            Review company, drive, and student placement outcomes.
+          </p>
+        </div>
+        {exportHref ? (
+          <Button asChild size="sm" variant="outline" className="h-9 shrink-0">
+            <a href={exportHref}>Export CSV</a>
+          </Button>
+        ) : null}
       </div>
 
       <div

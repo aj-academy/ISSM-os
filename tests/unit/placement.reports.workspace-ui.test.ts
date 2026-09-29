@@ -125,15 +125,21 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(page).toContain("loadError");
   });
 
-  it("keeps boundaries: no CSV, no dashboard redesign, no DB work", () => {
-    expect(workspace).not.toContain("Export CSV");
-    expect(workspace).not.toContain("Download CSV");
-    expect(workspace).not.toMatch(/text\/csv/);
-    expect(page).not.toMatch(/text\/csv/);
+  it("keeps boundaries: no PDF/XLSX, no dashboard redesign, no DB work", () => {
+    expect(workspace).toContain("Export CSV");
+    expect(workspace).not.toContain("Export PDF");
+    expect(workspace).not.toContain("Export Excel");
+    expect(workspace).not.toContain("XLSX");
     expect(dashboardCards).toContain("Placement Pipeline");
     expect(dashboardSummary).toContain("getPlacementReportDashboardSummary");
     expect(page).not.toContain('.insert(');
     expect(workspace).not.toContain('.insert(');
+  });
+
+  it("step 5: Export CSV uses active report filters without page/institutionId", () => {
+    expect(workspace).toContain("placementReportExportHref");
+    expect(workspace).toContain('href={exportHref}');
+    expect(workspace).not.toContain("institutionId");
   });
 
   it("step 4: labelled URL-backed filters, clear action, filtered empty state, drill-downs", () => {
