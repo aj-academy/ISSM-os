@@ -145,6 +145,24 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(dashboard).toContain("PLACEMENT_COORDINATOR");
   });
 
+  it("24. mobile sidebar keeps nav scrollable above the identity footer", () => {
+    const mobile = css.slice(css.indexOf("@media (max-width: 1024px)"));
+    expect(mobile).toMatch(
+      /\.issm-shell-placements \.issm-sidebar\s*\{[^}]*height:\s*min\(100dvh, max\(40dvh, 22rem\)\);[^}]*overflow:\s*hidden;/,
+    );
+    expect(mobile).toMatch(
+      /\.issm-shell-placements \.issm-sidebar > \.min-h-0\s*\{[^}]*overflow-y:\s*auto;/,
+    );
+    expect(mobile).toMatch(
+      /\.issm-shell-placements \.issm-side-user\s*\{[^}]*flex-shrink:\s*0;/,
+    );
+    expect(appShell).toMatch(
+      /min-h-0 flex-1 overflow-auto scrollbar-hidden[\s\S]*className="issm-side-user"/,
+    );
+    expect(mobile).not.toMatch(/\.issm-shell-academics \.issm-sidebar\s*\{[^}]*height:\s*40dvh/);
+    expect(mobile).toMatch(/\.issm-shell-admissions \.issm-sidebar\s*\{[^}]*height:\s*100dvh/);
+  });
+
   it("22-23. Placement shell density matches Academics frame without table compaction", () => {
     expect(css).toContain(".issm-shell-placements");
     expect(css).toMatch(/\.issm-shell-placements\s*\{[\s\S]*222px/);
