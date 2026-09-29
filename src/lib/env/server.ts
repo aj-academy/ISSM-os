@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { matchesCronBearer } from "@/lib/env/cron-auth";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 
 const serverEnvSchema = z.object({
@@ -10,6 +11,7 @@ const serverEnvSchema = z.object({
   CRON_SECRET: z.string().optional().default(""),
   RESEND_WEBHOOK_SECRET: z.string().optional().default(""),
   EMAIL_WORKER_BATCH_SIZE: z.string().optional().default("25"),
+  ADMISSIONS_SECRETS_ENCRYPTION_KEY: z.string().optional().default(""),
 });
 
 export function getServerEnv() {
@@ -22,6 +24,7 @@ export function getServerEnv() {
       CRON_SECRET: process.env.CRON_SECRET,
       RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
       EMAIL_WORKER_BATCH_SIZE: process.env.EMAIL_WORKER_BATCH_SIZE,
+      ADMISSIONS_SECRETS_ENCRYPTION_KEY: process.env.ADMISSIONS_SECRETS_ENCRYPTION_KEY,
     }),
   };
 }
@@ -38,12 +41,7 @@ export function getEmailWorkerBatchSize() {
 }
 
 export function isCronAuthorized(header: string | null) {
-  const secret = getServerEnv().CRON_SECRET;
-  if (!secret || secret.length < 16) {
-    return false;
-  }
-  const expected = `Bearer ${secret}`;
-  return header === expected;
+  return matchesCronBearer(header, getServerEnv().CRON_SECRET);
 }
 
 export function assertSupabaseConfigured() {

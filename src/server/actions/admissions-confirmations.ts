@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { admissionsFormPayload } from "@/lib/admissions/form-payload";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -13,7 +14,7 @@ export type AdmissionsConfirmationActionResult =
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 function formObject(formData: FormData) {
-  return Object.fromEntries(formData.entries());
+  return admissionsFormPayload(formData);
 }
 
 async function run(

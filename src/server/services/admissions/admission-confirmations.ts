@@ -18,6 +18,11 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import { getApplicationInterviewReadiness } from "@/server/services/admissions/interviews";
+import {
+  OFFERING_PROGRAMME_SELECT,
+  offeringProgrammeLabel,
+  type OfferingProgrammeEmbed,
+} from "@/server/services/admissions/offering-programme";
 import type {
   AdmissionApplicationConfirmationPanel,
   AdmissionCancellationContext,
@@ -158,7 +163,7 @@ type ConfirmationJoinRow = AdmissionConfirmation & {
           | null;
       }[]
     | null;
-  admission_program_offerings?: { name: string } | { name: string }[] | null;
+  admission_program_offerings?: OfferingProgrammeEmbed;
   admission_student_handovers?:
     | {
         id: string;
@@ -176,7 +181,7 @@ type ConfirmationJoinRow = AdmissionConfirmation & {
 function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationListItem {
   const application = one(row.admission_applications);
   const applicant = one(application?.admission_applicants);
-  const offering = one(row.admission_program_offerings);
+  const programme = offeringProgrammeLabel(row.admission_program_offerings);
   const handover = one(row.admission_student_handovers);
   const {
     admission_applications: _a,
@@ -190,7 +195,8 @@ function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationList
       application?.application_number ?? rest.snapshot_application_number ?? null,
     applicant_name:
       applicantDisplayName(applicant) || rest.snapshot_applicant_name || null,
-    programme_name: offering?.name ?? rest.snapshot_programme_name ?? null,
+    programme_code: programme.code,
+    programme_name: programme.name ?? rest.snapshot_programme_name ?? null,
     handover_status: handover?.status ?? null,
     handover_id: handover?.id ?? null,
     student_profile_id: handover?.student_profile_id ?? null,
@@ -199,12 +205,16 @@ function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationList
 
 const CONFIRMATION_LIST_SELECT = `
   *,
-  admission_applications!inner (
+  admission_applications!admission_confirmations_application_id_fkey!inner (
     application_number,
-    admission_applicants!inner (first_name, middle_name, last_name)
+    admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name)
   ),
-  admission_program_offerings (name),
-  admission_student_handovers (id, status, student_profile_id)
+  admission_program_offerings!admission_confirmations_admission_program_offering_id_fkey (
+    ${OFFERING_PROGRAMME_SELECT}
+  ),
+  admission_student_handovers!admission_student_handovers_admission_confirmation_id_fkey (
+    id, status, student_profile_id
+  )
 `;
 
 export async function getDetailedAdmissionConfirmationReadiness(
@@ -492,13 +502,15 @@ async function listReadyApplications(
       offer_number,
       application_id,
       admission_program_offering_id,
-      admission_applications!inner (
+      admission_applications!admission_offers_application_id_fkey!inner (
         id,
         application_number,
         status,
         admission_program_offering_id,
-        admission_applicants!inner (first_name, middle_name, last_name),
-        admission_program_offerings (name)
+        admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name),
+        admission_program_offerings!admission_applications_admission_program_offering_id_fkey (
+          ${OFFERING_PROGRAMME_SELECT}
+        )
       )
     `,
     )
@@ -541,7 +553,7 @@ async function listReadyApplications(
               | { first_name: string; middle_name: string | null; last_name: string }
               | { first_name: string; middle_name: string | null; last_name: string }[]
               | null;
-            admission_program_offerings?: { name: string } | { name: string }[] | null;
+            admission_program_offerings?: OfferingProgrammeEmbed;
           }
         | {
             id: string;
@@ -552,16 +564,16 @@ async function listReadyApplications(
               | { first_name: string; middle_name: string | null; last_name: string }
               | { first_name: string; middle_name: string | null; last_name: string }[]
               | null;
-            admission_program_offerings?: { name: string } | { name: string }[] | null;
+            admission_program_offerings?: OfferingProgrammeEmbed;
           }[]
         | null,
     );
     if (!application || application.status !== "SUBMITTED") continue;
 
     const applicant = one(application.admission_applicants);
-    const offering = one(application.admission_program_offerings);
+    const programme = offeringProgrammeLabel(application.admission_program_offerings);
     const applicantName = applicantDisplayName(applicant) || "Applicant";
-    const programmeName = offering?.name ?? "";
+    const programmeName = programme.name ?? "";
     const applicationNumber = application.application_number;
 
     if (search) {
@@ -604,6 +616,7 @@ async function listReadyApplications(
       updated_by: null,
       applicant_name: applicantName,
       application_number: applicationNumber,
+      programme_code: programme.code,
       programme_name: programmeName,
       ready_application: true,
     });

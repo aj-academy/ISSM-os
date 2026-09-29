@@ -14,9 +14,14 @@ import {
 } from "@/components/admissions/ui";
 import {
   confirmLeadImportAction,
+  exportLeadImportDuplicateCsvAction,
   exportLeadImportRejectedCsvAction,
   type AdmissionsLeadImportActionResult,
 } from "@/server/actions/admissions-lead-import";
+import {
+  resumeStaleImportBatchAction,
+  type AdmissionsCommunicationsActionResult,
+} from "@/server/actions/admissions-communications";
 import type { AdmissionLeadImportBatch, AdmissionLeadImportRow } from "@/types/admissions";
 
 const BASE = "/admissions/imports";
@@ -114,7 +119,16 @@ export function AdmissionsLeadImportBatchDetail({
     null,
   );
 
-  async function handleExportRejected() {
+  const [resumeResult, resumeAction, resumePending] = useActionState(
+    async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
+      const result = await resumeStaleImportBatchAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  async function handleExportInvalid() {
     setExportError(null);
     setExportPending(true);
     try {
@@ -131,10 +145,26 @@ export function AdmissionsLeadImportBatchDetail({
     }
   }
 
+  async function handleExportDuplicates() {
+    setExportError(null);
+    setExportPending(true);
+    try {
+      const formData = new FormData();
+      formData.set("batchId", batch.id);
+      const result = await exportLeadImportDuplicateCsvAction(formData);
+      if (result.ok) {
+        downloadCsv(result.csv, result.filename);
+      } else {
+        setExportError(result.message);
+      }
+    } finally {
+      setExportPending(false);
+    }
+  }
+
   const validRows = rows.filter((row) => row.status === "VALID" || row.status === "ACCEPTED");
   const duplicateRows = rows.filter((row) => row.status === "DUPLICATE");
   const invalidRows = rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED");
-  const rejectedCount = duplicateRows.length + invalidRows.length;
 
   return (
     <div className="space-y-5">
@@ -172,16 +202,35 @@ export function AdmissionsLeadImportBatchDetail({
               type="button"
               size="sm"
               variant="outline"
-              onClick={handleExportRejected}
-              disabled={exportPending || rejectedCount === 0}
+              onClick={handleExportInvalid}
+              disabled={exportPending || invalidRows.length === 0}
             >
-              {exportPending ? "Exporting…" : `Export rejected/duplicate CSV (${rejectedCount})`}
+              {exportPending ? "Exporting…" : `Download Invalid Rows (${invalidRows.length})`}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleExportDuplicates}
+              disabled={exportPending || duplicateRows.length === 0}
+            >
+              {exportPending ? "Exporting…" : `Download Duplicate Rows (${duplicateRows.length})`}
             </Button>
             {canManageLeadOps && batch.status === "PREVIEWED" ? (
               <form action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending}>
                   {confirmPending ? "Importing…" : `Confirm import (${batch.valid_rows} valid)`}
+                </Button>
+              </form>
+            ) : null}
+            {canManageLeadOps &&
+            batch.status === "FAILED" &&
+            batch.failure_message === "STALE_IMPORTING" ? (
+              <form action={resumeAction}>
+                <input type="hidden" name="batchId" value={batch.id} />
+                <Button type="submit" disabled={resumePending}>
+                  {resumePending ? "Resuming…" : "Resume stale import"}
                 </Button>
               </form>
             ) : null}
@@ -201,7 +250,17 @@ export function AdmissionsLeadImportBatchDetail({
         {confirmResult && confirmResult.ok ? (
           <p className="mb-2 text-sm text-[var(--issm-green)]">{confirmResult.message}</p>
         ) : null}
-        {batch.status !== "PREVIEWED" && batch.status !== "COMPLETED" ? (
+        {resumeResult && !resumeResult.ok ? (
+          <p className="mb-2 text-sm text-red-700" role="alert">
+            {resumeResult.message}
+          </p>
+        ) : null}
+        {resumeResult && resumeResult.ok ? (
+          <p className="mb-2 text-sm text-[var(--issm-green)]">{resumeResult.message}</p>
+        ) : null}
+        {batch.status !== "PREVIEWED" &&
+        batch.status !== "COMPLETED" &&
+        !(batch.status === "FAILED" && batch.failure_message === "STALE_IMPORTING") ? (
           <p className="text-sm text-[var(--issm-muted)]">
             Batch status is {batch.status.toLowerCase()}. No further action available.
           </p>

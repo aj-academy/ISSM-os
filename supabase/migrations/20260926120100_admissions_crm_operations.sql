@@ -131,7 +131,7 @@ create index admission_lead_calls_inst_called_idx
 
 alter table public.admission_lead_calls enable row level security;
 alter table public.admission_lead_calls force row level security;
-revoke all on table public.admission_lead_calls from public, anon;
+revoke all on table public.admission_lead_calls from public, anon, authenticated;
 
 create policy admission_lead_calls_select
   on public.admission_lead_calls for select to authenticated
@@ -193,7 +193,7 @@ create index admission_crm_tasks_lead_idx
 
 alter table public.admission_crm_tasks enable row level security;
 alter table public.admission_crm_tasks force row level security;
-revoke all on table public.admission_crm_tasks from public, anon;
+revoke all on table public.admission_crm_tasks from public, anon, authenticated;
 
 create policy admission_crm_tasks_select
   on public.admission_crm_tasks for select to authenticated

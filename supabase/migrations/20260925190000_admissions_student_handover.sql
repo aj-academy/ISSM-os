@@ -538,11 +538,11 @@ begin
     insert into public.student_academic_enrolments (
       institution_id, student_profile_id, programme_id, batch_id,
       semester_id, section_id, status, effective_from,
-      created_by, updated_by
+      created_by
     ) values (
       v_inst, v_student.id, v_map.programme_id, v_map.batch_id,
       v_map.semester_id, v_map.section_id, 'ACTIVE', current_date,
-      auth.uid(), auth.uid()
+      auth.uid()
     )
     returning * into v_enrol;
     v_enrol_created := true;

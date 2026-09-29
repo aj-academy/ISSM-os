@@ -20,6 +20,12 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  ASSIGNMENT_ELIGIBLE_ROLE_CODES,
+  findProgrammeRuleAssignee,
+  listEligibleAssignees,
+  pickLoadBalancedAssignee,
+} from "@/server/services/admissions/lead-assignment-core";
+import {
   ACTIVE_WORKLOAD_STATUSES,
   type AdmissionLead,
   type AdmissionLeadAssignmentEvent,
@@ -32,7 +38,7 @@ import type { RoleCode } from "@/types/roles";
 
 export { ACTIVE_WORKLOAD_STATUSES };
 
-const ELIGIBLE_ROLE_CODES = ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"] as const;
+const ELIGIBLE_ROLE_CODES = ASSIGNMENT_ELIGIBLE_ROLE_CODES;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -150,6 +156,7 @@ export async function upsertAssignmentSettings(
         institution_id: ctx.session.user.institution_id,
         mode: data.mode,
         fallback_mode: data.fallbackMode,
+        first_contact_sla_minutes: data.firstContactSlaMinutes,
         updated_by: ctx.session.user.id,
         updated_at: new Date().toISOString(),
       },
@@ -161,6 +168,7 @@ export async function upsertAssignmentSettings(
   await audit(ctx.session, "LEAD_ASSIGNMENT_SETTINGS_UPDATED", ctx.session.user.institution_id, null, {
     mode: data.mode,
     fallback_mode: data.fallbackMode,
+    first_contact_sla_minutes: data.firstContactSlaMinutes,
   });
   return row as AdmissionLeadAssignmentSettings;
 }
@@ -314,30 +322,7 @@ export async function listEligibleCounsellors(): Promise<AdmissionLeadEligibleCo
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("admissions_staff_memberships")
-    .select("user_id, role_code, status, users!inner ( id, full_name, email, status )")
-    .eq("institution_id", ctx.session.user.institution_id)
-    .eq("status", "ACTIVE")
-    .in("role_code", ELIGIBLE_ROLE_CODES);
-  if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? [])
-    .map((row) => {
-      const user = one(
-        row.users as
-          | { id: string; full_name: string; email: string; status: string }
-          | { id: string; full_name: string; email: string; status: string }[]
-          | null,
-      );
-      if (!user || user.status !== "ACTIVE") return null;
-      return {
-        id: user.id,
-        full_name: user.full_name,
-        email: user.email,
-        role_code: row.role_code as string,
-      };
-    })
-    .filter((value): value is AdmissionLeadEligibleCounsellor => value !== null);
+  return listEligibleAssignees(supabase, ctx.session.user.institution_id);
 }
 
 // ---------------------------------------------------------------------------
@@ -350,70 +335,7 @@ export type ResolveAssigneeInput = {
   preferredAssigneeId?: string | null;
 };
 
-async function pickLoadBalanced(
-  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
-  institutionId: string,
-  eligible: AdmissionLeadEligibleCounsellor[],
-): Promise<string | null> {
-  if (eligible.length === 0) return null;
-  const eligibleIds = eligible.map((c) => c.id);
-  const { data, error } = await supabase
-    .from("admission_leads")
-    .select("assigned_to_user_id")
-    .eq("institution_id", institutionId)
-    .in("status", ACTIVE_WORKLOAD_STATUSES)
-    .in("assigned_to_user_id", eligibleIds);
-  if (error) throw new AppError("INTERNAL_ERROR");
-
-  const counts = new Map<string, number>();
-  for (const c of eligible) counts.set(c.id, 0);
-  for (const row of data ?? []) {
-    const id = row.assigned_to_user_id as string | null;
-    if (!id) continue;
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-
-  const sorted = [...eligible].sort((a, b) => {
-    const countDiff = (counts.get(a.id) ?? 0) - (counts.get(b.id) ?? 0);
-    if (countDiff !== 0) return countDiff;
-    const nameDiff = a.full_name.localeCompare(b.full_name);
-    if (nameDiff !== 0) return nameDiff;
-    return a.id.localeCompare(b.id);
-  });
-  return sorted[0]?.id ?? null;
-}
-
-async function findProgrammeRuleAssignee(
-  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
-  institutionId: string,
-  programmeId: string | null | undefined,
-  admissionProgramOfferingId: string | null | undefined,
-): Promise<string | null> {
-  if (admissionProgramOfferingId) {
-    const { data, error } = await supabase
-      .from("admission_lead_assignment_programme_rules")
-      .select("assignee_user_id")
-      .eq("institution_id", institutionId)
-      .eq("admission_program_offering_id", admissionProgramOfferingId)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    if (error) throw new AppError("INTERNAL_ERROR");
-    if (data?.assignee_user_id) return data.assignee_user_id as string;
-  }
-  if (programmeId) {
-    const { data, error } = await supabase
-      .from("admission_lead_assignment_programme_rules")
-      .select("assignee_user_id")
-      .eq("institution_id", institutionId)
-      .eq("programme_id", programmeId)
-      .is("admission_program_offering_id", null)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    if (error) throw new AppError("INTERNAL_ERROR");
-    if (data?.assignee_user_id) return data.assignee_user_id as string;
-  }
-  return null;
-}
+const pickLoadBalanced = pickLoadBalancedAssignee;
 
 /**
  * Resolves the assignee for a lead according to the institution's configured

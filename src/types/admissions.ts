@@ -514,6 +514,10 @@ export const ADMISSION_LEAD_SOURCES = [
   "REFERRAL",
   "SOCIAL_MEDIA",
   "CAMPAIGN",
+  "META_LEAD_ADS",
+  "GOOGLE_ADS",
+  "GOOGLE_SHEETS",
+  "MANUAL_IMPORT",
   "OTHER",
 ] as const;
 export type AdmissionLeadSource = (typeof ADMISSION_LEAD_SOURCES)[number];
@@ -528,6 +532,10 @@ export const ADMISSION_LEAD_SOURCE_LABELS: Record<AdmissionLeadSource, string> =
   REFERRAL: "Referral",
   SOCIAL_MEDIA: "Social media",
   CAMPAIGN: "Campaign",
+  META_LEAD_ADS: "Meta Lead Ads",
+  GOOGLE_ADS: "Google Ads",
+  GOOGLE_SHEETS: "Google Sheets",
+  MANUAL_IMPORT: "Manual Import",
   OTHER: "Other",
 };
 
@@ -590,6 +598,14 @@ export type AdmissionLead = {
   converted_applicant_id: string | null;
   converted_application_id: string | null;
   converted_at: string | null;
+  /** Integration provider key when created via intake (non-secret). */
+  external_provider?: string | null;
+  /** Provider-side lead id for idempotency (non-secret). */
+  external_lead_id?: string | null;
+  /** Form / campaign reference when provided by the source. */
+  external_form_or_campaign?: string | null;
+  /** When the intake request was received. */
+  intake_received_at?: string | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -1595,6 +1611,7 @@ export type AdmissionOffer = {
   updated_by: string | null;
   applicant_name?: string | null;
   application_number?: string | null;
+  programme_code?: string | null;
   programme_name?: string | null;
 };
 
@@ -1933,6 +1950,7 @@ export type AdmissionApplicationConfirmationPanel = {
 export type AdmissionConfirmationListItem = AdmissionConfirmation & {
   applicant_name?: string | null;
   application_number?: string | null;
+  programme_code?: string | null;
   programme_name?: string | null;
   /** Present when filter status is READY (no confirmation row yet). */
   ready_application?: boolean;
@@ -2097,6 +2115,8 @@ export type AdmissionLeadAssignmentSettings = {
   institution_id: string;
   mode: AdmissionLeadAssignmentMode;
   fallback_mode: AdmissionLeadAssignmentFallbackMode;
+  /** Optional first-contact SLA; null = not configured (no invented timing). */
+  first_contact_sla_minutes?: number | null;
   updated_at: string;
   updated_by: string | null;
 };
@@ -2322,3 +2342,329 @@ export function isCrmTaskOverdue(
   return Number.isFinite(due) && due < nowMs;
 }
 
+
+// ---------------------------------------------------------------------------
+// Lead Source Integrations
+// ---------------------------------------------------------------------------
+
+export const ADMISSION_INTEGRATION_PROVIDERS = [
+  "META_LEAD_ADS",
+  "GOOGLE_ADS_LEAD_FORMS",
+  "GOOGLE_SHEETS",
+  "WEBSITE_API",
+] as const;
+export type AdmissionIntegrationProvider = (typeof ADMISSION_INTEGRATION_PROVIDERS)[number];
+
+export const ADMISSION_INTEGRATION_PROVIDER_LABELS: Record<AdmissionIntegrationProvider, string> = {
+  META_LEAD_ADS: "Meta Lead Ads",
+  GOOGLE_ADS_LEAD_FORMS: "Google Ads Lead Forms",
+  GOOGLE_SHEETS: "Google Sheets",
+  WEBSITE_API: "Website / API",
+};
+
+export const ADMISSION_INTEGRATION_STATUSES = [
+  "CONNECTED",
+  "DISCONNECTED",
+  "ERROR",
+  "DISABLED",
+] as const;
+export type AdmissionIntegrationStatus = (typeof ADMISSION_INTEGRATION_STATUSES)[number];
+
+/**
+ * Intake receipt state model. A receipt is persisted as RECEIVED before any
+ * processing, moves to PROCESSING for exactly one attempt at a time, and ends
+ * in a terminal or retryable state. FAILED = temporary internal error
+ * (retryable); SUCCESS_BATCH is legacy.
+ */
+export const ADMISSION_INTAKE_RESULTS = [
+  "RECEIVED",
+  "PROCESSING",
+  "CREATED",
+  "DUPLICATE",
+  "AMBIGUOUS_DUPLICATE",
+  "INVALID",
+  "FAILED",
+  "PROVIDER_ERROR",
+  "AUTH_ERROR",
+  "RATE_LIMITED",
+  "PERMANENT_FAILURE",
+  "TEST_EVENT",
+  "SUCCESS_BATCH",
+] as const;
+export type AdmissionIntakeResultCode = (typeof ADMISSION_INTAKE_RESULTS)[number];
+
+export const ADMISSION_INTAKE_RESULT_LABELS: Record<AdmissionIntakeResultCode, string> = {
+  RECEIVED: "Received",
+  PROCESSING: "Processing",
+  CREATED: "Created",
+  DUPLICATE: "Duplicate",
+  AMBIGUOUS_DUPLICATE: "Needs Review",
+  INVALID: "Invalid",
+  FAILED: "Temporary Failure",
+  PROVIDER_ERROR: "Provider Error",
+  AUTH_ERROR: "Auth Error",
+  RATE_LIMITED: "Rate Limited",
+  PERMANENT_FAILURE: "Permanent Failure",
+  TEST_EVENT: "Test Event",
+  SUCCESS_BATCH: "Success (batch)",
+};
+
+export const ADMISSION_INTAKE_ERROR_CATEGORIES = [
+  "INVALID_DATA",
+  "AUTH_ERROR",
+  "PROVIDER_ERROR",
+  "RATE_LIMITED",
+  "INTERNAL_ERROR",
+  "PERMANENT_FAILURE",
+  "DUPLICATE",
+  "TEST_EVENT",
+  "SUCCESS",
+] as const;
+export type AdmissionIntakeErrorCategory = (typeof ADMISSION_INTAKE_ERROR_CATEGORIES)[number];
+
+/** Non-PII provider reference persisted on the receipt (never tokens/keys). */
+export type AdmissionIntakeReceiptRef = Record<string, string | number | boolean | null>;
+
+export type AdmissionLeadIntakePayload = {
+  institutionId: string;
+  provider: AdmissionIntegrationProvider | "MANUAL_IMPORT";
+  integrationId?: string | null;
+  idempotencyKey: string;
+  externalLeadId?: string | null;
+  formOrCampaign?: string | null;
+  source: AdmissionLeadSource;
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  mobile: string;
+  email?: string | null;
+  programmeId?: string | null;
+  admissionProgramOfferingId?: string | null;
+  programmeCode?: string | null;
+  offeringCode?: string | null;
+  enquirySummary?: string | null;
+  preferredAssigneeId?: string | null;
+  receivedAt?: string | null;
+  /** Safe non-PII metadata only (form id, campaign id). Never tokens. */
+  metadata?: Record<string, string | number | boolean | null> | null;
+  /** Provider marked this submission as a test (recorded, never becomes a lead). */
+  isTest?: boolean;
+  /** Non-PII provider reference stored on the receipt for re-processing. */
+  receiptRef?: AdmissionIntakeReceiptRef | null;
+};
+
+export type AdmissionLeadIntakeResult = {
+  result: AdmissionIntakeResultCode;
+  leadId: string | null;
+  existingLeadId: string | null;
+  /** When mobile matches one lead and email matches another. */
+  emailMatchLeadId?: string | null;
+  reason: string | null;
+  errorCategory: AdmissionIntakeErrorCategory | null;
+  source: AdmissionLeadSource | null;
+  externalLeadId: string | null;
+  intakeEventId: string | null;
+  assignmentMode: string | null;
+  assignedToUserId: string | null;
+  needsReview?: boolean;
+  /** True when a stored receipt outcome was returned without reprocessing. */
+  replayed?: boolean;
+  /** True when this outcome may be retried (automatically or by an operator). */
+  retryEligible?: boolean;
+  attemptNumber?: number;
+};
+
+export type AdmissionIntegration = {
+  id: string;
+  institution_id: string;
+  provider: AdmissionIntegrationProvider;
+  display_name: string;
+  status: AdmissionIntegrationStatus;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  secrets_configured: boolean;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_error_category: string | null;
+  last_error_summary: string | null;
+  received_count: number;
+  created_count: number;
+  duplicate_count: number;
+  invalid_count: number;
+  failed_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionIntegrationIntakeEvent = {
+  id: string;
+  institution_id: string;
+  integration_id: string | null;
+  provider: string;
+  external_lead_id: string | null;
+  idempotency_key: string;
+  result: AdmissionIntakeResultCode;
+  error_category: string | null;
+  error_summary: string | null;
+  lead_id: string | null;
+  existing_lead_id: string | null;
+  form_or_campaign: string | null;
+  source: string | null;
+  assignment_mode: string | null;
+  assigned_to_user_id: string | null;
+  received_at: string;
+  processed_at: string | null;
+  attempt_number?: number;
+  retry_of_event_id?: string | null;
+  needs_review?: boolean;
+  safe_retry_payload?: Record<string, unknown>;
+  last_attempt_at?: string | null;
+  retry_eligible?: boolean;
+  receipt_ref?: AdmissionIntakeReceiptRef;
+  is_test?: boolean;
+  external_programme_value?: string | null;
+};
+
+/** Canonical ISSM import target fields for interactive column mapping. */
+export const ADMISSION_IMPORT_TARGET_FIELDS = [
+  "student_name",
+  "first_name",
+  "last_name",
+  "middle_name",
+  "mobile",
+  "email",
+  "programme_code",
+  "offering_code",
+  "source",
+  "counsellor_email",
+  "enquiry_summary",
+  "ignore",
+] as const;
+export type AdmissionImportTargetField = (typeof ADMISSION_IMPORT_TARGET_FIELDS)[number];
+
+export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetField, string> = {
+  student_name: "Student Name",
+  first_name: "First Name",
+  last_name: "Last Name",
+  middle_name: "Middle Name",
+  mobile: "Mobile Number",
+  email: "Email",
+  programme_code: "Programme",
+  offering_code: "Offering",
+  source: "Lead Source",
+  counsellor_email: "Counsellor Email",
+  enquiry_summary: "Enquiry Summary",
+  ignore: "Ignore Column",
+};
+
+export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile", "source"] as const;
+/** Name is satisfied by student_name OR (first_name AND last_name). */
+
+// ---------------------------------------------------------------------------
+// Communications automation
+// ---------------------------------------------------------------------------
+
+export const ADMISSION_COMMUNICATION_CHANNELS = ["WHATSAPP", "EMAIL"] as const;
+export type AdmissionCommunicationChannel = (typeof ADMISSION_COMMUNICATION_CHANNELS)[number];
+
+export const ADMISSION_COMMUNICATION_CHANNEL_LABELS: Record<AdmissionCommunicationChannel, string> = {
+  WHATSAPP: "WhatsApp",
+  EMAIL: "Email",
+};
+
+export const ADMISSION_COMMUNICATION_JOB_STATUSES = [
+  "PENDING",
+  "PROCESSING",
+  "SENT",
+  "DELIVERED",
+  "READ",
+  "FAILED",
+  "CANCELLED",
+  "SKIPPED",
+] as const;
+export type AdmissionCommunicationJobStatus = (typeof ADMISSION_COMMUNICATION_JOB_STATUSES)[number];
+
+export const ADMISSION_COMMUNICATION_RECIPIENT_TYPES = [
+  "LEAD",
+  "APPLICANT",
+  "ASSIGNED_COUNSELLOR",
+  "CUSTOM_EMAIL",
+] as const;
+export type AdmissionCommunicationRecipientType =
+  (typeof ADMISSION_COMMUNICATION_RECIPIENT_TYPES)[number];
+
+export const ADMISSION_COMMUNICATION_TRIGGER_SOURCES = ["AUTOMATION", "MANUAL", "REMINDER"] as const;
+export type AdmissionCommunicationTriggerSource =
+  (typeof ADMISSION_COMMUNICATION_TRIGGER_SOURCES)[number];
+
+export type AdmissionCommunicationTemplate = {
+  id: string;
+  institution_id: string;
+  name: string;
+  channel: AdmissionCommunicationChannel;
+  active: boolean;
+  subject: string | null;
+  body_html: string | null;
+  body_text: string | null;
+  whatsapp_template_name: string | null;
+  whatsapp_language: string | null;
+  variable_map: Record<string, string>;
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionAutomationRule = {
+  id: string;
+  institution_id: string;
+  name: string;
+  event_type: string;
+  enabled: boolean;
+  channel: AdmissionCommunicationChannel;
+  template_id: string;
+  recipient_type: AdmissionCommunicationRecipientType;
+  conditions: Record<string, unknown>;
+  delay_seconds: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionCommunicationChannelRow = {
+  id: string;
+  institution_id: string;
+  channel: AdmissionCommunicationChannel;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  secrets_configured: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionCommunicationJob = {
+  id: string;
+  institution_id: string;
+  domain_event_id: string | null;
+  rule_id: string | null;
+  template_id: string;
+  channel: AdmissionCommunicationChannel;
+  status: AdmissionCommunicationJobStatus;
+  recipient_type: AdmissionCommunicationRecipientType;
+  recipient_key: string;
+  recipient_address_redacted: string | null;
+  lead_id: string | null;
+  application_id: string | null;
+  idempotency_key: string;
+  attempt_count: number;
+  claim_token: string | null;
+  next_attempt_at: string | null;
+  provider_message_id: string | null;
+  last_error_category: string | null;
+  last_error_message: string | null;
+  scheduled_for: string;
+  trigger_source: AdmissionCommunicationTriggerSource;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+  created_at: string;
+  updated_at: string;
+};

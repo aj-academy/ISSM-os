@@ -15,6 +15,11 @@ import {
 } from "@/server/services/admissions/leads";
 import { listCallsForLead } from "@/server/services/admissions/lead-calls";
 import { listTasksForLead } from "@/server/services/admissions/crm-tasks";
+import {
+  listCrmEvents,
+  listIntakeReceiptsForLead,
+} from "@/server/services/admissions/crm-events";
+import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +40,23 @@ export default async function AdmissionsLeadDetailPage({
   let assignmentEvents: Awaited<ReturnType<typeof listAssignmentEvents>> = [];
   let calls: Awaited<ReturnType<typeof listCallsForLead>> = [];
   let tasks: Awaited<ReturnType<typeof listTasksForLead>> = [];
+  let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
+  let intakeReceipts: Awaited<ReturnType<typeof listIntakeReceiptsForLead>> = [];
+  let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
 
   try {
     lead = await getLead(leadId);
-    const [followupRows, staff, offerings, duplicates, events, callRows, taskRows] =
-      await Promise.all([
+    const [
+      followupRows,
+      staff,
+      offerings,
+      duplicates,
+      events,
+      callRows,
+      taskRows,
+      crmEventRows,
+      receiptRows,
+    ] = await Promise.all([
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
@@ -50,6 +67,8 @@ export default async function AdmissionsLeadDetailPage({
         listAssignmentEvents(leadId),
         listCallsForLead({ leadId }),
         listTasksForLead(leadId),
+        listCrmEvents(leadId),
+        listIntakeReceiptsForLead(leadId),
       ]);
     followups = followupRows;
     staffOptions = staff;
@@ -58,6 +77,15 @@ export default async function AdmissionsLeadDetailPage({
     assignmentEvents = events;
     calls = callRows;
     tasks = taskRows;
+    crmEvents = crmEventRows;
+    intakeReceipts = receiptRows;
+    if (ctx.canManageLeadOps) {
+      try {
+        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
+      } catch {
+        communicationJobs = [];
+      }
+    }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -94,6 +122,9 @@ export default async function AdmissionsLeadDetailPage({
         canManageApplications={ctx.canManageApplications}
         canManageLeadOps={ctx.canManageLeadOps}
         assignmentEvents={assignmentEvents}
+        crmEvents={crmEvents}
+        intakeReceipts={intakeReceipts}
+        communicationJobs={communicationJobs}
         roleLabel={roleLabel}
       />
     </DashboardShell>

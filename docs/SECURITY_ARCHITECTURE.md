@@ -97,6 +97,12 @@ Phase 8 owns the notification engine. The application record is committed before
 
 Default `email.events` policy is disabled (DEC-08 unresolved). WhatsApp is not implemented (DEC-09).
 
+## Admissions intake worker
+
+`/api/internal/admissions-intake-worker` (POST, GET allowed for cron) reuses the same `CRON_SECRET` check as the email worker: `Authorization: Bearer <CRON_SECRET>` only, compared in constant time; the secret is never read from the URL. Missing, short (< 16 chars) or wrong secrets return 401. Each call runs one bounded pass (25 receipts) over RECEIVED (> 60 s old), FAILED / PROVIDER_ERROR / RATE_LIMITED below the automatic attempt cap, and stale PROCESSING receipts.
+
+Scheduling is external, like the email worker (no scheduler ships in the repo). Configure the platform scheduler (e.g. Vercel Cron or any HTTPS cron) to call the route every 5 minutes with the bearer header. Operator-only states (AUTH_ERROR, PERMANENT_FAILURE, INVALID awaiting mapping) are never picked automatically; retry them from the Intake Monitor.
+
 ## Secrets
 
 Copy `.env.example` to `.env.local`. Never commit secrets. Production accounts should be owned by the college.

@@ -25,9 +25,12 @@ describe("admissions UI foundation — navigation", () => {
     const staff = getAdmissionsNavLinks(false, false);
     expect(staff.map((l) => l.key)).toEqual([
       "dashboard",
+      "reports",
       "leads",
       "work",
       "imports",
+      "integrations",
+      "automation",
       "applications",
       "interviews",
       "offers",
@@ -65,18 +68,26 @@ describe("admissions UI foundation — navigation", () => {
 });
 
 describe("admissions UI foundation — command center", () => {
-  it("loads real command center metrics on the dashboard", () => {
+  it("loads real command center metrics on the dashboard via the shared reporting service", () => {
     const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
     const commandCenter = read("src/components/admissions/command-center.tsx");
     const service = read("src/server/services/admissions/command-center.ts");
+    const reportingService = read("src/server/services/admissions/reporting/index.ts");
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
     expect(commandCenter).toContain("Total Leads");
     expect(commandCenter).toContain("Conversion funnel");
     expect(commandCenter).toContain("Operational queues");
-    expect(service).toContain("admission_leads");
-    expect(service).toContain("admission_confirmations");
+    expect(commandCenter).toContain("Top Programmes");
+    expect(commandCenter).toContain("Top Lead Sources");
+    expect(commandCenter).toContain("Counsellor Performance");
+    // command-center.ts is a thin adapter over the reporting service now —
+    // real queries live in reporting/index.ts, shared with the Reports workspace.
+    expect(service).toContain("getDashboardAnalytics");
+    expect(reportingService).toContain("admission_leads");
+    expect(reportingService).toContain("admission_confirmations");
     expect(service).not.toMatch(/localStorage|fake|mock data/i);
+    expect(reportingService).not.toMatch(/localStorage|fake|mock data/i);
   });
 });
 

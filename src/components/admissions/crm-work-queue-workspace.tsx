@@ -21,6 +21,7 @@ import {
   rescheduleFollowupAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
+import type { AdmissionAwaitingFirstContactLead } from "@/server/services/admissions/work-queue";
 import type { AdmissionWorkQueueItem } from "@/types/admissions";
 
 type StaffOption = { id: string; full_name: string; email: string };
@@ -49,6 +50,7 @@ function toneForItemStatus(status: string): "success" | "danger" | "info" | "neu
 
 export function AdmissionsCrmWorkQueueWorkspace({
   items,
+  awaitingFirstContact = { items: [], slaMinutes: null },
   counts,
   filters,
   staffOptions,
@@ -59,6 +61,10 @@ export function AdmissionsCrmWorkQueueWorkspace({
   roleLabel,
 }: {
   items: AdmissionWorkQueueItem[];
+  awaitingFirstContact?: {
+    items: AdmissionAwaitingFirstContactLead[];
+    slaMinutes: number | null;
+  };
   counts: { TODAY: number; OVERDUE: number; UPCOMING: number; COMPLETED: number };
   filters: {
     scope: "MY" | "TEAM";
@@ -223,6 +229,39 @@ export function AdmissionsCrmWorkQueueWorkspace({
           ) : null}
         </div>
       </AdmissionsSectionCard>
+
+      {awaitingFirstContact.items.length > 0 ? (
+        <AdmissionsSectionCard
+          title="Awaiting first contact"
+          description={`${awaitingFirstContact.items.length} new lead(s) not yet contacted${
+            awaitingFirstContact.slaMinutes
+              ? ` · first-contact SLA ${awaitingFirstContact.slaMinutes} min`
+              : ""
+          }`}
+        >
+          <ul className="divide-y text-sm">
+            {awaitingFirstContact.items.map((lead) => (
+              <li key={lead.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="space-y-0.5">
+                  <Link href={`/admissions/leads/${lead.id}`} className="font-semibold underline-offset-2 hover:underline">
+                    {lead.leadNumber ? `${lead.leadNumber} · ` : ""}
+                    {lead.leadName}
+                  </Link>
+                  <p className="text-xs text-[var(--issm-muted)]">
+                    {lead.source.replaceAll("_", " ")} · received {formatDateTime(lead.receivedAt)}
+                    {lead.assignedToUserId ? "" : " · unassigned"}
+                  </p>
+                </div>
+                {lead.slaBreached ? (
+                  <AdmissionsStatusBadge label="SLA breached" tone="danger" />
+                ) : (
+                  <AdmissionsStatusBadge label="New" tone="info" />
+                )}
+              </li>
+            ))}
+          </ul>
+        </AdmissionsSectionCard>
+      ) : null}
 
       <AdmissionsSectionCard title="Work items" description={`${items.length} item(s)`}>
         {items.length === 0 ? (

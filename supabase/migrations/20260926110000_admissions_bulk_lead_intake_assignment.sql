@@ -78,7 +78,7 @@ create index admission_lead_import_batches_inst_uploaded_idx
 
 alter table public.admission_lead_import_batches enable row level security;
 alter table public.admission_lead_import_batches force row level security;
-revoke all on table public.admission_lead_import_batches from public, anon;
+revoke all on table public.admission_lead_import_batches from public, anon, authenticated;
 
 create policy admission_lead_import_batches_select
   on public.admission_lead_import_batches for select to authenticated
@@ -143,7 +143,7 @@ create index admission_lead_import_rows_batch_status_idx
 
 alter table public.admission_lead_import_rows enable row level security;
 alter table public.admission_lead_import_rows force row level security;
-revoke all on table public.admission_lead_import_rows from public, anon;
+revoke all on table public.admission_lead_import_rows from public, anon, authenticated;
 
 create policy admission_lead_import_rows_select
   on public.admission_lead_import_rows for select to authenticated
@@ -194,7 +194,7 @@ create table public.admission_lead_assignment_settings (
 
 alter table public.admission_lead_assignment_settings enable row level security;
 alter table public.admission_lead_assignment_settings force row level security;
-revoke all on table public.admission_lead_assignment_settings from public, anon;
+revoke all on table public.admission_lead_assignment_settings from public, anon, authenticated;
 
 create policy admission_lead_assignment_settings_select
   on public.admission_lead_assignment_settings for select to authenticated
@@ -255,7 +255,7 @@ create unique index admission_lead_assignment_programme_rules_programme_uidx
 
 alter table public.admission_lead_assignment_programme_rules enable row level security;
 alter table public.admission_lead_assignment_programme_rules force row level security;
-revoke all on table public.admission_lead_assignment_programme_rules from public, anon;
+revoke all on table public.admission_lead_assignment_programme_rules from public, anon, authenticated;
 
 create policy admission_lead_assignment_programme_rules_select
   on public.admission_lead_assignment_programme_rules for select to authenticated
@@ -295,7 +295,7 @@ create table public.admission_lead_round_robin_state (
 
 alter table public.admission_lead_round_robin_state enable row level security;
 alter table public.admission_lead_round_robin_state force row level security;
-revoke all on table public.admission_lead_round_robin_state from public, anon;
+revoke all on table public.admission_lead_round_robin_state from public, anon, authenticated;
 -- No direct client access; only security definer RPC.
 
 -- ---------------------------------------------------------------------------
@@ -334,7 +334,7 @@ create index admission_lead_assignment_events_lead_idx
 
 alter table public.admission_lead_assignment_events enable row level security;
 alter table public.admission_lead_assignment_events force row level security;
-revoke all on table public.admission_lead_assignment_events from public, anon;
+revoke all on table public.admission_lead_assignment_events from public, anon, authenticated;
 
 create policy admission_lead_assignment_events_select
   on public.admission_lead_assignment_events for select to authenticated

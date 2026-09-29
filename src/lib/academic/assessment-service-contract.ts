@@ -1,0 +1,78 @@
+import type {
+  AssessmentDetail,
+  AssessmentListFilters,
+  AssessmentListItem,
+  AssessmentSummaryCounts,
+} from "@/lib/academic/assessment-ui";
+import type {
+  CancelAcademicAssessmentInput,
+  CreateAcademicAssessmentInput,
+  RescheduleAcademicAssessmentInput,
+  UpdateDraftAcademicAssessmentInput,
+} from "@/lib/validation/academic-assessments";
+
+/**
+ * UNAVAILABLE means persistence is not wired yet; callers must not present it
+ * as success or as an empty-but-real dataset.
+ */
+export type AssessmentPersistenceState = "READY" | "UNAVAILABLE";
+
+export type AssessmentListResult = {
+  persistence: AssessmentPersistenceState;
+  items: AssessmentListItem[];
+  summary: AssessmentSummaryCounts;
+  total: number;
+  page: number;
+  pageCount: number;
+};
+
+export type AssessmentDetailResult = {
+  persistence: AssessmentPersistenceState;
+  assessment: AssessmentDetail | null;
+};
+
+export type AssessmentMutationErrorCode =
+  | "UNAVAILABLE"
+  | "VALIDATION_ERROR"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT";
+
+export type AssessmentMutationResult =
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      code: AssessmentMutationErrorCode;
+      message: string;
+      fieldErrors?: Record<string, string>;
+    };
+
+export type CreateAssessmentRequest = CreateAcademicAssessmentInput & {
+  /** Save & Schedule: create the draft and schedule it in one request. */
+  scheduleOnCreate: boolean;
+};
+
+export interface AcademicAssessmentService {
+  listAssessments(filters: AssessmentListFilters): Promise<AssessmentListResult>;
+  getAssessment(id: string): Promise<AssessmentDetailResult>;
+  createAssessment(input: CreateAssessmentRequest): Promise<AssessmentMutationResult>;
+  updateAssessmentDraft(input: UpdateDraftAcademicAssessmentInput): Promise<AssessmentMutationResult>;
+  scheduleAssessment(input: { id: string }): Promise<AssessmentMutationResult>;
+  rescheduleAssessment(input: RescheduleAcademicAssessmentInput): Promise<AssessmentMutationResult>;
+  completeAssessment(input: { id: string }): Promise<AssessmentMutationResult>;
+  cancelAssessment(input: CancelAcademicAssessmentInput): Promise<AssessmentMutationResult>;
+}
+
+/** Client-side handler surface the form and action components accept. */
+export type AssessmentFormSubmitHandler = (
+  request:
+    | { mode: "create"; input: CreateAssessmentRequest }
+    | { mode: "edit"; input: UpdateDraftAcademicAssessmentInput },
+) => Promise<AssessmentMutationResult>;
+
+export type AssessmentActionHandlers = {
+  schedule?: (input: { id: string }) => Promise<AssessmentMutationResult>;
+  reschedule?: (input: RescheduleAcademicAssessmentInput) => Promise<AssessmentMutationResult>;
+  complete?: (input: { id: string }) => Promise<AssessmentMutationResult>;
+  cancel?: (input: CancelAcademicAssessmentInput) => Promise<AssessmentMutationResult>;
+};
