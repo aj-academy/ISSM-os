@@ -27,6 +27,7 @@ import {
   type AssessmentCalendarMode,
   type AssessmentOpsView,
 } from "@/lib/academic/assessment-calendar";
+import { assessmentReportsPath } from "@/lib/academic/assessment-reports";
 import {
   findFacultyAssignmentForScope,
   type FacultyAssessmentAssignment,
@@ -128,11 +129,20 @@ export function AssessmentListView({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
-        {canCreate && !accessNotice ? (
-          <Button asChild size="compact">
-            <Link href={createHref}>Create Assessment</Link>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {!accessNotice ? (
+            <Button asChild size="compact" variant="outline">
+              <Link href={assessmentReportsPath(role)} data-nav="assessment-reports">
+                Reports
+              </Link>
+            </Button>
+          ) : null}
+          {canCreate && !accessNotice ? (
+            <Button asChild size="compact">
+              <Link href={createHref}>Create Assessment</Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
