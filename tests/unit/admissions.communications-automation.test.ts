@@ -226,6 +226,8 @@ describe("client components never expose secrets", () => {
   it("whatsapp webhook does not echo secrets", () => {
     const route = read("src/app/api/webhooks/admissions/whatsapp/[institutionId]/route.ts");
     expect(route).toContain("verifyWhatsAppWebhookChallenge");
+    expect(route).toContain("verifyMetaSignature");
+    expect(route).toContain('request.headers.get("x-hub-signature-256")');
     expect(route).toContain("return NextResponse.json({ ok: true })");
     expect(route).not.toContain("access_token");
     expect(route).not.toMatch(/json\(\{[^}]*secret/);

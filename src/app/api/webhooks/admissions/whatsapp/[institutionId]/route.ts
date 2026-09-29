@@ -4,6 +4,7 @@ import { loadCommunicationChannelSecrets } from "@/server/services/admissions/co
 import { updateJobDeliveryStatus } from "@/server/services/admissions/communications/jobs";
 import { verifyWhatsAppWebhookChallenge } from "@/server/services/admissions/communications/whatsapp";
 import { safeCommunicationErrorMessage } from "@/lib/admissions/communications/policy";
+import { verifyMetaSignature } from "@/lib/admissions/integration-crypto";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,8 @@ const MAX_BYTES = 256 * 1024;
  * Meta WhatsApp Cloud API webhook.
  * Path: /api/webhooks/admissions/whatsapp/[institutionId]
  * Challenge verification + delivery status updates. No secrets in responses.
+ * Status callbacks must carry a valid X-Hub-Signature-256 for the institution's
+ * app secret, and each status must belong to its configured phone number id.
  */
 export async function GET(
   request: Request,
@@ -62,6 +65,14 @@ export async function POST(
     return NextResponse.json({ ok: false }, { status: 413 });
   }
 
+  const { secrets, config } = await loadCommunicationChannelSecrets(institutionId, "WHATSAPP");
+  const appSecret = secrets.app_secret ?? secrets.APP_SECRET ?? "";
+  if (!verifyMetaSignature(rawBody, request.headers.get("x-hub-signature-256"), appSecret)) {
+    return NextResponse.json({ ok: false }, { status: 401 });
+  }
+  const expectedPhoneNumberId =
+    typeof config.phone_number_id === "string" ? config.phone_number_id : "";
+
   let payload: unknown;
   try {
     payload = JSON.parse(rawBody) as unknown;
@@ -72,6 +83,7 @@ export async function POST(
   const statuses = extractWhatsAppStatuses(payload);
   for (const status of statuses) {
     if (!status.id) continue;
+    if (!expectedPhoneNumberId || status.phoneNumberId !== expectedPhoneNumberId) continue;
     if (status.status === "delivered") {
       await updateJobDeliveryStatus({
         institutionId,
@@ -98,13 +110,16 @@ export async function POST(
   return NextResponse.json({ ok: true });
 }
 
-function extractWhatsAppStatuses(payload: unknown): Array<{ id: string; status: string; error?: string }> {
-  const out: Array<{ id: string; status: string; error?: string }> = [];
+function extractWhatsAppStatuses(
+  payload: unknown,
+): Array<{ id: string; status: string; phoneNumberId: string; error?: string }> {
+  const out: Array<{ id: string; status: string; phoneNumberId: string; error?: string }> = [];
   if (!payload || typeof payload !== "object") return out;
   const entry = payload as {
     entry?: Array<{
       changes?: Array<{
         value?: {
+          metadata?: { phone_number_id?: string };
           statuses?: Array<{
             id?: string;
             status?: string;
@@ -121,6 +136,7 @@ function extractWhatsAppStatuses(payload: unknown): Array<{ id: string; status: 
         out.push({
           id: status.id,
           status: status.status,
+          phoneNumberId: change.value?.metadata?.phone_number_id ?? "",
           error: status.errors?.[0]?.title ?? status.errors?.[0]?.message,
         });
       }

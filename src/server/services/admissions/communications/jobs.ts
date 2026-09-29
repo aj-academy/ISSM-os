@@ -303,3 +303,36 @@ export async function updateJobDeliveryStatus(input: {
     .eq("provider_message_id", input.providerMessageId)
     .in("status", ["SENT", "DELIVERED", "PROCESSING"]);
 }
+
+/**
+ * Resend delivery callbacks for Admissions email jobs. The caller must have
+ * verified the Svix signature. Resend message ids are unique per account, so
+ * the job (and its institution) is resolved from the id; only SENT jobs move,
+ * and a hard bounce is terminal (never re-claimed).
+ */
+export async function applyEmailJobDeliveryStatus(input: {
+  providerMessageId: string;
+  status: "DELIVERED" | "BOUNCED";
+}): Promise<"UPDATED" | "NOT_FOUND"> {
+  const service = createServiceRoleClient();
+  const now = new Date().toISOString();
+  const patch: Record<string, unknown> =
+    input.status === "DELIVERED"
+      ? { status: "DELIVERED", delivered_at: now, updated_at: now }
+      : {
+          status: "FAILED",
+          next_attempt_at: null,
+          last_error_category: "PERMANENT_FAILURE",
+          last_error_message: "Provider reported a hard bounce.",
+          updated_at: now,
+        };
+  const { data, error } = await service
+    .from("admission_communication_jobs")
+    .update(patch)
+    .eq("channel", "EMAIL")
+    .eq("provider_message_id", input.providerMessageId)
+    .eq("status", "SENT")
+    .select("id");
+  if (error || !data || data.length === 0) return "NOT_FOUND";
+  return "UPDATED";
+}
