@@ -111,6 +111,23 @@ export type AssessmentCalendarQuery = {
 };
 
 /**
+ * Operational report query. Rows must already be role-scoped; filters never
+ * expand institution / coordinator / faculty / student boundaries.
+ */
+export type AssessmentReportQuery = {
+  kind?:
+    | "overview"
+    | "upcoming"
+    | "by_subject"
+    | "by_section"
+    | "by_type"
+    | "completion"
+    | "completion_pending"
+    | "cancelled"
+    | "activity";
+} & Partial<AssessmentListFilters>;
+
+/**
  * Notification intent returned by future mutation adapters.
  * Phase E defines the contract only — no delivery, no fake success.
  */
