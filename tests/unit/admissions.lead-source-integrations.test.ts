@@ -23,7 +23,7 @@ const googleAds = read("src/server/services/admissions/providers/google-ads.ts")
 const sheets = read("src/server/services/admissions/providers/google-sheets.ts");
 const website = read("src/server/services/admissions/providers/website-api.ts");
 const migration = read(
-  "supabase/migrations/20260926140000_admissions_lead_source_integrations.sql",
+  "supabase/migrations/20260926140100_admissions_lead_source_integrations.sql",
 );
 const parseFile = read("src/server/services/imports/parse-file.ts");
 const leadImport = read("src/server/services/admissions/lead-import.ts");

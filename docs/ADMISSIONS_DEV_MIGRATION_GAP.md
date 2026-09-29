@@ -29,12 +29,13 @@ Note: remote versions `20260926120000` / `20260926140000` are **placement** migr
 11. `20260925200000_admissions_post_handover_cancellation.sql`
 12. `20260925210000_admissions_auth_provisioning_hardening.sql`
 13. `20260926110000_admissions_bulk_lead_intake_assignment.sql`
-14. `20260926120000_admissions_crm_operations.sql` *(timestamp collides with placement — apply via name-based `scripts/apply-migration-file.mjs`)*
+14. `20260926120100_admissions_crm_operations.sql`
 15. `20260926130000_admissions_mis_reporting.sql`
-16. `20260926140000_admissions_lead_source_integrations.sql` *(timestamp collision — same)*
+16. `20260926140100_admissions_lead_source_integrations.sql` *(renamed from colliding `20260926140000`; Placement keeps `20260926140000_placement_joinings`)*
 17. `20260926150000_admissions_integrations_hardening.sql`
 18. `20260927120000_admissions_lead_tracker_reliability.sql`
 19. `20260927180000_admissions_communications_automation.sql`
+20. `20260929120000_admissions_p0_p1_stabilization.sql`
 
 ## Apply (requires write PAT or DB URL)
 
@@ -46,13 +47,9 @@ Current agent `SUPABASE_ACCESS_TOKEN` can **list** migrations and run **read-onl
 Provide a Management PAT with `database_migrations_write` **or** `SUPABASE_DB_URL`, then:
 
 ```bash
-# non-colliding versions
+# apply pending Admissions migrations in version order, e.g.:
 node scripts/apply-remote-migrations.mjs apply-one 20260918210000_admissions_core_masters.sql
-# …continue in order…
-
-# colliding timestamps
-node scripts/apply-migration-file.mjs supabase/migrations/20260926120000_admissions_crm_operations.sql
-node scripts/apply-migration-file.mjs supabase/migrations/20260926140000_admissions_lead_source_integrations.sql
+# …continue in order through 20260926120100, 20260926130000, 20260926140100, …
 
 # refresh PostgREST
 node scripts/apply-remote-migrations.mjs reload
