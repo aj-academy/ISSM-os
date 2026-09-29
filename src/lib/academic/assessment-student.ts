@@ -3,9 +3,12 @@ import {
   isAcademicAssessmentType,
   isAcademicAssessmentVisibleToStudent,
 } from "@/lib/academic/assessment-lifecycle";
+import {
+  assessmentNearDayLabel,
+  isUpcomingAssessment,
+} from "@/lib/academic/assessment-upcoming";
 import { isCivilDate } from "@/lib/academic/faculty-access";
-import { isValidIanaTimeZone, utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
-import { addCivilDays } from "@/lib/timetable/day-of-week";
+import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import type {
   AcademicAssessment,
   AcademicAssessmentStatus,
@@ -336,14 +339,12 @@ export function studentAssessmentListHref(
   return qs ? `${STUDENT_ASSESSMENTS_PATH}?${qs}` : STUDENT_ASSESSMENTS_PATH;
 }
 
-/** SCHEDULED and not yet finished: before its end time, or before its start when there is no end. */
+/** SCHEDULED and not yet finished — shared upcoming rule. */
 export function isUpcomingStudentAssessment(
   item: Pick<StudentAssessmentListItem, "status" | "startsAt" | "endsAt">,
   nowIso: string,
 ) {
-  if (item.status !== "SCHEDULED") return false;
-  const finish = Date.parse(item.endsAt ?? item.startsAt);
-  return Number.isFinite(finish) && finish >= Date.parse(nowIso);
+  return isUpcomingAssessment(item, nowIso);
 }
 
 export function studentAssessmentInView(
@@ -428,11 +429,5 @@ export function formatStudentAssessmentTime(iso: string | null, timeZone: string
 
 /** "Today" / "Tomorrow" in institution time; null when the timezone is unknown or it is later. */
 export function studentAssessmentDayLabel(startsAt: string, nowIso: string, timeZone: string | null) {
-  if (!validZone(timeZone)) return null;
-  const start = utcIsoToCivilDateTime(startsAt, timeZone).slice(0, 10);
-  const today = utcIsoToCivilDateTime(nowIso, timeZone).slice(0, 10);
-  if (!isCivilDate(start) || !isCivilDate(today)) return null;
-  if (start === today) return "Today";
-  if (start === addCivilDays(today, 1)) return "Tomorrow";
-  return null;
+  return assessmentNearDayLabel(startsAt, nowIso, timeZone);
 }

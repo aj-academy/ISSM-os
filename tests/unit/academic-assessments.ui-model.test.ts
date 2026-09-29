@@ -117,6 +117,7 @@ describe("Summary counts", () => {
       draft: 1,
       scheduled: 2,
       upcoming: 1,
+      completionPending: 1,
       completed: 1,
       cancelled: 1,
     });

@@ -33,6 +33,20 @@ export function timetableCtaPath(kind: "STUDENT" | "FACULTY", weekDate?: string 
   return base;
 }
 
+export function assessmentCtaPath(kind: "STUDENT" | "FACULTY" | "ADMIN" | "COORDINATOR", assessmentId?: string | null) {
+  const bases = {
+    STUDENT: academicsPath("/academics/student/assessments"),
+    FACULTY: academicsPath("/academics/faculty/assessments"),
+    ADMIN: academicsPath("/academics/admin/assessments"),
+    COORDINATOR: academicsPath("/academics/coordinator/assessments"),
+  } as const;
+  const base = bases[kind];
+  if (assessmentId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assessmentId)) {
+    return `${base}/${encodeURIComponent(assessmentId)}`;
+  }
+  return base;
+}
+
 export function safeCtaPath(path: string | null | undefined) {
   if (!path) return null;
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
@@ -55,6 +69,14 @@ export function deepLinkForRole(eventKey: string, role: RoleCode, weekDate?: str
     }
     if (role === "FACULTY") return timetableCtaPath("FACULTY", weekDate);
     return timetableCtaPath("STUDENT", weekDate);
+  }
+  if (eventKey.startsWith("ASSESSMENT_")) {
+    if (role === "SUPER_ADMIN" || role === "GLOBAL_SUPER_ADMIN" || role === "MODULE_ADMIN") {
+      return assessmentCtaPath("ADMIN");
+    }
+    if (role === "FACULTY_COORDINATOR") return assessmentCtaPath("COORDINATOR");
+    if (role === "FACULTY") return assessmentCtaPath("FACULTY");
+    return assessmentCtaPath("STUDENT");
   }
   return notificationsInboxPath([role]);
 }

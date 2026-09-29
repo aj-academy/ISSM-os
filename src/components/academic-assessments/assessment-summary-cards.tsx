@@ -6,15 +6,24 @@ function summaryCards(summary: AssessmentSummaryCounts, role: AssessmentWorkspac
   if (role === "FACULTY") {
     return [
       { label: "My Assessments", value: summary.total },
-      { label: "Draft", value: summary.draft },
-      { label: "Upcoming / Scheduled", value: summary.scheduled, note: `${summary.upcoming} upcoming` },
+      { label: "Upcoming", value: summary.upcoming },
+      {
+        label: "Completion Pending",
+        value: summary.completionPending,
+        note: "Scheduled past due — mark complete when ready",
+      },
       { label: "Completed", value: summary.completed },
     ];
   }
   return [
     { label: "Total Assessments", value: summary.total },
     { label: "Draft", value: summary.draft },
-    { label: "Scheduled / Upcoming", value: summary.scheduled, note: `${summary.upcoming} upcoming` },
+    { label: "Upcoming", value: summary.upcoming, note: `${summary.scheduled} scheduled` },
+    {
+      label: "Completion Pending",
+      value: summary.completionPending,
+      note: "Scheduled past due",
+    },
     { label: "Completed", value: summary.completed },
     { label: "Cancelled", value: summary.cancelled },
   ];

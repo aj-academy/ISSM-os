@@ -2,6 +2,10 @@ import Link from "next/link";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";
+import {
+  AssessmentCalendarPanel,
+  AssessmentOpsTabs,
+} from "@/components/academic-assessments/assessment-calendar";
 import { AssessmentActions } from "@/components/academic-assessments/assessment-actions";
 import { AssessmentDetails } from "@/components/academic-assessments/assessment-details";
 import { AssessmentFilters } from "@/components/academic-assessments/assessment-filters";
@@ -14,6 +18,15 @@ import {
 import { AssessmentSummaryCards } from "@/components/academic-assessments/assessment-summary-cards";
 import { AcademicAssessmentTable } from "@/components/academic-assessments/assessment-table";
 import { Button } from "@/components/ui/button";
+import {
+  assessmentMonthAnchor,
+  filterAssessmentsByOpsView,
+  parseAssessmentCalendarMode,
+  parseAssessmentOpsView,
+  summarizeAssessmentOps,
+  type AssessmentCalendarMode,
+  type AssessmentOpsView,
+} from "@/lib/academic/assessment-calendar";
 import {
   findFacultyAssignmentForScope,
   type FacultyAssessmentAssignment,
@@ -53,6 +66,17 @@ function RetryLink({ href }: { href: string }) {
   );
 }
 
+function filtersAsQuery(filters: AssessmentListFilters): Record<string, string> {
+  const href = assessmentListHref("/_", filters);
+  const qs = href.includes("?") ? href.slice(href.indexOf("?") + 1) : "";
+  const params = new URLSearchParams(qs);
+  const out: Record<string, string> = {};
+  params.forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
+}
+
 export function AssessmentListView({
   role,
   basePath,
@@ -65,6 +89,10 @@ export function AssessmentListView({
   timeZone,
   canCreate = canCreateAssessment(role),
   accessNotice = null,
+  ops: opsProp = "all",
+  layout: layoutProp = "list",
+  nowIso = new Date().toISOString(),
+  monthParam,
 }: {
   role: AssessmentWorkspaceRole;
   basePath: string;
@@ -79,9 +107,23 @@ export function AssessmentListView({
   canCreate?: boolean;
   /** Replaces the workspace when the caller has no usable access (e.g. no faculty profile). */
   accessNotice?: string | null;
+  ops?: AssessmentOpsView | string;
+  layout?: AssessmentCalendarMode | string;
+  nowIso?: string;
+  monthParam?: string;
 }) {
+  const ops = parseAssessmentOpsView(opsProp);
+  const layout = parseAssessmentCalendarMode(layoutProp);
   const currentHref = assessmentListHref(basePath, filters);
   const createHref = `${basePath}/new`;
+  const opsCounts = summarizeAssessmentOps(list.items, nowIso, timeZone);
+  const filteredItems =
+    ops === "all" && layout === "list"
+      ? list.items
+      : filterAssessmentsByOpsView(list.items, ops, nowIso, timeZone);
+  const monthAnchor = assessmentMonthAnchor(nowIso, timeZone, monthParam);
+  const showCalendarSurface = layout === "month" || ops !== "all";
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -100,12 +142,31 @@ export function AssessmentListView({
       ) : (
         <>
           <AssessmentSummaryCards summary={list.summary} role={role} />
+          <AssessmentOpsTabs
+            basePath={basePath}
+            role={role}
+            ops={ops}
+            layout={layout}
+            counts={{
+              today: opsCounts.today,
+              week: opsCounts.week,
+              upcoming: opsCounts.upcoming,
+              pending: opsCounts.pending,
+              completed: opsCounts.completed,
+              cancelled: opsCounts.cancelled,
+            }}
+            filtersQuery={filtersAsQuery(filters)}
+          />
           <AssessmentFilters
             key={currentHref}
             basePath={basePath}
             filters={filters}
             options={scopeOptions}
             scopeFields={role === "FACULTY" ? FACULTY_FILTER_FIELDS : undefined}
+            preservedParams={{
+              ...(ops !== "all" ? { ops } : {}),
+              ...(layout !== "list" ? { layout } : {}),
+            }}
           />
           {filterError ? (
             <p role="alert" className="text-[13px] text-destructive">
@@ -118,6 +179,17 @@ export function AssessmentListView({
               createHref={createHref}
               filtered={hasActiveAssessmentFilters(filters)}
               canCreate={canCreate}
+            />
+          ) : showCalendarSurface ? (
+            <AssessmentCalendarPanel
+              items={filteredItems}
+              basePath={basePath}
+              role={role}
+              ops={ops}
+              layout={layout}
+              nowIso={nowIso}
+              timeZone={timeZone}
+              monthAnchor={monthAnchor}
             />
           ) : (
             <div className="space-y-2">

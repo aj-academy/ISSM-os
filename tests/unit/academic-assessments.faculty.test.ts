@@ -520,7 +520,7 @@ describe("Faculty list, create and detail views", () => {
     const html = render(createElement(AssessmentListView, { ...listProps, canCreate: true }));
     const cards = html.match(/<ul aria-label="Assessment summary"[\s\S]*?<\/ul>/)?.[0] ?? "";
     const labels = [...cards.matchAll(/<p class="text-\[12px\][^"]*">([^<]+)<\/p>/g)].map((m) => m[1]);
-    expect(labels).toEqual(["My Assessments", "Draft", "Upcoming / Scheduled", "Completed"]);
+    expect(labels).toEqual(["My Assessments", "Upcoming", "Completion Pending", "Completed"]);
   });
 
   it("FVIEW-02 filters offer Subject and Section but no Programme, Batch or Semester", () => {

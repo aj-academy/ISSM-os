@@ -32,6 +32,7 @@ import {
   type StudentAssessmentView,
   type StudentEnrolmentContext,
 } from "@/lib/academic/assessment-student";
+import { assessmentRelativeDayLabel } from "@/lib/academic/assessment-upcoming";
 import {
   assessmentTypeLabel,
   EMPTY_ASSESSMENT_FILTERS,
@@ -119,7 +120,10 @@ function UpcomingCards({
   return (
     <ul className="grid gap-2 md:grid-cols-2" aria-label="Upcoming assessments">
       {items.map((item) => {
-        const day = studentAssessmentDayLabel(item.startsAt, nowIso, timeZone) ?? "Upcoming";
+        const day =
+          studentAssessmentDayLabel(item.startsAt, nowIso, timeZone) ??
+          assessmentRelativeDayLabel(item, nowIso, timeZone) ??
+          "Upcoming";
         return (
           <li
             key={item.id}

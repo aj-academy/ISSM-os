@@ -1,6 +1,12 @@
 import "server-only";
 
 import {
+  parseAssessmentCalendarMode,
+  parseAssessmentOpsView,
+  type AssessmentCalendarMode,
+  type AssessmentOpsView,
+} from "@/lib/academic/assessment-calendar";
+import {
   EMPTY_ASSESSMENT_SCOPE_OPTIONS,
   type AssessmentScopeOptions,
 } from "@/lib/academic/assessment-form";
@@ -24,6 +30,11 @@ import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
+function first(params: SearchParams, key: string) {
+  const value = params[key];
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+}
+
 function safeMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
 }
@@ -44,6 +55,10 @@ export type AssessmentListPageData = {
   list: AssessmentListResult;
   scopeOptions: AssessmentScopeOptions;
   timeZone: string | null;
+  ops: AssessmentOpsView;
+  layout: AssessmentCalendarMode;
+  nowIso: string;
+  monthParam?: string;
 };
 
 export async function loadAssessmentListPage(
@@ -52,6 +67,7 @@ export async function loadAssessmentListPage(
   searchParams: SearchParams,
 ): Promise<AssessmentListPageData> {
   const { filters, error: filterError } = parseAssessmentListFilters(searchParams);
+  const monthParam = first(searchParams, "month") || undefined;
   const data: AssessmentListPageData = {
     configured: isPublicSupabaseConfigured(),
     loadError: null,
@@ -67,6 +83,10 @@ export async function loadAssessmentListPage(
     },
     scopeOptions: EMPTY_ASSESSMENT_SCOPE_OPTIONS,
     timeZone: null,
+    ops: parseAssessmentOpsView(first(searchParams, "ops")),
+    layout: parseAssessmentCalendarMode(first(searchParams, "layout")),
+    nowIso: new Date().toISOString(),
+    monthParam,
   };
   if (!data.configured) return data;
   try {

@@ -214,13 +214,28 @@ describe("Assessment list", () => {
     expect(html).not.toMatch(/data-action="DELETE"/);
   });
 
-  it("AUIR-08 summary cards render the five metrics", () => {
+  it("AUIR-08 summary cards render operational metrics including Completion Pending", () => {
     const cards = render(
       createElement(AssessmentSummaryCards, {
-        summary: { total: 4, draft: 1, scheduled: 1, upcoming: 1, completed: 1, cancelled: 1 },
+        summary: {
+          total: 4,
+          draft: 1,
+          scheduled: 2,
+          upcoming: 1,
+          completionPending: 1,
+          completed: 1,
+          cancelled: 1,
+        },
       }),
     );
-    for (const label of ["Total Assessments", "Draft", "Scheduled / Upcoming", "Completed", "Cancelled"]) {
+    for (const label of [
+      "Total Assessments",
+      "Draft",
+      "Upcoming",
+      "Completion Pending",
+      "Completed",
+      "Cancelled",
+    ]) {
       expect(cards).toContain(label);
     }
   });

@@ -100,6 +100,29 @@ export interface StudentAssessmentService {
   getMyAssessment(scope: StudentAssessmentScope, id: string): Promise<StudentAssessmentRecordResult>;
 }
 
+/**
+ * Calendar / operational list shape for UI preparation. Persistence remains
+ * UNAVAILABLE until Assessment schema exists; callers must not fake rows.
+ */
+export type AssessmentCalendarQuery = {
+  /** Institution civil month YYYY-MM, or omit for current month. */
+  month?: string;
+  ops?: "all" | "today" | "week" | "upcoming" | "pending" | "completed" | "cancelled";
+};
+
+/**
+ * Notification intent returned by future mutation adapters.
+ * Phase E defines the contract only — no delivery, no fake success.
+ */
+export type AssessmentNotificationIntentResult = {
+  /** Null when the action should not notify (e.g. COMPLETE currently off). */
+  intent: {
+    eventKey: "ASSESSMENT_CREATED" | "ASSESSMENT_UPDATED";
+    title: string;
+    body: string;
+  } | null;
+};
+
 /** Client-side handler surface the form and action components accept. */
 export type AssessmentFormSubmitHandler = (
   request:
