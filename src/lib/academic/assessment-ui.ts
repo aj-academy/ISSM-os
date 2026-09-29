@@ -5,6 +5,10 @@ import {
   isAcademicAssessmentStatus,
   isAcademicAssessmentType,
 } from "@/lib/academic/assessment-lifecycle";
+import {
+  isCompletionPendingAssessment,
+  isUpcomingAssessment,
+} from "@/lib/academic/assessment-upcoming";
 import { isCivilDate } from "@/lib/academic/faculty-access";
 import {
   ACADEMIC_ASSESSMENT_STATUS_LABELS,
@@ -58,6 +62,8 @@ export type AssessmentSummaryCounts = {
   draft: number;
   scheduled: number;
   upcoming: number;
+  /** Derived UI count: SCHEDULED past its finish time. Not a stored status. */
+  completionPending: number;
   completed: number;
   cancelled: number;
 };
@@ -67,15 +73,15 @@ export const EMPTY_ASSESSMENT_SUMMARY: AssessmentSummaryCounts = {
   draft: 0,
   scheduled: 0,
   upcoming: 0,
+  completionPending: 0,
   completed: 0,
   cancelled: 0,
 };
 
 export function summarizeAssessments(
-  items: ReadonlyArray<Pick<AssessmentListItem, "status" | "startsAt">>,
+  items: ReadonlyArray<Pick<AssessmentListItem, "status" | "startsAt"> & { endsAt?: string | null }>,
   nowIso: string,
 ): AssessmentSummaryCounts {
-  const now = Date.parse(nowIso);
   const counts = { ...EMPTY_ASSESSMENT_SUMMARY };
   for (const item of items) {
     counts.total += 1;
@@ -84,7 +90,8 @@ export function summarizeAssessments(
     if (item.status === "CANCELLED") counts.cancelled += 1;
     if (item.status === "SCHEDULED") {
       counts.scheduled += 1;
-      if (Date.parse(item.startsAt) > now) counts.upcoming += 1;
+      if (isUpcomingAssessment(item, nowIso)) counts.upcoming += 1;
+      if (isCompletionPendingAssessment(item, nowIso)) counts.completionPending += 1;
     }
   }
   return counts;

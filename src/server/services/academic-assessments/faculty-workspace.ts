@@ -13,6 +13,12 @@ import {
   type FacultyAssessmentAccess,
   type FacultyAssignmentRow,
 } from "@/lib/academic/assessment-faculty";
+import {
+  parseAssessmentCalendarMode,
+  parseAssessmentOpsView,
+  type AssessmentCalendarMode,
+  type AssessmentOpsView,
+} from "@/lib/academic/assessment-calendar";
 import type {
   AssessmentDetailResult,
   AssessmentListResult,
@@ -36,6 +42,11 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 const ASSIGNMENT_LABEL_SELECT =
   "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)";
+
+function first(params: SearchParams, key: string) {
+  const value = params[key];
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+}
 
 function safeMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
@@ -105,6 +116,10 @@ export type FacultyAssessmentListPageData = {
   list: AssessmentListResult;
   scopeOptions: AssessmentScopeOptions;
   timeZone: string | null;
+  ops: AssessmentOpsView;
+  layout: AssessmentCalendarMode;
+  nowIso: string;
+  monthParam?: string;
 };
 
 export async function loadFacultyAssessmentListPage(
@@ -112,6 +127,7 @@ export async function loadFacultyAssessmentListPage(
   searchParams: SearchParams,
 ): Promise<FacultyAssessmentListPageData> {
   const parsed = parseAssessmentListFilters(searchParams);
+  const monthParam = first(searchParams, "month") || undefined;
   const data: FacultyAssessmentListPageData = {
     configured: isPublicSupabaseConfigured(),
     loadError: null,
@@ -128,6 +144,10 @@ export async function loadFacultyAssessmentListPage(
     },
     scopeOptions: EMPTY_ASSESSMENT_SCOPE_OPTIONS,
     timeZone: null,
+    ops: parseAssessmentOpsView(first(searchParams, "ops")),
+    layout: parseAssessmentCalendarMode(first(searchParams, "layout")),
+    nowIso: new Date().toISOString(),
+    monthParam,
   };
   if (!data.configured) return data;
   try {

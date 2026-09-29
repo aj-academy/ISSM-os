@@ -18,9 +18,17 @@ export const TIMETABLE_TEMPLATE_KEYS = {
   TIMETABLE_RESCHEDULED: "timetable.rescheduled.v1",
 } as const;
 
+export const ASSESSMENT_TEMPLATE_KEYS = {
+  ASSESSMENT_CREATED: "assessment.created.v1",
+  ASSESSMENT_UPDATED: "assessment.updated.v1",
+} as const;
+
 export function templateKeyForEvent(eventKey: NotificationEventKey) {
   if (eventKey in TIMETABLE_TEMPLATE_KEYS) {
     return TIMETABLE_TEMPLATE_KEYS[eventKey as keyof typeof TIMETABLE_TEMPLATE_KEYS];
+  }
+  if (eventKey in ASSESSMENT_TEMPLATE_KEYS) {
+    return ASSESSMENT_TEMPLATE_KEYS[eventKey as keyof typeof ASSESSMENT_TEMPLATE_KEYS];
   }
   return "academic.generic.v1";
 }
