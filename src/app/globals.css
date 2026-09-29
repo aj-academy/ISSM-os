@@ -727,4 +727,35 @@ body {
     border: 0;
     background: rgba(23, 32, 51, 0.35);
   }
+
+  /*
+   * Placement mobile/tablet sidebar. Shared `.issm-sidebar` uses height:auto
+   * plus max-height:40dvh. That height is indefinite, so the nav flex item does
+   * not shrink and the last link paints under `.issm-side-user`. A definite
+   * A definite height keeps Reports in the scroll region and the identity/sign-out
+   * footer below it. The floor is 22rem so a short viewport cannot squeeze the nav
+   * to zero. Admissions keeps its drawer; Academics is unchanged.
+   */
+  .issm-shell-placements .issm-sidebar {
+    /* At least ~22rem so logo, nav, and sign-out fit on short screens; never taller than the viewport. */
+    height: min(100dvh, max(40dvh, 22rem));
+    max-height: min(100dvh, max(40dvh, 22rem));
+    overflow: hidden;
+  }
+
+  .issm-shell-placements .issm-sidebar > .min-h-0 {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .issm-shell-placements .issm-sidebar > .min-h-0::-webkit-scrollbar {
+    display: block;
+    width: 8px;
+  }
+
+  .issm-shell-placements .issm-side-user {
+    flex-shrink: 0;
+    background: #fff;
+  }
 }
