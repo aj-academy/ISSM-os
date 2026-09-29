@@ -13,8 +13,20 @@ import {
   toggleAutomationRuleAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
-import { ADMISSION_DOMAIN_EVENT_TYPES } from "@/lib/admissions/domain-event-policy";
+import {
+  ADMISSION_DOMAIN_EVENT_TYPES,
+  ADMISSION_REMINDER_KINDS,
+  ADMISSION_REMINDER_MAX_OFFSET_MINUTES,
+  type AdmissionReminderKind,
+} from "@/lib/admissions/domain-event-policy";
 import type { AdmissionAutomationRule, AdmissionCommunicationTemplate } from "@/types/admissions";
+
+const REMINDER_KIND_LABELS: Record<AdmissionReminderKind, string> = {
+  FOLLOW_UP: "Lead follow-up due",
+  ASSESSMENT: "Assessment scheduled",
+  INTERVIEW: "Interview scheduled",
+  OFFER_EXPIRY: "Offer expiry",
+};
 
 export function AutomationRulesWorkspace({
   rules,
@@ -77,14 +89,38 @@ export function AutomationRulesWorkspace({
               </select>
             </label>
             <label className="text-sm">
-              Custom email (optional)
+              Custom email (required for Custom email recipient)
               <Input name="customEmail" type="email" className="mt-1" />
             </label>
             <label className="text-sm">
               Delay seconds
               <Input name="delaySeconds" type="number" min={0} defaultValue={0} className="mt-1" />
             </label>
-            <input type="hidden" name="enabled" value="true" />
+            <label className="text-sm">
+              Reminder type (REMINDER_DUE rules only)
+              <select name="reminderKind" defaultValue="" className="mt-1 w-full rounded-md border px-3 py-2 text-sm">
+                <option value="">Not a reminder</option>
+                {ADMISSION_REMINDER_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {REMINDER_KIND_LABELS[kind]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              Reminder lead time (minutes before)
+              <Input
+                name="reminderOffsetMinutes"
+                type="number"
+                min={0}
+                max={ADMISSION_REMINDER_MAX_OFFSET_MINUTES}
+                className="mt-1"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="enabled" value="true" />
+              Enable immediately (rules are created disabled by default)
+            </label>
             <div className="flex items-end">
               <Button type="submit" disabled={createPending || templates.length === 0}>
                 {createPending ? "Saving…" : "Create rule"}

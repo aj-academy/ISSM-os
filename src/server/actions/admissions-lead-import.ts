@@ -6,12 +6,13 @@ import { logger } from "@/lib/logger/logger";
 import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
 import {
   confirmLeadImport,
+  continueLeadImport,
   exportLeadImportDuplicateCsv,
   exportLeadImportRejectedCsv,
   inspectLeadImportFile,
   previewLeadImport,
 } from "@/server/services/admissions/lead-import";
-import type { AdmissionLeadSource } from "@/types/admissions";
+import type { AdmissionLeadImportBatch, AdmissionLeadSource } from "@/types/admissions";
 
 export type AdmissionsLeadImportActionResult =
   | { ok: true; message: string; batchId?: string }
@@ -92,6 +93,19 @@ export async function previewLeadImportAction(
   }
 }
 
+function importProgressMessage(batch: AdmissionLeadImportBatch) {
+  if (batch.status === "IMPORTING") {
+    return `Import in progress: ${batch.processed_rows} of ${batch.valid_rows} valid row(s) processed so far.`;
+  }
+  if (batch.status === "PARTIAL") {
+    return `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s); ${batch.failed_rows} row(s) failed.`;
+  }
+  if (batch.status === "FAILED") {
+    return "Import failed for every row. Review the row-level results.";
+  }
+  return `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s).`;
+}
+
 export async function confirmLeadImportAction(
   formData: FormData,
 ): Promise<AdmissionsLeadImportActionResult> {
@@ -99,15 +113,28 @@ export async function confirmLeadImportAction(
   try {
     const batch = await confirmLeadImport({ batchId });
     revalidateImportPaths(batch.id);
-    return {
-      ok: true,
-      message: `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s).`,
-      batchId: batch.id,
-    };
+    return { ok: true, message: importProgressMessage(batch), batchId: batch.id };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Admissions lead import confirm action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function continueLeadImportAction(
+  formData: FormData,
+): Promise<AdmissionsLeadImportActionResult> {
+  const batchId = String(formData.get("batchId") ?? "");
+  try {
+    const batch = await continueLeadImport({ batchId });
+    revalidateImportPaths(batch.id);
+    return { ok: true, message: importProgressMessage(batch), batchId: batch.id };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead import continue action failed");
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }

@@ -256,6 +256,11 @@ export function AdmissionsLeadDetail({
   const historyFollowups = followups.filter(isFollowupHistoryLog);
   const openTasks = tasks.filter((t) => t.status === "OPEN" || t.status === "IN_PROGRESS");
   const closedTasks = tasks.filter((t) => t.status === "COMPLETED" || t.status === "CANCELLED");
+  const canConvertLead =
+    canManageLeads &&
+    canManageApplications &&
+    ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"].includes(lead.status);
+  const showCrmQuickActions = canManageLeads && !leadIsTerminal;
 
   const timelineItems: TimelineItem[] = [
     ...assignmentEvents.map((event) => ({
@@ -372,10 +377,32 @@ export function AdmissionsLeadDetail({
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            {lead.status === "CONVERTED" && lead.converted_application_id ? (
+              <Button asChild size="sm">
+                <Link href={`/admissions/applications/${lead.converted_application_id}`}>
+                  Open application
+                </Link>
+              </Button>
+            ) : null}
+            {canConvertLead ? (
+              <Button asChild size="sm">
+                <Link href="#lead-convert">Convert to application</Link>
+              </Button>
+            ) : null}
+            {showCrmQuickActions ? (
+              <Button asChild size="sm" variant={canConvertLead ? "outline" : "default"}>
+                <Link href="#lead-followups">Schedule follow-up</Link>
+              </Button>
+            ) : null}
+            {showCrmQuickActions ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="#lead-calls">Log call</Link>
+              </Button>
+            ) : null}
             <Button asChild variant="outline" size="sm">
               <Link href="/admissions/work">My Work</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="ghost" size="sm">
               <Link href="/admissions/leads">Back to leads</Link>
             </Button>
           </div>
@@ -572,7 +599,7 @@ export function AdmissionsLeadDetail({
         </AdmissionsSectionCard>
       ) : null}
 
-      <Card>
+      <Card id="lead-followups">
         <CardHeader>
           <CardTitle>Follow-ups</CardTitle>
           <CardDescription>
@@ -809,7 +836,7 @@ export function AdmissionsLeadDetail({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="lead-calls">
         <CardHeader>
           <CardTitle>Calls</CardTitle>
           <CardDescription>Call outcomes for this lead. No telephony integration.</CardDescription>
@@ -1069,44 +1096,44 @@ export function AdmissionsLeadDetail({
               </form>
             ) : null}
 
-            <form action={assignAction} className="flex flex-wrap items-end gap-3">
-              <input type="hidden" name="institutionId" value={institutionId} />
-              <input type="hidden" name="id" value={lead.id} />
-              <div className="space-y-1">
-                <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
-                  Assign staff
-                </label>
-                <select
-                  id="assignedToUserId"
-                  name="assignedToUserId"
-                  className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  defaultValue={lead.assigned_to_user_id ?? ""}
-                >
-                  <option value="">Unassigned</option>
-                  {staffOptions.map((staff) => (
-                    <option key={staff.id} value={staff.id}>
-                      {staff.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button type="submit" variant="outline" disabled={assignPending}>
-                Save assignment
-              </Button>
-              {assignResult && !assignResult.ok ? (
-                <p className="w-full text-sm text-red-700" role="alert">
-                  {assignResult.message}
-                </p>
-              ) : null}
-            </form>
+            {canManageLeadOps ? (
+              <form action={assignAction} className="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="institutionId" value={institutionId} />
+                <input type="hidden" name="id" value={lead.id} />
+                <div className="space-y-1">
+                  <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
+                    Assign staff
+                  </label>
+                  <select
+                    id="assignedToUserId"
+                    name="assignedToUserId"
+                    className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    defaultValue={lead.assigned_to_user_id ?? ""}
+                  >
+                    <option value="">Unassigned</option>
+                    {staffOptions.map((staff) => (
+                      <option key={staff.id} value={staff.id}>
+                        {staff.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="submit" variant="outline" disabled={assignPending}>
+                  Save assignment
+                </Button>
+                {assignResult && !assignResult.ok ? (
+                  <p className="w-full text-sm text-red-700" role="alert">
+                    {assignResult.message}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
 
-      {canManageLeads &&
-      canManageApplications &&
-      ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"].includes(lead.status) ? (
-        <Card>
+      {canConvertLead ? (
+        <Card id="lead-convert">
           <CardHeader>
             <CardTitle>Convert to application</CardTitle>
             <CardDescription>

@@ -67,12 +67,16 @@ export default async function AdmissionsInterviewDetailPage({
 
   return (
     <DashboardShell
-      title="Interview detail"
+      title={detail.interview.round_name ?? "Interview"}
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="interviews"
       module="ADMISSIONS"
-      pageSubtitle={detail.interview.round_name ?? detail.interview.id}
+      pageSubtitle={detail.interview.application_number ?? detail.interview.id}
+      breadcrumbs={[
+        { label: "Interviews", href: "/admissions/interviews" },
+        { label: detail.interview.round_name ?? "Interview" },
+      ]}
     >
       <InterviewDetailWorkspace
         detail={detail}

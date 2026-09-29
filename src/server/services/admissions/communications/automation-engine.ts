@@ -1,9 +1,18 @@
 import "server-only";
 
 import { logger } from "@/lib/logger/logger";
+import {
+  automationConditionsMatch,
+  isValidCommunicationEmail,
+} from "@/lib/admissions/communications/policy";
 import type { AdmissionDomainEvent } from "@/server/services/admissions/domain-events";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { insertAutomationJobIdempotent } from "@/server/services/admissions/communications/jobs";
+import {
+  loadInstitutionApplicant,
+  loadInstitutionUser,
+  verifyInstitutionReferences,
+} from "@/server/services/admissions/communications/scope";
 import type {
   AdmissionAutomationRule,
   AdmissionCommunicationChannel,
@@ -17,18 +26,12 @@ export type AutomationEngineResult = {
   jobsSkipped: number;
 };
 
-function conditionsMatch(conditions: Record<string, unknown>, event: AdmissionDomainEvent) {
-  const entries = Object.entries(conditions ?? {});
-  if (entries.length === 0) return true;
-  const payload = event.payload ?? {};
-  for (const [key, expected] of entries) {
-    if (key === "aggregate_type") {
-      if (event.aggregate_type !== expected) return false;
-      continue;
-    }
-    if (payload[key] !== expected) return false;
+function ruleMatchesEvent(rule: AdmissionAutomationRule, event: AdmissionDomainEvent) {
+  if (event.event_type === "REMINDER_DUE") {
+    const reminderRuleId = event.payload?.rule_id;
+    if (typeof reminderRuleId === "string" && reminderRuleId !== rule.id) return false;
   }
-  return true;
+  return automationConditionsMatch(rule.conditions ?? {}, event);
 }
 
 async function resolveRecipient(input: {
@@ -40,30 +43,28 @@ async function resolveRecipient(input: {
 }): Promise<{ recipientKey: string; address: string; leadId: string | null; applicationId: string | null } | null> {
   const service = createServiceRoleClient();
   const payload = input.event.payload ?? {};
-  const applicationId =
-    (typeof payload.application_id === "string" ? payload.application_id : null) ??
-    (input.event.aggregate_type === "ADMISSION_APPLICATION" ? input.event.aggregate_id : null);
-  const leadId = typeof payload.lead_id === "string" ? payload.lead_id : null;
+  const scoped = await verifyInstitutionReferences(service, input.institutionId, {
+    leadId: typeof payload.lead_id === "string" ? payload.lead_id : null,
+    applicationId:
+      (typeof payload.application_id === "string" ? payload.application_id : null) ??
+      (input.event.aggregate_type === "ADMISSION_APPLICATION" ? input.event.aggregate_id : null),
+  });
+  if (!scoped) {
+    logger.warn("automation event references data outside its institution", {
+      domainEventId: input.event.id,
+    });
+    return null;
+  }
+  const { leadId, applicationId } = scoped;
 
   if (input.recipientType === "CUSTOM_EMAIL") {
     const email = typeof input.conditions.custom_email === "string" ? input.conditions.custom_email.trim() : "";
-    if (!email || input.channel !== "EMAIL") return null;
+    if (!email || input.channel !== "EMAIL" || !isValidCommunicationEmail(email)) return null;
     return { recipientKey: `custom:${email.toLowerCase()}`, address: email, leadId, applicationId };
   }
 
   if (input.recipientType === "LEAD") {
     const resolvedLeadId = leadId;
-    if (!resolvedLeadId && applicationId) {
-      const { data: app } = await service
-        .from("admission_applications")
-        .select("id, applicant_id")
-        .eq("id", applicationId)
-        .eq("institution_id", input.institutionId)
-        .maybeSingle();
-      if (app?.applicant_id) {
-        // Prefer linked lead via conversion; fall through to applicant contact if none.
-      }
-    }
     if (resolvedLeadId) {
       const { data: lead } = await service
         .from("admission_leads")
@@ -104,12 +105,7 @@ async function resolveRecipient(input: {
       applicantId = app?.applicant_id ?? null;
     }
     if (!applicantId) return null;
-    const { data: applicant } = await service
-      .from("admission_applicants")
-      .select("id, mobile, email")
-      .eq("id", applicantId)
-      .eq("institution_id", input.institutionId)
-      .maybeSingle();
+    const applicant = await loadInstitutionApplicant(service, input.institutionId, applicantId);
     if (!applicant) return null;
     if (input.channel === "WHATSAPP") {
       if (!applicant.mobile) return null;
@@ -143,11 +139,7 @@ async function resolveRecipient(input: {
       assignedUserId = lead?.assigned_to_user_id ?? null;
     }
     if (!assignedUserId) return null;
-    const { data: user } = await service
-      .from("users")
-      .select("id, email, full_name")
-      .eq("id", assignedUserId)
-      .maybeSingle();
+    const user = await loadInstitutionUser(service, input.institutionId, assignedUserId);
     if (!user?.email || input.channel !== "EMAIL") return null;
     return {
       recipientKey: `counsellor:${user.id}`,
@@ -178,7 +170,7 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
   }
 
   const matched = ((rules ?? []) as AdmissionAutomationRule[]).filter((rule) =>
-    conditionsMatch(rule.conditions ?? {}, event),
+    ruleMatchesEvent(rule, event),
   );
 
   let jobsCreated = 0;

@@ -67,12 +67,16 @@ export default async function AdmissionsOfferDetailPage({
 
   return (
     <DashboardShell
-      title="Offer detail"
+      title={offer.offer_number}
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="offers"
       module="ADMISSIONS"
-      pageSubtitle={offer.offer_number}
+      pageSubtitle={`${ADMISSION_OFFER_STATUS_LABELS[offer.status]} · Version ${offer.version}`}
+      breadcrumbs={[
+        { label: "Offers", href: "/admissions/offers" },
+        { label: offer.offer_number },
+      ]}
     >
       <div className="space-y-6">
         <div className="flex flex-wrap gap-2">

@@ -5,7 +5,11 @@ import { admissionsFormPayload } from "@/lib/admissions/form-payload";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { upsertOfferingAcademicMapping } from "@/server/services/admissions/academic-handover-mapping";
-import { handoverConfirmedAdmission, retryStudentHandover } from "@/server/services/admissions/student-handover";
+import {
+  handoverConfirmedAdmission,
+  resolveHandoverReview,
+  retryStudentHandover,
+} from "@/server/services/admissions/student-handover";
 
 export type AdmissionsStudentHandoverActionResult =
   | { ok: true; message: string; id?: string }
@@ -72,6 +76,31 @@ export async function retryStudentHandoverAction(formData: FormData) {
       ),
     handoverPaths(formData),
   );
+}
+
+export async function resolveHandoverReviewAction(
+  formData: FormData,
+): Promise<AdmissionsStudentHandoverActionResult> {
+  try {
+    const result = await resolveHandoverReview({
+      confirmationId: String(formData.get("confirmationId") ?? ""),
+      reason: String(formData.get("reason") ?? ""),
+    });
+    for (const path of handoverPaths(formData)) revalidatePath(path);
+    if (result.outcome === "STILL_BLOCKED") {
+      return {
+        ok: false,
+        message: `Identity is still blocked (${result.identityStatus}). ${result.message} Your note was recorded in handover history.`,
+      };
+    }
+    return { ok: true, message: "Review recorded. The handover can now be retried." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions student handover action failed", { label: "review" });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function upsertOfferingAcademicMappingAction(formData: FormData) {

@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import { IssmAppShell } from "@/components/layout/issm-app-shell";
+import {
+  IssmAppShell,
+  type IssmBreadcrumb,
+} from "@/components/layout/issm-app-shell";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import type { OsModule } from "@/lib/modules/catalog";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
@@ -14,9 +17,10 @@ export async function DashboardShell({
   module = "ACADEMICS",
   productLabel,
   pageSubtitle,
-  suppressPageTitle = false,
+  suppressPageTitle,
   institutionLabel,
   institutionShortName,
+  breadcrumbs,
   children,
 }: {
   title: string;
@@ -30,6 +34,7 @@ export async function DashboardShell({
   suppressPageTitle?: boolean;
   institutionLabel?: string;
   institutionShortName?: string | null;
+  breadcrumbs?: IssmBreadcrumb[];
   children?: ReactNode;
 }) {
   let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
@@ -61,22 +66,26 @@ export async function DashboardShell({
       roleLabel === "Placement Coordinator" ||
       roleLabel === "Student");
   const opsChrome = academicAdminChrome || placementsOpsChrome;
+  // Admissions keeps the title in the compact topbar — avoid a second h1 block.
+  const hidePageTitle =
+    suppressPageTitle ?? (module === "ADMISSIONS" || opsChrome);
 
   return (
     <IssmAppShell
       module={module}
       productLabel={productLabel}
       pageTitle={title}
-      pageSubtitle={pageSubtitle ?? (opsChrome ? undefined : roleLabel)}
+      pageSubtitle={pageSubtitle ?? (opsChrome || module === "ADMISSIONS" ? undefined : roleLabel)}
       userName={userName}
       roleLabel={roleLabel}
       sidebarLinks={sidebarLinks}
       sidebarCurrent={sidebarCurrent}
       modules={modules}
       chrome={opsChrome ? "academic-admin" : "default"}
-      suppressPageTitle={suppressPageTitle}
+      suppressPageTitle={hidePageTitle}
       institutionLabel={institutionLabel}
       institutionShortName={institutionShortName}
+      breadcrumbs={breadcrumbs}
       headerExtras={
         showNotifications ? (
           <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />

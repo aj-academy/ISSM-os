@@ -1,6 +1,8 @@
 import "server-only";
 
 import {
+  findUnresolvedTemplateVariables,
+  formatTemplateDateTime,
   isPermanentCommunicationFailure,
   isRetryableCommunicationFailure,
   renderTemplate,
@@ -13,8 +15,16 @@ import {
   recordCommunicationAttempt,
   type AdmissionCommunicationJobClaimed,
 } from "@/server/services/admissions/communications/jobs";
+import {
+  loadInstitutionApplicant,
+  loadInstitutionUser,
+  recipientKeyId,
+  verifyInstitutionReferences,
+} from "@/server/services/admissions/communications/scope";
 import { sendWhatsAppTemplate } from "@/server/services/admissions/communications/whatsapp";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
+
+type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
 export type CommunicationWorkerSummary = {
   claimed: number;
@@ -37,8 +47,40 @@ async function loadTemplate(
   return (data as AdmissionCommunicationTemplate | null) ?? null;
 }
 
-async function resolveDeliveryAddress(job: AdmissionCommunicationJobClaimed): Promise<string | null> {
-  const service = createServiceRoleClient();
+/**
+ * The job row is only trusted for its institution. Referenced lead,
+ * application and recipient ids must all resolve inside that institution.
+ */
+export async function isJobWithinInstitution(
+  service: ServiceClient,
+  job: AdmissionCommunicationJobClaimed,
+): Promise<boolean> {
+  const scoped = await verifyInstitutionReferences(service, job.institution_id, {
+    leadId: job.lead_id,
+    applicationId: job.application_id,
+  });
+  if (!scoped) return false;
+  if (job.recipient_key.startsWith("lead:")) {
+    const keyLeadId = recipientKeyId(job.recipient_key, "lead");
+    return Boolean(keyLeadId && job.lead_id && keyLeadId === job.lead_id);
+  }
+  if (job.recipient_key.startsWith("applicant:")) {
+    const applicantId = recipientKeyId(job.recipient_key, "applicant");
+    if (!applicantId) return false;
+    return Boolean(await loadInstitutionApplicant(service, job.institution_id, applicantId));
+  }
+  if (job.recipient_key.startsWith("counsellor:")) {
+    const userId = recipientKeyId(job.recipient_key, "counsellor");
+    if (!userId) return false;
+    return Boolean(await loadInstitutionUser(service, job.institution_id, userId));
+  }
+  return job.recipient_key.startsWith("custom:");
+}
+
+async function resolveDeliveryAddress(
+  service: ServiceClient,
+  job: AdmissionCommunicationJobClaimed,
+): Promise<string | null> {
   if (job.recipient_key.startsWith("custom:")) {
     const email = job.recipient_key.slice("custom:".length).trim();
     return email || null;
@@ -53,66 +95,229 @@ async function resolveDeliveryAddress(job: AdmissionCommunicationJobClaimed): Pr
     if (!lead) return null;
     return job.channel === "WHATSAPP" ? lead.mobile : lead.email;
   }
-  if (job.recipient_key.startsWith("applicant:")) {
-    const applicantId = job.recipient_key.split(":")[1];
-    if (!applicantId) return null;
-    const { data: applicant } = await service
-      .from("admission_applicants")
-      .select("mobile, email")
-      .eq("id", applicantId)
-      .eq("institution_id", job.institution_id)
-      .maybeSingle();
+  const applicantId = recipientKeyId(job.recipient_key, "applicant");
+  if (applicantId) {
+    const applicant = await loadInstitutionApplicant(service, job.institution_id, applicantId);
     if (!applicant) return null;
     return job.channel === "WHATSAPP" ? applicant.mobile : applicant.email;
   }
-  if (job.recipient_key.startsWith("counsellor:")) {
-    const userId = job.recipient_key.split(":")[1];
-    if (!userId) return null;
-    const { data: user } = await service.from("users").select("email").eq("id", userId).maybeSingle();
+  const userId = recipientKeyId(job.recipient_key, "counsellor");
+  if (userId) {
+    const user = await loadInstitutionUser(service, job.institution_id, userId);
     return user?.email ?? null;
   }
   return null;
 }
 
-async function buildTemplateVars(job: AdmissionCommunicationJobClaimed) {
-  const service = createServiceRoleClient();
-  const vars: Record<string, string | null | undefined> = {
+function personName(row: { first_name?: string | null; last_name?: string | null } | null) {
+  if (!row) return null;
+  const name = `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim();
+  return name || null;
+}
+
+function payloadString(payload: Record<string, unknown>, key: string) {
+  const value = payload[key];
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/** Resolves every allowlisted template variable, strictly within `job.institution_id`. */
+export async function buildTemplateVars(
+  service: ServiceClient,
+  job: AdmissionCommunicationJobClaimed,
+): Promise<Record<string, string | null>> {
+  const inst = job.institution_id;
+  const vars: Record<string, string | null> = {
     event_type: job.trigger_source,
-    status: job.status,
+    status: null,
   };
+
+  const { data: institution } = await service
+    .from("institutions")
+    .select("name, timezone")
+    .eq("id", inst)
+    .maybeSingle();
+  vars.institution_name = institution?.name ?? null;
+  const timeZone = (institution?.timezone as string | null | undefined) ?? null;
+
+  let payload: Record<string, unknown> = {};
+  if (job.domain_event_id) {
+    const { data: event } = await service
+      .from("admission_domain_events")
+      .select("event_type, payload")
+      .eq("id", job.domain_event_id)
+      .eq("institution_id", inst)
+      .maybeSingle();
+    if (event) {
+      vars.event_type = event.event_type;
+      payload = (event.payload as Record<string, unknown> | null) ?? {};
+    }
+  }
+  vars.status = payloadString(payload, "status") ?? payloadString(payload, "decision");
+
+  let programmeId: string | null = null;
+  let counsellorUserId: string | null = null;
+
   if (job.lead_id) {
     const { data: lead } = await service
       .from("admission_leads")
-      .select("first_name, last_name")
+      .select("first_name, last_name, programme_id, assigned_to_user_id")
       .eq("id", job.lead_id)
+      .eq("institution_id", inst)
       .maybeSingle();
-    if (lead) vars.lead_name = `${lead.first_name ?? ""} ${lead.last_name ?? ""}`.trim();
+    if (lead) {
+      vars.lead_name = personName(lead);
+      programmeId = lead.programme_id ?? null;
+      counsellorUserId = lead.assigned_to_user_id ?? null;
+    }
   }
+
   if (job.application_id) {
     const { data: app } = await service
       .from("admission_applications")
-      .select("application_number, applicant_id")
+      .select("application_number, applicant_id, admission_program_offering_id")
       .eq("id", job.application_id)
+      .eq("institution_id", inst)
       .maybeSingle();
     if (app) {
       vars.application_number = app.application_number;
       if (app.applicant_id) {
-        const { data: applicant } = await service
-          .from("admission_applicants")
-          .select("first_name, last_name")
-          .eq("id", app.applicant_id)
+        vars.applicant_name = personName(await loadInstitutionApplicant(service, inst, app.applicant_id));
+      }
+      if (app.admission_program_offering_id) {
+        const { data: offering } = await service
+          .from("admission_program_offerings")
+          .select("programme_id, admission_intake_id")
+          .eq("id", app.admission_program_offering_id)
+          .eq("institution_id", inst)
           .maybeSingle();
-        if (applicant) {
-          vars.applicant_name = `${applicant.first_name ?? ""} ${applicant.last_name ?? ""}`.trim();
+        if (offering) {
+          programmeId = offering.programme_id ?? programmeId;
+          const { data: intake } = await service
+            .from("admission_intakes")
+            .select("name, admission_cycle_id")
+            .eq("id", offering.admission_intake_id)
+            .eq("institution_id", inst)
+            .maybeSingle();
+          if (intake) {
+            vars.intake_name = intake.name;
+            const { data: cycle } = await service
+              .from("admission_cycles")
+              .select("name")
+              .eq("id", intake.admission_cycle_id)
+              .eq("institution_id", inst)
+              .maybeSingle();
+            vars.cycle_name = cycle?.name ?? null;
+          }
         }
       }
+
+      vars.offer_number = payloadString(payload, "offer_number");
+      if (!vars.offer_number) {
+        const { data: offers } = await service
+          .from("admission_offers")
+          .select("offer_number")
+          .eq("application_id", job.application_id)
+          .eq("institution_id", inst)
+          .in("status", ["ISSUED", "ACCEPTED"])
+          .order("created_at", { ascending: false })
+          .limit(1);
+        vars.offer_number = offers?.[0]?.offer_number ?? null;
+      }
+
+      vars.admission_number = payloadString(payload, "admission_number");
+      if (!vars.admission_number) {
+        const { data: confirmation } = await service
+          .from("admission_confirmations")
+          .select("admission_number")
+          .eq("application_id", job.application_id)
+          .eq("institution_id", inst)
+          .eq("status", "CONFIRMED")
+          .maybeSingle();
+        vars.admission_number = confirmation?.admission_number ?? null;
+      }
+
+      const interviewId = payloadString(payload, "interview_id");
+      let interviewQuery = service
+        .from("admission_interviews")
+        .select("scheduled_at")
+        .eq("application_id", job.application_id)
+        .eq("institution_id", inst);
+      interviewQuery = interviewId
+        ? interviewQuery.eq("id", interviewId)
+        : interviewQuery.eq("status", "SCHEDULED");
+      const { data: interviews } = await interviewQuery
+        .order("scheduled_at", { ascending: true })
+        .limit(1);
+      vars.interview_at = formatTemplateDateTime(interviews?.[0]?.scheduled_at ?? null, timeZone);
+
+      const attemptId = payloadString(payload, "assessment_attempt_id");
+      let attemptQuery = service
+        .from("admission_assessment_attempts")
+        .select("scheduled_at")
+        .eq("application_id", job.application_id)
+        .eq("institution_id", inst);
+      attemptQuery = attemptId
+        ? attemptQuery.eq("id", attemptId)
+        : attemptQuery.eq("attempt_status", "SCHEDULED");
+      const { data: attempts } = await attemptQuery
+        .order("scheduled_at", { ascending: true })
+        .limit(1);
+      vars.assessment_at = formatTemplateDateTime(attempts?.[0]?.scheduled_at ?? null, timeZone);
     }
   }
+
+  if (programmeId) {
+    const { data: programme } = await service
+      .from("programmes")
+      .select("name")
+      .eq("id", programmeId)
+      .eq("institution_id", inst)
+      .maybeSingle();
+    vars.programme_name = programme?.name ?? null;
+  }
+
+  counsellorUserId = recipientKeyId(job.recipient_key, "counsellor") ?? counsellorUserId;
+  if (counsellorUserId) {
+    const counsellor = await loadInstitutionUser(service, inst, counsellorUserId);
+    vars.counsellor_name = counsellor?.full_name ?? null;
+  }
+
   return vars;
+}
+
+function templateTexts(template: AdmissionCommunicationTemplate) {
+  if (template.channel === "WHATSAPP") {
+    return Object.values(template.variable_map ?? {}).map((key) => `{{${key}}}`);
+  }
+  return [template.subject, template.body_text, template.body_html];
+}
+
+async function failPermanently(
+  job: AdmissionCommunicationJobClaimed,
+  category: "INVALID_DATA" | "CONFIG_ERROR",
+  message: string,
+) {
+  const queue = createAdmissionCommunicationJobQueue();
+  await recordCommunicationAttempt({
+    institutionId: job.institution_id,
+    jobId: job.id,
+    attemptNumber: job.attempt_count,
+    result: "FAILED",
+    errorCategory: category,
+    errorSummary: message,
+  });
+  await queue.fail(job, { retryable: false, category, message });
+  return "failed" as const;
 }
 
 async function processOneJob(job: AdmissionCommunicationJobClaimed) {
   const queue = createAdmissionCommunicationJobQueue();
+  const service = createServiceRoleClient();
+
+  if (!(await isJobWithinInstitution(service, job))) {
+    return failPermanently(job, "INVALID_DATA", "Job references data outside its institution");
+  }
+
   const template = await loadTemplate(job.institution_id, job.template_id);
   if (!template || !template.active) {
     await recordCommunicationAttempt({
@@ -127,25 +332,20 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     return "skipped" as const;
   }
 
-  const address = await resolveDeliveryAddress(job);
+  const address = await resolveDeliveryAddress(service, job);
   if (!address) {
-    await recordCommunicationAttempt({
-      institutionId: job.institution_id,
-      jobId: job.id,
-      attemptNumber: job.attempt_count,
-      result: "FAILED",
-      errorCategory: "INVALID_DATA",
-      errorSummary: "Recipient address unavailable",
-    });
-    await queue.fail(job, {
-      retryable: false,
-      category: "INVALID_DATA",
-      message: "Recipient address unavailable",
-    });
-    return "failed" as const;
+    return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
   }
 
-  const vars = await buildTemplateVars(job);
+  const vars = await buildTemplateVars(service, job);
+  const unresolved = findUnresolvedTemplateVariables(templateTexts(template), vars);
+  if (unresolved.length > 0) {
+    return failPermanently(
+      job,
+      "INVALID_DATA",
+      `Template variables unavailable for this recipient: ${unresolved.join(", ")}`,
+    );
+  }
 
   if (job.channel === "WHATSAPP") {
     if (!template.whatsapp_template_name) {

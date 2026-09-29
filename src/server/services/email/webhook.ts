@@ -4,6 +4,7 @@ import { getServerEnv, isServiceRoleConfigured } from "@/lib/env/server";
 import { canApplyWebhookStatus, mapResendWebhookStatus } from "@/lib/notifications/delivery-states";
 import { verifySvixSignature } from "@/lib/notifications/webhook";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { applyEmailJobDeliveryStatus } from "@/server/services/admissions/communications/jobs";
 
 export function verifyResendWebhook(headers: Headers, payload: string) {
   const secret = getServerEnv().RESEND_WEBHOOK_SECRET;
@@ -49,7 +50,15 @@ export async function applyResendWebhook(payload: {
     .eq("provider_message_id", providerMessageId)
     .maybeSingle();
   if (!data) {
-    return { applied: false, reason: "NOT_FOUND" as const };
+    // Admissions communication emails share the Resend account but are tracked
+    // on admission_communication_jobs, not email_deliveries.
+    if (next !== "DELIVERED" && next !== "BOUNCED") {
+      return { applied: false, reason: "NOT_FOUND" as const };
+    }
+    const outcome = await applyEmailJobDeliveryStatus({ providerMessageId, status: next });
+    return outcome === "UPDATED"
+      ? { applied: true, reason: "UPDATED" as const }
+      : { applied: false, reason: "NOT_FOUND" as const };
   }
   if (!canApplyWebhookStatus(data.status, next)) {
     return { applied: false, reason: "NO_TRANSITION" as const };

@@ -11,114 +11,345 @@ import {
   PLACEMENTS_REPORTS,
 } from "@/lib/placement/paths";
 
-export function getAdmissionsNavLinks(canManageTeam: boolean, canManageSetup = canManageTeam): NavLink[] {
-  const links: NavLink[] = [
-    {
-      href: MODULE_DASHBOARD.ADMISSIONS,
-      label: "Dashboard",
-      key: "dashboard",
-      icon: "⌂",
-      group: "Overview",
-    },
-    {
-      href: "/admissions/reports",
-      label: "Reports",
-      key: "reports",
-      icon: "▤",
-      group: "Overview",
-    },
+/** Operational queue routes (manager/admin process work). */
+export const DOCUMENT_QUEUE_HREF = "/admissions/queues/documents";
+export const ELIGIBILITY_QUEUE_HREF = "/admissions/queues/eligibility";
+export const ASSESSMENT_QUEUE_HREF = "/admissions/queues/assessments";
+
+export type AdmissionsNavProfile =
+  | "counsellor"
+  | "manager"
+  | "admin"
+  | "reviewer"
+  | "panel"
+  | "coordinator"
+  | "auditor"
+  | "limited";
+
+/**
+ * Map shell role labels to a compact Admissions nav profile.
+ * Server authorization remains the source of truth; this only shapes the sidebar.
+ */
+export function resolveAdmissionsNavProfile(roleLabel: string): AdmissionsNavProfile {
+  switch (roleLabel) {
+    case "Admin":
+    case "Super Admin":
+    case "Module Admin":
+    case "Global Super Admin":
+    case "Admissions Admin":
+    case "Placement Head":
+      return "admin";
+    case "Admissions Manager":
+      return "manager";
+    case "Counsellor":
+      return "counsellor";
+    case "Application Reviewer":
+      return "reviewer";
+    case "Interview Panel Member":
+      return "panel";
+    case "Selection Coordinator":
+      return "coordinator";
+    case "Admissions Auditor":
+      return "auditor";
+    case "Marketing User":
+    case "Vendor User":
+      return "limited";
+    default:
+      return "counsellor";
+  }
+}
+
+function push(links: NavLink[], link: NavLink, when: boolean = true) {
+  if (when) links.push(link);
+}
+
+/**
+ * Compact primary Admissions sidebar.
+ * Secondary workflows live in page tabs/filters (Lead Management, My Work, queues).
+ */
+export function getAdmissionsNavLinks(
+  canManageTeam: boolean,
+  canManageSetup = canManageTeam,
+  roleLabel?: string,
+): NavLink[] {
+  const profile = roleLabel
+    ? resolveAdmissionsNavProfile(roleLabel)
+    : canManageTeam
+      ? "admin"
+      : canManageSetup
+        ? "manager"
+        : "counsellor";
+
+  const isOps = profile === "admin" || profile === "manager" || profile === "counsellor";
+  const isProcess =
+    isOps ||
+    profile === "reviewer" ||
+    profile === "panel" ||
+    profile === "coordinator" ||
+    profile === "auditor";
+  const showQueues =
+    profile === "admin" ||
+    profile === "manager" ||
+    profile === "coordinator" ||
+    profile === "reviewer";
+  const showAssessmentQueue =
+    profile === "admin" || profile === "manager" || profile === "coordinator";
+  // Integrations / Automation pages serve lead-ops managers (Admin + Manager).
+  const showIntegrations = profile === "admin" || profile === "manager";
+  const showAutomation = profile === "admin" || profile === "manager";
+  const showReports =
+    profile === "admin" ||
+    profile === "manager" ||
+    profile === "auditor" ||
+    profile === "counsellor";
+  // Team / Admin hub pages are guarded for module / global admins only.
+  const showTeam = canManageTeam;
+  const showSettings = canManageSetup || profile === "admin" || profile === "manager";
+  const showAdminHub = canManageTeam;
+  const showLeads = isOps || profile === "limited" || profile === "auditor";
+  const showMyWork = isOps;
+  const showApplications = isProcess;
+  const showInterviews =
+    isOps || profile === "panel" || profile === "coordinator" || profile === "auditor";
+  const showOffers = isOps || profile === "coordinator" || profile === "auditor";
+  const showConfirmed = isOps || profile === "coordinator" || profile === "auditor";
+
+  const links: NavLink[] = [];
+
+  push(links, {
+    href: MODULE_DASHBOARD.ADMISSIONS,
+    label: "Dashboard",
+    key: "dashboard",
+    icon: "LayoutDashboard",
+    group: "Overview",
+  });
+
+  if (profile === "panel") {
+    push(links, {
+      href: "/admissions/interviews?filter=assigned",
+      label: "My Assigned Interviews",
+      key: "interviews",
+      icon: "CalendarCheck",
+      group: "My Reviews",
+    });
+    push(links, {
+      href: "/admissions/applications",
+      label: "Applications",
+      key: "applications",
+      icon: "FileStack",
+      group: "My Reviews",
+    });
+    return links;
+  }
+
+  if (profile === "reviewer") {
+    push(links, {
+      href: "/admissions/applications",
+      label: "Applications",
+      key: "applications",
+      icon: "FileStack",
+      group: "Reviews",
+    });
+    push(links, {
+      href: DOCUMENT_QUEUE_HREF,
+      label: "Documents Queue",
+      key: "documents-queue",
+      icon: "FolderOpen",
+      group: "Reviews",
+    });
+    push(links, {
+      href: ELIGIBILITY_QUEUE_HREF,
+      label: "Eligibility Queue",
+      key: "eligibility-queue",
+      icon: "ShieldCheck",
+      group: "Reviews",
+    });
+    return links;
+  }
+
+  // —— Leads (primary only; queues are in-page) ——
+  push(
+    links,
     {
       href: "/admissions/leads",
-      label: "Leads",
+      label: "Lead Management",
       key: "leads",
-      icon: "☎",
-      group: "CRM",
+      icon: "Users",
+      group: "Leads",
     },
+    showLeads,
+  );
+  push(
+    links,
     {
       href: "/admissions/work",
       label: "My Work",
       key: "work",
-      icon: "✓",
-      group: "CRM",
+      icon: "ClipboardList",
+      group: "Leads",
     },
-    {
-      href: "/admissions/imports",
-      label: "Imports",
-      key: "imports",
-      icon: "⇪",
-      group: "CRM",
-    },
-    {
-      href: "/admissions/integrations",
-      label: "Integrations",
-      key: "integrations",
-      icon: "☍",
-      group: "CRM",
-    },
-    {
-      href: "/admissions/automation",
-      label: "Automation",
-      key: "automation",
-      icon: "⟳",
-      group: "CRM",
-    },
+    showMyWork,
+  );
+
+  // —— Applications ——
+  push(
+    links,
     {
       href: "/admissions/applications",
       label: "Applications",
       key: "applications",
-      icon: "▦",
-      group: "Admissions Process",
+      icon: "FileStack",
+      group: "Applications",
     },
+    showApplications,
+  );
+  push(
+    links,
+    {
+      href: DOCUMENT_QUEUE_HREF,
+      label: "Documents Queue",
+      key: "documents-queue",
+      icon: "FolderOpen",
+      group: "Applications",
+    },
+    showQueues,
+  );
+  push(
+    links,
+    {
+      href: ELIGIBILITY_QUEUE_HREF,
+      label: "Eligibility Queue",
+      key: "eligibility-queue",
+      icon: "ShieldCheck",
+      group: "Applications",
+    },
+    showQueues,
+  );
+  push(
+    links,
+    {
+      href: ASSESSMENT_QUEUE_HREF,
+      label: "Assessment Queue",
+      key: "assessment-queue",
+      icon: "GraduationCap",
+      group: "Applications",
+    },
+    showAssessmentQueue,
+  );
+  push(
+    links,
     {
       href: "/admissions/interviews",
       label: "Interviews",
       key: "interviews",
-      icon: "◉",
-      group: "Admissions Process",
+      icon: "CalendarCheck",
+      group: "Applications",
     },
+    showInterviews,
+  );
+  push(
+    links,
     {
       href: "/admissions/offers",
       label: "Offers",
       key: "offers",
-      icon: "✦",
-      group: "Admissions Process",
+      icon: "BadgeCheck",
+      group: "Applications",
     },
+    showOffers,
+  );
+  push(
+    links,
     {
       href: "/admissions/confirmed",
       label: "Confirmed Admissions",
       key: "confirmed",
-      icon: "✔",
-      group: "Admissions Process",
+      icon: "UserCheck",
+      group: "Applications",
     },
-  ];
+    showConfirmed,
+  );
 
-  if (canManageTeam) {
-    links.push({
+  // —— Operations ——
+  push(
+    links,
+    {
+      href: "/admissions/integrations",
+      label: "Integrations",
+      key: "integrations",
+      icon: "Plug",
+      group: "Operations",
+    },
+    showIntegrations,
+  );
+  push(
+    links,
+    {
+      href: "/admissions/imports",
+      label: "Excel / CSV Import",
+      key: "imports",
+      icon: "Upload",
+      group: "Operations",
+    },
+    showIntegrations,
+  );
+  push(
+    links,
+    {
+      href: "/admissions/automation",
+      label: "Automation",
+      key: "automation",
+      icon: "Workflow",
+      group: "Operations",
+    },
+    showAutomation,
+  );
+  push(
+    links,
+    {
+      href: "/admissions/reports",
+      label: "Reports",
+      key: "reports",
+      icon: "BarChart3",
+      group: "Operations",
+    },
+    showReports,
+  );
+
+  // —— Administration ——
+  push(
+    links,
+    {
       href: "/admissions/team",
       label: "Team",
       key: "team",
-      icon: "◎",
-      group: "Management",
-    });
-  }
-  if (canManageSetup) {
-    links.push({
+      icon: "UsersRound",
+      group: "Administration",
+    },
+    showTeam,
+  );
+  push(
+    links,
+    {
       href: "/admissions/settings",
       label: "Settings",
       key: "settings",
-      icon: "▣",
-      group: "Management",
-    });
-  }
-  if (canManageTeam) {
-    links.push({
+      icon: "Settings",
+      group: "Administration",
+    },
+    showSettings,
+  );
+  push(
+    links,
+    {
       href: "/admissions/admin",
       label: "Admin",
       key: "admin",
-      icon: "◈",
-      group: "Management",
-    });
-  }
+      icon: "Shield",
+      group: "Administration",
+    },
+    showAdminHub,
+  );
 
   return links;
 }

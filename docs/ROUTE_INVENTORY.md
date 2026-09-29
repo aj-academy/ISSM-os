@@ -24,7 +24,9 @@
 | `/modules/denied` | GLOBAL | Module denied | Authenticated | No module grant | FUNCTIONAL |
 | `/api/health` | GLOBAL | Health | Public | Liveness | FUNCTIONAL |
 
-Also present (internal): `/api/internal/email-worker`, `/api/internal/admissions-intake-worker` (CRON_SECRET bearer), `/api/webhooks/resend`, `/api/imports/[jobId]/errors`.
+Also present (internal): `/api/internal/email-worker`, `/api/internal/admissions-intake-worker`, `/api/internal/admissions-domain-event-worker`, `/api/internal/admissions-communication-worker` (all CRON_SECRET bearer, GET/POST, fail closed without the secret), `/api/webhooks/resend`, `/api/imports/[jobId]/errors`.
+
+Admissions scheduler readiness: the repo does **not** register any cron schedule (`vercel.json` has no `crons`); an external scheduler or Vercel Cron must call the workers with `Authorization: Bearer $CRON_SECRET`. Suggested cadence: domain-event worker every 1–5 minutes (plans / fires reminders, advances chunked lead imports, marks stale imports, enqueues communication jobs), communication worker every 1–5 minutes (delivers jobs), intake worker every 5–15 minutes. Until a schedule is configured and verified per environment, treat the scheduler as NOT LIVE: reminders, background import chunks beyond the first 100 rows, and queued communications will not progress on their own.
 
 ---
 

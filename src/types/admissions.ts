@@ -1990,6 +1990,7 @@ export const ADMISSION_LEAD_IMPORT_BATCH_STATUSES = [
   "PREVIEWED",
   "IMPORTING",
   "COMPLETED",
+  "PARTIAL",
   "FAILED",
   "CANCELLED",
 ] as const;
@@ -2065,6 +2066,11 @@ export type AdmissionLeadImportBatch = {
   duplicate_rows: number;
   invalid_rows: number;
   accepted_rows: number;
+  processed_rows: number;
+  failed_rows: number;
+  last_heartbeat_at: string | null;
+  lease_token: string | null;
+  lease_expires_at: string | null;
   failure_message: string | null;
   uploaded_by: string | null;
   uploaded_at: string;
@@ -2655,6 +2661,7 @@ export type AdmissionCommunicationJob = {
   application_id: string | null;
   idempotency_key: string;
   attempt_count: number;
+  retry_attempt_base: number;
   claim_token: string | null;
   next_attempt_at: string | null;
   provider_message_id: string | null;

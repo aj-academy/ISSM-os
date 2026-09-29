@@ -18,7 +18,11 @@ export default async function AdmissionsInterviewsPage({
   const params = await searchParams;
   const filterRaw = typeof params.filter === "string" ? params.filter : "all";
   const filter =
-    filterRaw === "mine" || filterRaw === "upcoming" ? filterRaw : ("all" as const);
+    filterRaw === "mine" || filterRaw === "assigned" || filterRaw === "upcoming"
+      ? filterRaw === "assigned"
+        ? ("mine" as const)
+        : (filterRaw as "mine" | "upcoming")
+      : ("all" as const);
 
   let loadError: string | undefined;
   let interviews: Awaited<ReturnType<typeof listInterviews>> = [];
@@ -43,14 +47,22 @@ export default async function AdmissionsInterviewsPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
+  const sidebarCurrent = "interviews";
+
   return (
     <DashboardShell
       title="Interviews"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent="interviews"
+      sidebarCurrent={sidebarCurrent}
       module="ADMISSIONS"
-      pageSubtitle="Schedule, evaluate, and finalize admissions interviews"
+      pageSubtitle={
+        filter === "mine"
+          ? "My assigned interviews"
+          : filter === "upcoming"
+            ? "Upcoming interviews"
+            : "Interview schedule"
+      }
     >
       <InterviewsWorkspace
         interviews={interviews}

@@ -1,0 +1,326 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import type {
+  AdmissionLeadImportBatch,
+  AdmissionLeadImportBatchStatus,
+  AdmissionLeadImportRowNormalizedPayload,
+} from "@/types/admissions";
+
+type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+
+export const LEAD_IMPORT_CHUNK_SIZE = 100;
+export const LEAD_IMPORT_LEASE_SECONDS = 300;
+const HEARTBEAT_EVERY_ROWS = 20;
+
+export type LeadImportChunkResult = {
+  batchId: string;
+  status: AdmissionLeadImportBatchStatus;
+  processedInChunk: number;
+  remaining: number;
+};
+
+/** Final batch outcome from row outcomes (duplicates count as handled, not failed). */
+export function leadImportFinalStatus(counts: { accepted: number; duplicates: number; failed: number }) {
+  if (counts.failed === 0) return "COMPLETED" as const;
+  if (counts.accepted + counts.duplicates > 0) return "PARTIAL" as const;
+  return "FAILED" as const;
+}
+
+function leaseExpiry(now: Date) {
+  return new Date(now.getTime() + LEAD_IMPORT_LEASE_SECONDS * 1000).toISOString();
+}
+
+async function acquireLease(service: ServiceClient, batchId: string, institutionId: string, token: string) {
+  const now = new Date();
+  const { data } = await service
+    .from("admission_lead_import_batches")
+    .update({
+      lease_token: token,
+      lease_expires_at: leaseExpiry(now),
+      last_heartbeat_at: now.toISOString(),
+    })
+    .eq("id", batchId)
+    .eq("institution_id", institutionId)
+    .eq("status", "IMPORTING")
+    .or(`lease_expires_at.is.null,lease_expires_at.lt.${now.toISOString()}`)
+    .select("*");
+  return ((data ?? [])[0] as AdmissionLeadImportBatch | undefined) ?? null;
+}
+
+async function heartbeat(service: ServiceClient, batchId: string, token: string) {
+  const now = new Date();
+  await service
+    .from("admission_lead_import_batches")
+    .update({ last_heartbeat_at: now.toISOString(), lease_expires_at: leaseExpiry(now) })
+    .eq("id", batchId)
+    .eq("lease_token", token);
+}
+
+async function markRow(
+  service: ServiceClient,
+  institutionId: string,
+  rowId: string,
+  patch: Record<string, unknown>,
+) {
+  const { data } = await service
+    .from("admission_lead_import_rows")
+    .update(patch)
+    .eq("id", rowId)
+    .eq("institution_id", institutionId)
+    .eq("status", "VALID")
+    .select("id");
+  return (data ?? []).length > 0;
+}
+
+async function processRow(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+  row: { id: string; row_number: number; normalized_payload: unknown },
+) {
+  const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
+  const institutionId = batch.institution_id;
+  try {
+    if (!normalized.firstName || !normalized.lastName || !normalized.mobile || !normalized.source) {
+      throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
+    }
+    // Same common intake engine + deterministic idempotency key as before, so
+    // replaying a row after a crash returns the stored receipt (no new lead).
+    const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
+    const intake = await processAdmissionLeadIntake({
+      institutionId,
+      provider: "MANUAL_IMPORT",
+      idempotencyKey: `import:${batch.id}:${row.row_number}`,
+      externalLeadId: `import:${batch.id}:${row.row_number}`,
+      formOrCampaign: batch.source_filename,
+      source: normalized.source,
+      firstName: normalized.firstName,
+      middleName: normalized.middleName ?? null,
+      lastName: normalized.lastName,
+      mobile: normalized.mobile,
+      email: normalized.email ?? null,
+      programmeId: normalized.programmeId ?? null,
+      admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
+      enquirySummary: normalized.enquirySummary ?? null,
+      preferredAssigneeId: normalized.counsellorUserId ?? null,
+      receivedAt: new Date().toISOString(),
+    });
+
+    if (intake.result === "DUPLICATE") {
+      await markRow(service, institutionId, row.id, {
+        status: "SKIPPED",
+        validation_reason: intake.reason ?? "DUPLICATE",
+        created_lead_id: intake.existingLeadId,
+      });
+      return;
+    }
+    if (intake.result !== "CREATED" || !intake.leadId) {
+      const reason = intake.reason ?? intake.result;
+      await markRow(service, institutionId, row.id, {
+        status: "SKIPPED",
+        validation_reason:
+          intake.retryEligible && intake.intakeEventId
+            ? `${reason} — queued for retry in the Intake Monitor.`
+            : reason,
+      });
+      return;
+    }
+
+    const accepted = await markRow(service, institutionId, row.id, {
+      status: "ACCEPTED",
+      created_lead_id: intake.leadId,
+      assigned_to_user_id: intake.assignedToUserId,
+    });
+    const { data: priorEvent } = accepted
+      ? await service
+          .from("admission_lead_assignment_events")
+          .select("id")
+          .eq("institution_id", institutionId)
+          .eq("lead_id", intake.leadId)
+          .eq("import_batch_id", batch.id)
+          .eq("event_type", "LEAD_IMPORTED")
+          .limit(1)
+      : { data: [] };
+    if (accepted && (priorEvent ?? []).length === 0) {
+      await service.from("admission_lead_assignment_events").insert({
+        institution_id: institutionId,
+        lead_id: intake.leadId,
+        event_type: "LEAD_IMPORTED",
+        previous_owner_user_id: null,
+        new_owner_user_id: intake.assignedToUserId,
+        assignment_mode: intake.assignmentMode,
+        reason: `Imported from batch ${batch.source_filename}.`,
+        import_batch_id: batch.id,
+        performed_by: batch.confirmed_by,
+      });
+    }
+  } catch (error) {
+    const message =
+      error instanceof AppError
+        ? error.safeMessage
+        : error instanceof Error
+          ? error.message
+          : "Import failed for this row.";
+    await markRow(service, institutionId, row.id, {
+      status: "SKIPPED",
+      validation_reason: message.slice(0, 500),
+    });
+  }
+}
+
+async function countRows(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+  status: string | string[],
+  leadFilter?: "WITH_LEAD" | "WITHOUT_LEAD",
+) {
+  let query = service
+    .from("admission_lead_import_rows")
+    .select("id", { count: "exact", head: true })
+    .eq("batch_id", batch.id)
+    .eq("institution_id", batch.institution_id);
+  query = Array.isArray(status) ? query.in("status", status) : query.eq("status", status);
+  if (leadFilter === "WITH_LEAD") query = query.not("created_lead_id", "is", null);
+  if (leadFilter === "WITHOUT_LEAD") query = query.is("created_lead_id", null);
+  const { count } = await query;
+  return count ?? 0;
+}
+
+async function finalizeBatch(service: ServiceClient, batch: AdmissionLeadImportBatch, token: string) {
+  const accepted = await countRows(service, batch, "ACCEPTED");
+  const duplicates = await countRows(service, batch, "SKIPPED", "WITH_LEAD");
+  const failed = await countRows(service, batch, "SKIPPED", "WITHOUT_LEAD");
+  const status = leadImportFinalStatus({ accepted, duplicates, failed });
+  const now = new Date().toISOString();
+  const { data } = await service
+    .from("admission_lead_import_batches")
+    .update({
+      status,
+      accepted_rows: accepted,
+      processed_rows: accepted + duplicates + failed,
+      failed_rows: failed,
+      failure_message: status === "FAILED" ? "ALL_ROWS_FAILED" : null,
+      last_heartbeat_at: now,
+      lease_token: null,
+      lease_expires_at: null,
+    })
+    .eq("id", batch.id)
+    .eq("lease_token", token)
+    .select("*");
+  const finalBatch = ((data ?? [])[0] as AdmissionLeadImportBatch | undefined) ?? null;
+  if (finalBatch) {
+    await writeAuditLog({
+      institutionId: batch.institution_id,
+      actorUserId: batch.confirmed_by,
+      action: "LEAD_IMPORT_CONFIRMED",
+      entityType: "ADMISSION_LEAD_IMPORT_BATCH",
+      entityId: batch.id,
+      after: { status, accepted_rows: accepted, duplicate_rows_at_import: duplicates, failed_rows: failed },
+    });
+  }
+  return finalBatch;
+}
+
+/**
+ * Processes up to one chunk of VALID rows for an IMPORTING batch under a
+ * lease, so concurrent callers (confirm action, worker) never overlap. Rows
+ * move VALID → ACCEPTED / SKIPPED with a conditional update; a crash leaves
+ * the remaining rows VALID for the next chunk once the lease expires.
+ * Returns null when another caller holds the lease.
+ */
+export async function processLeadImportChunk(input: {
+  batchId: string;
+  institutionId: string;
+  limit?: number;
+}): Promise<LeadImportChunkResult | null> {
+  const service = createServiceRoleClient();
+  const token = randomUUID();
+  const batch = await acquireLease(service, input.batchId, input.institutionId, token);
+  if (!batch) return null;
+
+  const limit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 500);
+  const { data: rows, error } = await service
+    .from("admission_lead_import_rows")
+    .select("id, row_number, normalized_payload")
+    .eq("batch_id", batch.id)
+    .eq("institution_id", batch.institution_id)
+    .eq("status", "VALID")
+    .order("row_number", { ascending: true })
+    .limit(limit);
+  if (error) {
+    logger.error("Lead import chunk rows fetch failed", { code: error.code });
+    await service
+      .from("admission_lead_import_batches")
+      .update({ lease_token: null, lease_expires_at: null })
+      .eq("id", batch.id)
+      .eq("lease_token", token);
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  let processed = 0;
+  for (const row of rows ?? []) {
+    await processRow(service, batch, row);
+    processed += 1;
+    if (processed % HEARTBEAT_EVERY_ROWS === 0) await heartbeat(service, batch.id, token);
+  }
+
+  const remaining = await countRows(service, batch, "VALID");
+  if (remaining === 0) {
+    const finalBatch = await finalizeBatch(service, batch, token);
+    return {
+      batchId: batch.id,
+      status: finalBatch?.status ?? "IMPORTING",
+      processedInChunk: processed,
+      remaining: 0,
+    };
+  }
+
+  const handled = await countRows(service, batch, ["ACCEPTED", "SKIPPED"]);
+  const accepted = await countRows(service, batch, "ACCEPTED");
+  const failed = await countRows(service, batch, "SKIPPED", "WITHOUT_LEAD");
+  await service
+    .from("admission_lead_import_batches")
+    .update({
+      accepted_rows: accepted,
+      processed_rows: handled,
+      failed_rows: Math.min(failed, handled),
+      last_heartbeat_at: new Date().toISOString(),
+      lease_token: null,
+      lease_expires_at: null,
+    })
+    .eq("id", batch.id)
+    .eq("lease_token", token);
+  return { batchId: batch.id, status: "IMPORTING", processedInChunk: processed, remaining };
+}
+
+/** Worker entry: advances IMPORTING batches whose lease is free. */
+export async function processImportingBatches(options: { maxBatches?: number } = {}) {
+  if (!isPublicSupabaseConfigured()) return 0;
+  const service = createServiceRoleClient();
+  const now = new Date().toISOString();
+  const { data: batches } = await service
+    .from("admission_lead_import_batches")
+    .select("id, institution_id")
+    .eq("status", "IMPORTING")
+    .or(`lease_expires_at.is.null,lease_expires_at.lt.${now}`)
+    .order("last_heartbeat_at", { ascending: true, nullsFirst: true })
+    .limit(Math.min(Math.max(options.maxBatches ?? 5, 1), 20));
+  let chunks = 0;
+  for (const batch of batches ?? []) {
+    try {
+      const result = await processLeadImportChunk({ batchId: batch.id, institutionId: batch.institution_id });
+      if (result) chunks += 1;
+    } catch (error) {
+      logger.error("Lead import chunk failed", {
+        batchId: batch.id,
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
+    }
+  }
+  return chunks;
+}

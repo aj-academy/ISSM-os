@@ -2,9 +2,10 @@ import "server-only";
 
 import { safeDomainEventErrorMessage } from "@/lib/admissions/domain-event-policy";
 import { processDomainEvent } from "@/server/services/admissions/communications/automation-engine";
-import { fireDueReminders } from "@/server/services/admissions/communications/reminders";
+import { fireDueReminders, planReminders } from "@/server/services/admissions/communications/reminders";
 import { markStaleImportBatches } from "@/server/services/admissions/communications/import-recovery";
 import { createAdmissionDomainEventOutbox } from "@/server/services/admissions/domain-events";
+import { processImportingBatches } from "@/server/services/admissions/lead-import-chunks";
 
 export type DomainEventWorkerSummary = {
   claimed: number;
@@ -12,7 +13,10 @@ export type DomainEventWorkerSummary = {
   failed: number;
   skipped: number;
   jobsCreated: number;
+  remindersPlanned: number;
+  remindersCancelled: number;
   remindersFired: number;
+  importChunksProcessed: number;
   staleImportsMarked: number;
 };
 
@@ -23,7 +27,9 @@ export type DomainEventWorkerSummary = {
 export async function processDomainEventBatch(options: {
   limit?: number;
 } = {}): Promise<DomainEventWorkerSummary> {
+  const importChunksProcessed = await processImportingBatches();
   const staleImportsMarked = await markStaleImportBatches();
+  const reminderPlan = await planReminders();
   const remindersFired = await fireDueReminders({ limit: 50 });
 
   const outbox = createAdmissionDomainEventOutbox();
@@ -62,7 +68,10 @@ export async function processDomainEventBatch(options: {
     failed,
     skipped,
     jobsCreated,
+    remindersPlanned: reminderPlan.created,
+    remindersCancelled: reminderPlan.cancelled,
     remindersFired,
+    importChunksProcessed,
     staleImportsMarked,
   };
 }

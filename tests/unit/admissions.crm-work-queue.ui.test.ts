@@ -23,6 +23,12 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("My Work");
     expect(workspace).toContain("Team Work");
     expect(workspace).toContain("canManageLeadOps");
+    expect(workspace).toContain("Awaiting First Contact");
+    expect(workspace).toContain("Due Today");
+    expect(workspace).toContain("No work due today");
+    expect(workspace).toContain("No overdue items");
+    expect(workspace).toContain("Nothing upcoming");
+    expect(workspace).toContain("No completed items");
   });
 
   it("merges follow-ups and tasks into one queue with quick actions", () => {

@@ -233,12 +233,192 @@ export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
 export type AdmissionTemplateVariable = (typeof ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST)[number];
 
 const TEMPLATE_VAR_SET = new Set<string>(ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST);
+const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
 /** Substitute `{{var}}` tokens; unknown keys are left unchanged (no eval). */
 export function renderTemplate(text: string, vars: Record<string, string | null | undefined>) {
-  return String(text ?? "").replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => {
+  return String(text ?? "").replace(TEMPLATE_TOKEN_PATTERN, (match, key: string) => {
     if (!TEMPLATE_VAR_SET.has(key)) return match;
     const value = vars[key];
     return value == null ? "" : String(value);
   });
+}
+
+export function escapeHtml(value: string) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * HTML variant of `renderTemplate`: the template markup is trusted (authored
+ * by Admissions managers) and kept as-is; substituted values are escaped once.
+ */
+export function renderTemplateHtml(html: string, vars: Record<string, string | null | undefined>) {
+  return String(html ?? "").replace(TEMPLATE_TOKEN_PATTERN, (match, key: string) => {
+    if (!TEMPLATE_VAR_SET.has(key)) return match;
+    const value = vars[key];
+    return value == null ? "" : escapeHtml(String(value));
+  });
+}
+
+/** Plain-text body wrapped as HTML when a template has no HTML body. */
+export function plainTextToHtmlTemplate(text: string) {
+  return `<p>${escapeHtml(text).replace(/\r?\n/g, "<br />")}</p>`;
+}
+
+function templateTokens(texts: Array<string | null | undefined>) {
+  const keys = new Set<string>();
+  for (const text of texts) {
+    for (const match of String(text ?? "").matchAll(TEMPLATE_TOKEN_PATTERN)) {
+      keys.add(match[1]);
+    }
+  }
+  return [...keys];
+}
+
+/** `{{tokens}}` that are not in the variable allowlist (rejected at template save). */
+export function findUnknownTemplateVariables(texts: Array<string | null | undefined>) {
+  return templateTokens(texts).filter((key) => !TEMPLATE_VAR_SET.has(key)).sort();
+}
+
+/** Allowlisted variables referenced by a template that have no value for this job. */
+export function findUnresolvedTemplateVariables(
+  texts: Array<string | null | undefined>,
+  vars: Record<string, string | null | undefined>,
+) {
+  return templateTokens(texts)
+    .filter((key) => TEMPLATE_VAR_SET.has(key))
+    .filter((key) => {
+      const value = vars[key];
+      return value == null || String(value).trim() === "";
+    })
+    .sort();
+}
+
+export function formatTemplateDateTime(iso: string | null | undefined, timeZone?: string | null) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  try {
+    return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: timeZone || "Asia/Kolkata" }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "UTC" }).format(date);
+  }
+}
+
+export const ADMISSION_COMMUNICATION_EMAIL_MAX_LENGTH = 254;
+
+export function isValidCommunicationEmail(value: string) {
+  const email = String(value ?? "").trim();
+  if (!email || email.length > ADMISSION_COMMUNICATION_EMAIL_MAX_LENGTH) return false;
+  if (/[\s<>"',;:()[\]\\]/.test(email)) return false;
+  return /^[^@]+@[^@]+\.[^@]+$/.test(email);
+}
+
+/**
+ * Rule condition keys that configure the rule (recipient, reminder timing)
+ * rather than filter events. They are never compared against the payload.
+ */
+export const ADMISSION_RULE_CONFIG_CONDITION_KEYS = [
+  "custom_email",
+  "reminder_kind",
+  "reminder_offset_minutes",
+] as const;
+const CONFIG_CONDITION_KEY_SET = new Set<string>(ADMISSION_RULE_CONFIG_CONDITION_KEYS);
+
+export const ADMISSION_REMINDER_KINDS = [
+  "FOLLOW_UP",
+  "ASSESSMENT",
+  "INTERVIEW",
+  "OFFER_EXPIRY",
+] as const;
+export type AdmissionReminderKind = (typeof ADMISSION_REMINDER_KINDS)[number];
+
+/** Upper bound matches the rule delay ceiling (7 days). */
+export const ADMISSION_REMINDER_MAX_OFFSET_MINUTES = 10080;
+
+export type AdmissionReminderRuleConfig = { kind: AdmissionReminderKind; offsetMinutes: number };
+
+/** Reads reminder timing from a REMINDER_DUE rule; `null` when not configured. */
+export function reminderRuleConfig(
+  conditions: Record<string, unknown> | null | undefined,
+): AdmissionReminderRuleConfig | null {
+  const kind = conditions?.reminder_kind;
+  const offset = conditions?.reminder_offset_minutes;
+  if (typeof kind !== "string" || !(ADMISSION_REMINDER_KINDS as readonly string[]).includes(kind)) {
+    return null;
+  }
+  if (typeof offset !== "number" || !Number.isInteger(offset)) return null;
+  if (offset < 0 || offset > ADMISSION_REMINDER_MAX_OFFSET_MINUTES) return null;
+  return { kind: kind as AdmissionReminderKind, offsetMinutes: offset };
+}
+
+export type RuleConditionsValidation =
+  | { ok: true; conditions: Record<string, unknown> }
+  | { ok: false; field: string; message: string };
+
+/**
+ * Validates recipient + reminder configuration stored in rule conditions and
+ * drops configuration keys that do not apply to the rule.
+ */
+export function normalizeAutomationRuleConditions(input: {
+  eventType: string;
+  channel: string;
+  recipientType: string;
+  conditions: Record<string, unknown> | null | undefined;
+}): RuleConditionsValidation {
+  const conditions: Record<string, unknown> = { ...(input.conditions ?? {}) };
+
+  if (input.recipientType === "CUSTOM_EMAIL") {
+    if (input.channel !== "EMAIL") {
+      return { ok: false, field: "channel", message: "Custom email recipients require the email channel." };
+    }
+    const email = typeof conditions.custom_email === "string" ? conditions.custom_email.trim() : "";
+    if (!isValidCommunicationEmail(email)) {
+      return { ok: false, field: "customEmail", message: "Enter a valid recipient email." };
+    }
+    conditions.custom_email = email.toLowerCase();
+  } else {
+    delete conditions.custom_email;
+  }
+
+  if (input.recipientType === "ASSIGNED_COUNSELLOR" && input.channel !== "EMAIL") {
+    return { ok: false, field: "channel", message: "Counsellor notifications are email only." };
+  }
+
+  if (input.eventType === "REMINDER_DUE") {
+    if (!reminderRuleConfig(conditions)) {
+      return {
+        ok: false,
+        field: "reminderKind",
+        message: `Reminder rules need a reminder type and a lead time between 0 and ${ADMISSION_REMINDER_MAX_OFFSET_MINUTES} minutes.`,
+      };
+    }
+  } else {
+    delete conditions.reminder_kind;
+    delete conditions.reminder_offset_minutes;
+  }
+
+  return { ok: true, conditions };
+}
+
+export function automationConditionsMatch(
+  conditions: Record<string, unknown> | null | undefined,
+  event: { aggregate_type: string; payload: Record<string, unknown> | null | undefined },
+) {
+  const payload = event.payload ?? {};
+  for (const [key, expected] of Object.entries(conditions ?? {})) {
+    if (CONFIG_CONDITION_KEY_SET.has(key)) continue;
+    if (key === "aggregate_type") {
+      if (event.aggregate_type !== expected) return false;
+      continue;
+    }
+    if (payload[key] !== expected) return false;
+  }
+  return true;
 }

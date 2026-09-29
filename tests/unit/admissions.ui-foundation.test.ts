@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getAdmissionsNavLinks } from "@/lib/navigation/module-links";
+import { getAdmissionsNavLinks, resolveAdmissionsNavProfile } from "@/lib/navigation/module-links";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import type {
@@ -22,29 +22,36 @@ function read(file: string) {
 
 describe("admissions UI foundation — navigation", () => {
   it("groups Admissions sidebar links and hides management by role", () => {
-    const staff = getAdmissionsNavLinks(false, false);
-    expect(staff.map((l) => l.key)).toEqual([
-      "dashboard",
-      "reports",
-      "leads",
-      "work",
-      "imports",
-      "integrations",
-      "automation",
-      "applications",
-      "interviews",
-      "offers",
-      "confirmed",
-    ]);
+    const staff = getAdmissionsNavLinks(false, false, "Counsellor");
+    expect(staff.map((l) => l.key)).toContain("dashboard");
+    expect(staff.map((l) => l.key)).toContain("leads");
+    expect(staff.map((l) => l.key)).toContain("work");
+    expect(staff.map((l) => l.key)).toContain("applications");
+    // Counsellors no longer receive Imports / Integrations / Automation in nav.
+    expect(staff.some((l) => l.key === "imports")).toBe(false);
+    expect(staff.some((l) => l.key === "integrations")).toBe(false);
+    expect(staff.some((l) => l.key === "automation")).toBe(false);
     expect(staff.every((l) => Boolean(l.group))).toBe(true);
     expect(staff.some((l) => l.key === "team")).toBe(false);
     expect(staff.some((l) => l.key === "admin")).toBe(false);
     expect(staff.some((l) => l.key === "settings")).toBe(false);
 
-    const admin = getAdmissionsNavLinks(true, true);
+    // Default without roleLabel (canManageTeam=false, canManageSetup=false) is counsellor profile.
+    const legacyStaff = getAdmissionsNavLinks(false, false);
+    expect(legacyStaff.some((l) => l.key === "imports")).toBe(false);
+    expect(legacyStaff.some((l) => l.key === "integrations")).toBe(false);
+    expect(legacyStaff.some((l) => l.key === "automation")).toBe(false);
+
+    const admin = getAdmissionsNavLinks(true, true, "Admin");
     expect(admin.some((l) => l.key === "team")).toBe(true);
     expect(admin.some((l) => l.key === "settings")).toBe(true);
     expect(admin.some((l) => l.key === "admin")).toBe(true);
+    expect(admin.some((l) => l.key === "integrations")).toBe(true);
+    expect(admin.some((l) => l.key === "imports")).toBe(true);
+    expect(admin.some((l) => l.key === "automation")).toBe(true);
+    expect(admin.some((l) => l.key === "documents-queue")).toBe(true);
+    expect(admin.some((l) => l.key === "eligibility-queue")).toBe(true);
+    expect(admin.some((l) => l.key === "assessment-queue")).toBe(true);
 
     expect(resolveSidebarLinks("Counsellor", "ADMISSIONS").some((l) => l.key === "team")).toBe(
       false,
@@ -55,6 +62,64 @@ describe("admissions UI foundation — navigation", () => {
     expect(
       resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "settings"),
     ).toBe(true);
+    // Integrations / Automation pages authorize canManageLeadOps (Admin + Manager).
+    expect(
+      resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "integrations"),
+    ).toBe(true);
+    expect(
+      resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "automation"),
+    ).toBe(true);
+  });
+
+  it("shows Team / Admin hub only to roles the pages authorize (module / global admin)", () => {
+    for (const label of ["Admissions Admin", "Admissions Manager", "Counsellor"]) {
+      const links = resolveSidebarLinks(label, "ADMISSIONS");
+      expect(links.some((l) => l.key === "team")).toBe(false);
+      expect(links.some((l) => l.key === "admin")).toBe(false);
+    }
+    for (const label of ["Admin", "Global Super Admin", "Super Admin"]) {
+      const links = resolveSidebarLinks(label, "ADMISSIONS");
+      expect(links.some((l) => l.key === "team")).toBe(true);
+      expect(links.some((l) => l.key === "admin")).toBe(true);
+    }
+    expect(getAdmissionsNavLinks(false, false, "Admin").some((l) => l.key === "team")).toBe(false);
+  });
+
+  it("restricts panel and reviewer navigation to relevant work", () => {
+    expect(resolveAdmissionsNavProfile("Interview Panel Member")).toBe("panel");
+    const panel = resolveSidebarLinks("Interview Panel Member", "ADMISSIONS");
+    expect(panel.some((l) => l.key === "interviews")).toBe(true);
+    expect(panel.some((l) => l.key === "leads")).toBe(false);
+    expect(panel.some((l) => l.key === "integrations")).toBe(false);
+    expect(panel.some((l) => l.key === "automation")).toBe(false);
+
+    const reviewer = resolveSidebarLinks("Application Reviewer", "ADMISSIONS");
+    expect(reviewer.some((l) => l.key === "applications")).toBe(true);
+    expect(reviewer.some((l) => l.key === "leads")).toBe(false);
+    expect(reviewer.some((l) => l.key === "integrations")).toBe(false);
+  });
+
+  it("keeps Global Super Admin on Admissions CRM nav inside the module", () => {
+    const links = resolveSidebarLinks("Global Super Admin", "ADMISSIONS");
+    expect(links.some((l) => l.key === "dashboard")).toBe(true);
+    expect(links.some((l) => l.key === "leads")).toBe(true);
+    expect(links.some((l) => l.href.startsWith("/super-admin"))).toBe(false);
+  });
+
+  it("syncs offer/interview detail breadcrumbs and confirmed pending handover sidebar", () => {
+    const offerDetail = read("src/app/(protected)/admissions/offers/[offerId]/page.tsx");
+    const interviewDetail = read(
+      "src/app/(protected)/admissions/interviews/[interviewId]/page.tsx",
+    );
+    const confirmed = read("src/app/(protected)/admissions/confirmed/page.tsx");
+    const automationNav = read("src/components/admissions/automation/automation-nav.tsx");
+    expect(offerDetail).toContain("breadcrumbs={[");
+    expect(offerDetail).toContain('{ label: "Offers", href: "/admissions/offers" }');
+    expect(interviewDetail).toContain("breadcrumbs={[");
+    expect(interviewDetail).toContain('{ label: "Interviews", href: "/admissions/interviews" }');
+    expect(confirmed).toContain('sidebarCurrent="confirmed"');
+    expect(automationNav).toContain("var(--issm-primary)");
+    expect(automationNav).toContain("var(--issm-surface-muted)");
   });
 
   it("supports responsive admissions shell chrome", () => {
@@ -62,8 +127,17 @@ describe("admissions UI foundation — navigation", () => {
     const css = read("src/app/globals.css");
     expect(shell).toContain("issm-shell-admissions");
     expect(shell).toContain("issm-nav-toggle");
+    expect(shell).toContain("issm-sidebar-collapse");
+    expect(shell).toContain("issm-drawer-close");
+    expect(shell).not.toContain("Close menu");
+    expect(shell).not.toContain("Search coming soon");
+    expect(shell).toContain("Breadcrumb");
     expect(css).toContain(".issm-shell-admissions");
     expect(css).toContain("issm-nav-toggle");
+    expect(css).toContain("min(300px, 82vw)");
+    expect(css).toContain("--brand-primary");
+    expect(css).toContain("#e81848");
+    expect(css).toContain("#283068");
   });
 });
 
@@ -77,10 +151,12 @@ describe("admissions UI foundation — command center", () => {
     expect(dashboard).toContain("AdmissionsCommandCenter");
     expect(commandCenter).toContain("Total Leads");
     expect(commandCenter).toContain("Conversion funnel");
-    expect(commandCenter).toContain("Operational queues");
+    expect(commandCenter).toContain("Needs Attention");
     expect(commandCenter).toContain("Top Programmes");
     expect(commandCenter).toContain("Top Lead Sources");
     expect(commandCenter).toContain("Counsellor Performance");
+    expect(commandCenter).toContain('href="/admissions/queues/documents"');
+    expect(commandCenter).toContain('href="/admissions/queues/eligibility"');
     // command-center.ts is a thin adapter over the reporting service now —
     // real queries live in reporting/index.ts, shared with the Reports workspace.
     expect(service).toContain("getDashboardAnalytics");
@@ -109,7 +185,12 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(detail).not.toContain("Coming in CRM Operations Phase");
     expect(detail).toContain("Source / Attribution");
     expect(detail).toContain("Log call");
+    expect(detail).toContain("#lead-followups");
+    expect(detail).toContain("#lead-calls");
+    expect(detail).toContain("#lead-convert");
+    expect(detail).toContain("Convert to application");
   });
+
 
   it("renders interview, offer, and confirmed tables", () => {
     const interviews = read("src/components/admissions/interviews-workspace.tsx");
@@ -263,12 +344,16 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(stages.find((s) => s.id === "assessment")?.state).toBe("not_required");
   });
 
-  it("wires application detail with lifecycle stepper and tabs", () => {
+  it("wires application detail with lifecycle stepper and URL-synced tabs", () => {
     const detail = read("src/components/admissions/application-detail.tsx");
+    const tabs = read("src/components/admissions/ui/tabs.tsx");
     expect(detail).toContain("AdmissionsLifecycleStepper");
     expect(detail).toContain("AdmissionsTabs");
     expect(detail).toContain("deriveApplicationLifecycleStages");
     expect(detail).toContain('id: "history"');
     expect(detail).toContain("ApplicationDocumentsPanel");
+    expect(detail).toContain("syncToUrl");
+    expect(tabs).toContain("syncToUrl");
+    expect(tabs).toContain("paramName");
   });
 });

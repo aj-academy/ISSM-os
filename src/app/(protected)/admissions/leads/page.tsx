@@ -90,12 +90,18 @@ export default async function AdmissionsLeadsPage({
 
   return (
     <DashboardShell
-      title="Leads"
+      title="Lead Management"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
-      sidebarCurrent={query.queue === "NEEDS_FOLLOW_UP" ? "follow-ups" : "leads"}
+      sidebarCurrent="leads"
       module="ADMISSIONS"
-      pageSubtitle={query.queue === "NEEDS_FOLLOW_UP" ? "Follow-ups due today" : "Enquiry CRM"}
+      pageSubtitle={
+        query.queue === "NEEDS_FOLLOW_UP"
+          ? "Follow-ups due today"
+          : query.queue === "UNASSIGNED"
+            ? "Unassigned enquiries"
+            : "Enquiry CRM"
+      }
     >
       <AdmissionsLeadsWorkspace
         leads={leads.rows}

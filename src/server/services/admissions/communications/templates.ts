@@ -3,7 +3,11 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { ADMISSION_COMMUNICATION_CHANNELS } from "@/lib/admissions/communications/policy";
+import {
+  ADMISSION_COMMUNICATION_CHANNELS,
+  ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST,
+  findUnknownTemplateVariables,
+} from "@/lib/admissions/communications/policy";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type {
@@ -14,6 +18,24 @@ import type {
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function assertKnownVariables(input: {
+  subject?: string | null;
+  bodyHtml?: string | null;
+  bodyText?: string | null;
+  variableMap?: Record<string, string>;
+}) {
+  const unknown = findUnknownTemplateVariables([
+    input.subject,
+    input.bodyHtml,
+    input.bodyText,
+    ...Object.values(input.variableMap ?? {}).map((key) => `{{${key}}}`),
+  ]);
+  if (unknown.length > 0) {
+    const message = `Unknown template variables: ${unknown.join(", ")}. Allowed: ${ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST.join(", ")}.`;
+    throw new AppError("VALIDATION_ERROR", message, { fieldErrors: { bodyText: message } });
   }
 }
 
@@ -85,6 +107,7 @@ export async function createCommunicationTemplate(input: {
   }
   const name = input.name.trim();
   if (!name) throw new AppError("VALIDATION_ERROR", "Template name is required.");
+  assertKnownVariables(input);
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -125,6 +148,7 @@ export async function updateCommunicationTemplate(input: {
 }): Promise<AdmissionCommunicationTemplate> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
+  assertKnownVariables(input);
   const patch: Record<string, unknown> = {
     updated_by: ctx.session.user.id,
     updated_at: new Date().toISOString(),

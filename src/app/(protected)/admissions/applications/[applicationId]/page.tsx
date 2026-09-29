@@ -3,7 +3,7 @@ import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsApplicationDetail } from "@/components/admissions/application-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
+import { ADMISSIONS_STAFF_ROLE_LABELS, admissionApplicantDisplayName } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
@@ -216,14 +216,24 @@ export default async function AdmissionsApplicationDetailPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
+  const applicantName = admissionApplicantDisplayName({
+    first_name: application.applicant_first_name,
+    middle_name: application.applicant_middle_name,
+    last_name: application.applicant_last_name,
+  });
+
   return (
     <DashboardShell
-      title="Application detail"
+      title={applicantName || application.application_number}
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="applications"
       module="ADMISSIONS"
-      pageSubtitle={application.application_number}
+      pageSubtitle={`${application.application_number} · ${application.programme_name}`}
+      breadcrumbs={[
+        { label: "Applications", href: "/admissions/applications" },
+        { label: application.application_number },
+      ]}
     >
       <AdmissionsApplicationDetail
         application={application}

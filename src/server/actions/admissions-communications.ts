@@ -113,10 +113,14 @@ export async function saveAutomationRuleAction(
       formData.get("recipientType") ?? "",
     ) as AdmissionCommunicationRecipientType;
     const delaySeconds = Number(formData.get("delaySeconds") ?? 0);
-    const enabled = String(formData.get("enabled") ?? "true") === "true";
+    const enabled = String(formData.get("enabled") ?? "false") === "true";
     const customEmail = String(formData.get("customEmail") ?? "").trim();
+    const reminderKind = String(formData.get("reminderKind") ?? "").trim();
+    const reminderOffset = String(formData.get("reminderOffsetMinutes") ?? "").trim();
     const conditions: Record<string, unknown> = {};
     if (customEmail) conditions.custom_email = customEmail;
+    if (reminderKind) conditions.reminder_kind = reminderKind;
+    if (reminderOffset) conditions.reminder_offset_minutes = Number(reminderOffset);
 
     if (ruleId) {
       await updateAutomationRule({
@@ -213,8 +217,7 @@ export async function createManualCommunicationAction(
       recipientType: String(
         formData.get("recipientType") ?? "",
       ) as AdmissionCommunicationRecipientType,
-      recipientKey: String(formData.get("recipientKey") ?? ""),
-      recipientAddress: String(formData.get("recipientAddress") ?? ""),
+      customEmail: String(formData.get("customEmail") ?? "").trim() || null,
       leadId: String(formData.get("leadId") ?? "") || null,
       applicationId: String(formData.get("applicationId") ?? "") || null,
     });
@@ -246,7 +249,13 @@ export async function resumeStaleImportBatchAction(
     const batch = await resumeStaleImportBatch(String(formData.get("batchId") ?? ""));
     revalidatePath("/admissions/imports");
     revalidatePath(`/admissions/imports/${batch.id}`);
-    return { ok: true, message: "Stale import resumed." };
+    return {
+      ok: true,
+      message:
+        batch.status === "IMPORTING"
+          ? "Stale import resumed; remaining rows continue in the background."
+          : "Stale import resumed.",
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

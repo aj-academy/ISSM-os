@@ -104,6 +104,10 @@ function ChannelForm({
                   Verify token
                   <Input name="secret_verify_token" type="password" autoComplete="off" className="mt-1" />
                 </label>
+                <label className="text-sm md:col-span-2">
+                  App secret (verifies delivery status webhooks)
+                  <Input name="secret_app_secret" type="password" autoComplete="off" className="mt-1" />
+                </label>
               </>
             ) : (
               <label className="text-sm md:col-span-2">
