@@ -11,10 +11,16 @@ import {
 import { AssessmentScheduleFields } from "@/components/academic-assessments/assessment-schedule-fields";
 import { Button } from "@/components/ui/button";
 import {
+  facultyAssignmentDateError,
+  validateFacultyRescheduleForm,
+  type FacultyAssessmentAssignment,
+} from "@/lib/academic/assessment-faculty";
+import {
   assessmentInstantToFormParts,
   validateCancelAssessmentForm,
   validateRescheduleForm,
   type AssessmentFormErrors,
+  type AssessmentFormResult,
   type AssessmentScheduleValues,
 } from "@/lib/academic/assessment-form";
 import type {
@@ -30,6 +36,7 @@ import {
   type AssessmentWorkspaceRole,
 } from "@/lib/academic/assessment-ui";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
+import type { RescheduleAcademicAssessmentInput } from "@/lib/validation/academic-assessments";
 
 type ActionTarget = Pick<
   AssessmentDetail,
@@ -48,6 +55,7 @@ export function AssessmentActions({
   timeZone,
   handlers = {},
   initialDialog = null,
+  facultyAssignment = null,
 }: {
   assessment: ActionTarget;
   role: AssessmentWorkspaceRole;
@@ -56,9 +64,22 @@ export function AssessmentActions({
   /** Omitted handlers keep the matching confirm button disabled. */
   handlers?: AssessmentActionHandlers;
   initialDialog?: AssessmentDialogAction | null;
+  /** FACULTY only: the assignment covering this assessment; date checks run against it. */
+  facultyAssignment?: FacultyAssessmentAssignment | null;
 }) {
   const router = useRouter();
   const mutations = availableAssessmentMutations(assessment.status, role);
+  const faculty = role === "FACULTY";
+  const scheduleBlocked = faculty
+    ? facultyAssignmentDateError(
+        facultyAssignment,
+        assessmentInstantToFormParts(assessment.startsAt, timeZone).date,
+      )
+    : null;
+  const validateReschedule = (id: string, values: AssessmentScheduleValues) =>
+    faculty
+      ? validateFacultyRescheduleForm(id, values, facultyAssignment)
+      : validateRescheduleForm(id, values);
   const [open, setOpen] = useState<AssessmentDialogAction | null>(
     initialDialog && mutations.includes(initialDialog) ? initialDialog : null,
   );
@@ -127,6 +148,7 @@ export function AssessmentActions({
           description={assessment.title}
           confirmLabel="Schedule Assessment"
           handler={handlers.schedule && (() => handlers.schedule!({ id: assessment.id }))}
+          blockedReason={scheduleBlocked}
           onClose={close}
           onDone={completed}
         >
@@ -164,6 +186,7 @@ export function AssessmentActions({
           assessment={assessment}
           timeZone={timeZone}
           handler={handlers.reschedule}
+          validate={validateReschedule}
           onClose={close}
           onDone={completed}
         />
@@ -211,6 +234,7 @@ function ConfirmDialog({
   description,
   confirmLabel,
   handler,
+  blockedReason = null,
   onClose,
   onDone,
   children,
@@ -219,12 +243,14 @@ function ConfirmDialog({
   description: string;
   confirmLabel: string;
   handler: (() => Promise<AssessmentMutationResult>) | undefined;
+  /** When set, the action cannot proceed and the reason is shown instead. */
+  blockedReason?: string | null;
   onClose: () => void;
   onDone: () => void;
   children: ReactNode;
 }) {
   const { pending, error, run } = useMutationRunner(onDone);
-  const disabled = !handler || pending;
+  const disabled = !handler || pending || blockedReason !== null;
   return (
     <AcademicDialog
       title={title}
@@ -242,7 +268,7 @@ function ConfirmDialog({
             disabled={disabled}
             aria-disabled={disabled}
             data-wiring-state={handler ? "wired" : "unwired"}
-            onClick={() => handler && run(handler)}
+            onClick={() => handler && !blockedReason && run(handler)}
           >
             {confirmLabel}
           </Button>
@@ -251,7 +277,7 @@ function ConfirmDialog({
     >
       <div className="space-y-3">
         {children}
-        <DialogError message={error} />
+        <DialogError message={blockedReason ?? error} />
       </div>
     </AcademicDialog>
   );
@@ -261,12 +287,17 @@ function RescheduleDialog({
   assessment,
   timeZone,
   handler,
+  validate,
   onClose,
   onDone,
 }: {
   assessment: ActionTarget;
   timeZone: string | null;
   handler: AssessmentActionHandlers["reschedule"];
+  validate: (
+    id: string,
+    values: AssessmentScheduleValues,
+  ) => AssessmentFormResult<RescheduleAcademicAssessmentInput>;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -283,7 +314,7 @@ function RescheduleDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!handler) return;
-    const validated = validateRescheduleForm(assessment.id, values);
+    const validated = validate(assessment.id, values);
     if (!validated.ok) {
       setErrors(validated.errors);
       return;
@@ -335,7 +366,7 @@ function RescheduleDialog({
           timeZoneLabel={timeZone}
           onChange={(field, value) => setValues((current) => ({ ...current, [field]: value }))}
         />
-        <DialogError message={error} />
+        <DialogError message={errors.form ?? error} />
       </form>
     </AcademicDialog>
   );

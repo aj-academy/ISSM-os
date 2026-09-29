@@ -17,11 +17,11 @@ import {
 
 export const ADMIN_ASSESSMENTS_PATH = "/academics/admin/assessments";
 export const COORDINATOR_ASSESSMENTS_PATH = "/academics/coordinator/assessments";
+export const FACULTY_ASSESSMENTS_PATH = "/academics/faculty/assessments";
 
-export type AssessmentWorkspaceRole = Extract<
-  AcademicAssessmentActorRole,
-  "ACADEMIC_ADMIN" | "FACULTY_COORDINATOR"
->;
+export type AssessmentWorkspaceRole = AcademicAssessmentActorRole;
+/** Roles whose workspace is scoped by master data rather than by personal teaching assignments. */
+export type AssessmentManagerRole = Exclude<AssessmentWorkspaceRole, "FACULTY">;
 
 /** Display-ready row; master labels are resolved server-side so no UUIDs reach the table. */
 export type AssessmentListItem = {

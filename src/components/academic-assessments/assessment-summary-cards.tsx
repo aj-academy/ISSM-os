@@ -1,17 +1,37 @@
-import type { AssessmentSummaryCounts } from "@/lib/academic/assessment-ui";
+import type { AssessmentSummaryCounts, AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
 
-export function AssessmentSummaryCards({ summary }: { summary: AssessmentSummaryCounts }) {
-  const cards: Array<{ label: string; value: number; note?: string }> = [
+type SummaryCard = { label: string; value: number; note?: string };
+
+function summaryCards(summary: AssessmentSummaryCounts, role: AssessmentWorkspaceRole): SummaryCard[] {
+  if (role === "FACULTY") {
+    return [
+      { label: "My Assessments", value: summary.total },
+      { label: "Draft", value: summary.draft },
+      { label: "Upcoming / Scheduled", value: summary.scheduled, note: `${summary.upcoming} upcoming` },
+      { label: "Completed", value: summary.completed },
+    ];
+  }
+  return [
     { label: "Total Assessments", value: summary.total },
     { label: "Draft", value: summary.draft },
     { label: "Scheduled / Upcoming", value: summary.scheduled, note: `${summary.upcoming} upcoming` },
     { label: "Completed", value: summary.completed },
     { label: "Cancelled", value: summary.cancelled },
   ];
+}
+
+export function AssessmentSummaryCards({
+  summary,
+  role = "ACADEMIC_ADMIN",
+}: {
+  summary: AssessmentSummaryCounts;
+  role?: AssessmentWorkspaceRole;
+}) {
+  const cards = summaryCards(summary, role);
   return (
     <ul
       aria-label="Assessment summary"
-      className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+      className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${cards.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-5"}`}
     >
       {cards.map((card) => (
         <li key={card.label} className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">

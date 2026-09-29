@@ -5,7 +5,7 @@ import {
   restrictAssessmentScopeOptions,
   type AssessmentScopeOptions,
 } from "@/lib/academic/assessment-form";
-import type { AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
+import type { AssessmentManagerRole } from "@/lib/academic/assessment-ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { loadCoordinatorScopes } from "@/server/authz/academic-access";
 import { requireActiveUser } from "@/server/authz/require-user";
@@ -13,7 +13,7 @@ import { listAcademicSelectOptions } from "@/server/services/academic-mapping/op
 
 /** Read-only master options for assessment scope pickers and filters. */
 export async function listAssessmentScopeOptions(
-  role: AssessmentWorkspaceRole,
+  role: AssessmentManagerRole,
 ): Promise<AssessmentScopeOptions> {
   if (!isPublicSupabaseConfigured()) {
     return EMPTY_ASSESSMENT_SCOPE_OPTIONS;

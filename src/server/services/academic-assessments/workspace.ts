@@ -13,7 +13,7 @@ import {
   isAssessmentRecordId,
   parseAssessmentListFilters,
   type AssessmentListFilters,
-  type AssessmentWorkspaceRole,
+  type AssessmentManagerRole,
 } from "@/lib/academic/assessment-ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -48,7 +48,7 @@ export type AssessmentListPageData = {
 
 export async function loadAssessmentListPage(
   session: SessionUser,
-  role: AssessmentWorkspaceRole,
+  role: AssessmentManagerRole,
   searchParams: SearchParams,
 ): Promise<AssessmentListPageData> {
   const { filters, error: filterError } = parseAssessmentListFilters(searchParams);
@@ -94,7 +94,7 @@ export type AssessmentCreatePageData = {
 
 export async function loadAssessmentCreatePage(
   session: SessionUser,
-  role: AssessmentWorkspaceRole,
+  role: AssessmentManagerRole,
 ): Promise<AssessmentCreatePageData> {
   const data: AssessmentCreatePageData = {
     configured: isPublicSupabaseConfigured(),

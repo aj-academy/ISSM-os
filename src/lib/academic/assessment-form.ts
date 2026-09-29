@@ -232,7 +232,8 @@ export type AssessmentFormValues = AssessmentScopeSelection &
   };
 
 export type AssessmentFormField = keyof AssessmentFormValues;
-export type AssessmentFormErrors = Partial<Record<AssessmentFormField | "form", string>>;
+/** "scope" is the single error slot used when scope comes from one Faculty assignment. */
+export type AssessmentFormErrors = Partial<Record<AssessmentFormField | "form" | "scope", string>>;
 
 export const EMPTY_ASSESSMENT_FORM: AssessmentFormValues = {
   ...EMPTY_ASSESSMENT_SCOPE,

@@ -3,6 +3,7 @@ import "server-only";
 import type {
   AcademicAssessmentService,
   AssessmentMutationResult,
+  FacultyAssessmentService,
 } from "@/lib/academic/assessment-service-contract";
 import { EMPTY_ASSESSMENT_SUMMARY } from "@/lib/academic/assessment-ui";
 
@@ -40,6 +41,20 @@ const unwiredAcademicAssessmentService: AcademicAssessmentService = {
 
 export function getAcademicAssessmentService(): AcademicAssessmentService {
   return unwiredAcademicAssessmentService;
+}
+
+const unwiredFacultyAssessmentService: FacultyAssessmentService = {
+  listMyAssessments: unwiredAcademicAssessmentService.listAssessments,
+  getMyAssessment: unwiredAcademicAssessmentService.getAssessment,
+  createAssessment: unavailable,
+  updateAssessmentDraft: unavailable,
+  scheduleAssessment: unavailable,
+  rescheduleAssessment: unavailable,
+  completeAssessment: unavailable,
+};
+
+export function getFacultyAssessmentService(): FacultyAssessmentService {
+  return unwiredFacultyAssessmentService;
 }
 
 /** False until mutations are backed by persistence; the UI disables submit while false. */

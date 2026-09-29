@@ -63,6 +63,20 @@ export interface AcademicAssessmentService {
   cancelAssessment(input: CancelAcademicAssessmentInput): Promise<AssessmentMutationResult>;
 }
 
+/**
+ * Faculty operations. Every call is re-authorized server-side against the caller's
+ * exact teaching assignment on the relevant date; there is deliberately no cancel.
+ */
+export interface FacultyAssessmentService {
+  listMyAssessments(filters: AssessmentListFilters): Promise<AssessmentListResult>;
+  getMyAssessment(id: string): Promise<AssessmentDetailResult>;
+  createAssessment(input: CreateAssessmentRequest): Promise<AssessmentMutationResult>;
+  updateAssessmentDraft(input: UpdateDraftAcademicAssessmentInput): Promise<AssessmentMutationResult>;
+  scheduleAssessment(input: { id: string }): Promise<AssessmentMutationResult>;
+  rescheduleAssessment(input: RescheduleAcademicAssessmentInput): Promise<AssessmentMutationResult>;
+  completeAssessment(input: { id: string }): Promise<AssessmentMutationResult>;
+}
+
 /** Client-side handler surface the form and action components accept. */
 export type AssessmentFormSubmitHandler = (
   request:
@@ -76,3 +90,5 @@ export type AssessmentActionHandlers = {
   complete?: (input: { id: string }) => Promise<AssessmentMutationResult>;
   cancel?: (input: CancelAcademicAssessmentInput) => Promise<AssessmentMutationResult>;
 };
+
+export type FacultyAssessmentActionHandlers = Omit<AssessmentActionHandlers, "cancel">;
