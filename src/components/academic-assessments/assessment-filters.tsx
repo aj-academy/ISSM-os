@@ -30,6 +30,15 @@ const controlClass =
 
 type ScopeField = keyof AssessmentScopeSelection;
 
+function withQueryParams(href: string, params: Record<string, string>) {
+  const entries = Object.entries(params).filter(([, value]) => value !== "");
+  if (entries.length === 0) return href;
+  const [path, query = ""] = href.split("?");
+  const search = new URLSearchParams(query);
+  for (const [key, value] of entries) search.set(key, value);
+  return `${path}?${search.toString()}`;
+}
+
 const SCOPE_FILTERS: Record<
   ScopeField,
   { label: string; choices: "programmes" | "batches" | "semesters" | "sections" | "subjects"; width: string }
@@ -54,12 +63,18 @@ export function AssessmentFilters({
   filters,
   options,
   scopeFields = ALL_SCOPE_FIELDS,
+  showStatus = true,
+  preservedParams = {},
 }: {
   basePath: string;
   filters: AssessmentListFilters;
   options: AssessmentScopeOptions;
-  /** Scope selects to render, in order. Faculty only get subject and section. */
+  /** Scope selects to render, in order. Faculty get subject and section; Students only subject. */
   scopeFields?: readonly ScopeField[];
+  /** Hidden where status is chosen elsewhere (e.g. Student tabs). */
+  showStatus?: boolean;
+  /** Query values kept on Apply and Clear, such as the active Student tab. */
+  preservedParams?: Record<string, string>;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -73,14 +88,14 @@ export function AssessmentFilters({
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     startTransition(() => {
-      router.push(assessmentListHref(basePath, local, { page: 1 }));
+      router.push(withQueryParams(assessmentListHref(basePath, local, { page: 1 }), preservedParams));
     });
   }
 
   function clear() {
     setLocal(EMPTY_ASSESSMENT_FILTERS);
     startTransition(() => {
-      router.push(basePath);
+      router.push(withQueryParams(basePath, preservedParams));
     });
   }
 
@@ -103,27 +118,29 @@ export function AssessmentFilters({
           className={`${controlClass} min-w-[180px]`}
         />
       </label>
-      <label className={labelClass}>
-        Status
-        <select
-          name="status"
-          value={local.status}
-          onChange={(event) =>
-            setLocal((current) => ({
-              ...current,
-              status: event.target.value as AcademicAssessmentStatus | "",
-            }))
-          }
-          className={`${controlClass} min-w-[120px]`}
-        >
-          <option value="">All</option>
-          {ACADEMIC_ASSESSMENT_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {ACADEMIC_ASSESSMENT_STATUS_LABELS[status]}
-            </option>
-          ))}
-        </select>
-      </label>
+      {showStatus ? (
+        <label className={labelClass}>
+          Status
+          <select
+            name="status"
+            value={local.status}
+            onChange={(event) =>
+              setLocal((current) => ({
+                ...current,
+                status: event.target.value as AcademicAssessmentStatus | "",
+              }))
+            }
+            className={`${controlClass} min-w-[120px]`}
+          >
+            <option value="">All</option>
+            {ACADEMIC_ASSESSMENT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {ACADEMIC_ASSESSMENT_STATUS_LABELS[status]}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <label className={labelClass}>
         Assessment Type
         <select

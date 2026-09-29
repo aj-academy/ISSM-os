@@ -182,7 +182,9 @@ describe("Faculty navigation and routes", () => {
   it("FNAV-01 Faculty sidebar resolves the Assessments link", () => {
     expect(facultyNavLinks.find((l) => l.key === "assessments")?.href).toBe("/academics/faculty/assessments");
     expect(resolveSidebarLinks("Faculty", "ACADEMICS").some((l) => l.key === "assessments")).toBe(true);
-    expect(resolveSidebarLinks("Student", "ACADEMICS").some((l) => /assessment/i.test(l.href))).toBe(false);
+    expect(
+      resolveSidebarLinks("Student", "ACADEMICS").find((l) => l.key === "assessments")?.href,
+    ).toBe("/academics/student/assessments");
   });
 
   it("FROUTE-01 list, create and detail routes use the Faculty guard and loaders", () => {
