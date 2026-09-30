@@ -15,6 +15,7 @@ function MutationSuccessWatcher({
   return null;
 }
 import Link from "next/link";
+import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -351,22 +352,22 @@ export function InterviewWorkspace({
         <CardHeader className="space-y-3">
           <PlacementSectionHeading
             title="Interview operations"
-            description="Operate interview sessions under an existing P7 selection stage. Interview recommendation is advisory — selection decisions stay in Selection Stages."
+            description="Operate interview sessions under an existing hiring round. Interview recommendation is advisory — selection decisions stay in Hiring rounds."
           />
         </CardHeader>
         <CardContent className="space-y-4">
           {sortedStages.length === 0 ? (
             <PlacementEmptyState
-              title="No selection stages yet"
-              description="Create a P7 selection stage before scheduling interviews."
-              actionHint="Open Selection Stages to create the first stage."
+              title="No hiring rounds yet"
+              description="Create a hiring round before scheduling interviews."
+              actionHint="Open Hiring rounds to create the first round."
             />
           ) : (
             <>
               <div className="academic-filter-row flex flex-col gap-2 sm:flex-row sm:items-end">
                 <label className="block min-w-0 flex-1 space-y-1">
                   <span className="text-xs font-medium text-[var(--issm-navy)]">
-                    P7 selection stage
+                    Hiring round
                   </span>
                   <select
                     className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -435,7 +436,7 @@ export function InterviewWorkspace({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <PlacementSectionHeading
                 title="Interview sessions"
-                description="Each session is a sitting under this P7 stage — not a separate interview round."
+                description="Each session is a sitting under this hiring round — not a separate interview round."
               />
               <Button
                 type="button"
@@ -508,13 +509,15 @@ export function InterviewWorkspace({
                                     type="button"
                                     size="row"
                                     variant="outline"
-                                    className={PLACEMENT_ROW_ACTION}
+                                    className="h-11 w-11 p-0"
+                                    title="Edit"
+                                    aria-label="Edit session"
                                     onClick={() => {
                                       setEditMode(row.mode);
                                       setModal({ kind: "edit-session", session: row });
                                     }}
                                   >
-                                    Edit
+                                    <Pencil className="h-4 w-4" aria-hidden />
                                   </Button>
                                   {canTransitionInterviewSession(row.status, "SCHEDULED") ? (
                                     <form action={sessionAction}>
@@ -653,7 +656,7 @@ export function InterviewWorkspace({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <PlacementSectionHeading
                   title="Candidate appointments"
-                  description="Interview attendance is separate from drive attendance. Recommendation does not change the P7 selection decision."
+                  description="Interview attendance is separate from drive attendance. Recommendation does not change the round decision."
                 />
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -684,7 +687,7 @@ export function InterviewWorkspace({
               {activeAppointments.length === 0 ? (
                 <PlacementEmptyState
                   title="No appointments"
-                  description="Schedule candidates from this stage’s P7 candidate pool."
+                  description="Schedule candidates from this round’s candidate pool."
                   actionHint={
                     selectedSession.status !== "SCHEDULED"
                       ? "Schedule the interview session before assigning candidates."
@@ -702,7 +705,7 @@ export function InterviewWorkspace({
                       <th className={PLACEMENT_TH}>Scheduled</th>
                       <th className={PLACEMENT_TH}>Interview status</th>
                       <th className={PLACEMENT_TH}>Recommendation</th>
-                      <th className={PLACEMENT_TH}>P7 decision</th>
+                      <th className={PLACEMENT_TH}>Round decision</th>
                       <th className={cn(PLACEMENT_TH_LAST, "text-right")}>Actions</th>
                     </tr>
                   </thead>
@@ -874,7 +877,7 @@ export function InterviewWorkspace({
       {modal?.kind === "create-session" && selectedStage ? (
         <PlacementModal
           title="Create interview session"
-          description="Creates a Draft session under the selected P7 stage."
+          description="Creates a Draft session under the selected hiring round."
           size="lg"
           onClose={() => setModal(null)}
         >
@@ -1108,7 +1111,7 @@ export function InterviewWorkspace({
       {modal?.kind === "schedule" && selectedSession ? (
         <PlacementModal
           title="Schedule candidate"
-          description="Only P7 stage candidates with no decision, Pending, or On hold can be scheduled."
+          description="Only hiring-round candidates with no decision, Pending, or On hold can be scheduled."
           size="md"
           onClose={() => setModal(null)}
         >
@@ -1122,7 +1125,7 @@ export function InterviewWorkspace({
             {schedulableCandidates.length === 0 ? (
               <PlacementEmptyState
                 title="No candidates available"
-                description="All stage candidates are already scheduled or blocked by a P7 decision."
+                description="All stage candidates are already scheduled or blocked by a round decision."
               />
             ) : (
               <label className="block space-y-1">
@@ -1174,7 +1177,7 @@ export function InterviewWorkspace({
       {modal?.kind === "bulk-schedule" && selectedSession ? (
         <PlacementModal
           title="Bulk schedule candidates"
-          description="Schedules all remaining eligible P7 stage candidates into this session window."
+          description="Schedules all remaining eligible hiring-round candidates into this session window."
           size="sm"
           onClose={() => setModal(null)}
         >
@@ -1350,7 +1353,7 @@ export function InterviewWorkspace({
       {modal?.kind === "feedback" ? (
         <PlacementModal
           title="Interview feedback"
-          description="Panel-consolidated feedback. Recommendation is advisory and does not write the P7 selection decision."
+          description="Panel-consolidated feedback. Recommendation is advisory and does not write the round decision."
           size="lg"
           onClose={() => setModal(null)}
         >
@@ -1363,7 +1366,7 @@ export function InterviewWorkspace({
             ) : null}
             <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
               Interview recommendation ≠ selection decision. Manage the official decision in
-              Selection Stages.
+              Hiring rounds.
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               {(

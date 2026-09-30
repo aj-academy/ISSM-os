@@ -232,7 +232,7 @@ export function FinalSelectionWorkspace({
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Final Selection</CardTitle>
+          <CardTitle>Final result</CardTitle>
           <CardDescription>{loadError}</CardDescription>
         </CardHeader>
       </Card>
@@ -248,10 +248,9 @@ export function FinalSelectionWorkspace({
       <MutationSuccessWatcher result={transitionResult} onSuccess={handleMutationSuccess} />
 
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold text-[var(--issm-navy)]">Final Selection</h2>
+        <h2 className="text-lg font-semibold text-[var(--issm-navy)]">Final result</h2>
         <p className="text-sm text-[var(--issm-muted)]">
-          Manage the company&apos;s final outcomes for candidates who completed the selection
-          pipeline.
+          Selected, waitlisted, not selected, or withdrawn.
         </p>
       </div>
 

@@ -72,12 +72,10 @@ const CANDIDATE_SOURCE_HELP: Record<
   Exclude<PlacementSelectionCandidateSource, "COMPANY_SHORTLIST">,
   string
 > = {
-  REGISTERED: "Pull students who registered interest for this drive.",
-  PRESENT: "Pull students marked present on attendance for this drive.",
-  ASSESSMENT_QUALIFIED:
-    "Pull students who qualified on a Phase 6 assessment. Provide that assessment id below.",
-  PREVIOUS_STAGE:
-    "Pull students marked Progressed / Qualified on the previous stage in this pipeline.",
+  REGISTERED: "Students who registered for this drive.",
+  PRESENT: "Students marked present on the drive day.",
+  ASSESSMENT_QUALIFIED: "Students qualified on a published assessment.",
+  PREVIOUS_STAGE: "Students qualified on the previous hiring round.",
 };
 
 function FieldError({
@@ -127,6 +125,8 @@ export function SelectionStageWorkspace({
   configured,
   loadError,
   canPublish,
+  publishedAssessments = [],
+  studentOptions = [],
   timeZone: _timeZone,
   basePath = PLACEMENTS_DRIVES,
 }: {
@@ -138,6 +138,8 @@ export function SelectionStageWorkspace({
   configured: boolean;
   loadError?: string;
   canPublish: boolean;
+  publishedAssessments?: { id: string; name: string }[];
+  studentOptions?: { id: string; name: string; registerNumber: string }[];
   timeZone: string | null;
   basePath?: string;
 }) {
@@ -222,7 +224,7 @@ export function SelectionStageWorkspace({
         <CardHeader className="space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <PlacementSectionHeading
-              title="Selection pipeline"
+              title="Hiring rounds"
               description="Stages for this drive, ordered by sequence. Open a stage to manage candidates and decisions."
             />
             <Button
@@ -235,7 +237,7 @@ export function SelectionStageWorkspace({
                 setShowCreateForm(true);
               }}
             >
-              Create stage
+              Create hiring round
             </Button>
           </div>
         </CardHeader>
@@ -246,7 +248,7 @@ export function SelectionStageWorkspace({
             <PlacementEmptyState
               title="No selection stages yet"
               description="Create the first stage to start the shortlisting and selection pipeline for this drive."
-              actionHint="Use Create stage to add a Draft stage."
+              actionHint="Create a hiring round, then add students."
             />
           ) : null}
 
@@ -289,7 +291,7 @@ export function SelectionStageWorkspace({
                         <Link
                           href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}
                         >
-                          Manage Stage
+                          Open round
                         </Link>
                       </Button>
                     </div>
@@ -426,7 +428,7 @@ export function SelectionStageWorkspace({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <PlacementSectionHeading
                   title="Candidate pool"
-                  description="Generate candidates from a source, then record decisions per candidate."
+                  description="Add students from an existing group, then record each decision."
                 />
                 <div className="flex flex-wrap gap-2">
                   {canDecide && candidates.length === 0 ? (
@@ -451,7 +453,7 @@ export function SelectionStageWorkspace({
                       setGenerateOpen(true);
                     }}
                   >
-                    Generate candidates
+                    Add students
                   </Button>
                 </div>
               </div>
@@ -464,7 +466,7 @@ export function SelectionStageWorkspace({
                   title="No candidates yet"
                   description={
                     canGenerate
-                      ? "Generate a pool from registered, present, Phase 6 qualified, or previous-stage progressed students."
+                      ? "Add registered students, present students, or students qualified from a published assessment or the previous round."
                       : "Open this stage (or move to Results draft) before generating candidates."
                   }
                 />
@@ -609,7 +611,7 @@ export function SelectionStageWorkspace({
       ) : configured && !loadError ? (
         <PlacementEmptyState
           title="No stage selected"
-          description="Create a stage, then open Manage Stage to work on candidates and decisions."
+          description="Create a hiring round, then open it to record decisions."
         />
       ) : null}
 
@@ -630,6 +632,7 @@ export function SelectionStageWorkspace({
         <GenerateCandidatesModal
           driveId={driveId}
           stageId={selected.id}
+          publishedAssessments={publishedAssessments}
           onClose={() => setGenerateOpen(false)}
           onSuccess={(message) => {
             setPoolNotice(message);
@@ -645,6 +648,7 @@ export function SelectionStageWorkspace({
           candidate={selectedCandidate}
           existingDecision={existingDecision}
           manual={decisionModal.kind === "manual"}
+          studentOptions={studentOptions}
           onClose={() => setDecisionModal(null)}
           onSuccess={(message) => {
             setPoolNotice(message);
@@ -683,7 +687,7 @@ function CreateStageModal({
 
   return (
     <PlacementModal
-      title="Create stage"
+      title="Create hiring round"
       description="New stages start as Draft. Add them in the order students will move through."
       size="md"
       onClose={onClose}
@@ -758,7 +762,7 @@ function CreateStageModal({
             Cancel
           </Button>
           <Button type="submit" disabled={!configured || pending}>
-            {pending ? "Creating…" : "Create stage"}
+            {pending ? "Creating…" : "Create hiring round"}
           </Button>
         </PlacementModalFooter>
       </form>
@@ -769,11 +773,13 @@ function CreateStageModal({
 function GenerateCandidatesModal({
   driveId,
   stageId,
+  publishedAssessments,
   onClose,
   onSuccess,
 }: {
   driveId: string;
   stageId: string;
+  publishedAssessments: { id: string; name: string }[];
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
@@ -794,8 +800,8 @@ function GenerateCandidatesModal({
 
   return (
     <PlacementModal
-      title="Generate candidates"
-      description="Pull the candidate pool for this stage from an existing source. Generation adds candidates; it does not remove anyone."
+      title="Add students"
+      description="Copies an existing group into this round. It does not remove anyone."
       size="md"
       onClose={onClose}
     >
@@ -803,7 +809,7 @@ function GenerateCandidatesModal({
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="stageId" value={stageId} />
         <label className="grid gap-1 text-sm">
-          Source
+          Add
           <select
             name="source"
             className="rounded-md border border-input bg-background px-3 py-2"
@@ -825,18 +831,35 @@ function GenerateCandidatesModal({
               </option>
             ))}
           </select>
-          <span className="text-xs text-[var(--issm-muted)]">
-            {CANDIDATE_SOURCE_HELP[source]}
-          </span>
+          <span className="text-xs text-[var(--issm-muted)]">{CANDIDATE_SOURCE_HELP[source]}</span>
         </label>
-        <label className="grid gap-1 text-sm">
-          Assessment id (Phase 6 qualified only)
-          <Input name="sourceRefId" placeholder="Assessment UUID" />
-          <span className="text-xs text-[var(--issm-muted)]">
-            Required when source is Phase 6 qualified. Leave blank for other sources.
-          </span>
-          <FieldError result={result} name="sourceRefId" />
-        </label>
+        {source === "ASSESSMENT_QUALIFIED" ? (
+          <label className="grid gap-1 text-sm">
+            Assessment
+            {publishedAssessments.length === 0 ? (
+              <span className="text-xs text-[var(--issm-muted)]">
+                No published assessment is available yet.
+              </span>
+            ) : (
+              <select
+                name="sourceRefId"
+                className="rounded-md border border-input bg-background px-3 py-2"
+                defaultValue=""
+                required
+              >
+                <option value="">Choose a published assessment</option>
+                {publishedAssessments.map((assessment) => (
+                  <option key={assessment.id} value={assessment.id}>
+                    {assessment.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <FieldError result={result} name="sourceRefId" />
+          </label>
+        ) : (
+          <input type="hidden" name="sourceRefId" value="" />
+        )}
         {result && !result.ok ? (
           <PlacementFeedback ok={false} message={result.message} />
         ) : null}
@@ -845,7 +868,7 @@ function GenerateCandidatesModal({
             Cancel
           </Button>
           <Button type="submit" disabled={pending}>
-            {pending ? "Generating…" : "Generate candidates"}
+            {pending ? "Adding…" : "Add students"}
           </Button>
         </PlacementModalFooter>
       </form>
@@ -859,6 +882,7 @@ function DecisionModal({
   candidate,
   existingDecision,
   manual,
+  studentOptions,
   onClose,
   onSuccess,
 }: {
@@ -867,6 +891,7 @@ function DecisionModal({
   candidate: PlacementSelectionCandidate | null;
   existingDecision: PlacementSelectionDecision | null;
   manual: boolean;
+  studentOptions: { id: string; name: string; registerNumber: string }[];
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
@@ -900,8 +925,27 @@ function DecisionModal({
         <input type="hidden" name="stageId" value={stage.id} />
         {manual ? (
           <label className="grid gap-1 text-sm">
-            Student id
-            <Input name="studentId" required placeholder="Student UUID" />
+            Student
+            {studentOptions.length === 0 ? (
+              <span className="text-xs text-[var(--issm-muted)]">
+                No named students are available for this drive yet.
+              </span>
+            ) : (
+              <select
+                name="studentId"
+                required
+                defaultValue=""
+                className="rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="">Choose a student</option>
+                {studentOptions.map((student) => (
+                  <option key={student.id} value={student.id}>
+                    {student.name || "Student"}
+                    {student.registerNumber ? ` · ${student.registerNumber}` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
             <FieldError result={result} name="studentId" />
           </label>
         ) : (

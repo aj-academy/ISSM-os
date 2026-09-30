@@ -25,9 +25,12 @@ function Checklist({
       <p className="text-xs text-[var(--issm-muted)]">
         Leave all unchecked for no restriction. Multiple selections in this list use OR.
       </p>
-      <div className="mt-2 max-h-56 space-y-2 overflow-y-auto rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+      <div className="mt-2 space-y-2 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
         {options.length === 0 ? (
-          <p className="text-sm text-[var(--issm-muted)]">No active records.</p>
+          <p className="text-sm text-[var(--issm-muted)]">
+            Active programme options could not be loaded. Ask an Academic Admin to confirm active
+            programmes, then refresh this page.
+          </p>
         ) : (
           options.map((option) => (
             <label key={option.id} className="flex items-start gap-2 text-sm text-[var(--issm-navy)]">
@@ -75,28 +78,10 @@ export function EligibilityRuleForm({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-3 text-sm">
-        <p className="font-medium text-[var(--issm-navy)]">How these rules combine</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-[var(--issm-muted)]">
-          <li>
-            <span className="font-medium text-[var(--issm-navy)]">Across groups (AND):</span> a
-            student must satisfy every group you restrict — for example Programme{" "}
-            <em>and</em> Batch <em>and</em> Semester.
-          </li>
-          <li>
-            <span className="font-medium text-[var(--issm-navy)]">Inside a group (OR):</span>{" "}
-            checking multiple items in the same list means any one of those values is enough.
-          </li>
-          <li>
-            <span className="font-medium text-[var(--issm-navy)]">Empty group:</span> leave all
-            unchecked to leave that dimension unrestricted.
-          </li>
-        </ul>
-        <p className="mt-3 text-xs text-[var(--issm-muted)]">
-          CGPA, backlogs, marks, and attendance criteria are not available from canonical Academic
-          data and cannot be set here.
-        </p>
-      </div>
+      <p className="text-sm text-[var(--issm-muted)]">
+        A student must match every restricted group (AND). Inside one group, any checked value is enough.
+        CGPA and backlogs are not available here.
+      </p>
 
       <div className="space-y-3">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">

@@ -135,7 +135,7 @@ export function PlacementStaffSummaryCards({
       <div>
         <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Overview</h2>
         <p className="mt-1 text-sm text-[var(--staff-muted)]">
-          Institution companies, drive lifecycle, and Placement Pipeline from P1–P11 source data
+          Institution companies, drives, and the hiring pipeline
           {variant === "coordinator" ? ", ready for coordinator follow-up." : "."}
         </p>
       </div>

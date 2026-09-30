@@ -482,7 +482,7 @@ export const selectionGenerateCandidatesSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["sourceRefId"],
-        message: "Select a published assessment for Phase 6 qualified candidates.",
+        message: "Choose a published assessment.",
       });
     }
   });

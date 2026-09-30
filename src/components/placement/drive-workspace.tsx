@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Pencil } from "lucide-react";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
   PlacementConfirmActionButton,
@@ -362,8 +363,15 @@ function DriveActions({
         <Link href={`${basePath}/${id}`}>Manage</Link>
       </Button>
       {status === "DRAFT" ? (
-        <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} onClick={onEdit}>
-          Edit
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-11 w-11 p-0"
+          onClick={onEdit}
+          title="Edit"
+          aria-label={`Edit ${String(row.title ?? "drive")}`}
+        >
+          <Pencil className="h-4 w-4" aria-hidden />
         </Button>
       ) : null}
       {status === "DRAFT" ? (
