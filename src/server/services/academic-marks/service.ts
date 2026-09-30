@@ -1,0 +1,365 @@
+import "server-only";
+
+import { mapAcademicMarksDbError } from "@/lib/academic/marks-db-errors";
+import { ACADEMIC_MARKS_RPC, type MarksMutationResult } from "@/lib/academic/marks-service-contract";
+import type {
+  MarksCorrectionSummary,
+  MarksEligibleAssessmentRow,
+  MarksRosterEditRow,
+  MarksWorkspaceAssessment,
+} from "@/lib/academic/marks-ui";
+import { AppError } from "@/lib/errors/app-error";
+import {
+  ACADEMIC_MARK_ENTRY_STATUSES,
+  type AcademicAssessmentMarkCorrectionRequest,
+  type AcademicMarkEntryStatus,
+  type AcademicMarksCorrectionDecision,
+  type AcademicMarksWorkflowStatusOrNone,
+} from "@/types/academic-marks";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { toMarksDraftRpcEntries } from "@/lib/validation/academic-marks";
+import type { SaveAcademicAssessmentMarksDraftInput } from "@/lib/validation/academic-marks";
+
+type Embedded = { name?: string | null; code?: string | null } | null;
+
+type AssessmentMarksRow = {
+  id: string;
+  title: string;
+  assessment_type: string;
+  status: string;
+  starts_at: string;
+  maximum_marks: number | string;
+  marks_status: string | null;
+  marks_started_at: string | null;
+  marks_submitted_at: string | null;
+  marks_submitted_by: string | null;
+  marks_locked_at: string | null;
+  marks_locked_by: string | null;
+  results_published_at: string | null;
+  results_published_by: string | null;
+  programme_id: string;
+  batch_id: string;
+  semester_id: string;
+  section_id: string;
+  subject_id: string;
+  institution_id: string;
+  programmes?: Embedded | Embedded[];
+  batches?: Embedded | Embedded[];
+  semesters?: Embedded | Embedded[];
+  sections?: Embedded | Embedded[];
+  subjects?: Embedded | Embedded[];
+};
+
+const ASSESSMENT_MARKS_SELECT = `
+  id,
+  title,
+  assessment_type,
+  status,
+  starts_at,
+  maximum_marks,
+  marks_status,
+  marks_started_at,
+  marks_submitted_at,
+  marks_submitted_by,
+  marks_locked_at,
+  marks_locked_by,
+  results_published_at,
+  results_published_by,
+  programme_id,
+  batch_id,
+  semester_id,
+  section_id,
+  subject_id,
+  institution_id,
+  programmes(name, code),
+  batches(name, code),
+  semesters(name, code),
+  sections(name, code),
+  subjects(name, code)
+`;
+
+function embedOne(value: Embedded | Embedded[] | undefined): Embedded {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
+function labelOf(value: Embedded | Embedded[] | undefined, fallback = "—") {
+  const row = embedOne(value);
+  const name = row?.name?.trim();
+  if (name) return name;
+  const code = row?.code?.trim();
+  if (code) return code;
+  return fallback;
+}
+
+function parseMarksStatus(value: string | null): AcademicMarksWorkflowStatusOrNone {
+  if (value === "DRAFT" || value === "SUBMITTED" || value === "LOCKED") return value;
+  return null;
+}
+
+function toListRow(row: AssessmentMarksRow): MarksEligibleAssessmentRow {
+  return {
+    id: row.id,
+    title: row.title,
+    assessmentType: row.assessment_type,
+    subjectLabel: labelOf(row.subjects),
+    sectionLabel: labelOf(row.sections),
+    programmeLabel: labelOf(row.programmes),
+    batchLabel: labelOf(row.batches),
+    semesterLabel: labelOf(row.semesters),
+    startsAt: row.starts_at,
+    maximumMarks: Number(row.maximum_marks),
+    marksStatus: parseMarksStatus(row.marks_status),
+    resultsPublishedAt: row.results_published_at,
+  };
+}
+
+function mutationFail(error: {
+  message?: string | null;
+  code?: string | null;
+  details?: string | null;
+  hint?: string | null;
+} | null): MarksMutationResult<never> {
+  return mapAcademicMarksDbError(error);
+}
+
+function isEntryStatus(value: string): value is AcademicMarkEntryStatus {
+  return (ACADEMIC_MARK_ENTRY_STATUSES as readonly string[]).includes(value);
+}
+
+async function loadCompletedAssessment(assessmentId: string): Promise<AssessmentMarksRow> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_assessments")
+    .select(ASSESSMENT_MARKS_SELECT)
+    .eq("id", assessmentId)
+    .eq("status", "COMPLETED")
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Assessment marks could not be loaded.");
+  }
+  if (!data) {
+    throw new AppError("NOT_FOUND", "This completed assessment could not be found.");
+  }
+  return data as unknown as AssessmentMarksRow;
+}
+
+export async function listEligibleMarksAssessments(): Promise<MarksEligibleAssessmentRow[]> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_assessments")
+    .select(ASSESSMENT_MARKS_SELECT)
+    .eq("status", "COMPLETED")
+    .order("starts_at", { ascending: false })
+    .limit(200);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Marks assessments could not be loaded.");
+  }
+  return (data as unknown as AssessmentMarksRow[] | null)?.map(toListRow) ?? [];
+}
+
+export async function getMarksWorkspaceAssessment(
+  assessmentId: string,
+): Promise<MarksWorkspaceAssessment> {
+  const row = await loadCompletedAssessment(assessmentId);
+  const base = toListRow(row);
+  return {
+    ...base,
+    marksStartedAt: row.marks_started_at,
+    marksSubmittedAt: row.marks_submitted_at,
+    marksSubmittedBy: row.marks_submitted_by,
+    marksLockedAt: row.marks_locked_at,
+    marksLockedBy: row.marks_locked_by,
+    resultsPublishedBy: row.results_published_by,
+    programmeId: row.programme_id,
+    batchId: row.batch_id,
+    semesterId: row.semester_id,
+    sectionId: row.section_id,
+    subjectId: row.subject_id,
+    institutionId: row.institution_id,
+  };
+}
+
+async function loadMaterializedRoster(assessmentId: string): Promise<MarksRosterEditRow[]> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_assessment_marks")
+    .select(
+      "id, student_profile_id, entry_status, marks_obtained, remarks, student_profiles(full_name, register_number)",
+    )
+    .eq("assessment_id", assessmentId)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Marks roster could not be loaded.");
+  }
+
+  return (data ?? []).map((row) => {
+    const profileRaw = row.student_profiles as
+      | { full_name?: string; register_number?: string }
+      | Array<{ full_name?: string; register_number?: string }>
+      | null;
+    const profile = Array.isArray(profileRaw) ? profileRaw[0] : profileRaw;
+    const status = String(row.entry_status);
+    return {
+      studentProfileId: String(row.student_profile_id),
+      studentName: String(profile?.full_name ?? "—"),
+      registerNumber: String(profile?.register_number ?? "—"),
+      entryStatus: isEntryStatus(status) ? status : "NOT_EVALUATED",
+      marksObtained: row.marks_obtained == null ? null : Number(row.marks_obtained),
+      remarks: row.remarks == null ? null : String(row.remarks),
+      markRowId: String(row.id),
+    };
+  });
+}
+
+async function loadDynamicRoster(assessment: MarksWorkspaceAssessment): Promise<MarksRosterEditRow[]> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("student_academic_enrolments")
+    .select("student_profile_id, student_profiles!inner(id, full_name, register_number, status)")
+    .eq("status", "ACTIVE")
+    .eq("institution_id", assessment.institutionId)
+    .eq("programme_id", assessment.programmeId)
+    .eq("batch_id", assessment.batchId)
+    .eq("semester_id", assessment.semesterId)
+    .eq("section_id", assessment.sectionId);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Eligible students could not be loaded.");
+  }
+
+  const rows: MarksRosterEditRow[] = [];
+  for (const row of data ?? []) {
+    const profileRaw = row.student_profiles as
+      | { id?: string; full_name?: string; register_number?: string; status?: string }
+      | Array<{ id?: string; full_name?: string; register_number?: string; status?: string }>
+      | null;
+    const profile = Array.isArray(profileRaw) ? profileRaw[0] : profileRaw;
+    if (!profile || profile.status !== "ACTIVE") continue;
+    rows.push({
+      studentProfileId: String(row.student_profile_id),
+      studentName: String(profile.full_name ?? "—"),
+      registerNumber: String(profile.register_number ?? "—"),
+      entryStatus: "NOT_EVALUATED",
+      marksObtained: null,
+      remarks: null,
+      markRowId: null,
+    });
+  }
+
+  rows.sort((a, b) => a.registerNumber.localeCompare(b.registerNumber) || a.studentName.localeCompare(b.studentName));
+  return rows;
+}
+
+export async function loadMarksRoster(
+  assessment: MarksWorkspaceAssessment,
+): Promise<{ roster: MarksRosterEditRow[]; materialized: boolean }> {
+  if (assessment.marksStatus != null) {
+    return { roster: await loadMaterializedRoster(assessment.id), materialized: true };
+  }
+  return { roster: await loadDynamicRoster(assessment), materialized: false };
+}
+
+export async function listMarksCorrections(assessmentId: string): Promise<MarksCorrectionSummary[]> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_assessment_mark_correction_requests")
+    .select("id, status, reason, created_at, reviewed_at, review_note")
+    .eq("assessment_id", assessmentId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Marks correction requests could not be loaded.");
+  }
+
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    status: row.status as MarksCorrectionSummary["status"],
+    reason: String(row.reason),
+    requestedAt: String(row.created_at),
+    reviewedAt: row.reviewed_at == null ? null : String(row.reviewed_at),
+    reviewNote: row.review_note == null ? null : String(row.review_note),
+  }));
+}
+
+export async function saveMarksDraft(
+  assessmentId: string,
+  entries: SaveAcademicAssessmentMarksDraftInput["entries"],
+): Promise<MarksMutationResult<MarksWorkspaceAssessment>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc(ACADEMIC_MARKS_RPC.saveDraft, {
+    p_assessment_id: assessmentId,
+    p_entries: toMarksDraftRpcEntries(entries),
+  });
+  if (error) return mutationFail(error);
+  const id = (data as { id?: string } | null)?.id ?? assessmentId;
+  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+}
+
+export async function submitMarks(
+  assessmentId: string,
+): Promise<MarksMutationResult<MarksWorkspaceAssessment>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc(ACADEMIC_MARKS_RPC.submit, {
+    p_assessment_id: assessmentId,
+  });
+  if (error) return mutationFail(error);
+  const id = (data as { id?: string } | null)?.id ?? assessmentId;
+  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+}
+
+export async function lockMarks(
+  assessmentId: string,
+): Promise<MarksMutationResult<MarksWorkspaceAssessment>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc(ACADEMIC_MARKS_RPC.lock, {
+    p_assessment_id: assessmentId,
+  });
+  if (error) return mutationFail(error);
+  const id = (data as { id?: string } | null)?.id ?? assessmentId;
+  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+}
+
+export async function publishMarks(
+  assessmentId: string,
+): Promise<MarksMutationResult<MarksWorkspaceAssessment>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc(ACADEMIC_MARKS_RPC.publish, {
+    p_assessment_id: assessmentId,
+  });
+  if (error) return mutationFail(error);
+  const id = (data as { id?: string } | null)?.id ?? assessmentId;
+  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+}
+
+export async function requestMarksCorrection(
+  assessmentId: string,
+  reason: string,
+): Promise<MarksMutationResult<AcademicAssessmentMarkCorrectionRequest>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc(ACADEMIC_MARKS_RPC.requestCorrection, {
+    p_assessment_id: assessmentId,
+    p_reason: reason,
+  });
+  if (error) return mutationFail(error);
+  return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
+}
+
+export async function reviewMarksCorrection(
+  requestId: string,
+  decision: AcademicMarksCorrectionDecision,
+  reviewNote?: string | null,
+): Promise<MarksMutationResult<AcademicAssessmentMarkCorrectionRequest>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc(ACADEMIC_MARKS_RPC.reviewCorrection, {
+    p_request_id: requestId,
+    p_decision: decision,
+    p_review_note: reviewNote ?? null,
+  });
+  if (error) return mutationFail(error);
+  return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
+}
