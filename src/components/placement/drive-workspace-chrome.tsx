@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { ArrowLeft, CalendarClock, Clock3 } from "lucide-react";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
-import { formatDriveDateTime } from "@/lib/placement/drive-lifecycle";
+import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
   driveWorkspaceTabs,
   type DriveWorkspaceTabKey,
@@ -11,20 +12,36 @@ import { cn } from "@/lib/utils";
 
 type DriveLike = Record<string, unknown>;
 
-function companyLabel(drive: DriveLike) {
-  const nested = drive.placement_companies;
-  const rec = (Array.isArray(nested) ? nested[0] : nested) as Record<string, unknown> | undefined;
-  if (rec && typeof rec === "object") {
-    if (rec.company_code && rec.company_name) {
-      return `${String(rec.company_code)} — ${String(rec.company_name)}`;
-    }
-    if (rec.company_name) return String(rec.company_name);
-  }
-  return "—";
-}
-
 function asOptionalString(value: unknown) {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function formatHeaderInstant(iso: string | null, timeZone: string | null) {
+  if (!iso) return "—";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "—";
+  const zone = timeZone?.trim() ?? "";
+  const zoned = zone && isValidIanaTimeZone(zone) ? { timeZone: zone } : {};
+  const when = new Date(ms);
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    ...zoned,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).formatToParts(when);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    dateParts.find((item) => item.type === type)?.value ?? "";
+  const date = `${part("day")} ${part("month")} ${part("year")}`;
+  const time = new Intl.DateTimeFormat("en-GB", {
+    ...zoned,
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle: "h12",
+  })
+    .format(when)
+    .replace(/\u202f/g, " ")
+    .toUpperCase();
+  return `${date} • ${time}`;
 }
 
 export function DriveWorkspaceChrome({
@@ -47,35 +64,55 @@ export function DriveWorkspaceChrome({
   const code = String(drive.drive_code ?? "");
   const status = String(drive.status ?? "");
 
+  const deadline = formatHeaderInstant(asOptionalString(drive.registration_deadline), timeZone);
+  const driveStart = formatHeaderInstant(asOptionalString(drive.drive_start_at), timeZone);
+
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="space-y-4">
+      <header className="border-b border-[var(--issm-line)] bg-white pb-3">
         <Link
           href={basePath}
-          className="text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)] hover:underline"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)]"
         >
-          ← Back to drives
+          <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
+          Back to drives
         </Link>
-      </div>
 
-      <header className="flex flex-col gap-3 border-b border-[var(--issm-line)] pb-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs text-[var(--issm-muted)]">{companyLabel(drive)}</p>
-          <h2 className="truncate text-xl font-semibold text-[var(--issm-navy)]">
-            {code ? `${code} — ${title}` : title}
-          </h2>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--issm-muted)]">
-            <span>
-              Registration deadline:{" "}
-              {formatDriveDateTime(asOptionalString(drive.registration_deadline), timeZone)}
-            </span>
-            <span>
-              Drive start:{" "}
-              {formatDriveDateTime(asOptionalString(drive.drive_start_at), timeZone)}
-            </span>
+        <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            {code ? (
+              <p className="text-xs font-medium tracking-wide text-[var(--issm-muted)]">{code}</p>
+            ) : null}
+            <h2 className="break-words text-xl font-semibold leading-tight text-[var(--issm-navy)] sm:text-2xl">
+              {title}
+            </h2>
           </div>
+          {status ? (
+            <div className="shrink-0">
+              <PlacementDriveStatusBadge
+                status={status}
+                className="px-2.5 py-1 text-xs font-semibold"
+              />
+            </div>
+          ) : null}
         </div>
-        <PlacementDriveStatusBadge status={status} />
+
+        <dl className="mt-3 flex flex-col gap-3 min-[768px]:flex-row min-[768px]:flex-wrap min-[768px]:gap-x-8 min-[768px]:gap-y-2">
+          <div className="flex min-w-0 items-start gap-2">
+            <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--issm-muted)]" aria-hidden />
+            <div className="min-w-0">
+              <dt className="text-xs text-[var(--issm-muted)]">Registration Deadline</dt>
+              <dd className="text-sm font-semibold text-[var(--issm-navy)]">{deadline}</dd>
+            </div>
+          </div>
+          <div className="flex min-w-0 items-start gap-2">
+            <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--issm-muted)]" aria-hidden />
+            <div className="min-w-0">
+              <dt className="text-xs text-[var(--issm-muted)]">Drive Start</dt>
+              <dd className="text-sm font-semibold text-[var(--issm-navy)]">{driveStart}</dd>
+            </div>
+          </div>
+        </dl>
       </header>
 
       <nav aria-label="Drive workspace" className="-mx-1 overflow-x-auto px-1">
