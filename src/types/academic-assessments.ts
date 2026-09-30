@@ -79,6 +79,15 @@ export type AcademicAssessment = {
   cancellation_reason: string | null;
   /** Set on the first DRAFT -> SCHEDULED; stays null for a draft cancelled before scheduling. */
   student_visible_at: string | null;
+  /** Marks workflow (Phase 1+). Null until first draft save. Independent of status. */
+  marks_status?: "DRAFT" | "SUBMITTED" | "LOCKED" | null;
+  marks_started_at?: string | null;
+  marks_submitted_at?: string | null;
+  marks_submitted_by?: string | null;
+  marks_locked_at?: string | null;
+  marks_locked_by?: string | null;
+  results_published_at?: string | null;
+  results_published_by?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
