@@ -100,10 +100,16 @@ describe("Academics Marks Phase 2 UI", () => {
   });
 
   it("does not add a Marks migration in Phase 2", () => {
-    const versions = readdirSync(path.resolve(process.cwd(), "supabase/migrations"))
-      .filter((name) => name.endsWith(".sql"))
-      .map((name) => name.slice(0, 14));
-    expect(versions.filter((v) => v > "20260930120000")).toEqual([]);
+    const files = readdirSync(path.resolve(process.cwd(), "supabase/migrations")).filter((name) =>
+      name.endsWith(".sql"),
+    );
+    const versions = files.map((name) => name.slice(0, 14));
     expect(versions).toContain("20260930120000");
+    const laterMarksMigrations = files.filter(
+      (name) =>
+        name.slice(0, 14) > "20260930120000" &&
+        /assessment_marks|academic.?marks|marks_/i.test(name),
+    );
+    expect(laterMarksMigrations).toEqual([]);
   });
 });

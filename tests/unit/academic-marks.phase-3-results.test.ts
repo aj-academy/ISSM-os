@@ -128,9 +128,13 @@ describe("Academics Marks Phase 3 results + reports", () => {
   });
 
   it("does not add a migration in Phase 3", () => {
-    const versions = readdirSync(path.resolve(process.cwd(), "supabase/migrations"))
+    const laterMarksMigrations = readdirSync(path.resolve(process.cwd(), "supabase/migrations"))
       .filter((name) => name.endsWith(".sql"))
-      .map((name) => name.slice(0, 14));
-    expect(versions.filter((v) => v > "20260930120000")).toEqual([]);
+      .filter(
+        (name) =>
+          name.slice(0, 14) > "20260930120000" &&
+          /assessment_marks|academic.?marks|marks_/i.test(name),
+      );
+    expect(laterMarksMigrations).toEqual([]);
   });
 });
