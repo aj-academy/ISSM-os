@@ -480,27 +480,61 @@ async function loadSelectionDecisions(
     .filter((row): row is ReportSelectionDecisionFact => row !== null);
 }
 
-async function loadStudents(
+function identifierRows(data: unknown): Record<string, unknown>[] {
+  if (Array.isArray(data)) return data as Record<string, unknown>[];
+  if (typeof data === "string") {
+    try {
+      const parsed = JSON.parse(data) as unknown;
+      return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/**
+ * Placement operators cannot select student_profiles. Names and register
+ * numbers come only from existing SECURITY DEFINER identifier RPCs, which
+ * already authorize Head/Coordinator and return those two fields for students
+ * linked to an offer, joining, final-selection result, or final-selection pool.
+ */
+async function loadPlacementJourneyIdentifiers(
   supabase: Authed,
   institutionId: string,
-  studentIds: string[],
+  drives: ReportDriveFact[],
+  headers: ReportFinalSelectionHeaderFact[],
 ): Promise<ReportStudentProfileFact[]> {
-  if (studentIds.length === 0) return [];
-  const { data, error } = await supabase
-    .from("student_profiles")
-    .select("id, full_name, register_number, institution_id")
-    .eq("institution_id", institutionId)
-    .in("id", studentIds);
-  if (error) {
-    logger.error("Placement report students load failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+  const byId = new Map<string, ReportStudentProfileFact>();
+  const remember = (row: Record<string, unknown>) => {
+    const id = String(row.student_id ?? "");
+    const full_name = String(row.full_name ?? "").trim();
+    const register_number = String(row.register_number ?? "").trim();
+    if (!id || byId.has(id) || (!full_name && !register_number)) return;
+    byId.set(id, { id, full_name, register_number, institution_id: institutionId });
+  };
+
+  const loads = [
+    ...drives.flatMap((drive) => [
+      supabase.rpc("list_placement_offer_identifiers", { p_drive_id: drive.id }),
+      supabase.rpc("list_placement_joinings_for_drive", { p_drive_id: drive.id }),
+    ]),
+    ...headers.flatMap((header) => [
+      supabase.rpc("list_placement_final_selection_result_identifiers", {
+        p_final_selection_id: header.id,
+      }),
+      supabase.rpc("list_placement_final_selection_pool", { p_final_selection_id: header.id }),
+    ]),
+  ];
+  const results = await Promise.all(loads);
+  for (const result of results) {
+    if (result.error) {
+      logger.error("Placement report student identifier load failed", { code: result.error.code });
+      throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
+    }
+    for (const row of identifierRows(result.data)) remember(row);
   }
-  return (data ?? []).map((row) => ({
-    id: String(row.id),
-    full_name: String(row.full_name),
-    register_number: String(row.register_number),
-    institution_id: String(row.institution_id),
-  }));
+  return [...byId.values()];
 }
 
 async function loadInstitutionFacts(
@@ -537,18 +571,8 @@ async function loadInstitutionFacts(
       : Promise.resolve([] as ReportSelectionDecisionFact[]),
   ]);
 
-  const studentIds = new Set<string>();
-  for (const row of eligibility.snapshots) studentIds.add(row.student_id);
-  for (const row of registrations) studentIds.add(row.student_id);
-  for (const row of attendance) studentIds.add(row.student_id);
-  for (const row of finalSelection.results) studentIds.add(row.student_id);
-  for (const row of offers) studentIds.add(row.student_id);
-  for (const row of joinings) studentIds.add(row.student_id);
-  for (const row of assessmentResults) studentIds.add(row.student_id);
-  for (const row of selectionDecisions) studentIds.add(row.student_id);
-
   const students = options.includeJourneyDetails
-    ? await loadStudents(supabase, institutionId, [...studentIds])
+    ? await loadPlacementJourneyIdentifiers(supabase, institutionId, drives, finalSelection.headers)
     : [];
 
   return {
