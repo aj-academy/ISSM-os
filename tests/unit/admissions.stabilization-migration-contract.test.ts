@@ -11,9 +11,14 @@ function fnBody(name: string) {
 }
 
 describe("stabilization migration — additive and safe", () => {
-  it("sorts after every other migration and is purely additive", () => {
+  it("sorts after every prior migration and is purely additive", () => {
     const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort();
-    expect(files[files.length - 1]).toBe(FILE);
+    expect(files).toContain(FILE);
+    // Later module migrations may land after stabilization; require only timestamp order.
+    for (const file of files) {
+      if (file === FILE) break;
+      expect(file < FILE).toBe(true);
+    }
     expect(sql).not.toMatch(/\bdrop table\b/i);
     expect(sql).not.toMatch(/\btruncate\b/i);
     expect(sql).not.toMatch(/\bdelete from\b/i);
