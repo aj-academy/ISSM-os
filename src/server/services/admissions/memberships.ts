@@ -95,7 +95,7 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
   let request = supabase
     .from("admissions_staff_memberships")
     .select(
-      "id, institution_id, user_id, role_code, status, created_at, updated_at, created_by, updated_by, users!inner(full_name, email, status)",
+      "id, institution_id, user_id, role_code, status, created_at, updated_at, created_by, updated_by, users!admissions_staff_memberships_user_id_fkey!inner(full_name, email, status)",
       { count: "exact" },
     )
     .eq("institution_id", session.session.user.institution_id)

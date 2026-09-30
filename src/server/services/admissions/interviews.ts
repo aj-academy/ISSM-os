@@ -762,7 +762,7 @@ export async function listEligiblePanelMembers() {
   const { data, error } = await supabase
     .from("admissions_staff_memberships")
     .select(
-      "id, user_id, role_code, status, users!inner (full_name, email, status)",
+      "id, user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner (full_name, email, status)",
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("status", "ACTIVE")

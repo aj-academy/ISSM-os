@@ -216,9 +216,9 @@ const APPLICATION_LIST_SELECT = `
   admission_program_offerings!inner (
     id, status, programme_id, admission_intake_id,
     programmes!inner ( id, code, name ),
-    admission_intakes!inner (
+    admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
       id, code, name, admission_cycle_id,
-      admission_cycles!inner ( id, code, name )
+      admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name )
     )
   )
 `;
@@ -312,9 +312,9 @@ export async function getApplication(applicationId: string) {
       admission_program_offerings!inner (
         id, status, programme_id, admission_intake_id,
         programmes!inner ( id, code, name ),
-        admission_intakes!inner (
+        admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
           id, code, name, admission_cycle_id,
-          admission_cycles!inner ( id, code, name )
+          admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name )
         )
       )
     `)
@@ -619,9 +619,9 @@ export async function listOpenOfferingsForApplications() {
       application_opens_at, application_closes_at, seat_capacity, waitlist_capacity,
       created_at, updated_at, created_by, updated_by,
       programmes!inner ( code, name ),
-      admission_intakes!inner (
+      admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
         id, code, name, status, admission_cycle_id,
-        admission_cycles!inner ( id, code, name, status )
+        admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name, status )
       )
     `)
     .eq("institution_id", ctx.session.user.institution_id)

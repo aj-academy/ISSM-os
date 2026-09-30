@@ -32,7 +32,7 @@ export async function listEligibleAssignees(
 ): Promise<AdmissionLeadEligibleCounsellor[]> {
   const { data, error } = await client
     .from("admissions_staff_memberships")
-    .select("user_id, role_code, status, users!inner ( id, full_name, email, status )")
+    .select("user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, full_name, email, status )")
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("role_code", ASSIGNMENT_ELIGIBLE_ROLE_CODES);
