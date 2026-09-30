@@ -61,4 +61,14 @@ describe("placement reports service contracts", () => {
     expect(service).toContain('.in("drive_id", driveIds)');
     expect(service).toContain('.eq("institution_id", institutionId)');
   });
+
+  it("resolves journey identity through Placement identifier RPCs, not student_profiles", () => {
+    expect(service).toContain("list_placement_offer_identifiers");
+    expect(service).toContain("list_placement_joinings_for_drive");
+    expect(service).toContain("list_placement_final_selection_result_identifiers");
+    expect(service).toContain("list_placement_final_selection_pool");
+    expect(service).not.toContain('from("student_profiles")');
+    expect(service).not.toContain("official_email");
+    expect(service).not.toContain("createServiceRoleClient");
+  });
 });

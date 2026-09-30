@@ -614,8 +614,12 @@ export function buildStudentJourneyRows(
   for (const key of pairKeys) {
     const [studentId, driveId] = key.split("::") as [string, string];
     const drive = driveMap.get(driveId);
-    const student = studentMap.get(studentId);
-    if (!drive || !student) continue;
+    if (!drive) continue;
+    const matched = studentMap.get(studentId);
+    const student =
+      matched && matched.institution_id === drive.institution_id
+        ? matched
+        : { full_name: "", register_number: "" };
 
     const offers = offersForStudentDrive(facts, driveId, studentId);
     if (filters.offerStatus !== "ALL" && !offers.some((o) => o.status === filters.offerStatus)) {

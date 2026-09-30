@@ -77,7 +77,13 @@ describe("placement reports Step 1 boundaries", () => {
     expect(service).not.toContain("create view");
     expect(service).not.toContain("materialized");
     expect(service).not.toContain("create index");
-    expect(service).not.toContain('rpc("');
+    const rpcCalls = [...service.matchAll(/rpc\("([^"]+)"/g)].map((match) => match[1]).sort();
+    expect(rpcCalls).toEqual([
+      "list_placement_final_selection_pool",
+      "list_placement_final_selection_result_identifiers",
+      "list_placement_joinings_for_drive",
+      "list_placement_offer_identifiers",
+    ]);
   });
 
   it("ignores Admissions and Academics reporting migrations", () => {
