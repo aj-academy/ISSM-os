@@ -78,7 +78,7 @@ describe("Academic Documents foundation", () => {
     expect(pathTraversal.some((i) => i.field === "fileName")).toBe(true);
   });
 
-  it("keeps upload disabled while persistence is unavailable and never fakes success", () => {
+  it("enables READY persistence helpers and never fakes upload success copy", () => {
     expect(documentsUploadEnabled("UNAVAILABLE")).toBe(false);
     expect(documentsUploadEnabled("NOT_CONFIGURED")).toBe(false);
     expect(documentsUploadEnabled("READY")).toBe(true);
@@ -86,15 +86,14 @@ describe("Academic Documents foundation", () => {
     expect(canArchiveAcademicDocuments("STUDENT")).toBe(false);
 
     const service = read("src/server/services/academic-documents/service.ts");
-    expect(service).toContain('return "UNAVAILABLE"');
-    expect(service).toContain("DOCUMENTS_UNAVAILABLE");
-    expect(service).toContain("ACADEMIC_DOCUMENTS_DEFERRED_MESSAGE");
+    expect(service).toContain('return "READY"');
+    expect(service).toContain("register_academic_document");
+    expect(service).toContain("createAuthenticatedServerClient");
     expect(ACADEMIC_DOCUMENTS_DEFERRED_MESSAGE).toMatch(/not configured/i);
-    expect(service).toContain("items: []");
     expect(service).not.toMatch(/mockDocuments|fake upload success/i);
 
     const ui = read("src/components/academic-documents/documents-workspace.tsx");
-    expect(ui).toContain('data-upload-state="disabled"');
+    expect(ui).toContain("uploadAcademicDocumentAction");
     expect(ui).not.toMatch(/Upload succeeded|mock document/i);
   });
 

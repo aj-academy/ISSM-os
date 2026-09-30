@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SessionUser } from "@/server/authz/require-user";
-import type { AcademicDocumentAccessRole } from "@/types/academic-documents";
+import type { AcademicDocumentAccessRole, AcademicDocumentMetadata } from "@/types/academic-documents";
 import { getAcademicDocumentsService } from "@/server/services/academic-documents/service";
 import type { AcademicDocumentsPersistence } from "@/lib/academic/documents-service-contract";
 import {
@@ -13,7 +13,7 @@ import { ACADEMIC_DOCUMENT_CATEGORY_LABELS, ACADEMIC_DOCUMENT_CATEGORIES } from 
 export type DocumentsPageData = {
   role: AcademicDocumentAccessRole;
   persistence: AcademicDocumentsPersistence;
-  items: never[];
+  items: AcademicDocumentMetadata[];
   message: string | null;
   canUpload: boolean;
   canArchive: boolean;
@@ -32,7 +32,7 @@ export async function loadDocumentsListPage(
   return {
     role,
     persistence: listed.persistence,
-    items: [],
+    items: listed.items,
     message: listed.message,
     canUpload,
     canArchive,

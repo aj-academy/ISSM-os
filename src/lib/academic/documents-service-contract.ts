@@ -51,7 +51,7 @@ export type AcademicDocumentsService = {
 };
 
 export const ACADEMIC_DOCUMENTS_DEFERRED_MESSAGE =
-  "Academic Documents storage is not configured yet. Persistence will be enabled after the shared database baseline is clean.";
+  "Academic Documents persistence is not configured for this environment yet.";
 
 /** Intended app-level capabilities — DB/storage RLS remains the future authority. */
 export function canListAcademicDocuments(role: AcademicDocumentAccessRole) {

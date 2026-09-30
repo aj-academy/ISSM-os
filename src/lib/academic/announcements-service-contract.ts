@@ -40,6 +40,11 @@ export type AcademicAnnouncementsService = {
     role: AcademicAnnouncementAccessRole,
     input: AcademicAnnouncementCreateInput,
   ): Promise<AcademicAnnouncementsMutationResult<AcademicAnnouncement>>;
+  updateDraft(
+    role: AcademicAnnouncementAccessRole,
+    announcementId: string,
+    input: AcademicAnnouncementCreateInput,
+  ): Promise<AcademicAnnouncementsMutationResult<AcademicAnnouncement>>;
   publish(
     role: AcademicAnnouncementAccessRole,
     announcementId: string,
@@ -51,7 +56,7 @@ export type AcademicAnnouncementsService = {
 };
 
 export const ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE =
-  "Academic Announcements persistence is not available yet. Creation and publish will be enabled after an Academic announcements schema (or secure reuse of the notification fan-out) is approved.";
+  "Academic Announcements persistence is not configured for this environment yet.";
 
 export function canCreateAcademicAnnouncements(role: AcademicAnnouncementAccessRole) {
   return role === "ACADEMIC_ADMIN" || role === "FACULTY_COORDINATOR";
