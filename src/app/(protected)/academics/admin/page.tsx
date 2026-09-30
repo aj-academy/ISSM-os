@@ -1,3 +1,4 @@
+import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -93,7 +94,12 @@ export default async function AcademicAdminDashboardPage() {
                   value={data.activeFaculty}
                   href="/academics/admin/faculty"
                 />
-                <MetricCard compact label="Active Enrolments" value={data.activeEnrolments} />
+                <MetricCard
+                  compact
+                  label="Active Enrolments"
+                  value={data.activeEnrolments}
+                  href="/academics/admin/students"
+                />
                 <MetricCard
                   compact
                   label="Pending Mappings"
@@ -102,6 +108,17 @@ export default async function AcademicAdminDashboardPage() {
                 />
               </div>
             </section>
+
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              todayHref="/academics/admin/timetable"
+              assessmentsHref="/academics/admin/assessments"
+              marksHref="/academics/admin/marks"
+              notificationsHref="/academics/admin/notifications"
+              announcementsHref="/academics/admin/announcements"
+              documentsHref="/academics/admin/documents"
+              todaysClasses={data.todaysClasses}
+            />
 
             <section className="grid gap-4 lg:grid-cols-2">
               <Card className="h-full shadow-none">

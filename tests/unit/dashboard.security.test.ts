@@ -63,10 +63,13 @@ describe("dashboard identity isolation", () => {
   });
 });
 
-describe("deferred future metrics are not hardcoded", () => {
-  it("student and faculty dashboards omit attendance/marks/assessment cards", () => {
-    expect(studentPage).not.toMatch(/Attendance|Marks Pending|Upcoming Assessment|Documents Pending/i);
-    expect(facultyPage).not.toMatch(/Attendance Pending|Marks Pending|Today's Classes|Documents Pending/i);
+describe("deferred fake metrics remain forbidden", () => {
+  it("student and faculty dashboards do not invent pending/fake KPI labels", () => {
+    expect(studentPage).not.toMatch(/Marks Pending|Documents Pending|Attendance Pending/i);
+    expect(facultyPage).not.toMatch(/Attendance Pending|Marks Pending|Documents Pending/i);
+    // Real widgets are allowed once backed by authenticated counts / published results.
+    expect(studentPage).toContain("AcademicOpsPanel");
+    expect(facultyPage).toContain("AcademicOpsPanel");
   });
 });
 

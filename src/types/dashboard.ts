@@ -42,6 +42,21 @@ export type TodaysClassSummary = {
   facultyName: string;
 };
 
+export type AcademicOpsMarksSummaryDto = {
+  notStarted: number;
+  draft: number;
+  submitted: number;
+  locked: number;
+  published: number;
+};
+
+export type AcademicOpsSummaryDto = {
+  unreadNotifications: number;
+  upcomingAssessments: number;
+  marks: AcademicOpsMarksSummaryDto;
+  publishedResults: number | null;
+};
+
 export type SuperAdminDashboardDto = {
   activeStudents: number;
   activeFaculty: number;
@@ -59,6 +74,7 @@ export type SuperAdminDashboardDto = {
   };
   recent: RecentActivityDto[];
   todaysClasses: TodaysClassesMetric;
+  academicOps: AcademicOpsSummaryDto;
 };
 
 export type CoordinatorDashboardDto = {
@@ -71,6 +87,7 @@ export type CoordinatorDashboardDto = {
   subjectsAssignedInScope: number;
   recentAssignments: RecentActivityDto[];
   todaysClasses: TodaysClassesMetric;
+  academicOps: AcademicOpsSummaryDto;
 };
 
 export type FacultyClassDto = {
@@ -91,6 +108,7 @@ export type FacultyDashboardDto = {
   mappedStudentCount: number;
   classes: FacultyClassDto[];
   todaysClasses: TodaysClassesMetric;
+  academicOps: AcademicOpsSummaryDto;
 };
 
 export type StudentDashboardDto = {
@@ -100,4 +118,5 @@ export type StudentDashboardDto = {
   currentAcademicPlacement: AcademicPlacementDto | null;
   previousEnrolmentCount: number;
   todaysClasses: TodaysClassesMetric;
+  academicOps: AcademicOpsSummaryDto;
 };

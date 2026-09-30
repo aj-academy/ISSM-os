@@ -6,6 +6,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { nameOf } from "@/server/services/dashboard/counts";
+import {
+  emptyAcademicOpsSnapshot,
+  loadAcademicOpsSnapshot,
+} from "@/server/services/dashboard/academic-ops";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
 import type { FacultyDashboardDto } from "@/types/dashboard";
 
@@ -84,6 +88,10 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
       assignedAt: row.created_at,
     })),
     todaysClasses: await loadTodaysClassesMetric(session.user.institution_id),
+    academicOps: {
+      ...(await loadAcademicOpsSnapshot(supabase, { userId: session.user.id })),
+      publishedResults: null,
+    },
   };
 }
 
@@ -96,5 +104,6 @@ export function emptyFacultyDashboard(): FacultyDashboardDto {
     mappedStudentCount: 0,
     classes: [],
     todaysClasses: emptyTodaysClasses(),
+    academicOps: emptyAcademicOpsSnapshot(),
   };
 }

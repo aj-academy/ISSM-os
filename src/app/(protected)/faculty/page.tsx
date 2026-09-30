@@ -1,3 +1,4 @@
+import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -42,6 +43,14 @@ export default async function FacultyDashboardPage() {
               description="Student directories appear after you are mapped to a class."
             />
             <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              assessmentsHref="/academics/faculty/assessments"
+              marksHref="/academics/faculty/marks"
+              notificationsHref="/academics/faculty/notifications"
+              announcementsHref="/academics/faculty/announcements"
+              documentsHref="/academics/faculty/documents"
+            />
           </>
         ) : null}
         {data?.hasAssignments ? (
@@ -87,9 +96,18 @@ export default async function FacultyDashboardPage() {
               <div className="flex flex-wrap gap-2">
                 <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
                 <QuickAction href="/academics/faculty/classes" label="View My Classes" />
+                <QuickAction href="/academics/faculty/attendance" label="My Attendance" variant="outline" />
                 <QuickAction href="/academics/faculty/timetable" label="My Timetable" variant="outline" />
               </div>
             </section>
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              assessmentsHref="/academics/faculty/assessments"
+              marksHref="/academics/faculty/marks"
+              notificationsHref="/academics/faculty/notifications"
+              announcementsHref="/academics/faculty/announcements"
+              documentsHref="/academics/faculty/documents"
+            />
           </>
         ) : null}
       </div>
