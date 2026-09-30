@@ -11,9 +11,23 @@ import type {
 } from "@/types/academic-marks";
 import { ACADEMIC_MARK_SUBMITTED_ENTRY_STATUSES } from "@/types/academic-marks";
 
+export type MarksMutationErrorCode =
+  | "MARKS_FORBIDDEN"
+  | "MARKS_ASSESSMENT_NOT_FOUND"
+  | "MARKS_ASSESSMENT_NOT_COMPLETED"
+  | "MARKS_INVALID_TRANSITION"
+  | "MARKS_EMPTY_ROSTER"
+  | "MARKS_STUDENT_NOT_IN_ROSTER"
+  | "MARKS_NOT_FULLY_EVALUATED"
+  | "MARKS_VALIDATION"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "VALIDATION_ERROR";
+
 export type MarksMutationResult<T> =
   | { ok: true; data: T }
-  | { ok: false; code: string; message: string };
+  | { ok: false; code: MarksMutationErrorCode; message: string };
 
 export type MarksWorkflowSnapshot = AcademicAssessmentMarksWorkflow & {
   maximum_marks: number;

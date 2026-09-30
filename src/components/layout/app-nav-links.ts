@@ -35,6 +35,12 @@ export const coordinatorNavLinks: NavLink[] = [
     icon: "✎",
   },
   {
+    href: academicsPath("/academics/coordinator/marks"),
+    label: "Marks",
+    key: "marks",
+    icon: "＃",
+  },
+  {
     href: academicsPath("/academics/coordinator/notifications"),
     label: "Notifications",
     key: "notifications",
@@ -62,6 +68,12 @@ export const facultyNavLinks: NavLink[] = [
     label: "Assessments",
     key: "assessments",
     icon: "✎",
+  },
+  {
+    href: academicsPath("/academics/faculty/marks"),
+    label: "Marks",
+    key: "marks",
+    icon: "＃",
   },
   { href: academicsPath("/academics/faculty/profile"), label: "My Profile", key: "profile", icon: "◉" },
   {
