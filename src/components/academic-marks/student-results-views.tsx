@@ -1,0 +1,161 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import {
+  STUDENT_RESULTS_PATH,
+  formatStudentResultDisplay,
+} from "@/lib/academic/marks-reports";
+import { markEntryStatusLabel } from "@/lib/academic/marks-ui";
+import type { StudentPublishedResult } from "@/server/services/academic-marks/service";
+import { ACADEMIC_ASSESSMENT_TYPE_LABELS } from "@/types/academic-assessments";
+import type { AcademicAssessmentType } from "@/types/academic-assessments";
+
+function typeLabel(type: string) {
+  return ACADEMIC_ASSESSMENT_TYPE_LABELS[type as AcademicAssessmentType] ?? type;
+}
+
+function formatDate(iso: string) {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export function StudentResultsListView({
+  configured,
+  loadError,
+  items,
+}: {
+  configured: boolean;
+  loadError: string | null;
+  items: StudentPublishedResult[];
+}) {
+  if (!configured) {
+    return (
+      <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-4 text-[13px] text-[var(--issm-muted)]">
+        Results are unavailable until Supabase is configured.
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+        {loadError}
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div
+        data-empty-state="none"
+        className="flex flex-col items-center gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-10 text-center"
+      >
+        <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+          No published results are available yet.
+        </p>
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Results appear here after your institution publishes them.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-[13px] text-[var(--issm-muted)]">
+        Published assessment results for your student record.
+      </p>
+      <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+        <table className="min-w-[820px] w-full border-collapse text-left text-[13px]">
+          <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
+            <tr>
+              <th className="px-3 py-2 font-semibold">Assessment</th>
+              <th className="px-3 py-2 font-semibold">Type</th>
+              <th className="px-3 py-2 font-semibold">Subject</th>
+              <th className="px-3 py-2 font-semibold">Date</th>
+              <th className="px-3 py-2 font-semibold">Maximum</th>
+              <th className="px-3 py-2 font-semibold">Status</th>
+              <th className="px-3 py-2 font-semibold">Marks</th>
+              <th className="px-3 py-2 font-semibold">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.assessmentId} className="border-t border-[var(--issm-line)]">
+                <td className="px-3 py-2 font-medium">{item.title}</td>
+                <td className="px-3 py-2">{typeLabel(item.assessmentType)}</td>
+                <td className="px-3 py-2">{item.subjectLabel}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{formatDate(item.startsAt)}</td>
+                <td className="px-3 py-2">{item.maximumMarks}</td>
+                <td className="px-3 py-2">{markEntryStatusLabel(item.entryStatus)}</td>
+                <td className="px-3 py-2">
+                  {formatStudentResultDisplay(
+                    item.entryStatus,
+                    item.marksObtained,
+                    item.maximumMarks,
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  <Button asChild size="compact" variant="outline">
+                    <Link href={`${STUDENT_RESULTS_PATH}/${item.assessmentId}`}>View</Link>
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function StudentResultDetailView({ item }: { item: StudentPublishedResult }) {
+  return (
+    <div className="space-y-3 rounded-md border border-[var(--issm-line)] bg-white px-4 py-4">
+      <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">{item.title}</h2>
+      <dl className="grid gap-2 text-[13px] sm:grid-cols-2">
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Type</dt>
+          <dd>{typeLabel(item.assessmentType)}</dd>
+        </div>
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Subject</dt>
+          <dd>{item.subjectLabel}</dd>
+        </div>
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Assessment date</dt>
+          <dd>{formatDate(item.startsAt)}</dd>
+        </div>
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Maximum marks</dt>
+          <dd>{item.maximumMarks}</dd>
+        </div>
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Result status</dt>
+          <dd>{markEntryStatusLabel(item.entryStatus)}</dd>
+        </div>
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Marks</dt>
+          <dd>
+            {formatStudentResultDisplay(item.entryStatus, item.marksObtained, item.maximumMarks)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Published</dt>
+          <dd>{formatDate(item.resultsPublishedAt)}</dd>
+        </div>
+        {item.remarks ? (
+          <div className="sm:col-span-2">
+            <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Remarks</dt>
+            <dd>{item.remarks}</dd>
+          </div>
+        ) : null}
+      </dl>
+    </div>
+  );
+}

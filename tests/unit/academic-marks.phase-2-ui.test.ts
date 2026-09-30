@@ -28,10 +28,11 @@ describe("Academics Marks Phase 2 UI", () => {
     );
     expect(facultyNavLinks.find((l) => l.key === "marks")?.href).toBe("/academics/faculty/marks");
     expect(studentNavLinks.find((l) => l.key === "marks")).toBeUndefined();
-    expect(studentNavLinks.some((l) => /results/i.test(l.href))).toBe(false);
+    // Student Results may exist (Phase 3); Marks Entry must not.
+    expect(studentNavLinks.some((l) => /\/marks(?:\/|$)/i.test(l.href))).toBe(false);
   });
 
-  it("creates Admin, Coordinator, and Faculty Marks routes without Student Results", () => {
+  it("creates Admin, Coordinator, and Faculty Marks routes without Student Marks Entry", () => {
     for (const file of [
       "src/app/(protected)/academics/admin/marks/page.tsx",
       "src/app/(protected)/academics/admin/marks/[assessmentId]/page.tsx",
@@ -43,7 +44,6 @@ describe("Academics Marks Phase 2 UI", () => {
       expect(read(file)).toContain("force-dynamic");
     }
     expect(read("src/app/(protected)/faculty/marks/[assessmentId]/page.tsx")).toContain("FACULTY");
-    expect(() => read("src/app/(protected)/student/results/page.tsx")).toThrow();
     expect(() => read("src/app/(protected)/student/marks/page.tsx")).toThrow();
   });
 

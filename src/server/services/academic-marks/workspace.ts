@@ -13,10 +13,22 @@ import type {
 import type { SessionUser } from "@/server/authz/require-user";
 import {
   getMarksWorkspaceAssessment,
+  getStudentPublishedResult,
   listEligibleMarksAssessments,
   listMarksCorrections,
+  listMarksReportSheetRows,
+  listStudentPublishedResults,
   loadMarksRoster,
+  type StudentPublishedResult,
 } from "@/server/services/academic-marks/service";
+import {
+  MARKS_REPORT_KINDS,
+  marksReportRowsToCsv,
+  summarizeMarksClass,
+  type MarksClassSummary,
+  type MarksReportKind,
+  type MarksReportSheetRow,
+} from "@/lib/academic/marks-reports";
 
 function safeMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
@@ -85,6 +97,123 @@ export async function loadMarksDetailPage(
     data.corrections = await listMarksCorrections(assessmentId);
   } catch (error) {
     data.loadError = safeMessage(error, "Marks workspace could not be loaded.");
+  }
+  return data;
+}
+
+export type StudentResultsListPageData = {
+  configured: boolean;
+  loadError: string | null;
+  items: StudentPublishedResult[];
+};
+
+export async function loadStudentResultsListPage(
+  _session: SessionUser,
+): Promise<StudentResultsListPageData> {
+  const data: StudentResultsListPageData = {
+    configured: isPublicSupabaseConfigured(),
+    loadError: null,
+    items: [],
+  };
+  if (!data.configured) return data;
+  try {
+    data.items = await listStudentPublishedResults();
+  } catch (error) {
+    data.loadError = safeMessage(error, "Published results could not be loaded.");
+  }
+  return data;
+}
+
+export type StudentResultDetailPageData = {
+  configured: boolean;
+  loadError: string | null;
+  item: StudentPublishedResult | null;
+};
+
+export async function loadStudentResultDetailPage(
+  _session: SessionUser,
+  assessmentId: string,
+): Promise<StudentResultDetailPageData> {
+  const data: StudentResultDetailPageData = {
+    configured: isPublicSupabaseConfigured(),
+    loadError: null,
+    item: null,
+  };
+  if (!data.configured) return data;
+  if (!isAssessmentRecordId(assessmentId)) {
+    data.loadError = "This result could not be found.";
+    return data;
+  }
+  try {
+    data.item = await getStudentPublishedResult(assessmentId);
+    if (!data.item) {
+      data.loadError = "This published result is not available.";
+    }
+  } catch (error) {
+    data.loadError = safeMessage(error, "Published result could not be loaded.");
+  }
+  return data;
+}
+
+function first(params: Record<string, string | string[] | undefined>, key: string) {
+  const value = params[key];
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+}
+
+export type MarksReportsPageData = {
+  configured: boolean;
+  loadError: string | null;
+  role: MarksWorkspaceRole;
+  kind: MarksReportKind;
+  assessmentId: string | null;
+  assessments: MarksEligibleAssessmentRow[];
+  rows: MarksReportSheetRow[];
+  summary: MarksClassSummary;
+  csv: string;
+};
+
+export async function loadMarksReportsPage(
+  _session: SessionUser,
+  role: MarksWorkspaceRole,
+  searchParams: Record<string, string | string[] | undefined>,
+): Promise<MarksReportsPageData> {
+  const kindRaw = first(searchParams, "kind");
+  const kind = (MARKS_REPORT_KINDS as readonly string[]).includes(kindRaw)
+    ? (kindRaw as MarksReportKind)
+    : "mark_sheet";
+  const assessmentIdRaw = first(searchParams, "assessmentId");
+  const assessmentId = isAssessmentRecordId(assessmentIdRaw) ? assessmentIdRaw : null;
+
+  const data: MarksReportsPageData = {
+    configured: isPublicSupabaseConfigured(),
+    loadError: null,
+    role,
+    kind,
+    assessmentId,
+    assessments: [],
+    rows: [],
+    summary: summarizeMarksClass([]),
+    csv: marksReportRowsToCsv([]),
+  };
+  if (!data.configured) return data;
+
+  try {
+    data.assessments = await listEligibleMarksAssessments();
+    const sheetRows = await listMarksReportSheetRows({
+      assessmentId: assessmentId ?? undefined,
+    });
+    data.rows =
+      kind === "student_wise"
+        ? [...sheetRows].sort(
+            (a, b) =>
+              a.studentName.localeCompare(b.studentName) ||
+              a.assessmentTitle.localeCompare(b.assessmentTitle),
+          )
+        : sheetRows;
+    data.summary = summarizeMarksClass(data.rows);
+    data.csv = marksReportRowsToCsv(data.rows);
+  } catch (error) {
+    data.loadError = safeMessage(error, "Marks reports could not be loaded.");
   }
   return data;
 }
