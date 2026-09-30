@@ -142,7 +142,7 @@ async function loadEvaluationWithScores(
   const { data: scores, error: scoresError } = await supabase
     .from("admission_interview_evaluation_scores")
     .select(
-      `*, admission_interview_criteria!inner (name, maximum_score)`,
+      `*, admission_interview_criteria!admission_interview_evaluation_scores_criterion_id_fkey!inner (name, maximum_score)`,
     )
     .eq("institution_id", institutionId)
     .eq("evaluation_id", evaluationId)

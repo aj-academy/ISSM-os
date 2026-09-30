@@ -46,11 +46,11 @@ const APPLICATION_ENRICH_SELECT = `
   application_number,
   updated_at,
   admission_program_offering_id,
-  admission_applicants!inner (
+  admission_applicants!admission_applications_applicant_id_fkey!inner (
     first_name, middle_name, last_name
   ),
-  admission_program_offerings!inner (
-    programmes!inner ( name )
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+    programmes!admission_program_offerings_programme_id_fkey!inner ( name )
   )
 `;
 

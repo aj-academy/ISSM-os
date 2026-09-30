@@ -242,7 +242,7 @@ export async function getApplicationDocumentChecklist(applicationId: string): Pr
         .from("admission_document_requirements")
         .select(
           `id, document_type_id, requirement_level, display_order, instructions, status,
-           admission_document_types!inner (
+           admission_document_types!admission_document_requirements_document_type_id_fkey!inner (
              id, code, name, category, status, allowed_mime_types, max_file_size_mb
            )`,
         )

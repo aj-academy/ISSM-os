@@ -28,6 +28,8 @@ describe("admissions auth provisioning hardening", () => {
 
   it("makes Auth provisioning idempotent and resume-safe", () => {
     expect(provision).toContain("inviteUserByEmail");
+    expect(provision).toContain("createUser");
+    expect(provision).toContain("over_email_send_rate_limit");
     expect(provision).toContain("existingUserId");
     expect(provision).toContain("findAuthUserIdByEmail");
     expect(provision).toContain("findAppUserByEmail");

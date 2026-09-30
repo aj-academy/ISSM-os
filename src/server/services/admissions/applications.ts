@@ -210,12 +210,12 @@ function mapApplicationRow(row: Record<string, unknown>): AdmissionApplicationLi
 
 const APPLICATION_LIST_SELECT = `
   *,
-  admission_applicants!inner (
+  admission_applicants!admission_applications_applicant_id_fkey!inner (
     first_name, middle_name, last_name, email, mobile
   ),
-  admission_program_offerings!inner (
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
     id, status, programme_id, admission_intake_id,
-    programmes!inner ( id, code, name ),
+    programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
     admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
       id, code, name, admission_cycle_id,
       admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name )
@@ -305,13 +305,13 @@ export async function getApplication(applicationId: string) {
     .from("admission_applications")
     .select(`
       *,
-      admission_applicants!inner (
+      admission_applicants!admission_applications_applicant_id_fkey!inner (
         first_name, middle_name, last_name, email, mobile,
         alternate_mobile, date_of_birth, status
       ),
-      admission_program_offerings!inner (
+      admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
         id, status, programme_id, admission_intake_id,
-        programmes!inner ( id, code, name ),
+        programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
         admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
           id, code, name, admission_cycle_id,
           admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name )
@@ -618,7 +618,7 @@ export async function listOpenOfferingsForApplications() {
       id, institution_id, admission_intake_id, programme_id, status,
       application_opens_at, application_closes_at, seat_capacity, waitlist_capacity,
       created_at, updated_at, created_by, updated_by,
-      programmes!inner ( code, name ),
+      programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ),
       admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
         id, code, name, status, admission_cycle_id,
         admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name, status )

@@ -163,10 +163,10 @@ function mapInterviewRow(row: InterviewJoinRow): AdmissionInterview {
 
 const INTERVIEW_LIST_SELECT = `
   *,
-  admission_interview_rounds!inner (code, name, interview_type),
-  admission_applications!inner (
+  admission_interview_rounds!admission_interviews_interview_round_id_fkey!inner (code, name, interview_type),
+  admission_applications!admission_interviews_application_id_fkey!inner (
     application_number,
-    admission_applicants!inner (first_name, middle_name, last_name)
+    admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name)
   )
 `;
 

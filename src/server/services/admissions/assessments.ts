@@ -237,7 +237,7 @@ export async function listProgramAssessmentsForOffering(offeringId: string) {
   const { data, error } = await supabase
     .from("admission_program_assessments")
     .select(
-      `*, admission_assessment_definitions!inner (
+      `*, admission_assessment_definitions!admission_program_assessments_assessment_definition_id_fkey!inner (
         code, name, assessment_type, maximum_marks, pass_marks, duration_minutes, status
       )`,
     )
