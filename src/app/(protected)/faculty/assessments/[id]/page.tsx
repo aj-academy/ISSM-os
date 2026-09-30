@@ -5,6 +5,10 @@ import {
   FACULTY_ASSESSMENTS_PATH,
   parseAssessmentDialogAction,
 } from "@/lib/academic/assessment-ui";
+import {
+  facultyAssessmentActionHandlers,
+} from "@/server/actions/academic-assessment-handlers";
+import { submitFacultyAssessmentFormAction } from "@/server/actions/academic-assessments";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadFacultyAssessmentDetailPage } from "@/server/services/academic-assessments/faculty-workspace";
 
@@ -37,6 +41,8 @@ export default async function FacultyAssessmentDetailPage({
         initialDialog={parseAssessmentDialogAction(query.action)}
         facultyAssignments={facultyAssignmentsOf(access)}
         accessNotice={facultyAccessNotice(access)}
+        onSubmit={submitFacultyAssessmentFormAction}
+        handlers={facultyAssessmentActionHandlers}
         {...data}
       />
     </DashboardShell>

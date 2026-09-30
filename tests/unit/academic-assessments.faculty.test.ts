@@ -636,22 +636,17 @@ describe("Faculty list, create and detail views", () => {
 });
 
 describe("Faculty service contract", () => {
-  it("FSVC-01 the unwired Faculty service returns no rows and never reports success", async () => {
-    const service = getFacultyAssessmentService();
-    const list = await service.listMyAssessments(EMPTY_ASSESSMENT_FILTERS);
-    expect(list).toMatchObject({ persistence: "UNAVAILABLE", items: [], total: 0 });
-    expect(await service.getMyAssessment("20000000-0000-4000-8000-000000000001")).toEqual({
-      persistence: "UNAVAILABLE",
-      assessment: null,
-    });
-    const results = await Promise.all([
-      service.createAssessment({ ...validCreateInput(), scheduleOnCreate: false }),
-      service.scheduleAssessment({ id: "x" }),
-      service.completeAssessment({ id: "x" }),
-    ]);
-    for (const result of results) {
-      expect(result).toMatchObject({ ok: false, code: "UNAVAILABLE" });
-    }
+  it("FSVC-01 Faculty persistence is wired through authenticated RPCs with no cancel", () => {
+    const service = read("src/server/services/academic-assessments/service.ts");
+    const handlers = read("src/server/actions/academic-assessment-handlers.ts");
+    expect(service).toContain("createAuthenticatedServerClient");
+    expect(service).toContain('rpc("create_academic_assessment"');
+    expect(service).toContain("isAcademicAssessmentPersistenceWired");
+    expect(service).toMatch(/return true/);
+    expect(service).not.toContain("createServiceRoleClient");
+    expect(handlers).toContain("facultyAssessmentActionHandlers");
+    expect(handlers).not.toMatch(/facultyAssessmentActionHandlers[\s\S]*cancel:/);
+    expect("cancelAssessment" in getFacultyAssessmentService()).toBe(false);
   });
 
   it("FSVC-02 Faculty service and handlers expose no cancel operation", () => {
@@ -680,9 +675,3 @@ describe("Faculty service contract", () => {
     }
   });
 });
-
-function validCreateInput() {
-  const result = validateFacultyCreateAssessmentForm(values(), ASSIGNMENTS);
-  if (!result.ok) throw new Error("expected valid input");
-  return result.data;
-}

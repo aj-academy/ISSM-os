@@ -523,11 +523,14 @@ describe("Routes and scope guards", () => {
     expect(loader).toContain("loadCoordinatorScopes");
   });
 
-  it("AROUTE-03 the unwired service never reports success", () => {
+  it("AROUTE-03 the wired service mutates only through controlled RPCs", () => {
     const service = read("src/server/services/academic-assessments/service.ts");
-    expect(service).toContain('code: "UNAVAILABLE"');
-    expect(service).not.toMatch(/ok:\s*true/);
+    expect(service).toContain('rpc("create_academic_assessment"');
+    expect(service).toContain('rpc("schedule_academic_assessment"');
+    expect(service).toContain("createAuthenticatedServerClient");
+    expect(service).not.toContain("createServiceRoleClient");
     expect(service).not.toMatch(/localStorage|sessionStorage/);
+    expect(service).toMatch(/ok:\s*true/);
   });
 
   it("AROUTE-04 no Delete, marks, grades or local storage in Assessment UI code", () => {

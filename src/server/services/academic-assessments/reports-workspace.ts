@@ -32,8 +32,7 @@ import { civilTodayInTimeZone } from "@/lib/timetable/day-of-week";
 import type { SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
-  getAcademicAssessmentService,
-  getFacultyAssessmentService,
+  listAssessmentsForReport,
 } from "@/server/services/academic-assessments/service";
 import { listAssessmentScopeOptions } from "@/server/services/academic-assessments/scope-options";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
@@ -112,7 +111,7 @@ export async function loadAssessmentReportsPage(
     data.timeZone = timeZone;
     data.scopeOptions = await listAssessmentScopeOptions(role);
     if (filterError) return data;
-    const list = await getAcademicAssessmentService().listAssessments(filters);
+    const list = await listAssessmentsForReport(filters);
     data.persistence = list.persistence;
     // Service already returns institution/coordinator-scoped rows when wired; never invent rows.
     data.report = buildAssessmentReportViewModel({
@@ -217,7 +216,8 @@ export async function loadFacultyAssessmentReportsPage(
     data.scopeOptions = facultyAssessmentScopeOptions(assignments);
     if (data.filterError) return data;
 
-    const list = await getFacultyAssessmentService().listMyAssessments(restricted.filters);
+    // Faculty RLS + prior filter restriction; bounded report fetch (not UI page size).
+    const list = await listAssessmentsForReport(restricted.filters);
     data.persistence = list.persistence;
     data.report = buildAssessmentReportViewModel({
       role,

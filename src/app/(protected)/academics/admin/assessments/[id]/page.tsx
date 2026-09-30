@@ -1,6 +1,10 @@
 import { AssessmentDetailView } from "@/components/academic-assessments/assessment-views";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ADMIN_ASSESSMENTS_PATH, parseAssessmentDialogAction } from "@/lib/academic/assessment-ui";
+import {
+  academicAssessmentActionHandlers,
+} from "@/server/actions/academic-assessment-handlers";
+import { submitAcademicAssessmentFormAction } from "@/server/actions/academic-assessments";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadAssessmentDetailPage } from "@/server/services/academic-assessments/workspace";
 
@@ -31,6 +35,8 @@ export default async function AdminAssessmentDetailPage({
         id={id}
         editRequested={query.mode === "edit"}
         initialDialog={parseAssessmentDialogAction(query.action)}
+        onSubmit={submitAcademicAssessmentFormAction}
+        handlers={academicAssessmentActionHandlers}
         {...data}
       />
     </DashboardShell>

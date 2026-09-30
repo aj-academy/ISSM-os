@@ -34,8 +34,11 @@ import {
 } from "@/lib/academic/assessment-faculty";
 import type { AssessmentScopeOptions } from "@/lib/academic/assessment-form";
 import type {
+  AssessmentActionHandlers,
   AssessmentDetailResult,
+  AssessmentFormSubmitHandler,
   AssessmentListResult,
+  FacultyAssessmentActionHandlers,
 } from "@/lib/academic/assessment-service-contract";
 import {
   assessmentActionHref,
@@ -234,6 +237,7 @@ export function AssessmentCreateView({
   timeZone,
   facultyAssignments,
   accessNotice = null,
+  onSubmit,
 }: {
   basePath: string;
   configured: boolean;
@@ -243,6 +247,8 @@ export function AssessmentCreateView({
   /** Faculty: scope is chosen from these assignments instead of master options. */
   facultyAssignments?: readonly FacultyAssessmentAssignment[];
   accessNotice?: string | null;
+  /** Persistence wiring; omitted keeps submit disabled. */
+  onSubmit?: AssessmentFormSubmitHandler;
 }) {
   return (
     <div className="space-y-3">
@@ -268,6 +274,7 @@ export function AssessmentCreateView({
           scopeOptions={scopeOptions}
           facultyAssignments={facultyAssignments}
           timeZone={timeZone}
+          onSubmit={onSubmit}
         />
       )}
     </div>
@@ -286,6 +293,8 @@ export function AssessmentDetailView({
   initialDialog,
   facultyAssignments,
   accessNotice = null,
+  onSubmit,
+  handlers,
 }: {
   role: AssessmentWorkspaceRole;
   basePath: string;
@@ -299,6 +308,8 @@ export function AssessmentDetailView({
   /** Faculty: edits and lifecycle date checks run against the matching assignment. */
   facultyAssignments?: readonly FacultyAssessmentAssignment[];
   accessNotice?: string | null;
+  onSubmit?: AssessmentFormSubmitHandler;
+  handlers?: AssessmentActionHandlers | FacultyAssessmentActionHandlers;
 }) {
   const assessment = detail.assessment;
   const editing = editRequested && assessment?.status === "DRAFT";
@@ -326,6 +337,7 @@ export function AssessmentDetailView({
           assessment={assessment}
           facultyAssignments={facultyAssignments}
           timeZone={timeZone}
+          onSubmit={onSubmit}
         />
       ) : (
         <>
@@ -336,6 +348,7 @@ export function AssessmentDetailView({
             timeZone={timeZone}
             initialDialog={initialDialog}
             facultyAssignment={facultyAssignment}
+            handlers={handlers}
           />
           <AssessmentDetails assessment={assessment} timeZone={timeZone} />
         </>

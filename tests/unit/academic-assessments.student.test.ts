@@ -554,21 +554,23 @@ describe("Student loaders", () => {
     expect((await loadStudentAssessmentDetailPage(SESSION, visible.id)).assessment?.id).toBe(visible.id);
   });
 
-  it("SSVC-01 the unwired Student service returns nothing and exposes only reads", async () => {
+  it("SSVC-01 the Student service exposes only reads and is persistence-wired", async () => {
+    const source = read("src/server/services/academic-assessments/service.ts");
+    const studentBlock = source.slice(
+      source.indexOf("const studentAssessmentService"),
+      source.indexOf("export function getAcademicAssessmentService"),
+    );
+    expect(studentBlock).toContain("listMyAssessments");
+    expect(studentBlock).toContain("getMyAssessment");
+    expect(studentBlock).not.toContain("createAssessment");
+    expect(studentBlock).not.toContain("cancelAssessment");
+    expect(source).toContain('not("student_visible_at", "is", null)');
+    expect(source).toContain('in("status", ["SCHEDULED", "COMPLETED", "CANCELLED"])');
     const actual = await vi.importActual<typeof import("@/server/services/academic-assessments/service")>(
       "@/server/services/academic-assessments/service",
     );
     const service = actual.getStudentAssessmentService();
     expect(Object.keys(service).sort()).toEqual(["getMyAssessment", "listMyAssessments"]);
-    const scope = {
-      institutionId: INSTITUTION,
-      programmeId: ID.programme,
-      batchId: ID.batch,
-      semesterId: ID.semester,
-      sectionId: ID.sectionA,
-    };
-    expect(await service.listMyAssessments(scope)).toEqual({ persistence: "UNAVAILABLE", records: [] });
-    expect(await service.getMyAssessment(scope, record().id)).toEqual({ persistence: "UNAVAILABLE", record: null });
   });
 });
 
