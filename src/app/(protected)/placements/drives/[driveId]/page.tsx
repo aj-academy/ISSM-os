@@ -1,5 +1,5 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { DriveOverview } from "@/components/placement/drive-overview";
+import { DriveOverview, type DriveOverviewCounts, type DriveOverviewRound } from "@/components/placement/drive-overview";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -7,7 +7,10 @@ import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
+import { collectPlacementDriveReportRows } from "@/server/services/placement/reports";
+import { listPlacementSelectionStagesForDrive } from "@/server/services/placement/selection-stages";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
+import { PLACEMENT_SELECTION_STAGE_STATUS_LABELS } from "@/types/placement";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +30,9 @@ export default async function PlacementsDriveOverviewPage({
   let drive: Record<string, unknown> | null = null;
   let timeZone: string | null = null;
   let loadError: string | undefined;
+  let counts: DriveOverviewCounts | null = null;
+  let companyName: string | null = null;
+  let currentRound: DriveOverviewRound | null = null;
 
   if (configured) {
     try {
@@ -38,6 +44,41 @@ export default async function PlacementsDriveOverviewPage({
       timeZone = tz;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Drive could not be loaded.";
+    }
+
+    if (drive) {
+      try {
+        const [reportRows, stages] = await Promise.all([
+          collectPlacementDriveReportRows({ driveId }),
+          listPlacementSelectionStagesForDrive(driveId),
+        ]);
+        const report = reportRows[0];
+        if (report) {
+          counts = {
+            eligible: report.eligible_students,
+            registered: report.registered_students,
+            present: report.present_students,
+            finalSelected: report.final_selected_students,
+            offersIssued: report.offers_issued,
+            accepted: report.offers_accepted,
+            joined: report.joined,
+            awaitingJoining: report.awaiting_joining,
+          };
+          companyName = report.company_name || null;
+        }
+        const round = [...stages]
+          .filter((stage) => stage.status !== "CANCELLED")
+          .sort((a, b) => b.sequence_no - a.sequence_no)[0];
+        if (round) {
+          currentRound = {
+            name: round.display_name,
+            status: PLACEMENT_SELECTION_STAGE_STATUS_LABELS[round.status] ?? round.status,
+          };
+        }
+      } catch {
+        counts = null;
+        currentRound = null;
+      }
     }
   }
 
@@ -64,6 +105,9 @@ export default async function PlacementsDriveOverviewPage({
             driveId={driveId}
             timeZone={timeZone}
             basePath={PLACEMENTS_DRIVES}
+            counts={counts}
+            companyName={companyName}
+            currentRound={currentRound}
           />
         </DriveWorkspaceChrome>
       ) : (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
+import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -358,6 +359,10 @@ export function OffersWorkspace({
     return {
       total: offers.length,
       draft: byStatus.DRAFT + byStatus.READY_TO_PUBLISH,
+      issued: offers.filter((offer) => offer.published_at != null).length,
+      awaiting: byStatus.PUBLISHED,
+      accepted: byStatus.ACCEPTED,
+      declined: byStatus.DECLINED,
       published: byStatus.PUBLISHED,
       decided: byStatus.ACCEPTED + byStatus.DECLINED,
       closed: byStatus.WITHDRAWN + byStatus.EXPIRED,
@@ -453,11 +458,11 @@ export function OffersWorkspace({
 
       <PlacementSummaryStats
         items={[
-          { label: "Offers", value: counts.total },
+          { label: "Offers issued", value: counts.issued },
+          { label: "Awaiting response", value: counts.awaiting },
+          { label: "Accepted", value: counts.accepted },
+          { label: "Declined", value: counts.declined },
           { label: "In preparation", value: counts.draft },
-          { label: "Published", value: counts.published },
-          { label: "Student decided", value: counts.decided },
-          { label: "Withdrawn / expired", value: counts.closed },
         ]}
       />
 
@@ -573,10 +578,12 @@ export function OffersWorkspace({
                         <>
                           <button
                             type="button"
-                            className={PLACEMENT_ROW_ACTION}
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
+                            title="Edit"
+                            aria-label={`Edit ${offer.full_name || "offer"}`}
                             onClick={() => setModal({ kind: "edit", offer })}
                           >
-                            Edit
+                            <Pencil className="h-4 w-4" aria-hidden />
                           </button>
                           <PlacementConfirmActionButton
                             label="Mark ready"

@@ -4,6 +4,10 @@ import { ArrowLeft, CalendarClock, Clock3 } from "lucide-react";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
+  DRIVE_PRIMARY_WORKSPACES,
+  drivePrimaryWorkspaceForTab,
+  driveSecondaryLabel,
+  driveWorkspaceHref,
   driveWorkspaceTabs,
   type DriveWorkspaceTabKey,
 } from "@/lib/placement/drive-workspace-nav";
@@ -60,6 +64,11 @@ export function DriveWorkspaceChrome({
   children: ReactNode;
 }) {
   const tabs = driveWorkspaceTabs(driveId, basePath);
+  const activeWorkspace = drivePrimaryWorkspaceForTab(activeTab);
+  const secondary = tabs.filter(
+    (tab) =>
+      (activeWorkspace.tabs as readonly string[]).includes(tab.key) && tab.key !== "overview",
+  );
   const title = String(drive.title ?? "Drive");
   const code = String(drive.drive_code ?? "");
   const status = String(drive.status ?? "");
@@ -115,29 +124,53 @@ export function DriveWorkspaceChrome({
         </dl>
       </header>
 
-      <nav aria-label="Drive workspace" className="-mx-1 overflow-x-auto px-1">
-        <ul className="flex min-w-max gap-1 border-b border-[var(--issm-line)]">
-          {tabs.map((tab) => {
-            const active = tab.key === activeTab;
+      <nav aria-label="Drive workspace" className="space-y-2">
+        <ul className="flex flex-wrap gap-1 border-b border-[var(--issm-line)]">
+          {DRIVE_PRIMARY_WORKSPACES.map((workspace) => {
+            const active = workspace.key === activeWorkspace.key;
             return (
-              <li key={tab.key}>
+              <li key={workspace.key}>
                 <Link
-                  href={tab.href}
+                  href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-10 items-center px-3 py-2 text-sm font-medium whitespace-nowrap",
+                    "inline-flex min-h-11 items-center px-3 py-2 text-sm font-medium",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                     active
                       ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
                       : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
                   )}
                 >
-                  {tab.label}
+                  {workspace.label}
                 </Link>
               </li>
             );
           })}
         </ul>
+        {secondary.length > 0 ? (
+          <ul className="flex flex-wrap gap-1" aria-label="Workspace sections">
+            {secondary.map((tab) => {
+              const active = tab.key === activeTab;
+              return (
+                <li key={tab.key}>
+                  <Link
+                    href={tab.href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "inline-flex min-h-10 items-center rounded-md px-3 py-1.5 text-sm",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
+                      active
+                        ? "bg-[var(--issm-bg)] font-medium text-[var(--issm-navy)]"
+                        : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
+                    )}
+                  >
+                    {driveSecondaryLabel(tab.key)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
       </nav>
 
       <div>{children}</div>

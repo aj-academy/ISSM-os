@@ -59,7 +59,7 @@ describe("placement UI-2 operational workflow UX contracts", () => {
   it("selection renders dynamic pipeline, GD, sources, decisions, and publish messaging", () => {
     const workspace = read("src/components/placement/selection-stage-workspace.tsx");
     expect(workspace).toContain("sequence_no");
-    expect(workspace).toContain("Manage Stage");
+    expect(workspace).toContain("Open round");
     expect(workspace).toContain("GROUP_DISCUSSION");
     expect(workspace).toContain("gd_group_code");
     expect(workspace).toContain("PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS");

@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Pencil } from "lucide-react";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
   PlacementConfirmActionButton,
@@ -208,13 +209,15 @@ export function CompanyWorkspace({
                         <Button
                           size="sm"
                           variant="outline"
-                          className={PLACEMENT_ROW_ACTION}
+                          className="h-11 w-11 p-0"
+                          title="Edit"
+                          aria-label={`Edit ${String(row.company_name ?? "company")}`}
                           onClick={() => {
                             setNotice(null);
                             setModal({ mode: "edit", row });
                           }}
                         >
-                          Edit
+                          <Pencil className="h-4 w-4" aria-hidden />
                         </Button>
                         <StatusButton id={String(row.id)} current={String(row.status)} />
                       </div>

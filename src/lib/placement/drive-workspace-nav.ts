@@ -34,3 +34,57 @@ export function driveWorkspaceTabs(driveId: string, basePath: string = PLACEMENT
     href: driveWorkspaceHref(driveId, tab.key, basePath),
   }));
 }
+
+/** Primary staff navigation. Existing routes stay behind these four workspaces. */
+export const DRIVE_PRIMARY_WORKSPACES = [
+  {
+    key: "overview",
+    label: "Overview",
+    hrefTab: "overview",
+    tabs: ["overview"],
+  },
+  {
+    key: "students",
+    label: "Students",
+    hrefTab: "registrations",
+    tabs: ["eligibility", "registrations", "attendance"],
+  },
+  {
+    key: "hiring",
+    label: "Hiring process",
+    hrefTab: "assessments",
+    tabs: ["assessments", "selection-stages", "interviews", "final-selection"],
+  },
+  {
+    key: "outcomes",
+    label: "Offers & joining",
+    hrefTab: "offers",
+    tabs: ["offers", "joining"],
+  },
+] as const;
+
+export type DrivePrimaryWorkspaceKey = (typeof DRIVE_PRIMARY_WORKSPACES)[number]["key"];
+
+const SECONDARY_LABELS: Partial<Record<DriveWorkspaceTabKey, string>> = {
+  eligibility: "Eligibility",
+  registrations: "Registration",
+  attendance: "Attendance",
+  assessments: "Assessments",
+  "selection-stages": "Hiring rounds",
+  interviews: "Interviews",
+  "final-selection": "Final result",
+  offers: "Offers",
+  joining: "Joining",
+};
+
+export function drivePrimaryWorkspaceForTab(tab: DriveWorkspaceTabKey) {
+  return (
+    DRIVE_PRIMARY_WORKSPACES.find((workspace) =>
+      (workspace.tabs as readonly string[]).includes(tab),
+    ) ?? DRIVE_PRIMARY_WORKSPACES[0]
+  );
+}
+
+export function driveSecondaryLabel(tab: DriveWorkspaceTabKey) {
+  return SECONDARY_LABELS[tab] ?? tab;
+}

@@ -92,7 +92,7 @@ describe("placement interview staff workspace UI (Phase 8 Step 2)", () => {
     const workspace = read(workspacePath);
     expect(workspace).toContain("isInterviewCandidateSchedulable");
     expect(workspace).toContain("schedulableCandidates");
-    expect(workspace).toContain("P7 selection stage");
+    expect(workspace).toContain("hiring round");
     expect(workspace).toContain("Open selection decisions");
     expect(workspace).toContain("Interview recommendation ≠ selection decision");
     expect(workspace).toContain("PLACEMENT_INTERVIEW_RECOMMENDATIONS");

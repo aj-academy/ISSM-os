@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Matches Academics Students / College OS list tables (`.issm-table-wrap` in globals). */
@@ -56,30 +56,37 @@ export function PlacementTablePagination({
   prevHref: string;
   nextHref: string;
 }) {
+  const control =
+    "inline-flex h-11 w-11 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]";
   return (
-    <div className="flex items-center justify-between text-sm text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
       <p>
-        {total} record{total === 1 ? "" : "s"} · page {page} of {pageCount}
+        {total} record{total === 1 ? "" : "s"}
       </p>
-      <div className="flex gap-2">
-        <Button
-          asChild
-          size="sm"
-          variant="outline"
-          className={PLACEMENT_ROW_ACTION}
-          disabled={page <= 1}
-        >
-          <Link href={prevHref}>Previous</Link>
-        </Button>
-        <Button
-          asChild
-          size="sm"
-          variant="outline"
-          className={PLACEMENT_ROW_ACTION}
-          disabled={page >= pageCount}
-        >
-          <Link href={nextHref}>Next</Link>
-        </Button>
+      <div className="flex items-center gap-2">
+        {page <= 1 ? (
+          <span className={cn(control, "opacity-40")} aria-disabled="true">
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+            <span className="sr-only">Previous page</span>
+          </span>
+        ) : (
+          <Link href={prevHref} aria-label="Previous page" title="Previous page" className={control}>
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </Link>
+        )}
+        <span className="min-w-[7rem] text-center text-sm text-[var(--issm-navy)]">
+          Page {page} of {pageCount}
+        </span>
+        {page >= pageCount ? (
+          <span className={cn(control, "opacity-40")} aria-disabled="true">
+            <ChevronRight className="h-4 w-4" aria-hidden />
+            <span className="sr-only">Next page</span>
+          </span>
+        ) : (
+          <Link href={nextHref} aria-label="Next page" title="Next page" className={control}>
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </Link>
+        )}
       </div>
     </div>
   );

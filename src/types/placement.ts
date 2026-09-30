@@ -681,8 +681,8 @@ export const PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS: Record<
 > = {
   REGISTERED: "Registered students",
   PRESENT: "Present students",
-  ASSESSMENT_QUALIFIED: "Phase 6 qualified",
-  PREVIOUS_STAGE: "Previous stage progressed",
+  ASSESSMENT_QUALIFIED: "Qualified from a published assessment",
+  PREVIOUS_STAGE: "Qualified from the previous round",
   COMPANY_SHORTLIST: "Company shortlist",
 };
 

@@ -8,6 +8,8 @@ import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { canPublishPlacementSelectionResults } from "@/server/authz/placement";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
+import { listPlacementAssessmentsForDrive } from "@/server/services/placement/assessments";
+import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
 import {
   listPlacementSelectionCandidates,
   listPlacementSelectionDecisions,
@@ -48,6 +50,8 @@ export default async function PlacementsSelectionStagesPage({
   let decisions: PlacementSelectionDecision[] = [];
   let timeZone: string | null = null;
   let loadError: string | undefined;
+  let publishedAssessments: { id: string; name: string }[] = [];
+  let studentOptions: { id: string; name: string; registerNumber: string }[] = [];
 
   const canPublish = canPublishPlacementSelectionResults(session.roles, session.moduleRoles);
 
@@ -80,6 +84,28 @@ export default async function PlacementsSelectionStagesPage({
         ? error.safeMessage
         : "Selection stages could not be loaded.";
     }
+
+    if (drive) {
+      try {
+        const [assessmentRows, journey] = await Promise.all([
+          listPlacementAssessmentsForDrive(driveId),
+          collectPlacementStudentJourneyReportRows({ driveId }),
+        ]);
+        publishedAssessments = assessmentRows
+          .filter((row) => row.status === "RESULTS_PUBLISHED")
+          .map((row) => ({ id: row.id, name: row.name }));
+        studentOptions = journey
+          .filter((row) => row.full_name || row.register_number)
+          .map((row) => ({
+            id: row.student_id,
+            name: row.full_name,
+            registerNumber: row.register_number,
+          }));
+      } catch {
+        publishedAssessments = [];
+        studentOptions = [];
+      }
+    }
   }
 
   const activeSelectedId =
@@ -89,7 +115,7 @@ export default async function PlacementsSelectionStagesPage({
 
   return (
     <DashboardShell
-      title="Selection Stages"
+      title="Hiring rounds"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
@@ -112,6 +138,8 @@ export default async function PlacementsSelectionStagesPage({
             configured={configured}
             loadError={loadError}
             canPublish={canPublish}
+            publishedAssessments={publishedAssessments}
+            studentOptions={studentOptions}
             timeZone={timeZone}
             basePath={PLACEMENTS_DRIVES}
           />
