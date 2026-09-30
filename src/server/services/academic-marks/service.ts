@@ -363,3 +363,150 @@ export async function reviewMarksCorrection(
   if (error) return mutationFail(error);
   return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
 }
+
+export type StudentPublishedResult = {
+  assessmentId: string;
+  title: string;
+  assessmentType: string;
+  subjectLabel: string;
+  sectionLabel: string;
+  startsAt: string;
+  maximumMarks: number;
+  entryStatus: AcademicMarkEntryStatus;
+  marksObtained: number | null;
+  remarks: string | null;
+  resultsPublishedAt: string;
+};
+
+export async function listStudentPublishedResults(): Promise<StudentPublishedResult[]> {
+  const supabase = await createAuthenticatedServerClient();
+  // RLS: own marks + results_published_at not null on parent assessment
+  const { data, error } = await supabase
+    .from("academic_assessment_marks")
+    .select(
+      `
+      entry_status,
+      marks_obtained,
+      remarks,
+      assessment_id,
+      academic_assessments!inner(
+        id,
+        title,
+        assessment_type,
+        starts_at,
+        maximum_marks,
+        results_published_at,
+        subjects(name, code),
+        sections(name, code)
+      )
+    `,
+    )
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Published results could not be loaded.");
+  }
+
+  const out: StudentPublishedResult[] = [];
+  for (const row of data ?? []) {
+    const assessmentRaw = row.academic_assessments as
+      | AssessmentMarksRow
+      | AssessmentMarksRow[]
+      | null;
+    const assessment = Array.isArray(assessmentRaw) ? assessmentRaw[0] : assessmentRaw;
+    if (!assessment?.results_published_at) continue;
+    const status = String(row.entry_status);
+    out.push({
+      assessmentId: String(assessment.id),
+      title: String(assessment.title),
+      assessmentType: String(assessment.assessment_type),
+      subjectLabel: labelOf(assessment.subjects),
+      sectionLabel: labelOf(assessment.sections),
+      startsAt: String(assessment.starts_at),
+      maximumMarks: Number(assessment.maximum_marks),
+      entryStatus: isEntryStatus(status) ? status : "NOT_EVALUATED",
+      marksObtained: row.marks_obtained == null ? null : Number(row.marks_obtained),
+      remarks: row.remarks == null ? null : String(row.remarks),
+      resultsPublishedAt: String(assessment.results_published_at),
+    });
+  }
+  return out;
+}
+
+export async function getStudentPublishedResult(
+  assessmentId: string,
+): Promise<StudentPublishedResult | null> {
+  const rows = await listStudentPublishedResults();
+  return rows.find((row) => row.assessmentId === assessmentId) ?? null;
+}
+
+export async function listMarksReportSheetRows(options?: {
+  assessmentId?: string;
+  publishedOnly?: boolean;
+}): Promise<import("@/lib/academic/marks-reports").MarksReportSheetRow[]> {
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("academic_assessment_marks")
+    .select(
+      `
+      entry_status,
+      marks_obtained,
+      remarks,
+      student_profile_id,
+      student_profiles(full_name, register_number),
+      academic_assessments!inner(
+        id,
+        title,
+        assessment_type,
+        maximum_marks,
+        results_published_at,
+        subjects(name, code),
+        sections(name, code)
+      )
+    `,
+    )
+    .limit(5000);
+
+  if (options?.assessmentId) {
+    query = query.eq("assessment_id", options.assessmentId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Marks report data could not be loaded.");
+  }
+
+  const rows: import("@/lib/academic/marks-reports").MarksReportSheetRow[] = [];
+  for (const row of data ?? []) {
+    const assessmentRaw = row.academic_assessments as
+      | AssessmentMarksRow
+      | AssessmentMarksRow[]
+      | null;
+    const assessment = Array.isArray(assessmentRaw) ? assessmentRaw[0] : assessmentRaw;
+    if (!assessment) continue;
+    if (options?.publishedOnly && !assessment.results_published_at) continue;
+    const profileRaw = row.student_profiles as
+      | { full_name?: string; register_number?: string }
+      | Array<{ full_name?: string; register_number?: string }>
+      | null;
+    const profile = Array.isArray(profileRaw) ? profileRaw[0] : profileRaw;
+    const status = String(row.entry_status);
+    rows.push({
+      assessmentId: String(assessment.id),
+      assessmentTitle: String(assessment.title),
+      assessmentType: String(assessment.assessment_type),
+      subjectLabel: labelOf(assessment.subjects),
+      sectionLabel: labelOf(assessment.sections),
+      studentProfileId: String(row.student_profile_id),
+      studentName: String(profile?.full_name ?? "—"),
+      registerNumber: String(profile?.register_number ?? "—"),
+      entryStatus: isEntryStatus(status) ? status : "NOT_EVALUATED",
+      marksObtained: row.marks_obtained == null ? null : Number(row.marks_obtained),
+      maximumMarks: Number(assessment.maximum_marks),
+      remarks: row.remarks == null ? null : String(row.remarks),
+      resultsPublishedAt: assessment.results_published_at,
+    });
+  }
+  return rows;
+}

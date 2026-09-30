@@ -8,6 +8,7 @@ import {
   type MarksEligibleAssessmentRow,
   type MarksWorkspaceRole,
 } from "@/lib/academic/marks-ui";
+import { marksReportsPath } from "@/lib/academic/marks-reports";
 import { ACADEMIC_ASSESSMENT_TYPE_LABELS } from "@/types/academic-assessments";
 import type { AcademicAssessmentType } from "@/types/academic-assessments";
 
@@ -80,10 +81,15 @@ export function MarksListView({
 
   return (
     <div className="space-y-3">
-      <p className="text-[13px] text-[var(--issm-muted)]">
-        Enter, submit, and review marks for completed assessments. Results stay hidden from students
-        until an Academic Admin publishes them.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Enter, submit, and review marks for completed assessments. Results stay hidden from students
+          until an Academic Admin publishes them.
+        </p>
+        <Button asChild size="compact" variant="outline">
+          <Link href={marksReportsPath(role)}>Reports</Link>
+        </Button>
+      </div>
       <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
         <table className="min-w-[960px] w-full border-collapse text-left text-[13px]">
           <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
