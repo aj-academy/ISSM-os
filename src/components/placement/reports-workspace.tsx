@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Download } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   PlacementAssessmentOutcomeBadge,
@@ -140,7 +141,10 @@ export function ReportsWorkspace({
         </div>
         {exportHref ? (
           <Button asChild size="sm" variant="outline" className="h-9 shrink-0">
-            <a href={exportHref}>Export CSV</a>
+            <a href={exportHref}>
+              <Download className="h-4 w-4" aria-hidden />
+              Export CSV
+            </a>
           </Button>
         ) : null}
       </div>

@@ -145,7 +145,14 @@ export function DriveStudentsPanel({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm leading-6 text-[var(--issm-navy)]">
-                    {journey.steps.join(" → ") || journey.current}
+                    {journey.steps.map((step, index) => (
+                      <span key={`${row.student_id}-${index}`}>
+                        {index > 0 ? " → " : null}
+                        <span className={step === journey.current ? "font-semibold" : undefined}>
+                          {step}
+                        </span>
+                      </span>
+                    ))}
                   </p>
                   <p className="text-xs text-[var(--issm-muted)]">Now: {journey.current}</p>
                 </div>

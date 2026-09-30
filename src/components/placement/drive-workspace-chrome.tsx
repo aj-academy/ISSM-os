@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarClock, Clock3 } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarClock, Clock3, LayoutDashboard, Users, Workflow } from "lucide-react";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import { formatDriveHeaderInstant } from "@/lib/placement/institution-datetime";
 import {
@@ -18,6 +18,14 @@ type DriveLike = Record<string, unknown>;
 
 function asOptionalString(value: unknown) {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function DriveWorkspaceIcon({ workspaceKey }: { workspaceKey: string }) {
+  const className = "h-4 w-4 shrink-0";
+  if (workspaceKey === "students") return <Users className={className} aria-hidden />;
+  if (workspaceKey === "hiring") return <Workflow className={className} aria-hidden />;
+  if (workspaceKey === "outcomes") return <Briefcase className={className} aria-hidden />;
+  return <LayoutDashboard className={className} aria-hidden />;
 }
 
 export function DriveWorkspaceChrome({
@@ -106,13 +114,14 @@ export function DriveWorkspaceChrome({
                   href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-11 items-center px-3 py-2 text-sm font-medium",
+                    "inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                     active
                       ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
                       : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
                   )}
                 >
+                  <DriveWorkspaceIcon workspaceKey={workspace.key} />
                   {workspace.label}
                 </Link>
               </li>

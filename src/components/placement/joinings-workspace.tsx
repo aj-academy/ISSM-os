@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -370,53 +371,61 @@ export function JoiningsWorkspace({
                     <div className="flex flex-wrap justify-end gap-1">
                       <button
                         type="button"
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
                         title="View"
                         aria-label="View"
                         onClick={() => setModal({ kind: "details", joining })}
                       >
                         <Eye className="h-4 w-4" aria-hidden />
                       </button>
-                      {joining.status === "AWAITING_JOINING" ? (
-                        <>
+                      {canFinalize ? (
+                        joining.status === "AWAITING_JOINING" ? (
                           <button
                             type="button"
-                            className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
-                            title="Edit"
-                            aria-label="Edit Details"
-                            onClick={() => setModal({ kind: "edit", joining })}
+                            className={PLACEMENT_ROW_ACTION}
+                            onClick={() => setModal({ kind: "markJoined", joining })}
                           >
-                            <Pencil className="h-4 w-4" aria-hidden />
+                            Mark Joined
                           </button>
-                          {canFinalize ? (
-                            <>
-                              <button
-                                type="button"
-                                className={PLACEMENT_ROW_ACTION}
-                                onClick={() => setModal({ kind: "markJoined", joining })}
-                              >
-                                Mark Joined
-                              </button>
-                              <button
-                                type="button"
-                                className={PLACEMENT_ROW_ACTION}
-                                onClick={() => openMarkNotJoined(joining)}
-                              >
-                                Mark Not Joined
-                              </button>
-                            </>
-                          ) : null}
-                        </>
+                        ) : null
                       ) : null}
-                      {(joining.status === "JOINED" || joining.status === "NOT_JOINED") &&
-                      canCorrect ? (
+                      {joining.status === "AWAITING_JOINING" ? (
                         <button
                           type="button"
-                          className={PLACEMENT_ROW_ACTION}
-                          onClick={() => openCorrect(joining)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
+                          title="Edit"
+                          aria-label="Edit Details"
+                          onClick={() => setModal({ kind: "edit", joining })}
                         >
-                          Correct
+                          <Pencil className="h-4 w-4" aria-hidden />
                         </button>
+                      ) : null}
+                      {(joining.status === "AWAITING_JOINING" && canFinalize) ||
+                      ((joining.status === "JOINED" || joining.status === "NOT_JOINED") &&
+                        canCorrect) ? (
+                        <PlacementMoreMenu
+                          label={`More actions for ${joining.full_name || "joining"}`}
+                        >
+                          {joining.status === "AWAITING_JOINING" && canFinalize ? (
+                            <button
+                              type="button"
+                              className={PLACEMENT_ROW_ACTION}
+                              onClick={() => openMarkNotJoined(joining)}
+                            >
+                              Mark Not Joined
+                            </button>
+                          ) : null}
+                          {(joining.status === "JOINED" || joining.status === "NOT_JOINED") &&
+                          canCorrect ? (
+                            <button
+                              type="button"
+                              className={PLACEMENT_ROW_ACTION}
+                              onClick={() => openCorrect(joining)}
+                            >
+                              Correct
+                            </button>
+                          ) : null}
+                        </PlacementMoreMenu>
                       ) : null}
                     </div>
                   </td>

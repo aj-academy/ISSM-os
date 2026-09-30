@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
   PlacementConfirmActionButton,
@@ -209,7 +210,7 @@ export function CompanyWorkspace({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-11 w-11 p-0"
+                          className="h-9 w-9 p-0"
                           title="Edit"
                           aria-label={`Edit ${String(row.company_name ?? "company")}`}
                           onClick={() => {
@@ -302,17 +303,19 @@ function CompanyFormModal({
 function StatusButton({ id, current }: { id: string; current: string }) {
   if (current === "ACTIVE") {
     return (
-      <PlacementConfirmActionButton
-        label="Deactivate"
-        title="Deactivate company"
-        message="Deactivate this company? History will be kept and the company can be reactivated later."
-        fields={{ id, status: "INACTIVE" }}
-        action={setPlacementCompanyStatusAction}
-        submitLabel="Deactivate"
-        destructive
-        triggerVariant="ghost"
-        triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
-      />
+      <PlacementMoreMenu label="More company actions">
+        <PlacementConfirmActionButton
+          label="Deactivate"
+          title="Deactivate company"
+          message="Deactivate this company? History will be kept and the company can be reactivated later."
+          fields={{ id, status: "INACTIVE" }}
+          action={setPlacementCompanyStatusAction}
+          submitLabel="Deactivate"
+          destructive
+          triggerVariant="ghost"
+          triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
+        />
+      </PlacementMoreMenu>
     );
   }
   return <ActivateButton id={id} />;

@@ -361,17 +361,17 @@ export const placementsNavLinks: NavLink[] = [
 ];
 
 export const placementsAdminNavLinks: NavLink[] = [
-  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
-  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
-  { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },
-  { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "▦" },
+  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
+  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
+  { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "BriefcaseBusiness" },
+  { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
 ];
 
 export const placementsCoordinatorNavLinks: NavLink[] = [
-  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
-  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "▣" },
-  { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "▶" },
-  { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "▦" },
+  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
+  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
+  { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "BriefcaseBusiness" },
+  { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
 ];
 
 export const placementsStudentNavLinks: NavLink[] = [

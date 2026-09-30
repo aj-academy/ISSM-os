@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -576,12 +577,12 @@ export function OffersWorkspace({
                     <PlacementOfferStatusBadge status={offer.status} />
                   </td>
                   <td className={cn(PLACEMENT_TD, PLACEMENT_ROW_ACTIONS_CELL)}>
-                    <div className="flex flex-wrap justify-end gap-1">
+                    <div className="flex flex-nowrap items-center justify-end gap-1">
                       {offer.status === "DRAFT" ? (
                         <>
                           <button
                             type="button"
-                            className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
                             title="Edit"
                             aria-label={`Edit ${offer.full_name || "offer"}`}
                             onClick={() => setModal({ kind: "edit", offer })}
@@ -607,21 +608,6 @@ export function OffersWorkspace({
                       ) : null}
                       {offer.status === "READY_TO_PUBLISH" ? (
                         <>
-                          <PlacementConfirmActionButton
-                            label="Return to draft"
-                            title="Return offer to draft?"
-                            message="The offer will return to draft for further preparation."
-                            fields={{
-                              driveId,
-                              id: offer.id,
-                              expectedStatus: "READY_TO_PUBLISH",
-                              nextStatus: "DRAFT",
-                            }}
-                            action={transitionPlacementOfferAction}
-                            submitLabel="Return to draft"
-                            triggerVariant="outline"
-                            triggerClassName={PLACEMENT_ROW_ACTION}
-                          />
                           {canPublish ? (
                             <button
                               type="button"
@@ -631,6 +617,23 @@ export function OffersWorkspace({
                               Publish
                             </button>
                           ) : null}
+                          <PlacementMoreMenu label={`More actions for ${offer.full_name || "offer"}`}>
+                            <PlacementConfirmActionButton
+                              label="Return to draft"
+                              title="Return offer to draft?"
+                              message="The offer will return to draft for further preparation."
+                              fields={{
+                                driveId,
+                                id: offer.id,
+                                expectedStatus: "READY_TO_PUBLISH",
+                                nextStatus: "DRAFT",
+                              }}
+                              action={transitionPlacementOfferAction}
+                              submitLabel="Return to draft"
+                              triggerVariant="outline"
+                              triggerClassName={PLACEMENT_ROW_ACTION}
+                            />
+                          </PlacementMoreMenu>
                         </>
                       ) : null}
                       {offer.status === "PUBLISHED" || offer.status === "ACCEPTED" ? (
@@ -645,13 +648,15 @@ export function OffersWorkspace({
                             </button>
                           ) : null}
                           {canWithdraw ? (
-                            <button
-                              type="button"
-                              className={PLACEMENT_ROW_ACTION}
-                              onClick={() => setModal({ kind: "withdraw", offer })}
-                            >
-                              Withdraw
-                            </button>
+                            <PlacementMoreMenu label={`More actions for ${offer.full_name || "offer"}`}>
+                              <button
+                                type="button"
+                                className={PLACEMENT_ROW_ACTION}
+                                onClick={() => setModal({ kind: "withdraw", offer })}
+                              >
+                                Withdraw
+                              </button>
+                            </PlacementMoreMenu>
                           ) : null}
                         </>
                       ) : null}

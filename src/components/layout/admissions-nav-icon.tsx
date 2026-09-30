@@ -4,7 +4,10 @@ import type { LucideIcon } from "lucide-react";
 import {
   BadgeCheck,
   BarChart3,
+  BriefcaseBusiness,
+  Building2,
   CalendarCheck,
+  ChartNoAxesCombined,
   ClipboardList,
   FileStack,
   FolderOpen,
@@ -24,6 +27,9 @@ import { cn } from "@/lib/utils";
 
 const ICON_MAP: Record<string, LucideIcon> = {
   LayoutDashboard,
+  Building2,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
   Users,
   ClipboardList,
   FileStack,

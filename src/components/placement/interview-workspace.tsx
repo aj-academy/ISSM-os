@@ -16,6 +16,7 @@ function MutationSuccessWatcher({
 }
 import Link from "next/link";
 import { Pencil } from "lucide-react";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -514,7 +515,7 @@ export function InterviewWorkspace({
                                     type="button"
                                     size="row"
                                     variant="outline"
-                                    className="h-11 w-11 p-0"
+                                    className="h-9 w-9 p-0"
                                     title="Edit"
                                     aria-label="Edit session"
                                     onClick={() => {
@@ -542,33 +543,37 @@ export function InterviewWorkspace({
                                       </Button>
                                     </form>
                                   ) : null}
-                                  <form action={sessionAction}>
-                                    <input type="hidden" name="driveId" value={driveId} />
-                                    <input type="hidden" name="intent" value="delete" />
-                                    <input type="hidden" name="id" value={row.id} />
-                                    <Button
-                                      type="submit"
-                                      size="row"
-                                      variant="ghost"
-                                      className={PLACEMENT_ROW_ACTION}
-                                      disabled={sessionPending}
-                                    >
-                                      Delete draft
-                                    </Button>
-                                  </form>
                                 </>
                               ) : null}
-                              {(row.status === "DRAFT" || row.status === "SCHEDULED") &&
-                              canOperate ? (
-                                <Button
-                                  type="button"
-                                  size="row"
-                                  variant="ghost"
-                                  className={PLACEMENT_ROW_ACTION}
-                                  onClick={() => setModal({ kind: "cancel-session", session: row })}
-                                >
-                                  Cancel
-                                </Button>
+                              {canOperate &&
+                              (row.status === "DRAFT" || row.status === "SCHEDULED") ? (
+                                <PlacementMoreMenu label={`More actions for ${row.title?.trim() || "session"}`}>
+                                  {row.status === "DRAFT" ? (
+                                    <form action={sessionAction}>
+                                      <input type="hidden" name="driveId" value={driveId} />
+                                      <input type="hidden" name="intent" value="delete" />
+                                      <input type="hidden" name="id" value={row.id} />
+                                      <Button
+                                        type="submit"
+                                        size="row"
+                                        variant="ghost"
+                                        className={PLACEMENT_ROW_ACTION}
+                                        disabled={sessionPending}
+                                      >
+                                        Delete draft
+                                      </Button>
+                                    </form>
+                                  ) : null}
+                                  <Button
+                                    type="button"
+                                    size="row"
+                                    variant="ghost"
+                                    className={PLACEMENT_ROW_ACTION}
+                                    onClick={() => setModal({ kind: "cancel-session", session: row })}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </PlacementMoreMenu>
                               ) : null}
                             </div>
                           </td>

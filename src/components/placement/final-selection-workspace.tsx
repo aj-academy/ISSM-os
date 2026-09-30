@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Input } from "@/components/ui/input";
 import {
   PlacementConfirmActionButton,
@@ -539,20 +540,24 @@ export function FinalSelectionWorkspace({
                             >
                               Edit Result
                             </button>
-                            <button
-                              type="button"
-                              className={PLACEMENT_ROW_ACTION}
-                              onClick={() =>
-                                setModal({
-                                  kind: "remove",
-                                  resultId: row.result_id!,
-                                  registerNumber: row.register_number,
-                                  fullName: row.full_name,
-                                })
-                              }
+                            <PlacementMoreMenu
+                              label={`More actions for ${row.full_name || "student"}`}
                             >
-                              Remove Result
-                            </button>
+                              <button
+                                type="button"
+                                className={PLACEMENT_ROW_ACTION}
+                                onClick={() =>
+                                  setModal({
+                                    kind: "remove",
+                                    resultId: row.result_id!,
+                                    registerNumber: row.register_number,
+                                    fullName: row.full_name,
+                                  })
+                                }
+                              >
+                                Remove Result
+                              </button>
+                            </PlacementMoreMenu>
                           </>
                         ) : null}
                         {published && canCorrect && row.result_id ? (

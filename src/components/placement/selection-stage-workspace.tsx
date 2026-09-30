@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -256,53 +257,46 @@ export function SelectionStageWorkspace({
           ) : null}
 
           {sortedStages.length > 0 ? (
-            <ol className="flex flex-col gap-0 lg:flex-row lg:flex-wrap lg:items-stretch">
+            <ol className="flex flex-col gap-2">
               {sortedStages.map((row, index) => {
                 const isSelected = selected?.id === row.id;
                 return (
-                  <li
-                    key={row.id}
-                    className="flex flex-col lg:flex-row lg:items-stretch"
-                  >
+                  <li key={row.id} className="flex flex-col">
                     <div
                       className={cn(
-                        "flex min-w-0 flex-1 flex-col gap-2 rounded-md border px-3 py-3",
+                        "flex min-w-0 flex-col gap-2 rounded-md border px-3 py-3 sm:flex-row sm:items-center sm:justify-between",
                         isSelected
                           ? "border-[var(--issm-brand)] bg-[var(--issm-brand)]/5"
                           : "border-[var(--issm-line)] bg-[var(--issm-bg)]",
                       )}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-[var(--issm-navy)]">
-                          {row.display_name}
+                      <div className="min-w-0">
+                        <div className="flex items-start justify-between gap-2 sm:justify-start">
+                          <p className="text-sm font-semibold text-[var(--issm-navy)]">
+                            {row.display_name}
+                          </p>
+                          <PlacementSelectionStatusBadge status={row.status} />
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--issm-muted)]">
+                          {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type]}
                         </p>
-                        <PlacementSelectionStatusBadge status={row.status} />
+                        {roundCounts[row.id] ? (
+                          <p className="mt-1 text-xs text-[var(--issm-navy)]">
+                            {roundCounts[row.id]!.students} students · {roundCounts[row.id]!.progressed}{" "}
+                            progressed · {roundCounts[row.id]!.notProgressed} not progressed ·{" "}
+                            {roundCounts[row.id]!.pending} pending
+                          </p>
+                        ) : null}
                       </div>
-                      <p className="text-xs text-[var(--issm-muted)]">
-                        {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type]}
-                      </p>
-                      {roundCounts[row.id] ? (
-                        <p className="text-xs text-[var(--issm-navy)]">
-                          {roundCounts[row.id]!.students} students · {roundCounts[row.id]!.progressed}{" "}
-                          progressed · {roundCounts[row.id]!.notProgressed} not progressed ·{" "}
-                          {roundCounts[row.id]!.pending} pending
-                        </p>
-                      ) : null}
-                      <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
-                        <Link
-                          href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}
-                        >
+                      <Button size="sm" variant="outline" className={cn(PLACEMENT_ROW_ACTION, "shrink-0")} asChild>
+                        <Link href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}>
                           Open round
                         </Link>
                       </Button>
                     </div>
                     {index < sortedStages.length - 1 ? (
-                      <div
-                        className="flex items-center justify-center px-2 py-1 text-[var(--issm-muted)] lg:px-3"
-                        aria-hidden
-                      >
-                        <span className="lg:hidden">↓</span>
-                        <span className="hidden lg:inline">→</span>
+                      <div className="flex items-center justify-center py-1 text-[var(--issm-muted)]" aria-hidden>
+                        <ChevronDown className="h-4 w-4" />
                       </div>
                     ) : null}
                   </li>
