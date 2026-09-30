@@ -10,11 +10,8 @@ import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
 import { listPlacementAssessmentsForDrive } from "@/server/services/placement/assessments";
 import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
-import {
-  listPlacementSelectionCandidates,
-  listPlacementSelectionDecisions,
-  listPlacementSelectionStagesForDrive,
-} from "@/server/services/placement/selection-stages";
+import { loadDriveRoundRoster } from "@/server/services/placement/drive-round-roster";
+import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
   PlacementSelectionCandidate,
@@ -50,6 +47,7 @@ export default async function PlacementsSelectionStagesPage({
   let decisions: PlacementSelectionDecision[] = [];
   let timeZone: string | null = null;
   let loadError: string | undefined;
+  let roundCounts: Record<string, DriveRoundCount> = {};
   let publishedAssessments: { id: string; name: string }[] = [];
   let studentOptions: { id: string; name: string; registerNumber: string }[] = [];
 
@@ -57,28 +55,23 @@ export default async function PlacementsSelectionStagesPage({
 
   if (configured) {
     try {
-      const [driveRow, stageRows, tz] = await Promise.all([
+      const [driveRow, roster, tz] = await Promise.all([
         getPlacementDrive(driveId),
-        listPlacementSelectionStagesForDrive(driveId),
+        loadDriveRoundRoster(driveId),
         getInstitutionTimezone(session.user.institution_id),
       ]);
       drive = driveRow as unknown as Record<string, unknown>;
-      stages = stageRows;
+      stages = roster.map((entry) => entry.stage);
+      roundCounts = Object.fromEntries(roster.map((entry) => [entry.stage.id, entry.counts]));
       timeZone = tz;
 
       const activeId =
         selectedStageId && stages.some((row) => row.id === selectedStageId)
           ? selectedStageId
           : stages[0]?.id ?? null;
-
-      if (activeId) {
-        const [candidateRows, decisionRows] = await Promise.all([
-          listPlacementSelectionCandidates(activeId),
-          listPlacementSelectionDecisions(activeId),
-        ]);
-        candidates = candidateRows;
-        decisions = decisionRows;
-      }
+      const active = roster.find((entry) => entry.stage.id === activeId);
+      candidates = active?.candidates ?? [];
+      decisions = active?.decisions ?? [];
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -138,6 +131,7 @@ export default async function PlacementsSelectionStagesPage({
             configured={configured}
             loadError={loadError}
             canPublish={canPublish}
+            roundCounts={roundCounts}
             publishedAssessments={publishedAssessments}
             studentOptions={studentOptions}
             timeZone={timeZone}

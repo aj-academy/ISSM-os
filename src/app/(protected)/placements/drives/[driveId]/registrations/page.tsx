@@ -8,6 +8,7 @@ import {
   matchesDriveStudentFilter,
   paginateDriveStudents,
   parseDriveStudentFilter,
+  type StudentRoundContext,
 } from "@/lib/placement/drive-student-journey";
 import { parseRegistrationListQuery } from "@/lib/placement/registration-query";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
@@ -16,6 +17,10 @@ import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
 import { listPlacementRegistrations } from "@/server/services/placement/registrations";
+import {
+  loadDriveRoundRoster,
+  studentRoundsFromRoster,
+} from "@/server/services/placement/drive-round-roster";
 import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { PlacementRegistrationListItem } from "@/types/placement";
@@ -53,6 +58,7 @@ export default async function PlacementsRegistrationsPage({
     ? queryParams.studentsPage[0]
     : queryParams.studentsPage;
   const studentPage = Number(studentPageRaw) || 1;
+  const registrationDetail = queryParams.registrationDetail === "1";
   const configured = isPublicSupabaseConfigured();
   let drive: Record<string, unknown> | null = null;
   let rows: PlacementRegistrationListItem[] = [];
@@ -64,6 +70,7 @@ export default async function PlacementsRegistrationsPage({
   let studentPageCount = 1;
   let studentPageSafe = 1;
   let studentError: string | undefined;
+  let studentRounds: StudentRoundContext[] = [];
 
   if (configured) {
     try {
@@ -78,12 +85,14 @@ export default async function PlacementsRegistrationsPage({
     }
 
     if (drive) {
-      try {
-        const list = await listPlacementRegistrations(query);
-        rows = list.items;
-        total = list.total;
-      } catch (error) {
-        loadError = isAppError(error) ? error.safeMessage : "Registrations could not be loaded.";
+      if (registrationDetail) {
+        try {
+          const list = await listPlacementRegistrations(query);
+          rows = list.items;
+          total = list.total;
+        } catch (error) {
+          loadError = isAppError(error) ? error.safeMessage : "Registrations could not be loaded.";
+        }
       }
 
       try {
@@ -99,6 +108,12 @@ export default async function PlacementsRegistrationsPage({
         studentPageSafe = paged.page;
       } catch (error) {
         studentError = isAppError(error) ? error.safeMessage : "Students could not be loaded.";
+      }
+
+      try {
+        studentRounds = studentRoundsFromRoster(await loadDriveRoundRoster(driveId));
+      } catch {
+        studentRounds = [];
       }
     }
   }
@@ -122,27 +137,32 @@ export default async function PlacementsRegistrationsPage({
           <div className="space-y-8">
             <DriveStudentsPanel
               driveId={driveId}
+              driveStatus={String(drive.status ?? "")}
               rows={studentRows}
+              rounds={studentRounds}
               total={studentTotal}
               page={studentPageSafe}
               pageCount={studentPageCount}
               filter={studentFilter}
               search={studentSearch}
+              registrationDetail={registrationDetail}
               loadError={studentError}
               basePath={PLACEMENTS_DRIVES}
             />
-            <RegistrationWorkspace
-              drive={drive}
-              rows={rows}
-              total={total}
-              page={query.page}
-              pageSize={query.pageSize}
-              search={query.search}
-              filter={query.filter}
-              configured={configured}
-              loadError={loadError}
-              basePath={PLACEMENTS_DRIVES}
-            />
+            {registrationDetail ? (
+              <RegistrationWorkspace
+                drive={drive}
+                rows={rows}
+                total={total}
+                page={query.page}
+                pageSize={query.pageSize}
+                search={query.search}
+                filter={query.filter}
+                configured={configured}
+                loadError={loadError}
+                basePath={PLACEMENTS_DRIVES}
+              />
+            ) : null}
           </div>
         </DriveWorkspaceChrome>
       ) : (

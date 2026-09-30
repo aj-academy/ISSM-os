@@ -160,21 +160,13 @@ export function EligibilityWorkspace({
   const summaryItems = generation
     ? [
         { label: "Eligible", value: generation.eligible_count },
-        { label: "Ineligible", value: generation.not_eligible_count },
-        { label: "Total evaluated", value: generation.total_evaluated },
-        {
-          label: "Rule version / Snapshot",
-          value: `v${generation.rule_version} · ${snapshotStatus}`,
-        },
+        { label: "Not eligible", value: generation.not_eligible_count },
+        { label: "Evaluated", value: generation.total_evaluated },
       ]
     : [
         { label: "Eligible", value: "—" },
-        { label: "Ineligible", value: "—" },
-        { label: "Total evaluated", value: "—" },
-        {
-          label: "Rule version / Snapshot",
-          value: rule ? `v${rule.rule_version} · ${snapshotStatus}` : snapshotStatus,
-        },
+        { label: "Not eligible", value: "—" },
+        { label: "Evaluated", value: "—" },
       ];
 
   return (
@@ -196,8 +188,8 @@ export function EligibilityWorkspace({
             title="Eligibility Rules"
             description={
               readOnly
-                ? "Rules are read-only after the drive leaves Draft. Saving changed criteria creates a new rule version and does not alter historical snapshots."
-                : "Restricted dimensions combine with AND. Empty dimensions are unrestricted. Saving changed criteria creates a new rule version and does not alter historical snapshots."
+                ? "Rules are read-only after the drive leaves Draft."
+                : "Choose who can register for this drive."
             }
           />
         </CardHeader>
@@ -241,14 +233,38 @@ export function EligibilityWorkspace({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
+      <div className="flex flex-wrap items-center gap-3">
+          {canGenerate ? (
+            <PlacementConfirmActionButton
+              label="Generate Eligibility"
+              title="Generate eligibility snapshot"
+              message={`Generate eligibility for ${String(drive.drive_code)} using rule version ${rule?.rule_version}? Evaluation runs in the database and historical snapshots are preserved.`}
+              fields={{ driveId }}
+              action={generatePlacementEligibilitySnapshotAction}
+              submitLabel="Generate"
+              pendingLabel="Generating…"
+              triggerVariant="default"
+            />
+          ) : (
+            <p className="text-sm text-[var(--issm-muted)]">
+              {readOnly
+                ? "Eligibility cannot be generated after the drive leaves Draft."
+                : rule
+                  ? "Eligibility is already generated for the current rules."
+                  : "Save eligibility rules before generating."}
+            </p>
+          )}
+      </div>
+
+      <details className="rounded-md border border-[var(--issm-line)] px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium text-[var(--issm-navy)]">
+          Advanced details
+        </summary>
+        <div className="mt-3 space-y-4 text-sm">
           <PlacementSectionHeading
             title="Snapshot"
-            description="Evaluation runs in the database for all students in this institution. It is not calculated in the browser and does not invite or notify students."
+            description="Evaluation runs in the database. Historical snapshots are preserved."
           />
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
           <div className="grid gap-2 sm:grid-cols-2">
             <p>
               <span className="text-[var(--issm-muted)]">Drive: </span>
@@ -302,41 +318,20 @@ export function EligibilityWorkspace({
             ) : null}
           </div>
 
-          {canGenerate ? (
-            <PlacementConfirmActionButton
-              label="Generate Eligibility"
-              title="Generate eligibility snapshot"
-              message={`Generate eligibility for ${String(drive.drive_code)} using rule version ${rule?.rule_version}? Evaluation runs in the database and historical snapshots are preserved.`}
-              fields={{ driveId }}
-              action={generatePlacementEligibilitySnapshotAction}
-              submitLabel="Generate"
-              pendingLabel="Generating…"
-              triggerVariant="default"
-            />
-          ) : (
-            <p className="text-[var(--issm-muted)]">
-              {readOnly
-                ? "Eligibility rules cannot be regenerated after the drive leaves Draft."
-                : rule
-                  ? "A snapshot already exists for this rule version. Save changed rules to create a new version."
-                  : "Save eligibility rules before generating a snapshot."}
-            </p>
-          )}
-
           {emptyEvaluation ? (
             <PlacementEmptyState
               title="No students available for evaluation"
               description="No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive."
             />
           ) : null}
-        </CardContent>
-      </Card>
+        </div>
+      </details>
 
       <Card>
         <CardHeader>
           <PlacementSectionHeading
             title="Eligibility Results"
-            description="Server-side pagination. Historical snapshots are never overwritten."
+            description="Eligible and not eligible students. Server-side pagination."
           />
         </CardHeader>
         <CardContent className="space-y-4">
@@ -375,14 +370,14 @@ export function EligibilityWorkspace({
 
           {!generation ? (
             <PlacementEmptyState
-              title="No eligibility snapshot yet"
-              description="Generate an eligibility snapshot to see results."
+              title="Eligibility has not been generated"
+              description="Generate eligibility to see who can register."
               actionHint={
                 readOnly
                   ? undefined
                   : rule
-                    ? "Use Generate Eligibility in the Snapshot section."
-                    : "Save eligibility rules first, then generate a snapshot."
+                    ? "Use Generate eligibility above."
+                    : "Save eligibility rules first."
               }
             />
           ) : emptyEvaluation ? (

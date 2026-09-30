@@ -274,8 +274,8 @@ export function FinalSelectionWorkspace({
           title="Final Selection is not initialized"
           description={
             terminalAllowsPrep(terminalStageStatus)
-              ? "Initialize Final Selection to disposition candidates who progressed from the terminal Selection Stage."
-              : "Final Selection can be prepared only after the terminal Selection Stage reaches results draft, published, or closed."
+              ? "Record each result, then Placement Head publishes."
+              : "Final result can be prepared after the last hiring round has results."
           }
           actionHint={
             terminalStageName
@@ -387,7 +387,7 @@ export function FinalSelectionWorkspace({
                 ) : null}
                 {header.status === "PUBLISHED" ? (
                   <p className="font-medium text-[var(--issm-navy)]">
-                    Final results published. Students can now view their own final outcome.
+                    Results published. Students can now see their own result.
                   </p>
                 ) : null}
                 {header.status === "CLOSED" ? (

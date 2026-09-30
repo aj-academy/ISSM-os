@@ -31,7 +31,7 @@ describe("placement phase 12 step 2 dashboard integration", () => {
   it("does not reimplement Offers Issued as status === PUBLISHED in UI", () => {
     expect(staffCards).not.toMatch(/status\s*===\s*["']PUBLISHED["']/);
     expect(staffCards).toContain("Offers issued");
-    expect(staffCards).toContain("published_at set");
+    expect(staffCards).not.toContain("published_at");
     expect(reportsService).toContain("published_at");
   });
 
@@ -130,7 +130,7 @@ describe("placement phase 12 step 2 dashboard integration", () => {
   });
 
   it("preserves pipeline grain warning copy", () => {
-    expect(staffCards).toContain("Participation stages use student×drive counts");
-    expect(staffCards).toContain("offers and joining use row counts");
+    expect(staffCards).toContain("Counts of students in drives. Offers and joining count records.");
+    expect(staffCards).not.toContain("student×drive");
   });
 });

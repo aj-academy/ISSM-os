@@ -1,12 +1,19 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveOverview, type DriveOverviewCounts, type DriveOverviewRound } from "@/components/placement/drive-overview";
+import {
+  EMPTY_DRIVE_OVERVIEW_SIGNALS,
+  type DriveOverviewSignals,
+} from "@/lib/placement/drive-student-journey";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { listPlacementAssessmentsForDrive } from "@/server/services/placement/assessments";
 import { getPlacementDrive } from "@/server/services/placement/drives";
+import { getPlacementFinalSelectionForDrive } from "@/server/services/placement/final-selection";
+import { listPlacementOffersForDrive } from "@/server/services/placement/offers";
 import { collectPlacementDriveReportRows } from "@/server/services/placement/reports";
 import { listPlacementSelectionStagesForDrive } from "@/server/services/placement/selection-stages";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
@@ -33,6 +40,7 @@ export default async function PlacementsDriveOverviewPage({
   let counts: DriveOverviewCounts | null = null;
   let companyName: string | null = null;
   let currentRound: DriveOverviewRound | null = null;
+  let signals: DriveOverviewSignals = EMPTY_DRIVE_OVERVIEW_SIGNALS;
 
   if (configured) {
     try {
@@ -48,9 +56,12 @@ export default async function PlacementsDriveOverviewPage({
 
     if (drive) {
       try {
-        const [reportRows, stages] = await Promise.all([
+        const [reportRows, stages, assessments, offers, finalSelection] = await Promise.all([
           collectPlacementDriveReportRows({ driveId }),
           listPlacementSelectionStagesForDrive(driveId),
+          listPlacementAssessmentsForDrive(driveId).catch(() => []),
+          listPlacementOffersForDrive(driveId).catch(() => []),
+          getPlacementFinalSelectionForDrive(driveId).catch(() => null),
         ]);
         const report = reportRows[0];
         if (report) {
@@ -66,6 +77,15 @@ export default async function PlacementsDriveOverviewPage({
           };
           companyName = report.company_name || null;
         }
+        signals = {
+          rounds: stages
+            .filter((stage) => stage.status !== "CANCELLED")
+            .map((stage) => ({ name: stage.display_name, status: stage.status })),
+          assessmentsReadyToPublish: assessments.filter((row) => row.status === "RESULTS_DRAFT")
+            .length,
+          offersReadyToPublish: offers.filter((row) => row.status === "READY_TO_PUBLISH").length,
+          finalResultStatus: finalSelection?.status ?? null,
+        };
         const round = [...stages]
           .filter((stage) => stage.status !== "CANCELLED")
           .sort((a, b) => b.sequence_no - a.sequence_no)[0];
@@ -108,6 +128,7 @@ export default async function PlacementsDriveOverviewPage({
             counts={counts}
             companyName={companyName}
             currentRound={currentRound}
+            signals={signals}
           />
         </DriveWorkspaceChrome>
       ) : (

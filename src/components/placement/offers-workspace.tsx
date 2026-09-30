@@ -40,6 +40,7 @@ import {
   type PlacementActionResult,
 } from "@/server/actions/placement";
 import {
+  PLACEMENT_FINAL_SELECTION_STATUS_LABELS,
   PLACEMENT_OFFER_DECLINE_REASON_CODE_LABELS,
   PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS,
   PLACEMENT_OFFER_EMPLOYMENT_TYPES,
@@ -419,7 +420,7 @@ export function OffersWorkspace({
 
       <PlacementSectionHeading
         title="Offers"
-        description={`${companyName} · ${driveTitle}. Formal offers are created only from published or closed Final Selection SELECTED outcomes.`}
+        description={`${companyName} · ${driveTitle}. Selected students can receive an offer after results are published.`}
       />
 
       {feedback ? <PlacementFeedback ok message={feedback} /> : null}
@@ -441,8 +442,10 @@ export function OffersWorkspace({
           <div>
             <CardTitle className="text-base">Offer pipeline</CardTitle>
             <CardDescription>
-              Final Selection: {finalSelectionStatus ?? "Not prepared"}. Eligible SELECTED sources
-              without an offer: {counts.eligible}.
+              {finalSelectionStatus
+                ? PLACEMENT_FINAL_SELECTION_STATUS_LABELS[finalSelectionStatus]
+                : "Results not prepared"}
+              . Selected students without an offer: {counts.eligible}.
             </CardDescription>
           </div>
           <Button
@@ -515,8 +518,8 @@ export function OffersWorkspace({
           title="No offers yet"
           description={
             eligibleSources.length > 0
-              ? "Create an offer from an eligible Final Selection SELECTED student."
-              : "Offers require a published or closed Final Selection with SELECTED students who do not already have an offer."
+              ? "Create an offer for a selected student."
+              : "Offers are prepared after results are published, for selected students who do not already have an offer."
           }
         />
       ) : null}

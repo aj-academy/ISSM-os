@@ -740,7 +740,7 @@ function StudentJourneyTable({
         <CardHeader>
           <CardTitle>No student placement journeys found.</CardTitle>
           <CardDescription>
-            Student × drive journeys appear as students participate in Placement drives.
+            Each row is one student in one drive.
           </CardDescription>
         </CardHeader>
       </Card>

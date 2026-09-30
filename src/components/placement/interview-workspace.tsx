@@ -86,6 +86,7 @@ import {
   PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS,
   PLACEMENT_INTERVIEW_RECOMMENDATIONS,
   PLACEMENT_SELECTION_DECISION_LABELS,
+  PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
   PLACEMENT_SELECTION_STAGE_TYPE_LABELS,
   type PlacementInterviewAppointment,
   type PlacementInterviewMode,
@@ -379,9 +380,9 @@ export function InterviewWorkspace({
                   >
                     {sortedStages.map((stage) => (
                       <option key={stage.id} value={stage.id}>
-                        {stage.sequence_no}. {stage.display_name} (
+                        {stage.display_name} (
                         {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[stage.stage_type] ?? stage.stage_type}
-                        ) — {stage.status}
+                        ) — {PLACEMENT_SELECTION_STAGE_STATUS_LABELS[stage.status]}
                       </option>
                     ))}
                   </select>
@@ -410,10 +411,14 @@ export function InterviewWorkspace({
                         PLACEMENT_SELECTION_STAGE_TYPE_LABELS[selectedStage.stage_type] ??
                         selectedStage.stage_type,
                     },
-                    { label: "Sessions", value: sessions.length },
+                    { label: "Needs scheduling", value: schedulableCandidates.length },
                     {
-                      label: "Active appointments",
+                      label: "Scheduled",
                       value: activeAppointments.filter((row) => row.status === "SCHEDULED").length,
+                    },
+                    {
+                      label: "Completed",
+                      value: activeAppointments.filter((row) => row.status === "COMPLETED").length,
                     },
                   ]}
                 />

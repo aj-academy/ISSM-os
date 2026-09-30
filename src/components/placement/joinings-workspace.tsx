@@ -230,7 +230,7 @@ export function JoiningsWorkspace({
 
       <PlacementSectionHeading
         title="Joining"
-        description={`${companyName} · ${driveTitle}. Joining records are created from ACCEPTED offers and finalized as Joined or Not Joined.`}
+        description={`${companyName} · ${driveTitle}. Accepted offer → joining. Awaiting joining, Joined, and Not joined stay separate.`}
       />
 
       {feedback ? <PlacementFeedback ok message={feedback} /> : null}

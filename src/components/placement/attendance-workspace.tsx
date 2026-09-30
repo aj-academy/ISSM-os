@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  PlacementConfirmActionButton,
   PlacementModal,
   PlacementModalFooter,
 } from "@/components/placement/placement-modal";
@@ -35,7 +36,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  closePlacementDriveRegistrationAction,
   markPlacementDriveAttendanceAction,
+  startPlacementDriveAction,
   type PlacementActionResult,
 } from "@/server/actions/placement";
 import {
@@ -125,17 +128,38 @@ export function AttendanceWorkspace({
 
       {!canMark ? (
         <div
-          className="rounded-md border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--issm-navy)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--issm-navy)]"
           role="status"
         >
-          <p className="font-medium">Attendance marking is unavailable</p>
-          <p className="mt-1 text-[var(--issm-muted)]">
-            This drive is currently{" "}
-            <span className="font-medium text-[var(--issm-navy)]">
-              {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}
-            </span>
-            . Mark Present or Absent only while the drive status is In progress.
-          </p>
+          <div>
+            <p className="font-medium">Attendance marking is unavailable</p>
+            <p className="mt-1 text-[var(--issm-muted)]">
+              This drive is {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}. Mark Present or
+              Absent only while the drive is In progress. Not marked is not the same as absent.
+            </p>
+          </div>
+          {status === "OPEN" ? (
+            <PlacementConfirmActionButton
+              label="Close registration"
+              title="Close registration"
+              message="Close registration for this drive?"
+              fields={{ id: driveId, expectedStatus: status }}
+              action={closePlacementDriveRegistrationAction}
+              submitLabel="Close registration"
+              triggerVariant="default"
+            />
+          ) : null}
+          {status === "REGISTRATION_CLOSED" ? (
+            <PlacementConfirmActionButton
+              label="Start drive"
+              title="Start drive"
+              message="Mark this drive as in progress?"
+              fields={{ id: driveId, expectedStatus: status }}
+              action={startPlacementDriveAction}
+              submitLabel="Start drive"
+              triggerVariant="default"
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -143,7 +167,7 @@ export function AttendanceWorkspace({
         items={[
           { label: "Present (this page)", value: pageStats.present },
           { label: "Absent (this page)", value: pageStats.absent },
-          { label: "Unmarked (this page)", value: pageStats.unmarked },
+          { label: "Not marked (this page)", value: pageStats.unmarked },
           { label: "Total", value: total },
         ]}
       />
@@ -152,7 +176,7 @@ export function AttendanceWorkspace({
         <CardHeader>
           <PlacementSectionHeading
             title="Attendance roster"
-            description="Built from REGISTERED students. NOT_INTERESTED students are excluded."
+            description="Registered students only. Not interested students are not listed."
           />
         </CardHeader>
         <CardContent className="space-y-4">
