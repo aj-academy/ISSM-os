@@ -1,7 +1,10 @@
 import "server-only";
 
 import type { SessionUser } from "@/server/authz/require-user";
-import type { AcademicAnnouncementAccessRole } from "@/types/academic-announcements";
+import type {
+  AcademicAnnouncement,
+  AcademicAnnouncementAccessRole,
+} from "@/types/academic-announcements";
 import { getAcademicAnnouncementsService } from "@/server/services/academic-announcements/service";
 import type { AcademicAnnouncementsPersistence } from "@/lib/academic/announcements-service-contract";
 import {
@@ -17,7 +20,7 @@ import {
 export type AnnouncementsPageData = {
   role: AcademicAnnouncementAccessRole;
   persistence: AcademicAnnouncementsPersistence;
-  items: never[];
+  items: AcademicAnnouncement[];
   message: string | null;
   canCreate: boolean;
   canPublish: boolean;
@@ -49,7 +52,7 @@ export async function loadAnnouncementsListPage(
   return {
     role,
     persistence: listed.persistence,
-    items: [],
+    items: listed.items,
     message: listed.message,
     canCreate,
     canPublish,

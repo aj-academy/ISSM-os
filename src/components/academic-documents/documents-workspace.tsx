@@ -1,14 +1,28 @@
+"use client";
+
+import { useTransition } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { DocumentsPageData } from "@/server/services/academic-documents/workspace";
-import { ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB } from "@/types/academic-documents";
+import {
+  ACADEMIC_DOCUMENT_CATEGORY_LABELS,
+  ACADEMIC_DOCUMENT_STATUS_LABELS,
+  ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB,
+  type AcademicDocumentCategory,
+} from "@/types/academic-documents";
+import {
+  archiveAcademicDocumentAction,
+  getAcademicDocumentDownloadUrlAction,
+  uploadAcademicDocumentAction,
+} from "@/server/actions/academic-documents";
 
 export function DocumentsWorkspace(data: DocumentsPageData) {
+  const [pending, startTransition] = useTransition();
   const unavailable = data.persistence !== "READY";
 
   return (
     <div className="space-y-4">
-      {unavailable ? (
+      {data.message ? (
         <div
           role="status"
           data-persistence={data.persistence}
@@ -26,21 +40,66 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
             PDF / JPEG / PNG.
           </p>
         </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" disabled={!data.uploadEnabled} aria-disabled={!data.uploadEnabled}>
-            Upload document
-          </Button>
-        </div>
       </div>
 
-      {!data.uploadEnabled ? (
+      {data.uploadEnabled ? (
+        <form
+          className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]"
+          action={(formData) => {
+            startTransition(async () => {
+              await uploadAcademicDocumentAction(formData);
+            });
+          }}
+        >
+          <p className="font-medium text-[var(--issm-ink)]">Upload document</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="grid gap-1">
+              <span>Title</span>
+              <input name="title" required className="rounded border px-2 py-1" />
+            </label>
+            <label className="grid gap-1">
+              <span>Category</span>
+              <select name="category" required className="rounded border px-2 py-1" defaultValue="">
+                <option value="" disabled>
+                  Select category
+                </option>
+                {data.categories.map((category) => (
+                  <option key={category.value} value={category.value}>
+                    {category.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              <span>Owner type</span>
+              <select name="ownerType" required className="rounded border px-2 py-1" defaultValue="STUDENT">
+                <option value="STUDENT">Student</option>
+                <option value="FACULTY">Faculty</option>
+              </select>
+            </label>
+            <label className="grid gap-1">
+              <span>Owner profile ID</span>
+              <input name="ownerProfileId" required className="rounded border px-2 py-1" />
+            </label>
+            <label className="grid gap-1 sm:col-span-2">
+              <span>File</span>
+              <input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" required />
+            </label>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={pending}>
+              {pending ? "Uploading…" : "Upload document"}
+            </Button>
+          </div>
+        </form>
+      ) : (
         <p className="text-[13px] text-[var(--issm-muted)]" data-upload-state="disabled">
           Upload is disabled until Academic Documents storage is configured.
         </p>
-      ) : null}
+      )}
 
       <div className="academic-table-wrap overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
-        <table className="academic-table w-full min-w-[640px] text-left text-[13px]">
+        <table className="academic-table w-full min-w-[720px] text-left text-[13px]">
           <thead>
             <tr className="border-b border-[var(--issm-line)] bg-white">
               <th className="px-3 py-2 font-semibold">Title</th>
@@ -51,11 +110,66 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td colSpan={5} className="px-3 py-8 text-center text-[var(--issm-muted)]" data-empty-state="none">
-                No academic documents are available yet.
-              </td>
-            </tr>
+            {data.items.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-3 py-8 text-center text-[var(--issm-muted)]"
+                  data-empty-state="none"
+                >
+                  No academic documents are available yet.
+                </td>
+              </tr>
+            ) : (
+              data.items.map((item) => (
+                <tr key={item.id} className="border-b border-[var(--issm-line)]">
+                  <td className="px-3 py-2">{item.title}</td>
+                  <td className="px-3 py-2">
+                    {ACADEMIC_DOCUMENT_CATEGORY_LABELS[item.category as AcademicDocumentCategory] ??
+                      item.category}
+                  </td>
+                  <td className="px-3 py-2">
+                    {item.ownerType} · {item.ownerProfileId.slice(0, 8)}…
+                  </td>
+                  <td className="px-3 py-2">{ACADEMIC_DOCUMENT_STATUS_LABELS[item.status]}</td>
+                  <td className="px-3 py-2 text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={unavailable || pending}
+                        onClick={() => {
+                          startTransition(async () => {
+                            const result = await getAcademicDocumentDownloadUrlAction(item.id);
+                            if (result.ok && result.url) {
+                              window.open(result.url, "_blank", "noopener,noreferrer");
+                            }
+                          });
+                        }}
+                      >
+                        Download
+                      </Button>
+                      {data.canArchive && item.status === "ACTIVE" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => {
+                            startTransition(async () => {
+                              await archiveAcademicDocumentAction(item.id);
+                            });
+                          }}
+                        >
+                          Archive
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -69,15 +183,12 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
         </ul>
       </details>
 
-      {data.canArchive ? (
-        <p className="text-[12px] text-[var(--issm-muted)]">
-          Archive will be available when persistence is enabled.{" "}
-          <Link href="." className="underline-offset-2 hover:underline" aria-disabled>
-            Download / view
-          </Link>{" "}
-          actions stay disabled without signed storage URLs.
-        </p>
-      ) : null}
+      <p className="text-[12px] text-[var(--issm-muted)]">
+        Files stay in the private Academic Documents bucket. Archive never permanently deletes storage objects.{" "}
+        <Link href="." className="underline-offset-2 hover:underline">
+          Refresh list
+        </Link>
+      </p>
     </div>
   );
 }

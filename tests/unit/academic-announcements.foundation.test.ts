@@ -57,7 +57,7 @@ describe("Academic Announcements foundation", () => {
     expect(announcementAudienceSupportedWithoutSchema("ALL_ACADEMICS")).toBe(false);
   });
 
-  it("validates create input and refuses fake publish persistence", () => {
+  it("validates create input and wires READY persistence without fake publish", () => {
     expect(
       validateAcademicAnnouncementCreateInput({
         title: "Welcome",
@@ -82,16 +82,15 @@ describe("Academic Announcements foundation", () => {
     expect(intent.title).toBe("Notice");
 
     const service = read("src/server/services/academic-announcements/service.ts");
-    expect(service).toContain('return "UNAVAILABLE"');
-    expect(service).toContain("ANNOUNCEMENTS_UNAVAILABLE");
+    expect(service).toContain('return "READY"');
+    expect(service).toContain("create_academic_announcement");
+    expect(service).toContain("publish_academic_announcement");
     expect(service).toContain("ANNOUNCEMENTS_FORBIDDEN");
-    expect(service).toContain("ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE");
-    expect(ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE).toMatch(/not available/i);
-    expect(service).toContain("items: []");
+    expect(ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE).toMatch(/not configured/i);
     expect(service).not.toMatch(/mockAnnouncement|fake publish/i);
 
     const ui = read("src/components/academic-announcements/announcements-workspace.tsx");
-    expect(ui).toContain('data-compose-state="disabled"');
+    expect(ui).toContain("createAcademicAnnouncementDraftAction");
     expect(ui).not.toMatch(/Announcement published|mock announcement/i);
   });
 });

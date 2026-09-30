@@ -61,6 +61,11 @@ export const ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB = 5;
 export const ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_BYTES =
   ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB * 1024 * 1024;
 
+/** Private Supabase Storage bucket for Academic Documents (not admission-documents). */
+export const ACADEMIC_DOCUMENTS_BUCKET = "academic-documents";
+
+export const ACADEMIC_DOCUMENTS_SIGNED_URL_TTL_SECONDS = 120;
+
 export type AcademicDocumentMetadata = {
   id: string;
   institutionId: string;
