@@ -1,3 +1,4 @@
+import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -93,11 +94,20 @@ export default async function CoordinatorDashboardPage() {
               )}
             </section>
             <TodaysClassesCard metric={data.todaysClasses} href="/academics/coordinator/timetable" label="Open timetable" />
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              assessmentsHref="/academics/coordinator/assessments"
+              marksHref="/academics/coordinator/marks"
+              notificationsHref="/academics/coordinator/notifications"
+              announcementsHref="/academics/coordinator/announcements"
+              documentsHref="/academics/coordinator/documents"
+            />
             <section className="space-y-2.5">
               <SectionHeader title="Quick actions" />
               <div className="flex flex-wrap gap-2">
                 <QuickAction href="/academics/coordinator/enrolments" label="View Enrolments" />
                 <QuickAction href="/academics/coordinator/mappings" label="Faculty-Class Mappings" variant="outline" />
+                <QuickAction href="/academics/coordinator/attendance" label="Attendance" variant="outline" />
                 <QuickAction href="/academics/coordinator/mappings" label="Create Mapping" variant="outline" />
               </div>
             </section>

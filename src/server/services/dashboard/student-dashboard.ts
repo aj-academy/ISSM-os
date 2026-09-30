@@ -6,7 +6,12 @@ import { AppError } from "@/lib/errors/app-error";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { nameOf } from "@/server/services/dashboard/counts";
+import {
+  emptyAcademicOpsSnapshot,
+  loadAcademicOpsSnapshot,
+} from "@/server/services/dashboard/academic-ops";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
+import { listStudentPublishedResults } from "@/server/services/academic-marks/service";
 import type { StudentDashboardDto } from "@/types/dashboard";
 
 export async function getStudentDashboard(): Promise<StudentDashboardDto> {
@@ -31,6 +36,7 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
       currentAcademicPlacement: null,
       previousEnrolmentCount: 0,
       todaysClasses: emptyTodaysClasses(),
+      academicOps: emptyAcademicOpsSnapshot(),
     };
   }
 
@@ -44,6 +50,15 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
   }
 
   const current = currentPlacementOf(enrolments ?? []);
+  const [todaysClasses, academicOpsBase, publishedResults] = await Promise.all([
+    loadTodaysClassesMetric(session.user.institution_id),
+    loadAcademicOpsSnapshot(supabase, {
+      userId: session.user.id,
+      studentVisibleUpcoming: true,
+    }),
+    listStudentPublishedResults().catch(() => []),
+  ]);
+
   return {
     studentName: profile.full_name,
     registerNumber: profile.register_number,
@@ -58,7 +73,11 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
         }
       : null,
     previousEnrolmentCount: previousEnrolmentCount(enrolments ?? []),
-    todaysClasses: await loadTodaysClassesMetric(session.user.institution_id),
+    todaysClasses,
+    academicOps: {
+      ...academicOpsBase,
+      publishedResults: publishedResults.length,
+    },
   };
 }
 
@@ -70,5 +89,6 @@ export function emptyStudentDashboard(): StudentDashboardDto {
     currentAcademicPlacement: null,
     previousEnrolmentCount: 0,
     todaysClasses: emptyTodaysClasses(),
+    academicOps: emptyAcademicOpsSnapshot(),
   };
 }

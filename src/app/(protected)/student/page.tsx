@@ -1,3 +1,4 @@
+import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { AcademicPlacementCard } from "@/components/dashboard/academic-placement-card";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -94,7 +95,21 @@ export default async function StudentDashboardPage() {
                 label="Open timetable"
               />
             </div>
-            <QuickAction href="/academics/student/profile" label="Open my profile" />
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              assessmentsHref="/academics/student/assessments"
+              marksHref="/academics/student/results"
+              resultsHref="/academics/student/results"
+              notificationsHref="/academics/student/notifications"
+              announcementsHref="/academics/student/announcements"
+              documentsHref="/academics/student/documents"
+              showMarksWorkflow={false}
+              showPublishedResults
+            />
+            <div className="flex flex-wrap gap-2">
+              <QuickAction href="/academics/student/profile" label="Open my profile" />
+              <QuickAction href="/academics/student/attendance" label="My Attendance" variant="outline" />
+            </div>
           </>
         ) : null}
       </div>

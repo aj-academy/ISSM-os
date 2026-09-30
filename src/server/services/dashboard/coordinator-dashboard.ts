@@ -7,6 +7,10 @@ import { loadCoordinatorScopes } from "@/server/authz/academic-access";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { nameOf } from "@/server/services/dashboard/counts";
+import {
+  emptyAcademicOpsSnapshot,
+  loadAcademicOpsSnapshot,
+} from "@/server/services/dashboard/academic-ops";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
 import type { CoordinatorDashboardDto, RecentActivityDto, ScopeSummaryDto } from "@/types/dashboard";
 
@@ -29,7 +33,7 @@ export async function getCoordinatorDashboard(): Promise<CoordinatorDashboardDto
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const [{ data, error }, recentRows, labeledScopes, todaysClasses] = await Promise.all([
+  const [{ data, error }, recentRows, labeledScopes, todaysClasses, academicOps] = await Promise.all([
     supabase.rpc("coordinator_dashboard_counts"),
     supabase
       .from("faculty_assignments")
@@ -39,6 +43,7 @@ export async function getCoordinatorDashboard(): Promise<CoordinatorDashboardDto
       .limit(5),
     loadScopeSummaries(scopes),
     loadTodaysClassesMetric(session.user.institution_id),
+    loadAcademicOpsSnapshot(supabase, { userId: session.user.id }),
   ]);
 
   if (error || recentRows.error) {
@@ -62,6 +67,7 @@ export async function getCoordinatorDashboard(): Promise<CoordinatorDashboardDto
     subjectsAssignedInScope: Number(counts.subjectsAssignedInScope ?? 0),
     recentAssignments,
     todaysClasses,
+    academicOps: { ...academicOps, publishedResults: null },
   };
 }
 
@@ -118,5 +124,6 @@ export function emptyCoordinatorDashboard(): CoordinatorDashboardDto {
     subjectsAssignedInScope: 0,
     recentAssignments: [],
     todaysClasses: emptyTodaysClasses(),
+    academicOps: emptyAcademicOpsSnapshot(),
   };
 }

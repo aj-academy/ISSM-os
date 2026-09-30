@@ -5,6 +5,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import {
+  emptyAcademicOpsSnapshot,
+  loadAcademicOpsSnapshot,
+} from "@/server/services/dashboard/academic-ops";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
 import type { RecentActivityDto, SuperAdminDashboardDto } from "@/types/dashboard";
 
@@ -30,10 +34,11 @@ export async function getSuperAdminDashboard(requestedInstitutionId?: string): P
   resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
 
   const supabase = await createAuthenticatedServerClient();
-  const [{ data, error }, recent, todaysClasses] = await Promise.all([
+  const [{ data, error }, recent, todaysClasses, academicOps] = await Promise.all([
     supabase.rpc("super_admin_dashboard_counts"),
     loadRecentActivity(),
     loadTodaysClassesMetric(session.user.institution_id),
+    loadAcademicOpsSnapshot(supabase, { userId: session.user.id }),
   ]);
   if (error) {
     throw new AppError("INTERNAL_ERROR");
@@ -57,6 +62,7 @@ export async function getSuperAdminDashboard(requestedInstitutionId?: string): P
     },
     recent,
     todaysClasses,
+    academicOps: { ...academicOps, publishedResults: null },
   };
 }
 
@@ -123,5 +129,6 @@ export function emptySuperAdminDashboard(): SuperAdminDashboardDto {
     structure: { programmes: 0, batches: 0, semesters: 0, sections: 0, subjects: 0 },
     recent: [],
     todaysClasses: emptyTodaysClasses(),
+    academicOps: emptyAcademicOpsSnapshot(),
   };
 }
