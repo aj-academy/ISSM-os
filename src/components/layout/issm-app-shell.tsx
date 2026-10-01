@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
@@ -20,30 +20,6 @@ export type IssmBreadcrumb = {
 };
 
 const ADMISSIONS_SIDEBAR_COLLAPSED_KEY = "issm.admissions.sidebarCollapsed";
-
-function subscribeSidebarCollapsed(onStoreChange: () => void) {
-  if (typeof window === "undefined") return () => {};
-  const handler = (event: StorageEvent) => {
-    if (event.key === ADMISSIONS_SIDEBAR_COLLAPSED_KEY || event.key === null) {
-      onStoreChange();
-    }
-  };
-  window.addEventListener("storage", handler);
-  return () => window.removeEventListener("storage", handler);
-}
-
-function getSidebarCollapsedSnapshot() {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function getSidebarCollapsedServerSnapshot() {
-  return false;
-}
 
 function AdmissionsTopbarSearch() {
   const pathname = usePathname();
@@ -111,24 +87,35 @@ function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }
 }
 
 function useAdmissionsSidebarCollapsed() {
-  const collapsed = useSyncExternalStore(
-    subscribeSidebarCollapsed,
-    getSidebarCollapsedSnapshot,
-    getSidebarCollapsedServerSnapshot,
-  );
+  // Always start expanded so SSR HTML matches the first client render.
+  // Apply the persisted preference only after mount (no hydration mismatch).
+  const [collapsed, setCollapsedState] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsedState(window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1");
+    } catch {
+      // ignore
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== ADMISSIONS_SIDEBAR_COLLAPSED_KEY && event.key !== null) return;
+      try {
+        setCollapsedState(window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1");
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   function setCollapsed(next: boolean) {
     try {
       window.localStorage.setItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: ADMISSIONS_SIDEBAR_COLLAPSED_KEY,
-          newValue: next ? "1" : "0",
-        }),
-      );
     } catch {
       // ignore
     }
+    setCollapsedState(next);
   }
 
   return [collapsed, setCollapsed] as const;
@@ -179,8 +166,6 @@ export function IssmAppShell({
 
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useAdmissionsSidebarCollapsed();
-  // useSyncExternalStore server snapshot is always false; client preference applies after hydration
-  // without flipping data-sidebar-collapsed during the hydration pass.
   const navId = useId();
   const pathname = usePathname();
   const [navPathname, setNavPathname] = useState(pathname);
