@@ -28,6 +28,10 @@ import {
   type AdmissionCycle,
   type AdmissionIntake,
 } from "@/types/admissions";
+import {
+  AdmissionsStatusBadge,
+  toneForApplicationStatus,
+} from "@/components/admissions/ui";
 
 const BASE = "/admissions/applications";
 
@@ -42,9 +46,11 @@ type OfferingOption = {
 
 function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
   return (
-    <span className="rounded border border-[var(--issm-border)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-      {ADMISSION_APPLICATION_STATUS_LABELS[status]}
-    </span>
+    <AdmissionsStatusBadge
+      domain="application"
+      value={status}
+      tone={toneForApplicationStatus(status)}
+    />
   );
 }
 

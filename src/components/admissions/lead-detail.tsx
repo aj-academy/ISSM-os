@@ -368,7 +368,8 @@ export function AdmissionsLeadDetail({
         meta={
           <div className="flex flex-wrap items-center gap-2">
             <AdmissionsStatusBadge
-              label={ADMISSION_LEAD_STATUS_LABELS[lead.status]}
+              domain="lead"
+              value={lead.status}
               tone={toneForLeadStatus(lead.status)}
             />
             <span>{roleLabel}</span>

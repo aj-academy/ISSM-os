@@ -63,8 +63,8 @@ function push(links: NavLink[], link: NavLink, when: boolean = true) {
 }
 
 /**
- * Compact primary Admissions sidebar.
- * Secondary workflows live in page tabs/filters (Lead Management, My Work, queues).
+ * Admissions sidebar grouped by operator mental model (HTML Command Center aligned).
+ * Secondary workflows stay in page tabs/filters. Routes remain stable.
  */
 export function getAdmissionsNavLinks(
   canManageTeam: boolean,
@@ -166,15 +166,15 @@ export function getAdmissionsNavLinks(
     return links;
   }
 
-  // —— Leads (primary only; queues are in-page) ——
+  // —— CRM ——
   push(
     links,
     {
       href: "/admissions/leads",
-      label: "Lead Management",
+      label: "Leads",
       key: "leads",
       icon: "Users",
-      group: "Leads",
+      group: "CRM",
     },
     showLeads,
   );
@@ -182,15 +182,15 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: "/admissions/work",
-      label: "My Work",
+      label: "Follow-ups / My Work",
       key: "work",
       icon: "ClipboardList",
-      group: "Leads",
+      group: "CRM",
     },
     showMyWork,
   );
 
-  // —— Applications ——
+  // —— Admissions Process ——
   push(
     links,
     {
@@ -198,7 +198,7 @@ export function getAdmissionsNavLinks(
       label: "Applications",
       key: "applications",
       icon: "FileStack",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showApplications,
   );
@@ -206,10 +206,10 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: DOCUMENT_QUEUE_HREF,
-      label: "Documents Queue",
+      label: "Documents",
       key: "documents-queue",
       icon: "FolderOpen",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showQueues,
   );
@@ -217,10 +217,10 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: ELIGIBILITY_QUEUE_HREF,
-      label: "Eligibility Queue",
+      label: "Eligibility",
       key: "eligibility-queue",
       icon: "ShieldCheck",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showQueues,
   );
@@ -228,10 +228,10 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: ASSESSMENT_QUEUE_HREF,
-      label: "Assessment Queue",
+      label: "Assessment",
       key: "assessment-queue",
       icon: "GraduationCap",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showAssessmentQueue,
   );
@@ -242,7 +242,7 @@ export function getAdmissionsNavLinks(
       label: "Interviews",
       key: "interviews",
       icon: "CalendarCheck",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showInterviews,
   );
@@ -253,7 +253,7 @@ export function getAdmissionsNavLinks(
       label: "Offers",
       key: "offers",
       icon: "BadgeCheck",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showOffers,
   );
@@ -261,10 +261,10 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: "/admissions/confirmed",
-      label: "Confirmed Admissions",
+      label: "Confirmed / Handover",
       key: "confirmed",
       icon: "UserCheck",
-      group: "Applications",
+      group: "Admissions Process",
     },
     showConfirmed,
   );
@@ -285,7 +285,7 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: "/admissions/imports",
-      label: "Excel / CSV Import",
+      label: "Imports",
       key: "imports",
       icon: "Upload",
       group: "Operations",
@@ -315,7 +315,7 @@ export function getAdmissionsNavLinks(
     showReports,
   );
 
-  // —— Administration ——
+  // —— Management ——
   push(
     links,
     {
@@ -323,7 +323,7 @@ export function getAdmissionsNavLinks(
       label: "Team",
       key: "team",
       icon: "UsersRound",
-      group: "Administration",
+      group: "Management",
     },
     showTeam,
   );
@@ -334,7 +334,7 @@ export function getAdmissionsNavLinks(
       label: "Settings",
       key: "settings",
       icon: "Settings",
-      group: "Administration",
+      group: "Management",
     },
     showSettings,
   );
@@ -345,7 +345,7 @@ export function getAdmissionsNavLinks(
       label: "Admin",
       key: "admin",
       icon: "Shield",
-      group: "Administration",
+      group: "Management",
     },
     showAdminHub,
   );

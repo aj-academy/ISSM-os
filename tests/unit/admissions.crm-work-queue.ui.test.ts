@@ -50,9 +50,9 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(activitiesPage).toContain('redirect("/admissions/work")');
   });
 
-  it("replaces Follow-ups/Activities nav links with a single My Work entry", () => {
+  it("replaces Follow-ups/Activities nav links with a single Follow-ups / My Work entry", () => {
     expect(nav).toContain('href: "/admissions/work"');
-    expect(nav).toContain('label: "My Work"');
+    expect(nav).toContain('label: "Follow-ups / My Work"');
     expect(nav).not.toContain('key: "follow-ups"');
     expect(nav).not.toContain('key: "activities"');
     expect(nav).not.toContain('href: "/admissions/activities"');

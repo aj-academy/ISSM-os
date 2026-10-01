@@ -63,7 +63,7 @@ describe("admissions lead import UI contracts", () => {
 
   it("adds the Imports link to the Operations nav group for admins", () => {
     expect(nav).toContain('href: "/admissions/imports"');
-    expect(nav).toContain('label: "Excel / CSV Import"');
+    expect(nav).toContain('label: "Imports"');
     expect(nav).toContain('key: "imports"');
     expect(nav).toContain("showIntegrations");
     expect(nav).toContain('group: "Operations"');

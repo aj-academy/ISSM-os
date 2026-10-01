@@ -233,11 +233,9 @@ export function ConfirmedAdmissionsWorkspace({
                         "—"
                       ) : (
                         <AdmissionsStatusBadge
-                          label={
-                            item.handover_status
-                              ? ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[item.handover_status]
-                              : "Not started"
-                          }
+                          domain="handover"
+                          value={item.handover_status}
+                          label={item.handover_status ? undefined : "Not started"}
                           tone={toneForHandoverStatus(item.handover_status)}
                         />
                       )}
@@ -259,7 +257,8 @@ export function ConfirmedAdmissionsWorkspace({
                         <AdmissionsStatusBadge label="Ready to confirm" tone="info" />
                       ) : (
                         <AdmissionsStatusBadge
-                          label={ADMISSION_CONFIRMATION_STATUS_LABELS[item.status]}
+                          domain="confirmation"
+                          value={item.status}
                           tone={toneForConfirmationStatus(item.status)}
                         />
                       )}

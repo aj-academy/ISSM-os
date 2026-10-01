@@ -9,6 +9,28 @@ import {
 import { Button } from "@/components/ui/button";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
 
+function QueueLink({
+  label,
+  value,
+  href,
+}: {
+  label: string;
+  value: number;
+  href: string;
+}) {
+  return (
+    <li className="list-none">
+      <Link
+        href={href}
+        className="flex items-center justify-between rounded border border-[var(--issm-line)] px-3 py-2 text-sm no-underline hover:border-[var(--issm-brand)]/40"
+      >
+        <span className="text-[var(--issm-muted)]">{label}</span>
+        <span className="font-bold tabular-nums text-[var(--issm-ink)]">{value}</span>
+      </Link>
+    </li>
+  );
+}
+
 export function AdmissionsCommandCenter({
   metrics,
   roleLabel,
@@ -50,6 +72,67 @@ export function AdmissionsCommandCenter({
 
   const { kpis, queues, funnel, performance } = metrics;
   const maxFunnel = Math.max(...funnel.map((s) => s.count), 1);
+  const isCounsellor = /counsellor/i.test(roleLabel);
+
+  const todayWork = [
+    {
+      label: "Today's Follow-ups",
+      value: queues.followUpsToday,
+      href: "/admissions/work?bucket=TODAY&activityType=FOLLOW_UP",
+    },
+    {
+      label: "Overdue Follow-ups",
+      value: queues.overdueFollowUps,
+      href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
+    },
+    {
+      label: "Callbacks Due",
+      value: queues.callbacksDue,
+      href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY",
+    },
+    {
+      label: "Tasks Due Today",
+      value: queues.tasksDueToday,
+      href: "/admissions/work?activityType=TASK&bucket=TODAY",
+    },
+  ];
+
+  const processQueues = [
+    {
+      label: "Unassigned Leads",
+      value: queues.unassignedLeads,
+      href: "/admissions/leads?queue=UNASSIGNED",
+    },
+    {
+      label: "Upcoming Interviews",
+      value: queues.upcomingInterviews,
+      href: "/admissions/interviews?filter=upcoming",
+    },
+    {
+      label: "Pending Offers",
+      value: queues.pendingOffers,
+      href: "/admissions/offers?status=ISSUED",
+    },
+    {
+      label: "Recent Confirmations",
+      value: queues.recentConfirmations,
+      href: "/admissions/confirmed",
+    },
+    {
+      label: "Open Tasks",
+      value: queues.openTasks,
+      href: "/admissions/work?activityType=TASK&bucket=TODAY",
+    },
+    ...(canManageTeam
+      ? [
+          {
+            label: "Counsellor Performance",
+            value: performance.topCounsellors.length,
+            href: "/admissions/reports?report=COUNSELLOR",
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-5">
@@ -61,8 +144,8 @@ export function AdmissionsCommandCenter({
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/leads">Leads</Link>
             </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/work">My Work</Link>
+            <Button asChild size="sm">
+              <Link href="/admissions/work">Follow-ups / My Work</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/applications">Applications</Link>
@@ -98,109 +181,9 @@ export function AdmissionsCommandCenter({
             tone="success"
           />
         </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <AdmissionsStatCard
-            label="Pending Documents"
-            value={kpis.pendingDocuments}
-            hint="Uploaded / under review"
-            tone="warning"
-            href="/admissions/queues/documents"
-          />
-          <AdmissionsStatCard
-            label="Pending Eligibility"
-            value={kpis.pendingEligibility}
-            tone="warning"
-            href="/admissions/queues/eligibility"
-          />
-          <AdmissionsStatCard
-            label="Upcoming Interviews"
-            value={kpis.upcomingInterviews}
-            href="/admissions/interviews?filter=upcoming"
-          />
-          <AdmissionsStatCard
-            label="Pending Handovers"
-            value={kpis.pendingHandovers}
-            href="/admissions/confirmed?handoverStatus=PENDING"
-            tone="danger"
-          />
-        </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2" aria-label="Operational queues">
-        <AdmissionsMetricCard
-          title="Needs Attention"
-          action={
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/work">Open My Work</Link>
-            </Button>
-          }
-        >
-          <ul className="m-0 grid gap-2 p-0 sm:grid-cols-2">
-            {[
-              {
-                label: "Today's Follow-ups",
-                value: queues.followUpsToday,
-                href: "/admissions/work?bucket=TODAY&activityType=FOLLOW_UP",
-              },
-              {
-                label: "Overdue Follow-ups",
-                value: queues.overdueFollowUps,
-                href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
-              },
-              {
-                label: "Unassigned Leads",
-                value: queues.unassignedLeads,
-                href: "/admissions/leads?queue=UNASSIGNED",
-              },
-              {
-                label: "Upcoming Interviews",
-                value: queues.upcomingInterviews,
-                href: "/admissions/interviews?filter=upcoming",
-              },
-              {
-                label: "Pending Offers",
-                value: queues.pendingOffers,
-                href: "/admissions/offers?status=ISSUED",
-              },
-              {
-                label: "Recent Confirmations",
-                value: queues.recentConfirmations,
-                href: "/admissions/confirmed",
-              },
-              {
-                label: "Counsellor Performance",
-                value: performance.topCounsellors.length,
-                href: "/admissions/reports?report=COUNSELLOR",
-              },
-              {
-                label: "Open Tasks",
-                value: queues.openTasks,
-                href: "/admissions/work?activityType=TASK&bucket=TODAY",
-              },
-              {
-                label: "Tasks Due Today",
-                value: queues.tasksDueToday,
-                href: "/admissions/work?activityType=TASK&bucket=TODAY",
-              },
-              {
-                label: "Callbacks Due",
-                value: queues.callbacksDue,
-                href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY",
-              },
-            ].map((item) => (
-              <li key={item.label} className="list-none">
-                <Link
-                  href={item.href}
-                  className="flex items-center justify-between rounded border border-[var(--issm-line)] px-3 py-2 text-sm no-underline hover:border-[var(--issm-brand)]/40"
-                >
-                  <span className="text-[var(--issm-muted)]">{item.label}</span>
-                  <span className="font-bold tabular-nums text-[var(--issm-ink)]">{item.value}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </AdmissionsMetricCard>
-
+      <section className="grid gap-4 lg:grid-cols-2" aria-label="Funnel and today's work">
         <AdmissionsMetricCard title="Conversion funnel">
           <ol className="m-0 space-y-2 p-0">
             {funnel.map((stage) => (
@@ -227,6 +210,57 @@ export function AdmissionsCommandCenter({
               </li>
             ))}
           </ol>
+        </AdmissionsMetricCard>
+
+        <AdmissionsMetricCard
+          title={isCounsellor ? "My work today" : "Today's operational work"}
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/work">Open My Work</Link>
+            </Button>
+          }
+        >
+          <ul className="m-0 grid gap-2 p-0 sm:grid-cols-2">
+            {todayWork.map((item) => (
+              <QueueLink key={item.label} {...item} />
+            ))}
+          </ul>
+        </AdmissionsMetricCard>
+      </section>
+
+      <section aria-label="Process queues">
+        <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <AdmissionsStatCard
+            label="Pending Documents"
+            value={kpis.pendingDocuments}
+            hint="Uploaded / under review"
+            tone="warning"
+            href="/admissions/queues/documents"
+          />
+          <AdmissionsStatCard
+            label="Pending Eligibility"
+            value={kpis.pendingEligibility}
+            tone="warning"
+            href="/admissions/queues/eligibility"
+          />
+          <AdmissionsStatCard
+            label="Upcoming Interviews"
+            value={kpis.upcomingInterviews}
+            href="/admissions/interviews?filter=upcoming"
+          />
+          <AdmissionsStatCard
+            label="Pending Handovers"
+            value={kpis.pendingHandovers}
+            href="/admissions/confirmed?handoverStatus=PENDING"
+            tone="danger"
+          />
+        </div>
+        <AdmissionsMetricCard title="Needs Attention">
+          <ul className="m-0 grid gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {processQueues.map((item) => (
+              <QueueLink key={item.label} {...item} />
+            ))}
+          </ul>
         </AdmissionsMetricCard>
       </section>
 

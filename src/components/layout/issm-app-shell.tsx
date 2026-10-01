@@ -179,6 +179,8 @@ export function IssmAppShell({
 
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useAdmissionsSidebarCollapsed();
+  // useSyncExternalStore server snapshot is always false; client preference applies after hydration
+  // without flipping data-sidebar-collapsed during the hydration pass.
   const navId = useId();
   const pathname = usePathname();
   const [navPathname, setNavPathname] = useState(pathname);
@@ -186,6 +188,8 @@ export function IssmAppShell({
     setNavPathname(pathname);
     if (navOpen) setNavOpen(false);
   }
+
+  const effectiveCollapsed = admissionsShell && sidebarCollapsed;
 
   useEffect(() => {
     if (!admissionsShell || !navOpen) return;
@@ -229,7 +233,7 @@ export function IssmAppShell({
     >
       <div className="issm-brand-main min-w-0">
         <IssmLogo variant="sidebar" className="issm-brand-logo" />
-        {academicAdminChrome || (admissionsShell && sidebarCollapsed && !navOpen) ? null : (
+        {academicAdminChrome || (admissionsShell && effectiveCollapsed && !navOpen) ? null : (
           <div className="min-w-0">
             <b className="block truncate text-[13px] text-[var(--issm-navy)]">{moduleName}</b>
             <small className="block text-[10px] text-[var(--issm-muted)]">ISSM College OS</small>
@@ -253,7 +257,7 @@ export function IssmAppShell({
     <div
       className={shellClass}
       data-nav-open={navOpen ? "true" : "false"}
-      data-sidebar-collapsed={admissionsShell && sidebarCollapsed ? "true" : "false"}
+      data-sidebar-collapsed={effectiveCollapsed ? "true" : "false"}
     >
       {admissionsShell && navOpen ? (
         <button
@@ -270,16 +274,16 @@ export function IssmAppShell({
             type="button"
             className="issm-sidebar-collapse"
             onClick={toggleSidebarCollapsed}
-            aria-pressed={sidebarCollapsed}
-            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={effectiveCollapsed}
+            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {sidebarCollapsed ? (
+            {effectiveCollapsed ? (
               <PanelLeftOpen className="h-4 w-4" aria-hidden />
             ) : (
               <PanelLeftClose className="h-4 w-4" aria-hidden />
             )}
             <span className="issm-sidebar-collapse-label">
-              {sidebarCollapsed ? "Expand" : "Collapse"}
+              {effectiveCollapsed ? "Expand" : "Collapse"}
             </span>
           </button>
         ) : null}
@@ -295,14 +299,14 @@ export function IssmAppShell({
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={admissionsShell && sidebarCollapsed && !navOpen}
+                collapsed={effectiveCollapsed && !navOpen}
                 onNavigate={() => setNavOpen(false)}
               />
             </Suspense>
           </div>
         )}
         <div className="issm-side-user">
-          {!(admissionsShell && sidebarCollapsed && !navOpen) ? (
+          {!(admissionsShell && effectiveCollapsed && !navOpen) ? (
             <>
               <b className="text-[11px]">{userName}</b>
               <small className="mb-1 block text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>

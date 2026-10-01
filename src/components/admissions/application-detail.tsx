@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
-  AdmissionsLifecycleStepper,
+  AdmissionsApplicationProgress,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
@@ -30,7 +30,6 @@ import {
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-applications";
 import {
-  ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_TRANSITIONS,
   admissionApplicantDisplayName,
   type AdmissionApplicationAssessmentPanel,
@@ -396,7 +395,8 @@ export function AdmissionsApplicationDetail({
         meta={
           <div className="flex flex-wrap items-center gap-2">
             <AdmissionsStatusBadge
-              label={ADMISSION_APPLICATION_STATUS_LABELS[application.status]}
+              domain="application"
+              value={application.status}
               tone={toneForApplicationStatus(application.status)}
             />
             <span>Owner role context: {roleLabel}</span>
@@ -417,9 +417,7 @@ export function AdmissionsApplicationDetail({
         }
       />
 
-      <AdmissionsSectionCard title="Admission journey" description="Derived from live application stage data.">
-        <AdmissionsLifecycleStepper stages={stages} />
-      </AdmissionsSectionCard>
+      <AdmissionsApplicationProgress stages={stages} />
 
       <AdmissionsTabs
         defaultTabId="overview"

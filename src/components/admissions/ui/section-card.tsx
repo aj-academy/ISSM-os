@@ -47,7 +47,7 @@ export function AdmissionsFilterBar({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-white p-3",
+        "flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-2.5",
         className,
       )}
     >
@@ -64,8 +64,15 @@ export function AdmissionsDataTable({
   className?: string;
 }) {
   return (
-    <div className={cn("issm-table-wrap overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-white", className)}>
-      <table className="w-full min-w-[720px] border-collapse text-left text-[12px]">{children}</table>
+    <div
+      className={cn(
+        "issm-table-wrap overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        className,
+      )}
+    >
+      <table className="w-full min-w-[640px] border-collapse text-left text-[12px] leading-snug [&_th]:whitespace-nowrap [&_th]:px-2.5 [&_th]:py-2 [&_th]:font-semibold [&_th]:text-[var(--issm-muted)] [&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle [&_tr:nth-child(even)]:bg-[var(--issm-bg)]/40">
+        {children}
+      </table>
     </div>
   );
 }

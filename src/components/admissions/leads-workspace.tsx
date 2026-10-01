@@ -724,7 +724,8 @@ export function AdmissionsLeadsWorkspace({
                           <td className="px-2 py-3">{lead.assigned_to_name ?? "Unassigned"}</td>
                           <td className="px-2 py-3">
                             <AdmissionsStatusBadge
-                              label={ADMISSION_LEAD_STATUS_LABELS[lead.status]}
+                              domain="lead"
+                              value={lead.status}
                               tone={toneForLeadStatus(lead.status)}
                             />
                           </td>

@@ -23,7 +23,9 @@ export function AdmissionsPageHeader({
       )}
     >
       <div className="min-w-0 space-y-1">
-        {title ? <h2 className="m-0 text-base font-bold text-[var(--issm-ink)]">{title}</h2> : null}
+        {title ? (
+          <h2 className="m-0 text-[15px] font-bold tracking-tight text-[var(--issm-ink)]">{title}</h2>
+        ) : null}
         {description ? <p className="m-0 text-xs text-[var(--issm-muted)]">{description}</p> : null}
         {meta ? <div className="pt-1 text-xs text-[var(--issm-muted)]">{meta}</div> : null}
       </div>

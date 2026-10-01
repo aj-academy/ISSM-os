@@ -8,5 +8,6 @@ export { AdmissionsTabs } from "./tabs";
 export type { AdmissionsTabItem } from "./tabs";
 export { AdmissionsLifecycleStepper } from "./lifecycle-stepper";
 export type { LifecycleStage, LifecycleStageState } from "./lifecycle-stepper";
+export { AdmissionsApplicationProgress } from "./application-progress";
 export { AdmissionsTimeline } from "./timeline";
 export type { TimelineItem } from "./timeline";

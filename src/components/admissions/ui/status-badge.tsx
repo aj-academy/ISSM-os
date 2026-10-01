@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { labelAdmissionStatus } from "@/lib/admissions/status-labels";
 
 export type AdmissionsStatusTone = "neutral" | "info" | "success" | "warning" | "danger";
 
@@ -14,20 +15,37 @@ export function AdmissionsStatusBadge({
   label,
   tone = "neutral",
   className,
+  /** When set with canonical backend value, prefer operator-facing label map. */
+  domain,
+  value,
 }: {
-  label: string;
+  label?: string;
   tone?: AdmissionsStatusTone;
   className?: string;
+  domain?:
+    | "lead"
+    | "application"
+    | "offer"
+    | "selection"
+    | "confirmation"
+    | "handover"
+    | "document"
+    | "interview";
+  value?: string | null;
 }) {
+  const display =
+    domain && value
+      ? labelAdmissionStatus(domain, value)
+      : (label ?? (domain ? labelAdmissionStatus(domain, value) : "—"));
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        "inline-flex max-w-full items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide",
         TONE_CLASS[tone],
         className,
       )}
     >
-      {label}
+      {display}
     </span>
   );
 }
