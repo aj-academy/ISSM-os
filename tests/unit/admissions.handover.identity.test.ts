@@ -138,4 +138,11 @@ describe("admissions handover identity helpers", () => {
     expect(source).not.toMatch(/\.eq\(\s*["']full_name["']/);
     expect(source).not.toMatch(/first_name.*match/i);
   });
+
+  it("verifies applicant user_id via service role when authenticated users RLS hides the student", () => {
+    const source = read("src/server/services/admissions/student-identity.ts");
+    expect(source).toContain("createServiceRoleClient");
+    expect(source).toContain("isServiceRoleConfigured");
+    expect(source).toContain("false-flag IDENTITY_CONFLICT");
+  });
 });

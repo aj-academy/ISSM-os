@@ -421,10 +421,49 @@ export async function getStudentHandoverReadiness(
     : null;
 
   const alreadyCompleted = handover?.status === "COMPLETED";
+  // Completed handovers already created user/profile/enrolment. Pre-handover identity
+  // readiness must not contradict that final state when handover artifacts are intact.
+  if (alreadyCompleted && handover) {
+    const integrityOk = !!(
+      handover.user_id &&
+      handover.student_profile_id &&
+      handover.academic_enrollment_id
+    );
+    if (integrityOk) {
+      const linkedUserId = handover.user_id as string;
+      const identityBlockerCodes = new Set([
+        "IDENTITY_AMBIGUOUS",
+        "IDENTITY_CONFLICT",
+        "IDENTITY_CROSS_INSTITUTION",
+      ]);
+      for (let i = blockers.length - 1; i >= 0; i -= 1) {
+        if (identityBlockerCodes.has(blockers[i]!.code)) blockers.splice(i, 1);
+      }
+      const completedIdentity: AdmissionIdentityResolution = {
+        status: "LINKED",
+        userId: linkedUserId,
+        matchedBy: "USER_LINK",
+        candidateUserIds: [linkedUserId],
+        notes: ["Student handover completed; canonical user is linked."],
+      };
+      identity = completedIdentity;
+      identityNotes.length = 0;
+      identityNotes.push(...completedIdentity.notes);
+      existingStudentLikely = true;
+    } else {
+      blockers.push({
+        code: "HANDOVER_INTEGRITY",
+        message:
+          "Handover is marked completed but user, student profile, or academic enrolment is missing.",
+      });
+    }
+  }
+
   const identityBlocked =
-    identity?.status === "AMBIGUOUS" ||
-    identity?.status === "CONFLICT" ||
-    identity?.status === "CROSS_INSTITUTION";
+    !alreadyCompleted &&
+    (identity?.status === "AMBIGUOUS" ||
+      identity?.status === "CONFLICT" ||
+      identity?.status === "CROSS_INSTITUTION");
 
   const ready =
     confirmationConfirmed &&
@@ -449,7 +488,10 @@ export async function getStudentHandoverReadiness(
 
   let summary: string;
   if (alreadyCompleted) {
-    summary = "Student handover is already completed.";
+    summary =
+      blockers.some((b) => b.code === "HANDOVER_INTEGRITY")
+        ? blockers.map((b) => b.message).join(" ")
+        : "Student handover is already completed.";
   } else if (handover?.status === "NEEDS_RETRY" || handover?.status === "FAILED") {
     summary =
       handover.failure_reason ??

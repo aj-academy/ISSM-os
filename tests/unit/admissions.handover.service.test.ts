@@ -50,4 +50,12 @@ describe("admissions student handover service contracts", () => {
     expect(service).toContain("admissionNumberToRegisterNumber");
     expect(service).toContain("student-identity-match");
   });
+
+  it("does not surface pre-handover identity conflict after completed handover with intact artifacts", () => {
+    expect(service).toContain("alreadyCompleted");
+    expect(service).toContain("HANDOVER_INTEGRITY");
+    expect(service).toContain("academic_enrollment_id");
+    expect(service).toContain("Student handover completed; canonical user is linked.");
+    expect(service).toMatch(/identityBlockerCodes[\s\S]*IDENTITY_CONFLICT/);
+  });
 });
