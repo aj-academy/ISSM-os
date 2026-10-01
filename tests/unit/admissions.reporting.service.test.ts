@@ -51,6 +51,9 @@ describe("admissions reporting service: exposes all 14 reports plus the dashboar
     expect(reportingService).toContain('label: "Overdue Follow-ups"');
     expect(reportingService).toContain('label: "Confirmed Admissions"');
     expect(reportingService).toContain('label: "Lead → Admission %"');
+    expect(reportingService).toContain(
+      "users!admissions_staff_memberships_user_id_fkey!inner",
+    );
   });
 
   it("aggregates primary-source duplicates from durable import batches", () => {

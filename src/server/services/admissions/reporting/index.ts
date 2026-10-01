@@ -426,11 +426,18 @@ export async function getCounsellorPerformanceReport(
 
   const { data: staff, error: staffError } = await supabase
     .from("admissions_staff_memberships")
-    .select("user_id, role_code, status, users!inner ( id, full_name, email, status )")
+    .select(
+      "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, full_name, email, status )",
+    )
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]);
-  if (staffError) throw new AppError("INTERNAL_ERROR");
+  if (staffError) {
+    logger.error("Admissions counsellor performance staff resolve failed", {
+      code: staffError.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
 
   const counsellors = (staff ?? [])
     .map((row) => {
