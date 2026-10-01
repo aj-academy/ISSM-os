@@ -85,6 +85,8 @@ async function main() {
     "admission_crm_tasks",
     "admission_applicants",
     "admission_applications",
+    "admission_document_types",
+    "admission_document_requirements",
   ]);
 
   const { data: institution } = await admin.from("institutions").select("id").limit(1).maybeSingle();
@@ -195,6 +197,94 @@ async function main() {
     }
     offering = data;
   }
+
+  // UAT-only document types + offering requirements (idempotent by code / unique active pair).
+  const uatDocTypes = [
+    {
+      code: `${TAG}-IDENTITY-PROOF`,
+      name: "Identity Proof",
+      category: "IDENTITY",
+      display_order: 10,
+      instructions: "Synthetic UAT identity proof (PDF/JPEG/PNG). No real PII.",
+    },
+    {
+      code: `${TAG}-DEGREE-MARKSHEET`,
+      name: "Degree / Previous Qualification Marksheet",
+      category: "ACADEMIC",
+      display_order: 20,
+      instructions: "Synthetic UAT marksheet for document verification E2E. No real marks.",
+    },
+  ];
+  const seededRequirementIds = [];
+  for (const spec of uatDocTypes) {
+    let { data: docType } = await admin
+      .from("admission_document_types")
+      .select("id, code, status")
+      .eq("institution_id", institutionId)
+      .ilike("code", spec.code)
+      .maybeSingle();
+    if (!docType?.id) {
+      const { data, error } = await admin
+        .from("admission_document_types")
+        .insert({
+          institution_id: institutionId,
+          code: spec.code,
+          name: spec.name,
+          description: `${TAG} synthetic document type for Phase 4 closeout.`,
+          category: spec.category,
+          allowed_mime_types: ["application/pdf", "image/jpeg", "image/png"],
+          max_file_size_mb: 5,
+          status: "ACTIVE",
+          created_by: actorId,
+          updated_by: actorId,
+        })
+        .select("id, code, status")
+        .single();
+      if (error) throw error;
+      docType = data;
+    } else if (docType.status !== "ACTIVE") {
+      const { data, error } = await admin
+        .from("admission_document_types")
+        .update({ status: "ACTIVE", updated_by: actorId })
+        .eq("id", docType.id)
+        .select("id, code, status")
+        .single();
+      if (error) throw error;
+      docType = data;
+    }
+
+    let { data: requirement } = await admin
+      .from("admission_document_requirements")
+      .select("id, status, requirement_level")
+      .eq("institution_id", institutionId)
+      .eq("admission_program_offering_id", offering.id)
+      .eq("document_type_id", docType.id)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (!requirement?.id) {
+      const { data, error } = await admin
+        .from("admission_document_requirements")
+        .insert({
+          institution_id: institutionId,
+          admission_program_offering_id: offering.id,
+          document_type_id: docType.id,
+          requirement_level: "REQUIRED",
+          display_order: spec.display_order,
+          instructions: spec.instructions,
+          status: "ACTIVE",
+          created_by: actorId,
+          updated_by: actorId,
+        })
+        .select("id, status, requirement_level")
+        .single();
+      if (error) throw error;
+      requirement = data;
+    }
+    seededRequirementIds.push(requirement.id);
+  }
+  console.log(
+    `uat_document_requirements=${seededRequirementIds.length} offering=${offering.id}`,
+  );
 
   const leadSpecs = [
     {
@@ -440,7 +530,7 @@ async function main() {
 
   console.log("seed_status=OK");
   console.log(
-    "note=Documents/Eligibility/Interviews/Offers/Confirmed remain for Phase 4 E2E; synthetic leads prepared.",
+    "note=UAT document requirements seeded for offering; Eligibility/Interviews/Offers remain journey-driven.",
   );
 }
 
