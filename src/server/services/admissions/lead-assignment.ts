@@ -236,7 +236,7 @@ export async function assertAssigneeEligible(
 ) {
   const { data, error } = await supabase
     .from("admissions_staff_memberships")
-    .select("user_id, role_code, status, users!inner ( id, status )")
+    .select("user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, status )")
     .eq("institution_id", institutionId)
     .eq("user_id", assigneeUserId)
     .eq("status", "ACTIVE")

@@ -112,9 +112,9 @@ function endOfUtcDay(date = new Date()) {
 
 const FOLLOWUP_SELECT = `
   *,
-  admission_leads!inner (
+  admission_leads!admission_lead_followups_lead_id_fkey!inner (
     lead_number, first_name, middle_name, last_name, assigned_to_user_id, programme_id,
-    programmes ( code, name )
+    programmes!admission_leads_programme_id_fkey ( code, name )
   )
 `;
 

@@ -205,7 +205,7 @@ export async function listAssignableLeadStaff() {
   const { data, error } = await supabase
     .from("admissions_staff_memberships")
     .select(
-      "user_id, role_code, status, users!inner ( id, full_name, email, status )",
+      "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, full_name, email, status )",
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("status", "ACTIVE")

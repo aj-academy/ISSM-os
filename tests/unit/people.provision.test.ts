@@ -10,8 +10,15 @@ const source = readFileSync(
 describe("controlled user provisioning", () => {
   it("SEC-01 does not generate or store plaintext passwords", () => {
     expect(source).toContain("inviteUserByEmail");
+    expect(source).toContain("createUser");
     expect(source).not.toMatch(/123456|welcome123|student@123|generatePassword|plaintext/i);
     expect(source).not.toContain("password:");
+  });
+
+  it("falls back to createUser when invite email delivery is blocked", () => {
+    expect(source).toContain("over_email_send_rate_limit");
+    expect(source).toContain("email_confirm: true");
+    expect(source).toMatch(/deliveryBlocked|invite delivery blocked/i);
   });
 
   it("uses service-role only for auth invite and role assignment", () => {

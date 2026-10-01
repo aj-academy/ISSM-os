@@ -97,12 +97,19 @@ export async function provisionAuthUser(input: {
   }
 
   // 4) Invite once. No passwords.
+  // When email delivery is unavailable (provider deferred / rate-limited), fall back to
+  // admin createUser with email_confirm — still no password — so core handover is not blocked.
   const supabase = createServiceRoleClient();
-  const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
+  let data: { user: { id: string } | null } | null = null;
+  let error: { message?: string; code?: string; status?: number } | null = null;
+
+  const invite = await supabase.auth.admin.inviteUserByEmail(email, {
     data: { full_name: input.fullName },
   });
+  data = invite.data;
+  error = invite.error;
 
-  if (error || !data.user) {
+  if (error || !data?.user) {
     logger.error("Auth invite failed", { code: error?.code ?? "invite" });
     const already =
       error?.message?.toLowerCase().includes("already") ||
@@ -127,10 +134,58 @@ export async function provisionAuthUser(input: {
       }
       throw new AppError("CONFLICT", "An account already exists for this email.");
     }
-    throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.");
+
+    const deliveryBlocked =
+      error?.code === "over_email_send_rate_limit" ||
+      error?.code === "email_address_invalid" ||
+      error?.status === 429 ||
+      /rate.?limit|smtp|email.*(not|un)configured|error sending|unable to send/i.test(
+        error?.message ?? "",
+      );
+
+    if (deliveryBlocked) {
+      logger.error("Auth invite delivery blocked; creating confirmed Auth user without password", {
+        code: error?.code ?? "invite_delivery",
+      });
+      const created = await supabase.auth.admin.createUser({
+        email,
+        email_confirm: true,
+        user_metadata: { full_name: input.fullName },
+      });
+      if (created.error || !created.data.user) {
+        logger.error("Auth createUser fallback failed", {
+          code: created.error?.code ?? "createUser",
+        });
+        const createAlready =
+          created.error?.message?.toLowerCase().includes("already") ||
+          created.error?.code === "email_exists" ||
+          created.error?.status === 422;
+        if (createAlready) {
+          const recoveredId =
+            (await findAppUserByEmail(input.institutionId, email))?.id ??
+            (await findAuthUserIdByEmail(email));
+          if (recoveredId) {
+            await waitForAppUser(recoveredId, { failureCode: "AUTH_USER_SYNC_PENDING" });
+            await assignRole(recoveredId, input.role, input.actorUserId);
+            await grantAcademicsModule(recoveredId, input.institutionId, input.actorUserId);
+            return {
+              id: recoveredId,
+              email,
+              reused: true,
+              provisioned: false,
+            };
+          }
+        }
+        throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.");
+      }
+      data = created.data;
+      error = null;
+    } else {
+      throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.");
+    }
   }
 
-  const userId = data.user.id;
+  const userId = data.user!.id;
   try {
     await waitForAppUser(userId, { failureCode: "AUTH_USER_SYNC_PENDING" });
   } catch (waitError) {
