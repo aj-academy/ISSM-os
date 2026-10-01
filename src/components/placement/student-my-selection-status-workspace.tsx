@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   PlacementFinalSelectionResultBadge,
@@ -12,7 +13,6 @@ import {
   StudentEmptyCopy,
   StudentJourneyNav,
   StudentMetaList,
-  StudentPageIntro,
   StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
@@ -184,7 +184,7 @@ function StudentInterviewDetails({ item }: { item: PlacementStudentInterviewSche
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        <p className="text-xs font-semibold text-[var(--issm-muted)]">
           Interview
         </p>
         <PlacementInterviewAppointmentStatusBadge status={item.status} />
@@ -220,7 +220,7 @@ function StageInterviewSection({
   if (items.length === 0) {
     return (
       <div className="mt-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2.5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        <p className="text-xs font-semibold text-[var(--issm-muted)]">
           Interview
         </p>
         <p className="mt-1 text-sm text-[var(--issm-muted)]">
@@ -244,8 +244,9 @@ function StageInterviewSection({
         </div>
       ))}
       {secondaryHistorical.length > 0 ? (
-        <details className="border-t border-[var(--issm-line)] pt-3">
-          <summary className="cursor-pointer text-xs font-medium text-[var(--issm-muted)]">
+        <details className="group border-t border-[var(--issm-line)] pt-3">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-[var(--issm-muted)] [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
             Earlier interview updates ({secondaryHistorical.length})
           </summary>
           <div className="mt-3 space-y-3">
@@ -278,9 +279,7 @@ function StudentFinalSelectionDetails({ item }: { item: PlacementStudentFinalSel
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-          Final Selection
-        </p>
+        <p className="text-xs font-semibold text-[var(--issm-muted)]">Final Result</p>
         <PlacementFinalSelectionResultBadge status={item.status} />
       </div>
       <StudentMetaList items={meta} />
@@ -315,6 +314,7 @@ function DriveFinalSelectionSection({
 }
 
 export function StudentMySelectionStatusWorkspace({
+  history = [],
   rows,
   interviews = [],
   finalSelections = [],
@@ -323,6 +323,14 @@ export function StudentMySelectionStatusWorkspace({
   interviewLoadError,
   finalSelectionLoadError,
 }: {
+  history?: Array<{
+    drive_id: string;
+    company_name: string;
+    job_role: string;
+    job_location: string;
+    drive_start_at: string | null;
+    registration_status: string;
+  }>;
   rows: PlacementStudentSelectionItem[];
   interviews?: PlacementStudentInterviewScheduleItem[];
   finalSelections?: PlacementStudentFinalSelectionItem[];
@@ -335,18 +343,39 @@ export function StudentMySelectionStatusWorkspace({
   const interviewsByStage = groupInterviewsByStage(interviews);
   const finalsByDrive = groupFinalSelectionsByDrive(finalSelections);
   const hasVisibleContent = groups.length > 0;
+  const historyCards = history.filter(
+    (card) => !groups.some((group) => group.driveId === card.drive_id),
+  );
 
   return (
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
-        <StudentPageIntro>
-          Follow your published selection-stage progress for each drive. When an interview is
-          scheduled for a stage, the details appear with that stage. When the company publishes a
-          final selection outcome, it appears after the stage timeline. Unpublished outcomes stay
-          pending until results are released.
-        </StudentPageIntro>
         <StudentJourneyNav current="my-selection-status" />
       </div>
+      {historyCards.length > 0 ? (
+        <div className="space-y-3">
+          {historyCards.map((card) => (
+            <StudentSurface key={card.drive_id}>
+              <h2 className="text-sm font-semibold text-[var(--student-navy)]">
+                {card.company_name} — {card.job_role}
+              </h2>
+              <StudentMetaList
+                items={[
+                  {
+                    label: "Drive date",
+                    value: card.drive_start_at ? formatStudentDateTime(card.drive_start_at) : "Not scheduled",
+                  },
+                  { label: "Location", value: card.job_location },
+                  {
+                    label: "Participation",
+                    value: card.registration_status === "NOT_INTERESTED" ? "Not Interested" : "Participating",
+                  },
+                ]}
+              />
+            </StudentSurface>
+          ))}
+        </div>
+      ) : null}
 
       {!configured ? (
         <StudentEmptyCopy
@@ -384,8 +413,8 @@ export function StudentMySelectionStatusWorkspace({
 
       {configured && !loadError && !hasVisibleContent ? (
         <StudentEmptyCopy
-          title="Your selection-stage updates will appear here when published."
-          description="Stage outcomes are shown only after they are released for you."
+          title="No updates yet."
+          description=""
         />
       ) : null}
 
@@ -395,16 +424,11 @@ export function StudentMySelectionStatusWorkspace({
           <StudentSurface key={group.driveId} className="space-y-4">
             <div>
               {group.companyName ? (
-                <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
-                  {group.companyName}
-                </p>
+                <p className="text-xs font-medium text-[var(--issm-muted)]">{group.companyName}</p>
               ) : null}
               <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">
-                {group.driveTitle || group.driveCode || "Placement drive"}
+                {group.driveTitle || "Placement drive"}
               </h2>
-              {group.driveTitle && group.driveCode ? (
-                <p className="mt-0.5 text-xs text-[var(--issm-muted)]">{group.driveCode}</p>
-              ) : null}
             </div>
 
             {group.stages.length > 0 ? (

@@ -28,7 +28,7 @@ describe("placement student interview experience (Phase 8 Step 3)", () => {
     expect(page).toContain("interviewLoadError");
     expect(nav).not.toMatch(/My Interviews/i);
     expect(journey).not.toMatch(/My Interviews/i);
-    expect(journey).toContain("My selection status");
+    expect(journey).toContain("My Placement Journey");
     expect(canViewOwnPlacementInterviewSchedule(["STUDENT"])).toBe(true);
     expect(canViewOwnPlacementInterviewSchedule(["PLACEMENT_COORDINATOR"])).toBe(false);
     expect(canManagePlacementInterviews(["STUDENT"])).toBe(false);

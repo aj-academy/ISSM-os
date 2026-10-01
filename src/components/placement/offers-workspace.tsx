@@ -12,18 +12,10 @@ import {
   PLACEMENT_MODAL_DESTRUCTIVE_BUTTON,
 } from "@/components/placement/placement-modal";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   PlacementEmptyState,
   PlacementFeedback,
-  PlacementSectionHeading,
   PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
-import { PlacementOfferStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
   PLACEMENT_FILTER_SELECT,
@@ -41,8 +33,6 @@ import {
   type PlacementActionResult,
 } from "@/server/actions/placement";
 import {
-  PLACEMENT_FINAL_SELECTION_STATUS_LABELS,
-  PLACEMENT_OFFER_DECLINE_REASON_CODE_LABELS,
   PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS,
   PLACEMENT_OFFER_EMPLOYMENT_TYPES,
   PLACEMENT_OFFER_STATUS_LABELS,
@@ -104,11 +94,6 @@ function compensationSummary(offer: PlacementOffer) {
   if (ctc) parts.push(`CTC ${ctc}`);
   if (stipend) parts.push(`Stipend ${stipend}`);
   return parts.length > 0 ? parts.join(" · ") : "—";
-}
-
-function formatDate(value: string | null | undefined) {
-  if (!value) return "—";
-  return value.length >= 10 ? value.slice(0, 10) : value;
 }
 
 function formatDateTime(value: string | null | undefined) {
@@ -292,17 +277,39 @@ function OfferTermsFields({
   );
 }
 
+function offerColumnLabel(offer: PlacementOffer) {
+  if (offer.status === "WITHDRAWN") return "Withdrawn";
+  if (offer.status === "EXPIRED") return "Expired";
+  if (!offer.published_at) return "Preparing";
+  return "Issued";
+}
+
+function responseColumnLabel(offer: PlacementOffer) {
+  if (offer.status === "ACCEPTED") return "Accepted";
+  if (offer.status === "DECLINED") return offer.decline_reason_code ? "Declined" : "Declined";
+  if (offer.published_at && offer.status === "PUBLISHED" && !offer.student_decision_at) return "Awaiting";
+  return "—";
+}
+
+function joiningColumnLabel(status: string | undefined) {
+  if (status === "JOINED") return "Joined";
+  if (status === "AWAITING_JOINING") return "Awaiting";
+  if (status === "NOT_JOINED") return "Not Joined";
+  return "—";
+}
+
 export function OffersWorkspace({
   drive,
   driveId,
   offers,
   eligibleSources,
-  finalSelectionStatus,
+  finalSelectionStatus: _finalSelectionStatus,
   canPublish,
   canCorrect,
   canWithdraw,
   configured,
   loadError,
+  joiningByOfferId = {},
 }: {
   drive: Record<string, unknown>;
   driveId: string;
@@ -314,6 +321,7 @@ export function OffersWorkspace({
   canWithdraw: boolean;
   configured: boolean;
   loadError?: string;
+  joiningByOfferId?: Record<string, string>;
 }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | PlacementOfferStatus>("ALL");
@@ -348,8 +356,6 @@ export function OffersWorkspace({
       drive.company_name ??
       "Company",
   );
-  const driveTitle = String(drive.title ?? "Drive");
-
   const counts = useMemo(() => {
     const byStatus = Object.fromEntries(PLACEMENT_OFFER_STATUSES.map((s) => [s, 0])) as Record<
       PlacementOfferStatus,
@@ -419,10 +425,16 @@ export function OffersWorkspace({
       <MutationSuccessWatcher result={correctState} onSuccess={handleMutationSuccess} />
       <MutationSuccessWatcher result={transitionState} onSuccess={handleMutationSuccess} />
 
-      <PlacementSectionHeading
-        title="Offers"
-        description={`${companyName} · ${driveTitle}. Selected students can receive an offer after results are published.`}
-      />
+      <div className="flex flex-wrap items-end justify-end gap-3">
+        <Button
+          type="button"
+          size="compact"
+          onClick={() => setModal({ kind: "create" })}
+          disabled={eligibleSources.length === 0}
+        >
+          Create Offer
+        </Button>
+      </div>
 
       {feedback ? <PlacementFeedback ok message={feedback} /> : null}
       {createState && !createState.ok ? (
@@ -437,28 +449,6 @@ export function OffersWorkspace({
       {transitionState && !transitionState.ok ? (
         <PlacementFeedback ok={false} message={transitionState.message} />
       ) : null}
-
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <CardTitle className="text-base">Offer pipeline</CardTitle>
-            <CardDescription>
-              {finalSelectionStatus
-                ? PLACEMENT_FINAL_SELECTION_STATUS_LABELS[finalSelectionStatus]
-                : "Results not prepared"}
-              . Selected students without an offer: {counts.eligible}.
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            size="compact"
-            onClick={() => setModal({ kind: "create" })}
-            disabled={eligibleSources.length === 0}
-          >
-            Create Offer
-          </Button>
-        </CardHeader>
-      </Card>
 
       <PlacementSummaryStats
         items={[
@@ -515,14 +505,7 @@ export function OffersWorkspace({
       </div>
 
       {offers.length === 0 ? (
-        <PlacementEmptyState
-          title="No offers yet"
-          description={
-            eligibleSources.length > 0
-              ? "Create an offer for a selected student."
-              : "Offers are prepared after results are published, for selected students who do not already have an offer."
-          }
-        />
+        <p className="text-sm text-[var(--issm-muted)]">No offers yet.</p>
       ) : null}
 
       {offers.length > 0 && filtered.length === 0 ? (
@@ -533,49 +516,29 @@ export function OffersWorkspace({
       ) : null}
 
       {filtered.length > 0 ? (
-        <PlacementTable minWidth={1100}>
+        <PlacementTable>
           <thead>
             <tr>
               <th className={PLACEMENT_TH}>Student</th>
-              <th className={PLACEMENT_TH}>Company</th>
-              <th className={PLACEMENT_TH}>Offered role</th>
-              <th className={PLACEMENT_TH}>Location</th>
-              <th className={PLACEMENT_TH}>Employment</th>
-              <th className={PLACEMENT_TH}>Compensation</th>
-              <th className={PLACEMENT_TH}>Offer date</th>
-              <th className={PLACEMENT_TH}>Deadline</th>
-              <th className={PLACEMENT_TH}>Status</th>
+              <th className={PLACEMENT_TH}>Offer</th>
+              <th className={PLACEMENT_TH}>Response</th>
+              <th className={PLACEMENT_TH}>Joining</th>
               <th className={cn(PLACEMENT_TH, "text-right")}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((offer) => {
-              const studentLabel = `${offer.register_number ?? "—"} · ${offer.full_name ?? "Student"}`;
               return (
                 <tr key={offer.id} className={PLACEMENT_TR_BODY}>
                   <td className={PLACEMENT_TD}>
-                    <div className="font-medium text-[var(--issm-navy)]">{studentLabel}</div>
-                    {offer.student_decision_at ? (
-                      <div className="mt-0.5 text-xs text-[var(--issm-muted)]">
-                        Decided {formatDateTime(offer.student_decision_at)}
-                        {offer.decline_reason_code
-                          ? ` · ${PLACEMENT_OFFER_DECLINE_REASON_CODE_LABELS[offer.decline_reason_code]}`
-                          : ""}
-                      </div>
-                    ) : null}
+                    <div className="font-medium text-[var(--issm-navy)]">
+                      {offer.full_name ?? "Student"}
+                    </div>
+                    <div className="text-xs text-[var(--issm-muted)]">{offer.register_number ?? "—"}</div>
                   </td>
-                  <td className={PLACEMENT_TD}>{offer.company_name ?? companyName}</td>
-                  <td className={PLACEMENT_TD}>{offer.offered_role}</td>
-                  <td className={PLACEMENT_TD}>{offer.offered_location || "—"}</td>
-                  <td className={PLACEMENT_TD}>
-                    {PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS[offer.employment_type]}
-                  </td>
-                  <td className={PLACEMENT_TD}>{compensationSummary(offer)}</td>
-                  <td className={PLACEMENT_TD}>{formatDate(offer.offer_date)}</td>
-                  <td className={PLACEMENT_TD}>{formatDateTime(offer.acceptance_deadline)}</td>
-                  <td className={PLACEMENT_TD}>
-                    <PlacementOfferStatusBadge status={offer.status} />
-                  </td>
+                  <td className={PLACEMENT_TD}>{offerColumnLabel(offer)}</td>
+                  <td className={PLACEMENT_TD}>{responseColumnLabel(offer)}</td>
+                  <td className={PLACEMENT_TD}>{joiningColumnLabel(joiningByOfferId[offer.id])}</td>
                   <td className={cn(PLACEMENT_TD, PLACEMENT_ROW_ACTIONS_CELL)}>
                     <div className="flex flex-nowrap items-center justify-end gap-1">
                       {offer.status === "DRAFT" ? (

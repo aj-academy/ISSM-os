@@ -42,7 +42,6 @@ export default async function PlacementsDashboardPage() {
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
       module="PLACEMENTS"
-      pageSubtitle={isStudent && !canManageOps ? "Your placement journey" : undefined}
     >
       <div className="space-y-8">
         {staffSummary ? (

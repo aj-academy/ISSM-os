@@ -95,7 +95,7 @@ const STATUS_FILTER_OPTIONS: Array<{ value: "ALL" | PlacementJoiningStatus; labe
 ];
 
 export function JoiningsWorkspace({
-  drive,
+  drive: _drive,
   driveId,
   joinings,
   eligibleOffers,
@@ -150,13 +150,6 @@ export function JoiningsWorkspace({
       correctPlacementJoiningAction(formData),
     null,
   );
-
-  const companyName = String(
-    (drive.placement_companies as { company_name?: string } | null)?.company_name ??
-      drive.company_name ??
-      "Company",
-  );
-  const driveTitle = String(drive.title ?? "Drive");
 
   const counts = useMemo(() => {
     const byStatus = Object.fromEntries(PLACEMENT_JOINING_STATUSES.map((s) => [s, 0])) as Record<
@@ -231,7 +224,7 @@ export function JoiningsWorkspace({
 
       <PlacementSectionHeading
         title="Joining"
-        description={`${companyName} · ${driveTitle}. Accepted offer → joining. Awaiting joining, Joined, and Not joined stay separate.`}
+        description=""
       />
 
       {feedback ? <PlacementFeedback ok message={feedback} /> : null}

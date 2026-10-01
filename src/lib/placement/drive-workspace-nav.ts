@@ -51,8 +51,8 @@ export const DRIVE_PRIMARY_WORKSPACES = [
   },
   {
     key: "hiring",
-    label: "Hiring process",
-    hrefTab: "assessments",
+    label: "Hiring Journey",
+    hrefTab: "selection-stages",
     tabs: ["assessments", "selection-stages", "interviews", "final-selection"],
   },
   {
@@ -87,4 +87,26 @@ export function drivePrimaryWorkspaceForTab(tab: DriveWorkspaceTabKey) {
 
 export function driveSecondaryLabel(tab: DriveWorkspaceTabKey) {
   return SECONDARY_LABELS[tab] ?? tab;
+}
+
+/** Business modes inside a primary workspace. Interviews stay inside a round. */
+export function driveWorkspaceModes(workspaceKey: DrivePrimaryWorkspaceKey) {
+  if (workspaceKey === "students") {
+    return [
+      { tab: "eligibility" as const, label: "Candidate Pool" },
+      { tab: "registrations" as const, label: "Students" },
+      { tab: "attendance" as const, label: "Attendance" },
+    ];
+  }
+  if (workspaceKey === "hiring") {
+    return [
+      { tab: "selection-stages" as const, label: "Rounds" },
+      { tab: "assessments" as const, label: "Company tests" },
+      { tab: "final-selection" as const, label: "Final Result" },
+    ];
+  }
+  if (workspaceKey === "outcomes") {
+    return [{ tab: "offers" as const, label: "Offers & Joining" }];
+  }
+  return [];
 }

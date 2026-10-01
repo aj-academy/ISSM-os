@@ -1,7 +1,9 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
+import { CandidatePoolTable, type CandidatePoolRow } from "@/components/placement/candidate-pool-table";
 import { EligibilityRuleForm } from "@/components/placement/eligibility-form";
 import { PlacementConfirmActionButton } from "@/components/placement/placement-modal";
 import {
@@ -82,6 +84,7 @@ export function EligibilityWorkspace({
   filter,
   labels,
   configured,
+  pool = null,
   loadError,
   basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
@@ -116,6 +119,7 @@ export function EligibilityWorkspace({
   filter: string;
   labels: Record<string, string>;
   configured: boolean;
+  pool?: CandidatePoolRow[] | null;
   loadError?: string;
   basePath?: string;
 }) {
@@ -183,17 +187,7 @@ export function EligibilityWorkspace({
       <PlacementSummaryStats items={summaryItems} />
 
       <Card>
-        <CardHeader>
-          <PlacementSectionHeading
-            title="Eligibility Rules"
-            description={
-              readOnly
-                ? "Rules are read-only after the drive leaves Draft."
-                : "Choose who can register for this drive."
-            }
-          />
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-6">
           {readOnly ? (
             <EligibilityRuleForm
               options={options}
@@ -223,7 +217,7 @@ export function EligibilityWorkspace({
                 readOnly={false}
               />
               <Button type="submit" disabled={savePending || !configured}>
-                {savePending ? "Saving..." : "Save eligibility rules"}
+                {savePending ? "Saving..." : "Save criteria"}
               </Button>
               {saveResult ? (
                 <PlacementFeedback ok={saveResult.ok} message={saveResult.message} />
@@ -236,9 +230,9 @@ export function EligibilityWorkspace({
       <div className="flex flex-wrap items-center gap-3">
           {canGenerate ? (
             <PlacementConfirmActionButton
-              label="Generate Eligibility"
-              title="Generate eligibility snapshot"
-              message={`Generate eligibility for ${String(drive.drive_code)} using rule version ${rule?.rule_version}? Evaluation runs in the database and historical snapshots are preserved.`}
+              label="Find Students"
+              title="Find Students"
+              message="Find students who match these criteria."
               fields={{ driveId }}
               action={generatePlacementEligibilitySnapshotAction}
               submitLabel="Generate"
@@ -256,15 +250,13 @@ export function EligibilityWorkspace({
           )}
       </div>
 
-      <details className="rounded-md border border-[var(--issm-line)] px-3 py-2">
-        <summary className="cursor-pointer text-sm font-medium text-[var(--issm-navy)]">
+      <details className="group rounded-md border border-[var(--issm-line)] px-3 py-2">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--issm-navy)] [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
           Advanced details
         </summary>
         <div className="mt-3 space-y-4 text-sm">
-          <PlacementSectionHeading
-            title="Snapshot"
-            description="Evaluation runs in the database. Historical snapshots are preserved."
-          />
+          <PlacementSectionHeading title="Snapshot" />
           <div className="grid gap-2 sm:grid-cols-2">
             <p>
               <span className="text-[var(--issm-muted)]">Drive: </span>
@@ -328,13 +320,11 @@ export function EligibilityWorkspace({
       </details>
 
       <Card>
-        <CardHeader>
-          <PlacementSectionHeading
-            title="Eligibility Results"
-            description="Eligible and not eligible students. Server-side pagination."
-          />
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-6">
+          {pool ? (
+            <CandidatePoolTable driveId={driveId} rows={pool} canSelect={!readOnly} />
+          ) : (
+          <>
           <form
             className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {
@@ -369,22 +359,9 @@ export function EligibilityWorkspace({
           </form>
 
           {!generation ? (
-            <PlacementEmptyState
-              title="Eligibility has not been generated"
-              description="Generate eligibility to see who can register."
-              actionHint={
-                readOnly
-                  ? undefined
-                  : rule
-                    ? "Use Generate eligibility above."
-                    : "Save eligibility rules first."
-              }
-            />
+            <PlacementEmptyState title="No students found yet." />
           ) : emptyEvaluation ? (
-            <PlacementEmptyState
-              title="Empty evaluation"
-              description="No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive."
-            />
+            <PlacementEmptyState title="No students found." />
           ) : results.length === 0 ? (
             <PlacementEmptyState
               title="No matching results"
@@ -443,6 +420,8 @@ export function EligibilityWorkspace({
             prevHref={hrefFor({ page: Math.max(1, page - 1) })}
             nextHref={hrefFor({ page: page + 1 })}
           />
+          </>
+          )}
         </CardContent>
       </Card>
     </div>

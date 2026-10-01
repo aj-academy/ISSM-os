@@ -83,7 +83,6 @@ export default async function PlacementsReportsPage({
       userName={session.user.full_name}
       sidebarCurrent="placement-reports"
       module="PLACEMENTS"
-      pageSubtitle="Review company, drive, and student placement outcomes."
     >
       <ReportsWorkspace
         query={query}

@@ -31,8 +31,8 @@ export type DriveStudentFilter = (typeof DRIVE_STUDENT_FILTERS)[number];
 
 export const DRIVE_STUDENT_FILTER_LABELS: Record<DriveStudentFilter, string> = {
   ALL: "All",
-  ELIGIBLE: "Eligible",
-  REGISTERED: "Registered",
+  ELIGIBLE: "Candidates",
+  REGISTERED: "Participating",
   PRESENT: "Present",
   IN_HIRING: "In hiring process",
   SELECTED: "Selected",
@@ -42,6 +42,36 @@ export const DRIVE_STUDENT_FILTER_LABELS: Record<DriveStudentFilter, string> = {
 };
 
 export const DRIVE_STUDENT_PAGE_SIZE = 20;
+
+export function candidateOnlyJourneyRow(input: {
+  studentId: string;
+  fullName: string;
+  registerNumber: string;
+  driveId: string;
+  driveCode: string;
+  driveTitle: string;
+  companyId: string;
+  companyName: string;
+}): PlacementStudentJourneyRow {
+  return {
+    student_id: input.studentId,
+    full_name: input.fullName,
+    register_number: input.registerNumber,
+    drive_id: input.driveId,
+    drive_code: input.driveCode,
+    drive_title: input.driveTitle,
+    company_id: input.companyId,
+    company_name: input.companyName,
+    eligibility: "ELIGIBLE",
+    registration: "NONE",
+    attendance: "NONE",
+    assessment: "NO_ASSESSMENT",
+    selection_summary: null,
+    final_selection: "NONE",
+    offer_count: 0,
+    offers: [],
+  };
+}
 
 /** Offers issued stays published_at, matching placement reports. */
 export function journeyOfferIssued(row: PlacementStudentJourneyRow) {
@@ -177,6 +207,80 @@ function offerStep(row: PlacementStudentJourneyRow) {
   return null;
 }
 
+/** Students roster shows the candidate pool and anyone with an operational record. */
+export function visibleDriveRosterRow(
+  row: PlacementStudentJourneyRow,
+  poolStudentIds: ReadonlySet<string>,
+) {
+  if (poolStudentIds.has(row.student_id)) return true;
+  if (row.registration !== "NONE") return true;
+  if (row.attendance === "PRESENT" || row.attendance === "ABSENT") return true;
+  if (row.final_selection !== "NONE") return true;
+  if (row.offers.length > 0) return true;
+  return row.eligibility !== "NOT_ELIGIBLE";
+}
+
+export function rosterParticipation(row: PlacementStudentJourneyRow) {
+  if (row.registration === "REGISTERED") return "Participating";
+  if (row.registration === "NOT_INTERESTED") return "Not Interested";
+  if (row.eligibility === "ELIGIBLE") return "Candidate";
+  return "No Response";
+}
+
+export function rosterAttendance(row: PlacementStudentJourneyRow) {
+  if (row.attendance === "PRESENT") return "Present";
+  if (row.attendance === "ABSENT") return "Absent";
+  return "Not Marked";
+}
+
+export function rosterOutcome(round: StudentRoundContext | null) {
+  if (!round) return "—";
+  switch (round.decision) {
+    case "PROGRESSED":
+      return "Cleared";
+    case "NOT_PROGRESSED":
+      return "Not Cleared";
+    case "ON_HOLD":
+      return "On Hold";
+    case "ABSENT":
+      return "Absent";
+    case "WITHDRAWN":
+      return "Withdrawn";
+    case "PENDING":
+    case null:
+      return "Pending";
+    default:
+      return "Pending";
+  }
+}
+
+export function rosterFinalResult(row: PlacementStudentJourneyRow) {
+  switch (row.final_selection) {
+    case "SELECTED":
+      return "Selected";
+    case "NOT_SELECTED":
+      return "Not Selected";
+    case "WAITLISTED":
+      return "Waitlisted";
+    case "WITHDRAWN":
+      return "Withdrawn";
+    default:
+      return "—";
+  }
+}
+
+export function rosterOfferJoining(row: PlacementStudentJourneyRow) {
+  const joining = row.offers.find((offer) => offer.joining)?.joining;
+  if (joining?.status === "JOINED") return "Joined";
+  if (joining?.status === "NOT_JOINED") return "Not Joined";
+  if (joining?.status === "AWAITING_JOINING") return "Awaiting Joining";
+  const issued = row.offers.find((offer) => offer.published_at != null);
+  if (issued?.status === "ACCEPTED") return "Accepted";
+  if (issued) return "Offer Issued";
+  if (row.offers.length > 0) return "Preparing";
+  return "—";
+}
+
 function joiningStep(row: PlacementStudentJourneyRow) {
   const joining = row.offers.find((offer) => offer.joining)?.joining;
   if (joining) {
@@ -198,9 +302,9 @@ export function describeStudentJourney(
   if (row.eligibility === "ELIGIBLE") steps.push("Eligible");
   else if (row.eligibility === "NOT_ELIGIBLE") steps.push("Not eligible");
 
-  if (row.registration === "REGISTERED") steps.push("Registered");
-  else if (row.registration === "NOT_INTERESTED") steps.push("Not interested");
-  else if (row.eligibility === "ELIGIBLE") steps.push("Not registered");
+  if (row.registration === "REGISTERED") steps.push("Participating");
+  else if (row.registration === "NOT_INTERESTED") steps.push("Not Interested");
+  else if (row.eligibility === "ELIGIBLE") steps.push("Candidate");
 
   if (row.registration === "REGISTERED") {
     if (row.attendance === "PRESENT") steps.push("Present");

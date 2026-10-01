@@ -10,17 +10,16 @@ describe("placement UI-2 operational workflow UX contracts", () => {
   it("eligibility presents rules, snapshot, and results sections with counts", () => {
     const workspace = read("src/components/placement/eligibility-workspace.tsx");
     const form = read("src/components/placement/eligibility-form.tsx");
-    expect(workspace).toContain("Eligibility Rules");
+    const page = read("src/app/(protected)/placements/drives/[driveId]/eligibility/page.tsx");
+    expect(page).toContain('title="Candidate Pool"');
     expect(workspace).toMatch(/Snapshot/i);
-    expect(workspace).toContain("Eligibility Results");
     expect(workspace).toContain("eligible_count");
     expect(workspace).toContain("not_eligible_count");
     expect(workspace).toContain("PlacementEmptyState");
     expect(workspace).toContain("router.push");
     expect(workspace).not.toContain("window.location");
-    expect(form).toMatch(/AND/i);
-    expect(form).toMatch(/OR/i);
-    expect(form).toMatch(/CGPA|backlog/i);
+    expect(form).toContain("programmeIds");
+    expect(form).not.toContain("CGPA and backlogs are not available here.");
   });
 
   it("registration shows monitoring summary and status badges without Super Admin copy", () => {
@@ -29,7 +28,7 @@ describe("placement UI-2 operational workflow UX contracts", () => {
     expect(workspace).toContain("PlacementSummaryStats");
     expect(workspace).toContain("PlacementEmptyState");
     expect(workspace).not.toContain("Super Admin");
-    expect(workspace).toMatch(/read-only|monitoring/i);
+    expect(workspace).toContain("Participating");
   });
 
   it("attendance explains lifecycle gating and correction reason requirement", () => {
@@ -59,7 +58,8 @@ describe("placement UI-2 operational workflow UX contracts", () => {
   it("selection renders dynamic pipeline, GD, sources, decisions, and publish messaging", () => {
     const workspace = read("src/components/placement/selection-stage-workspace.tsx");
     expect(workspace).toContain("sequence_no");
-    expect(workspace).toContain("Open round");
+    expect(workspace).toContain("Record Results");
+    expect(workspace).toContain("Add Round");
     expect(workspace).toContain("GROUP_DISCUSSION");
     expect(workspace).toContain("gd_group_code");
     expect(workspace).toContain("PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS");

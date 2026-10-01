@@ -17,6 +17,7 @@ import {
   listPlacementFinalSelectionPool,
   listPlacementFinalSelectionResults,
 } from "@/server/services/placement/final-selection";
+import { listPlacementJoiningsForDrive } from "@/server/services/placement/joinings";
 import { listPlacementOffersForDrive } from "@/server/services/placement/offers";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
@@ -49,6 +50,7 @@ export default async function PlacementsOffersPage({
   let pool: PlacementFinalSelectionPoolItem[] = [];
   let timeZone: string | null = null;
   let loadError: string | undefined;
+  let joiningByOfferId: Record<string, string> = {};
 
   if (configured) {
     try {
@@ -62,6 +64,12 @@ export default async function PlacementsOffersPage({
       offers = offerRows;
       header = headerRow;
       timeZone = tz;
+      try {
+        const joiningRows = await listPlacementJoiningsForDrive(driveId);
+        joiningByOfferId = Object.fromEntries(joiningRows.map((row) => [row.offer_id, row.status]));
+      } catch {
+        joiningByOfferId = {};
+      }
 
       if (header && (header.status === "PUBLISHED" || header.status === "CLOSED")) {
         const [poolRows, resultRows] = await Promise.all([
@@ -124,6 +132,7 @@ export default async function PlacementsOffersPage({
             canWithdraw={canWithdraw}
             configured={configured}
             loadError={loadError}
+            joiningByOfferId={joiningByOfferId}
           />
         </DriveWorkspaceChrome>
       ) : (

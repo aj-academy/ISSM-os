@@ -743,9 +743,6 @@ function StudentJourneyTable({
       <Card>
         <CardHeader>
           <CardTitle>No student placement journeys found.</CardTitle>
-          <CardDescription>
-            Each row is one student in one drive.
-          </CardDescription>
         </CardHeader>
       </Card>
     );
@@ -755,9 +752,6 @@ function StudentJourneyTable({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">Student Journey report</CardTitle>
-        <CardDescription>
-          One row per student × drive. Multiple offers remain separate — open Offers for detail.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <PlacementTable minWidth={1400}>

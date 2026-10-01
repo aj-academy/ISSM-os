@@ -1,5 +1,6 @@
 "use client";
 
+import { Briefcase, CalendarDays, MapPin } from "lucide-react";
 import { useActionState, useState } from "react";
 import {
   PlacementDriveStatusBadge,
@@ -11,7 +12,6 @@ import {
   StudentEmptyCopy,
   StudentJourneyNav,
   StudentMetaList,
-  StudentPageIntro,
   StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
@@ -22,8 +22,9 @@ import {
   type PlacementActionResult,
 } from "@/server/actions/placement";
 import {
-  PLACEMENT_REGISTRATION_STATUS_LABELS,
+  PLACEMENT_WORK_MODE_LABELS,
   type PlacementRegistrationStatus,
+  type PlacementWorkMode,
 } from "@/types/placement";
 
 export type StudentDriveCard = {
@@ -31,6 +32,9 @@ export type StudentDriveCard = {
   drive_code: string;
   title: string;
   company_name: string;
+  job_role?: string;
+  job_location?: string;
+  work_mode?: string;
   status?: "OPEN";
   registration_opens_at: string | null;
   registration_deadline: string | null;
@@ -79,7 +83,7 @@ function DriveActions({ driveId }: { driveId: string }) {
       <StudentConfirmDialog
         open={confirm === "REGISTERED"}
         title="Register for this drive?"
-        description="You can respond only once. This will record you as registered for the drive."
+        description="Register."
         confirmLabel="Register"
         pending={pending}
         onClose={() => setConfirm(null)}
@@ -88,7 +92,7 @@ function DriveActions({ driveId }: { driveId: string }) {
       <StudentConfirmDialog
         open={confirm === "NOT_INTERESTED"}
         title="Mark as not interested?"
-        description="You can respond only once. This drive will no longer be available to register."
+        description="Not interested."
         confirmLabel="Not interested"
         pending={pending}
         onClose={() => setConfirm(null)}
@@ -110,10 +114,6 @@ export function StudentMyDrivesWorkspace({
   return (
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
-        <StudentPageIntro>
-          Register or mark not interested for open drives you are eligible for. You can respond once
-          per drive.
-        </StudentPageIntro>
         <StudentJourneyNav current="my-drives" />
       </div>
 
@@ -133,8 +133,8 @@ export function StudentMyDrivesWorkspace({
 
       {configured && !loadError && rows.length === 0 ? (
         <StudentEmptyCopy
-          title="No placement opportunities are available for you right now."
-          description="Eligible open drives will appear here when registration is open."
+          title="No opportunities."
+          description=""
         />
       ) : null}
 
@@ -145,12 +145,16 @@ export function StudentMyDrivesWorkspace({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 {row.company_name ? (
-                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
-                    {row.company_name}
-                  </p>
+                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">{row.company_name}</h2>
+                ) : (
+                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">{row.title}</h2>
+                )}
+                {row.job_role ? (
+                  <p className="mt-0.5 text-sm text-[var(--issm-navy)]">{row.job_role}</p>
                 ) : null}
-                <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">{row.title}</h2>
-                <p className="mt-0.5 text-xs text-[var(--issm-muted)]">{row.drive_code}</p>
+                {row.company_name && row.title && row.title !== row.job_role ? (
+                  <p className="mt-0.5 text-xs text-[var(--issm-muted)]">{row.title}</p>
+                ) : null}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <PlacementStatusBadge label="Eligible" tone="success" />
@@ -165,14 +169,24 @@ export function StudentMyDrivesWorkspace({
 
             <StudentMetaList
               items={[
-                { label: "Registration deadline", value: formatStudentDateTime(row.registration_deadline) },
-                { label: "Registration opens", value: formatStudentDateTime(row.registration_opens_at) },
-                { label: "Drive date", value: formatStudentDateTime(row.drive_start_at ?? null) },
+                { label: "Location", value: row.job_location || "—", icon: MapPin },
                 {
-                  label: "Registration status",
-                  value: row.existing_response
-                    ? PLACEMENT_REGISTRATION_STATUS_LABELS[row.existing_response]
-                    : "Not registered",
+                  label: "Work mode",
+                  value:
+                    row.work_mode && row.work_mode in PLACEMENT_WORK_MODE_LABELS
+                      ? PLACEMENT_WORK_MODE_LABELS[row.work_mode as PlacementWorkMode]
+                      : row.work_mode || "—",
+                  icon: Briefcase,
+                },
+                {
+                  label: "Drive date",
+                  value: formatStudentDateTime(row.drive_start_at ?? null),
+                  icon: CalendarDays,
+                },
+                {
+                  label: "Registration deadline",
+                  value: formatStudentDateTime(row.registration_deadline),
+                  icon: CalendarDays,
                 },
               ]}
             />

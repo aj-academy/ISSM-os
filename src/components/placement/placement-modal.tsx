@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { PlacementActionResult } from "@/server/actions/placement";
@@ -19,7 +20,7 @@ import type { PlacementActionResult } from "@/server/actions/placement";
  * semantics, aria-modal behaviour, focus trapping, Escape handling, top-layer
  * rendering (zero layout shift for the page behind), and focus return to the
  * triggering control on close. Backdrop click intentionally does NOT close a
- * form dialog — Cancel, ×, and Escape are the explicit exit paths.
+ * form dialog — Cancel, Close, and Escape are the explicit exit paths.
  *
  * Mount the component to open it; unmount to close. Form dialogs stay open on
  * failed mutations so entered values and the error remain visible.
@@ -94,9 +95,7 @@ export function PlacementModal({
             onClick={() => ref.current?.close()}
             className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[var(--issm-muted)] transition-colors hover:bg-accent hover:text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span aria-hidden className="text-lg leading-none">
-              ×
-            </span>
+            <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
         <div className="overflow-y-auto px-5 pb-5 pt-3">{children}</div>

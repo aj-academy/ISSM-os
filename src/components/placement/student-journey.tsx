@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { PlacementEmptyState } from "@/components/placement/placement-ui";
 import { Button } from "@/components/ui/button";
 import {
-  PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
   PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
@@ -42,14 +42,13 @@ export const studentPaletteStyle = {
 } as CSSProperties;
 
 export const STUDENT_JOURNEY_LINKS = [
-  { href: PLACEMENTS_MY_DRIVES, label: "My drives", key: "my-drives" },
-  { href: PLACEMENTS_MY_ASSESSMENTS, label: "My assessments", key: "my-assessments" },
+  { href: PLACEMENTS_MY_DRIVES, label: "Opportunities", key: "my-drives" },
   {
     href: PLACEMENTS_MY_SELECTION_STATUS,
-    label: "My selection status",
+    label: "My Placement Journey",
     key: "my-selection-status",
   },
-  { href: PLACEMENTS_MY_OFFERS, label: "My offers", key: "my-offers" },
+  { href: PLACEMENTS_MY_OFFERS, label: "Offers", key: "my-offers" },
 ] as const;
 
 export type StudentJourneyKey = (typeof STUDENT_JOURNEY_LINKS)[number]["key"];
@@ -100,18 +99,22 @@ export function formatStudentDateTime(value: string | null | undefined) {
 export function StudentMetaList({
   items,
 }: {
-  items: Array<{ label: string; value: ReactNode }>;
+  items: Array<{ label: string; value: ReactNode; icon?: LucideIcon }>;
 }) {
   return (
     <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {items.map((item) => (
-        <div key={item.label} className="min-w-0">
-          <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--student-muted)]">
-            {item.label}
-          </dt>
-          <dd className="mt-0.5 break-words text-sm text-[var(--student-navy)]">{item.value}</dd>
-        </div>
-      ))}
+      {items.map((item) => {
+        const Icon = item.icon;
+        return (
+          <div key={item.label} className="min-w-0">
+            <dt className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--student-muted)]">
+              {Icon ? <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+              {item.label}
+            </dt>
+            <dd className="mt-0.5 break-words text-sm text-[var(--student-navy)]">{item.value}</dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }

@@ -23,12 +23,11 @@ export default async function PlacementsMyDrivesPage() {
 
   return (
     <DashboardShell
-      title="My drives"
+      title="Opportunities"
       roleLabel="Student"
       userName={session.user.full_name}
       sidebarCurrent="my-drives"
       module="PLACEMENTS"
-      pageSubtitle="Open eligible drives"
     >
       <StudentMyDrivesWorkspace rows={rows} configured={configured} loadError={loadError} />
     </DashboardShell>

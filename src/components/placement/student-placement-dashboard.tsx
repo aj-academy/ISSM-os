@@ -5,7 +5,6 @@ import {
   StudentChip,
   StudentEmptyCopy,
   StudentJourneyNav,
-  StudentPageIntro,
   StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
@@ -36,7 +35,6 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
   );
   const publishedSelection = summary.selection.filter((row) => Boolean(row.decision));
   const latestSelection = [...summary.selection].reverse()[0] ?? null;
-  const needsAttention = awaiting.length > 0 || pendingAssessments.length > 0;
 
   const progress = [
     {
@@ -78,10 +76,6 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
   return (
     <StudentPaletteScope className="space-y-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <StudentPageIntro>
-          Review open opportunities, respond to drives, and follow your assessments and selection
-          progress in one place.
-        </StudentPageIntro>
         <StudentJourneyNav />
       </div>
 
@@ -97,21 +91,13 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
             aria-hidden
             className="pointer-events-none absolute inset-y-0 right-0 w-2/5 bg-[radial-gradient(circle_at_70%_40%,rgba(234,242,248,0.18),transparent_62%)]"
           />
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--student-blue-soft)]">
-            Your placement
-          </p>
-          <h2 className="relative mt-2 max-w-xl text-2xl font-semibold tracking-tight sm:text-[28px]">
+          <h2 className="relative max-w-xl text-2xl font-semibold tracking-tight sm:text-[28px]">
             {awaiting.length > 0
               ? `${awaiting.length} drive${awaiting.length === 1 ? "" : "s"} need your response`
               : pendingAssessments.length > 0
                 ? `${pendingAssessments.length} assessment${pendingAssessments.length === 1 ? "" : "s"} are in progress`
                 : "Nothing needs your attention right now"}
           </h2>
-          <p className="relative mt-2 max-w-lg text-sm text-[var(--student-blue-soft)]">
-            {needsAttention
-              ? "Complete the next step to keep your placement journey moving."
-              : "Your registrations, assessments, and selection updates will appear here as they are released."}
-          </p>
           <div className="relative mt-5">
             <Link
               href={
@@ -206,7 +192,7 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
           <div className="mt-4">
             <StudentEmptyCopy
               title="No placement opportunities are available for you right now."
-              description="Eligible open drives will appear here when registration is open."
+              description=""
             />
           </div>
         ) : (
@@ -272,7 +258,7 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
           <ActivityColumn
             title="Latest selection status"
             href={PLACEMENTS_MY_SELECTION_STATUS}
-            empty="Your selection-stage updates will appear here when published."
+            empty="No updates yet."
             items={
               latestSelection
                 ? [
@@ -320,7 +306,7 @@ function RailStat({
           : "rounded-[20px] border border-[var(--student-border)] bg-[var(--student-white)] px-4 py-4 shadow-[0_8px_24px_rgba(16,42,67,0.04)]"
       }
     >
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--student-muted)]">
+      <p className="text-xs font-medium text-[var(--student-muted)]">
         {label}
       </p>
       <p
@@ -350,7 +336,7 @@ function ActivityColumn({
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--student-muted)]">
+        <h3 className="text-sm font-semibold text-[var(--student-navy)]">
           {title}
         </h3>
         <Link

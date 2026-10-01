@@ -1,4 +1,3 @@
-import { Check, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   PLACEMENT_ASSESSMENT_OUTCOME_LABELS,
@@ -196,23 +195,12 @@ export function PlacementAttendanceStatusBadge({
   className?: string;
 }) {
   if (!status) {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        <PlacementStatusBadge label="Not marked" tone="neutral" className={className} />
-      </span>
-    );
+    return <PlacementStatusBadge label="Not marked" tone="neutral" className={className} />;
   }
   const label =
     PLACEMENT_ATTENDANCE_STATUS_LABELS[status as PlacementAttendanceStatus] ??
     status.replaceAll("_", " ");
-  const Icon = status === "PRESENT" ? Check : status === "ABSENT" ? X : Minus;
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      <PlacementStatusBadge label={label} tone={attendanceTone(status)} className={className} />
-    </span>
-  );
+  return <PlacementStatusBadge label={label} tone={attendanceTone(status)} className={className} />;
 }
 
 export function PlacementAssessmentOutcomeBadge({

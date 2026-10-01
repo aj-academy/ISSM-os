@@ -38,12 +38,11 @@ export default async function PlacementsMyOffersPage() {
 
   return (
     <DashboardShell
-      title="My offers"
+      title="Offers"
       roleLabel="Student"
       userName={session.user.full_name}
       sidebarCurrent="my-offers"
       module="PLACEMENTS"
-      pageSubtitle="Review and respond to your placement offers"
     >
       <StudentMyOffersWorkspace
         rows={rows}

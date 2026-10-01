@@ -4,7 +4,6 @@ import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DASHBOARD,
   PLACEMENTS_DRIVES,
-  PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
   PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
@@ -357,7 +356,7 @@ export function getAdmissionsNavLinks(
 export const admissionsNavLinks = getAdmissionsNavLinks(false);
 
 export const placementsNavLinks: NavLink[] = [
-  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
+  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
 ];
 
 export const placementsAdminNavLinks: NavLink[] = [
@@ -375,14 +374,13 @@ export const placementsCoordinatorNavLinks: NavLink[] = [
 ];
 
 export const placementsStudentNavLinks: NavLink[] = [
-  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "⌂" },
-  { href: PLACEMENTS_MY_DRIVES, label: "My drives", key: "my-drives", icon: "◎" },
-  { href: PLACEMENTS_MY_ASSESSMENTS, label: "My assessments", key: "my-assessments", icon: "▣" },
+  { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
+  { href: PLACEMENTS_MY_DRIVES, label: "Opportunities", key: "my-drives", icon: "BriefcaseBusiness" },
   {
     href: PLACEMENTS_MY_SELECTION_STATUS,
-    label: "My selection status",
+    label: "My Placement Journey",
     key: "my-selection-status",
-    icon: "▶",
+    icon: "Workflow",
   },
-  { href: PLACEMENTS_MY_OFFERS, label: "My offers", key: "my-offers", icon: "✦" },
+  { href: PLACEMENTS_MY_OFFERS, label: "Offers", key: "my-offers", icon: "BadgeCheck" },
 ];
