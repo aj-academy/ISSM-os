@@ -43,7 +43,7 @@ describe("drive workspace primary navigation", () => {
     expect(DRIVE_PRIMARY_WORKSPACES.map((item) => item.label)).toEqual([
       "Overview",
       "Students",
-      "Hiring process",
+      "Hiring Journey",
       "Offers & joining",
     ]);
     expect(drivePrimaryWorkspaceForTab("attendance").key).toBe("students");

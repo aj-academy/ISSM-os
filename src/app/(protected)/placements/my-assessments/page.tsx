@@ -28,7 +28,6 @@ export default async function PlacementsMyAssessmentsPage() {
       userName={session.user.full_name}
       sidebarCurrent="my-assessments"
       module="PLACEMENTS"
-      pageSubtitle="Your assessments and published results"
     >
       <StudentMyAssessmentsWorkspace rows={rows} configured={configured} loadError={loadError} />
     </DashboardShell>

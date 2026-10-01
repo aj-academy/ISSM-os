@@ -157,6 +157,9 @@ export type StudentEligibleDriveRow = {
   drive_code: string;
   title: string;
   company_name: string;
+  job_role: string;
+  job_location: string;
+  work_mode: string;
   status: "OPEN";
   registration_opens_at: string | null;
   registration_deadline: string | null;
@@ -175,91 +178,32 @@ export async function listStudentEligibleOpenDrives() {
     return [] as StudentEligibleDriveRow[];
   }
 
-  const { data: openDrives, error: driveError } = await supabase
-    .from("placement_drives")
-    .select(
-      "id, drive_code, title, status, registration_opens_at, registration_deadline, drive_start_at, placement_companies!placement_drives_company_id_fkey(company_name)",
-    )
-    .eq("institution_id", session.user.institution_id)
-    .eq("status", "OPEN")
-    .order("registration_deadline", { ascending: true });
-  if (driveError) {
-    logger.error("Placement eligible drive list failed", { code: driveError.code });
+  const { data, error } = await supabase.rpc("list_own_placement_opportunities");
+  if (error) {
+    logger.error("Placement opportunity list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const now = new Date().toISOString();
-  const rows: StudentEligibleDriveRow[] = [];
-  for (const drive of openDrives ?? []) {
-    if (
-      !drive.registration_opens_at ||
-      !drive.registration_deadline ||
-      drive.registration_opens_at > now ||
-      drive.registration_deadline < now
-    ) {
-      continue;
-    }
-
-    const { data: snapshots, error: snapshotError } = await supabase
-      .from("placement_eligibility_snapshots")
-      .select("rule_version")
-      .eq("drive_id", drive.id)
-      .eq("institution_id", session.user.institution_id)
-      .eq("student_id", profile.id)
-      .eq("eligible", true)
-      .order("rule_version", { ascending: false })
-      .limit(1);
-    if (snapshotError) {
-      logger.error("Placement eligible snapshot lookup failed", { code: snapshotError.code });
-      throw new AppError("INTERNAL_ERROR");
-    }
-    const snapshot = snapshots?.[0];
-    if (!snapshot) continue;
-
-    const { data: generations, error: generationError } = await supabase
-      .from("placement_eligibility_generations")
-      .select("rule_version")
-      .eq("drive_id", drive.id)
-      .eq("institution_id", session.user.institution_id)
-      .order("rule_version", { ascending: false })
-      .limit(1);
-    if (generationError) {
-      logger.error("Placement eligible generation lookup failed", { code: generationError.code });
-      throw new AppError("INTERNAL_ERROR");
-    }
-    const currentGeneration = generations?.[0];
-    if (!currentGeneration || Number(currentGeneration.rule_version) !== Number(snapshot.rule_version)) {
-      continue;
-    }
-
-    const { data: existing } = await supabase
-      .from("placement_registrations")
-      .select("status")
-      .eq("drive_id", drive.id)
-      .eq("student_id", profile.id)
-      .maybeSingle();
-
-    const companyNested = (drive as { placement_companies?: unknown }).placement_companies;
-    const companyRec = (
-      Array.isArray(companyNested) ? companyNested[0] : companyNested
-    ) as { company_name?: string } | undefined;
-
-    rows.push({
-      drive_id: String(drive.id),
-      drive_code: String(drive.drive_code),
-      title: String(drive.title),
-      company_name: companyRec?.company_name ? String(companyRec.company_name) : "",
-      status: "OPEN",
-      registration_opens_at: drive.registration_opens_at,
-      registration_deadline: drive.registration_deadline,
-      drive_start_at: drive.drive_start_at == null ? null : String(drive.drive_start_at),
-      rule_version: Number(snapshot.rule_version),
-      existing_response: existing?.status
-        ? (String(existing.status) as PlacementRegistrationStatus)
-        : null,
-    });
-  }
-  return rows;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const item = row as Record<string, unknown>;
+    const response = item.existing_response;
+    return {
+      drive_id: String(item.drive_id),
+      drive_code: String(item.drive_code ?? ""),
+      title: String(item.title ?? ""),
+      company_name: String(item.company_name ?? ""),
+      job_role: String(item.job_role ?? ""),
+      job_location: String(item.job_location ?? ""),
+      work_mode: String(item.work_mode ?? ""),
+      status: "OPEN" as const,
+      registration_opens_at: item.registration_opens_at == null ? null : String(item.registration_opens_at),
+      registration_deadline: item.registration_deadline == null ? null : String(item.registration_deadline),
+      drive_start_at: item.drive_start_at == null ? null : String(item.drive_start_at),
+      rule_version: Number(item.rule_version ?? 0),
+      existing_response: response ? (String(response) as PlacementRegistrationStatus) : null,
+    };
+  });
 }
 
 export async function listPlacementRegistrations(query: RegistrationListQuery) {
@@ -342,4 +286,31 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
     };
   });
   return { items, total: count ?? 0 };
+}
+
+export type OwnPlacementDriveCard = {
+  drive_id: string;
+  company_name: string;
+  title: string;
+  job_role: string;
+  job_location: string;
+  work_mode: string;
+  job_description: string | null;
+  drive_start_at: string | null;
+  status: string;
+  registration_status: string;
+};
+
+export async function listOwnPlacementDriveCards() {
+  requireConfigured();
+  const session = await requireRole(["STUDENT"]);
+  assertCanRespondToPlacementDrive(session.roles);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_own_placement_drive_cards");
+  if (error) {
+    logger.error("Own placement drive cards failed", { code: error.code });
+    return [] as OwnPlacementDriveCard[];
+  }
+  const rows = Array.isArray(data) ? data : [];
+  return rows as OwnPlacementDriveCard[];
 }

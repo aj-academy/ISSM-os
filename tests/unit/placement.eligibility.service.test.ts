@@ -51,11 +51,10 @@ describe("placement eligibility service contracts", () => {
     expect(form).not.toMatch(/name=["']cgpa["']/i);
     expect(form).not.toMatch(/name=["']backlog/i);
     expect(form).not.toMatch(/name=["']attendance["']/i);
-    expect(form).toMatch(/CGPA|backlog/i);
-    expect(form).toContain("not available");
-    expect(form).toContain("Leave all unchecked for no restriction");
+    expect(form).not.toContain("CGPA and backlogs are not available here.");
+    expect(form).not.toContain("Leave all unchecked for no restriction");
     expect(workspace).not.toContain("Invite students");
-    expect(workspace).toContain("Generate Eligibility");
+    expect(workspace).toContain("Find Students");
     expect(workspace).toContain(
       "No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive.",
     );
@@ -67,7 +66,7 @@ describe("placement eligibility service contracts", () => {
     expect(service).toContain('query.filter === "ELIGIBLE"');
     expect(service).toContain("register_number.ilike");
     expect(page).toContain("parseEligibilityResultQuery");
-    expect(workspace).toContain("Server-side pagination");
+    expect(service).toContain("range(");
   });
 
   it("integrates eligibility into the Placement drive workspace", () => {

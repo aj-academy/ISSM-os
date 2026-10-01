@@ -100,7 +100,7 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(workspace).toContain("offered_location");
     expect(workspace).toContain("drive_title");
     expect(workspace).toContain("PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS");
-    expect(workspace).toContain("Each offer is independent");
+    expect(workspace).toContain("StudentJourneyNav");
     expect(PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS.FULL_TIME).toBe("Full time");
     expect(PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS.INTERNSHIP_WITH_PPO).toBe(
       "Internship with PPO",

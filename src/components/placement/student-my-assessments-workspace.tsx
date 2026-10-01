@@ -9,7 +9,6 @@ import {
   StudentEmptyCopy,
   StudentJourneyNav,
   StudentMetaList,
-  StudentPageIntro,
   StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
@@ -32,11 +31,7 @@ export function StudentMyAssessmentsWorkspace({
   return (
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
-        <StudentPageIntro>
-          View your assessments and published results. Unpublished scores stay hidden until results
-          are released.
-        </StudentPageIntro>
-        <StudentJourneyNav current="my-assessments" />
+        <StudentJourneyNav />
       </div>
 
       {!configured ? (
@@ -68,7 +63,7 @@ export function StudentMyAssessmentsWorkspace({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 {row.company_name ? (
-                  <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+                  <p className="text-xs font-medium text-[var(--issm-muted)]">
                     {row.company_name}
                   </p>
                 ) : null}

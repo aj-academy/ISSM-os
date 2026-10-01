@@ -38,7 +38,7 @@ describe("placement student final selection experience (Phase 9 Step 3)", () => 
     expect(page).toContain('sidebarCurrent="my-selection-status"');
     expect(nav).toContain('key: "my-selection-status"');
     expect(nav).not.toMatch(/My Final Selection|Final Result/i);
-    expect(journey).toContain("My selection status");
+    expect(journey).toContain("My Placement Journey");
     expect(journey).not.toMatch(/My Final Selection/i);
     expect(canViewOwnPlacementFinalSelection(["STUDENT"])).toBe(true);
     expect(canViewOwnPlacementFinalSelection(["PLACEMENT_COORDINATOR"])).toBe(false);

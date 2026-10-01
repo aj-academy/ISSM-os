@@ -38,7 +38,7 @@ describe("placement UI-4 student journey", () => {
     expect(journey).toContain("StudentJourneyNav");
     expect(journey).toContain("PLACEMENTS_MY_OFFERS");
     expect(drives).toContain('current="my-drives"');
-    expect(assessments).toContain('current="my-assessments"');
+    expect(assessments).toContain("StudentJourneyNav");
     expect(selection).toContain('current="my-selection-status"');
     expect(offers).toContain('current="my-offers"');
   });
@@ -49,7 +49,7 @@ describe("placement UI-4 student journey", () => {
     );
     expect(dashboard + assessments).toContain("You don't have any placement assessments yet.");
     expect(dashboard + selection).toContain(
-      "Your selection-stage updates will appear here when published.",
+      "No updates yet.",
     );
     expect(offers).toContain("No offers available yet.");
   });

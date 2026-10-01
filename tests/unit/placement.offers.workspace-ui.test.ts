@@ -97,7 +97,7 @@ describe("placement offers staff workspace UI (Phase 10 Step 2)", () => {
     expect(workspace).toContain("PlacementTable");
     expect(workspace).toContain("academic-filter-row");
     expect(workspace).toContain("PlacementModal");
-    expect(workspace).toContain("PlacementOfferStatusBadge");
+    expect(workspace).toContain("Joining");
     expect(workspace).toContain("Create Offer");
     expect(workspace).toContain("Offered role");
     expect(workspace).toContain("size=\"compact\"");
@@ -189,7 +189,7 @@ describe("placement offers staff workspace UI (Phase 10 Step 2)", () => {
     expect(workspace).toContain("student_decision_at");
     expect(workspace).toContain("decline_reason_code");
     expect(workspace).toContain("acceptance_deadline");
-    expect(workspace).toContain("PlacementOfferStatusBadge");
+    expect(workspace).toContain('offer.status === "EXPIRED"');
     expect(workspace).not.toContain("new Date().getTime()");
     expect(workspace).not.toMatch(/client.?only.?expir/i);
   });

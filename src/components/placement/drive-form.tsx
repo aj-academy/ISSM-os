@@ -13,15 +13,19 @@ export function DriveForm({
   companies,
   defaults,
   result,
+  variant = "requirement",
 }: {
   companies: Array<{ id: string; label: string }>;
   defaults?: Record<string, string>;
   result: PlacementActionResult | null;
+  variant?: "requirement" | "schedule" | "full";
 }) {
   const errors = result && !result.ok ? result.fieldErrors : undefined;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
+      {variant !== "schedule" ? (
+      <>
       <SelectField
         name="companyId"
         label="Company"
@@ -109,10 +113,30 @@ export function DriveForm({
       </Field>
       <TextField
         name="jobLocation"
-        label="Job location"
+        label="Location"
         defaultValue={defaults?.jobLocation}
         error={errors?.jobLocation}
       />
+      </>
+      ) : null}
+      {variant === "schedule" ? (
+        <>
+          <input type="hidden" name="companyId" value={defaults?.companyId ?? ""} />
+          <input type="hidden" name="driveCode" value={defaults?.driveCode ?? ""} />
+          <input type="hidden" name="title" value={defaults?.title ?? ""} />
+          <input type="hidden" name="jobRole" value={defaults?.jobRole ?? ""} />
+          <input type="hidden" name="jobDescription" value={defaults?.jobDescription ?? ""} />
+          <input type="hidden" name="employmentType" value={defaults?.employmentType ?? "FULL_TIME"} />
+          <input type="hidden" name="workMode" value={defaults?.workMode ?? "ONSITE"} />
+          <input type="hidden" name="ctcMin" value={defaults?.ctcMin ?? ""} />
+          <input type="hidden" name="ctcMax" value={defaults?.ctcMax ?? ""} />
+          <input type="hidden" name="ctcCurrency" value={defaults?.ctcCurrency ?? "INR"} />
+          <input type="hidden" name="jobLocation" value={defaults?.jobLocation ?? ""} />
+          <input type="hidden" name="internalNotes" value={defaults?.internalNotes ?? ""} />
+        </>
+      ) : null}
+      {variant !== "requirement" ? (
+      <>
       <TextField
         name="registrationOpensAt"
         label="Registration opens"
@@ -141,10 +165,9 @@ export function DriveForm({
         defaultValue={defaults?.driveEndAt}
         error={errors?.driveEndAt}
       />
-      <div className="sm:col-span-2 rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-        Internal notes are visible to Placement operators. Opening a drive does not invite students
-        in this phase.
-      </div>
+      </>
+      ) : null}
+      {variant !== "schedule" ? (
       <div className="sm:col-span-2">
         <Field name="internalNotes" label="Internal notes (optional)" error={errors?.internalNotes}>
           <textarea
@@ -156,6 +179,7 @@ export function DriveForm({
           />
         </Field>
       </div>
+      ) : null}
       {result && !result.ok ? (
         <p role="alert" className="sm:col-span-2 text-sm text-destructive">
           {result.message}

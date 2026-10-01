@@ -6,9 +6,8 @@ import { formatDriveHeaderInstant } from "@/lib/placement/institution-datetime";
 import {
   DRIVE_PRIMARY_WORKSPACES,
   drivePrimaryWorkspaceForTab,
-  driveSecondaryLabel,
   driveWorkspaceHref,
-  driveWorkspaceTabs,
+  driveWorkspaceModes,
   type DriveWorkspaceTabKey,
 } from "@/lib/placement/drive-workspace-nav";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
@@ -43,12 +42,8 @@ export function DriveWorkspaceChrome({
   basePath?: string;
   children: ReactNode;
 }) {
-  const tabs = driveWorkspaceTabs(driveId, basePath);
   const activeWorkspace = drivePrimaryWorkspaceForTab(activeTab);
-  const secondary = tabs.filter(
-    (tab) =>
-      (activeWorkspace.tabs as readonly string[]).includes(tab.key) && tab.key !== "overview",
-  );
+  const modes = driveWorkspaceModes(activeWorkspace.key);
   const title = String(drive.title ?? "Drive");
   const code = String(drive.drive_code ?? "");
   const status = String(drive.status ?? "");
@@ -128,14 +123,14 @@ export function DriveWorkspaceChrome({
             );
           })}
         </ul>
-        {secondary.length > 0 ? (
+        {modes.length > 0 ? (
           <ul className="flex flex-wrap gap-1" aria-label="Workspace sections">
-            {secondary.map((tab) => {
-              const active = tab.key === activeTab;
+            {modes.map((mode) => {
+              const active = mode.tab === activeTab;
               return (
-                <li key={tab.key}>
+                <li key={mode.tab}>
                   <Link
-                    href={tab.href}
+                    href={driveWorkspaceHref(driveId, mode.tab, basePath)}
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "inline-flex min-h-10 items-center rounded-md px-3 py-1.5 text-sm",
@@ -145,7 +140,7 @@ export function DriveWorkspaceChrome({
                         : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
                     )}
                   >
-                    {driveSecondaryLabel(tab.key)}
+                    {mode.label}
                   </Link>
                 </li>
               );

@@ -134,8 +134,7 @@ export function AttendanceWorkspace({
           <div>
             <p className="font-medium">Attendance marking is unavailable</p>
             <p className="mt-1 text-[var(--issm-muted)]">
-              This drive is {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}. Mark Present or
-              Absent only while the drive is In progress. Not marked is not the same as absent.
+              {PLACEMENT_DRIVE_STATUS_LABELS[status] ?? status}
             </p>
           </div>
           {status === "OPEN" ? (
@@ -174,10 +173,7 @@ export function AttendanceWorkspace({
 
       <Card>
         <CardHeader>
-          <PlacementSectionHeading
-            title="Attendance roster"
-            description="Registered students only. Not interested students are not listed."
-          />
+          <PlacementSectionHeading title="Attendance" />
         </CardHeader>
         <CardContent className="space-y-4">
           {notice ? <PlacementFeedback ok message={notice} /> : null}
@@ -216,23 +212,7 @@ export function AttendanceWorkspace({
           </form>
 
           {configured && rows.length === 0 && !loadError ? (
-            <PlacementEmptyState
-              title={
-                search || filter !== "ALL"
-                  ? "No records match this filter"
-                  : "No registered students yet"
-              }
-              description={
-                search || filter !== "ALL"
-                  ? "Try clearing search or switching the attendance filter."
-                  : "Attendance roster appears after students register for this drive."
-              }
-              actionHint={
-                canMark
-                  ? "Mark Present or Absent once students appear on this roster."
-                  : undefined
-              }
-            />
+            <PlacementEmptyState title="No students found." />
           ) : null}
 
           {rows.length > 0 ? (

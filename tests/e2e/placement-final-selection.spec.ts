@@ -89,7 +89,7 @@ test.describe("Phase 9 final selection workspace E2E", () => {
     await expect(page).toHaveURL(/\/placements\/(dashboard|my-drives)/, { timeout: 30_000 });
     await page.goto("/placements/my-selection-status");
     await expect(page).toHaveURL(/\/placements\/my-selection-status/, { timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: /My selection status/i })).toBeVisible({
+    await expect(page.getByRole("heading", { name: /My Placement Journey/i })).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByRole("navigation", { name: /Student placement journey/i })).toBeVisible();

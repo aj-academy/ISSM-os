@@ -14,6 +14,7 @@ import { loadDriveRoundRoster } from "@/server/services/placement/drive-round-ro
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
+  PlacementAssessmentListItem,
   PlacementSelectionCandidate,
   PlacementSelectionDecision,
   PlacementSelectionStageListItem,
@@ -48,6 +49,7 @@ export default async function PlacementsSelectionStagesPage({
   let timeZone: string | null = null;
   let loadError: string | undefined;
   let roundCounts: Record<string, DriveRoundCount> = {};
+  let assessments: PlacementAssessmentListItem[] = [];
   let publishedAssessments: { id: string; name: string }[] = [];
   let studentOptions: { id: string; name: string; registerNumber: string }[] = [];
 
@@ -68,7 +70,7 @@ export default async function PlacementsSelectionStagesPage({
       const activeId =
         selectedStageId && stages.some((row) => row.id === selectedStageId)
           ? selectedStageId
-          : stages[0]?.id ?? null;
+          : null;
       const active = roster.find((entry) => entry.stage.id === activeId);
       candidates = active?.candidates ?? [];
       decisions = active?.decisions ?? [];
@@ -84,6 +86,7 @@ export default async function PlacementsSelectionStagesPage({
           listPlacementAssessmentsForDrive(driveId),
           collectPlacementStudentJourneyReportRows({ driveId }),
         ]);
+        assessments = assessmentRows;
         publishedAssessments = assessmentRows
           .filter((row) => row.status === "RESULTS_PUBLISHED")
           .map((row) => ({ id: row.id, name: row.name }));
@@ -104,11 +107,11 @@ export default async function PlacementsSelectionStagesPage({
   const activeSelectedId =
     selectedStageId && stages.some((row) => row.id === selectedStageId)
       ? selectedStageId
-      : stages[0]?.id ?? null;
+      : null;
 
   return (
     <DashboardShell
-      title="Hiring rounds"
+      title="Hiring Journey"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
@@ -132,6 +135,7 @@ export default async function PlacementsSelectionStagesPage({
             loadError={loadError}
             canPublish={canPublish}
             roundCounts={roundCounts}
+            assessments={assessments}
             publishedAssessments={publishedAssessments}
             studentOptions={studentOptions}
             timeZone={timeZone}

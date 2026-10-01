@@ -72,10 +72,9 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     ]);
     expect(resolveSidebarLinks("Student", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",
-      "My drives",
-      "My assessments",
-      "My selection status",
-      "My offers",
+      "Opportunities",
+      "My Placement Journey",
+      "Offers",
     ]);
     expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
     expect(placementsCoordinatorNavLinks.some((l) => /^Coordinator$/i.test(l.label))).toBe(false);
@@ -117,7 +116,7 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(placementStaffNavSource).not.toMatch(/\bOffers?\b/i);
     expect(placementStaffNavSource).not.toMatch(/\bJoining\b/i);
     expect(placementsStudentNavLinks.some((l) => l.key === "my-offers")).toBe(true);
-    expect(placementsStudentNavLinks.some((l) => l.label === "Offers")).toBe(false);
+    expect(placementsStudentNavLinks.some((l) => l.label === "Offers")).toBe(true);
     expect(placementsStudentNavLinks.some((l) => /joining/i.test(l.key))).toBe(false);
     expect(placementsStudentNavLinks.some((l) => /joining/i.test(l.label))).toBe(false);
   });

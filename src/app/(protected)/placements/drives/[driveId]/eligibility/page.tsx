@@ -12,6 +12,7 @@ import {
   listEligibilityMasterOptions,
   listPlacementEligibilityResults,
 } from "@/server/services/placement/eligibility";
+import { listPlacementCandidatePool } from "@/server/services/placement/candidate-pool";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,7 @@ export default async function PlacementsEligibilityPage({
   let total = 0;
   let labels: Record<string, string> = {};
   let loadError: string | undefined;
+  let pool: Awaited<ReturnType<typeof listPlacementCandidatePool>>["students"] | null = null;
   let timeZone: string | null = null;
 
   if (configured) {
@@ -90,11 +92,17 @@ export default async function PlacementsEligibilityPage({
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Eligibility could not be loaded.";
     }
+    try {
+      const listed = await listPlacementCandidatePool(driveId);
+      pool = listed.available ? listed.students : null;
+    } catch {
+      pool = null;
+    }
   }
 
   return (
     <DashboardShell
-      title="Eligibility"
+      title="Candidate Pool"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
       sidebarCurrent="placement-drives"
@@ -121,6 +129,7 @@ export default async function PlacementsEligibilityPage({
             filter={query.filter}
             labels={labels}
             configured={configured}
+            pool={pool}
             loadError={loadError}
             basePath={PLACEMENTS_DRIVES}
           />

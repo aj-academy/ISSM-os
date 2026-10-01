@@ -14,7 +14,6 @@ import {
   StudentEmptyCopy,
   StudentJourneyNav,
   StudentMetaList,
-  StudentPageIntro,
   StudentPaletteScope,
   StudentSurface,
   formatStudentDateTime,
@@ -279,7 +278,7 @@ function OfferJoiningSection({
   if (joiningLoadError) {
     return (
       <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-3 py-3">
-        <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+        <p className="text-xs font-medium text-[var(--issm-muted)]">
           Joining
         </p>
         <p className="mt-1 text-sm text-[var(--issm-muted)]">
@@ -344,7 +343,7 @@ function OfferJoiningSection({
 
   return (
     <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-3 py-3">
-      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+      <p className="mb-2 text-xs font-medium text-[var(--issm-muted)]">
         Joining
       </p>
       <StudentMetaList items={items} />
@@ -377,11 +376,6 @@ export function StudentMyOffersWorkspace({
   return (
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
-        <StudentPageIntro>
-          Review published placement offers and accept or decline before the acceptance deadline.
-          Each offer is independent. After you accept, joining status appears when placement staff
-          record it.
-        </StudentPageIntro>
         <StudentJourneyNav current="my-offers" />
       </div>
 
@@ -411,7 +405,7 @@ export function StudentMyOffersWorkspace({
       {configured && !loadError && rows.length === 0 ? (
         <StudentEmptyCopy
           title="No offers available yet."
-          description="Published offers for drives you were selected in will appear here."
+          description=""
         />
       ) : null}
 
@@ -486,7 +480,7 @@ export function StudentMyOffersWorkspace({
           <StudentSurface key={offer.id} className="space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-wide text-[var(--issm-muted)]">
+                <p className="text-xs font-medium text-[var(--issm-muted)]">
                   {offer.company_name}
                 </p>
                 <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">

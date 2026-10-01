@@ -58,7 +58,7 @@ function RailStat({
           : "rounded-[20px] border border-[var(--staff-border)] bg-[var(--staff-white)] px-4 py-4 shadow-[0_8px_24px_rgba(16,42,67,0.04)]"
       }
     >
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--staff-muted)]">
+      <p className="text-xs font-medium text-[var(--staff-muted)]">
         {label}
       </p>
       <p
@@ -88,7 +88,7 @@ function PipelineRow({ label, value, hint }: { label: string; value: number; hin
 
 export function PlacementStaffSummaryCards({
   summary,
-  variant,
+  variant: _variant,
 }: {
   summary: PlacementStaffSummary;
   variant: "head" | "coordinator";
@@ -98,17 +98,6 @@ export function PlacementStaffSummaryCards({
     summary.drivesInProgress +
     summary.drivesRegistrationClosed +
     summary.drivesDraft;
-  const needsAttention = summary.drivesOpen > 0 || summary.drivesInProgress > 0;
-  const heroTitle =
-    summary.drivesOpen > 0
-      ? summary.drivesOpen === 1
-        ? "1 open drive needs attention"
-        : `${summary.drivesOpen} open drives need attention`
-      : summary.drivesInProgress > 0
-        ? `${summary.drivesInProgress} drive${summary.drivesInProgress === 1 ? "" : "s"} in progress`
-        : summary.drivesDraft > 0
-          ? `${summary.drivesDraft} draft drive${summary.drivesDraft === 1 ? "" : "s"} ready to prepare`
-          : "Placement operations at a glance";
   const heroCta =
     summary.drivesInProgress > 0 && summary.drivesOpen === 0
       ? { href: `${PLACEMENTS_DRIVES}?status=IN_PROGRESS`, label: "View active drives" }
@@ -134,10 +123,6 @@ export function PlacementStaffSummaryCards({
     <div className="space-y-5 text-[var(--staff-navy)]" style={paletteStyle}>
       <div>
         <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Overview</h2>
-        <p className="mt-1 text-sm text-[var(--staff-muted)]">
-          Institution companies, drives, and the hiring pipeline
-          {variant === "coordinator" ? ", ready for coordinator follow-up." : "."}
-        </p>
       </div>
 
       {summary.loadError ? (
@@ -152,17 +137,10 @@ export function PlacementStaffSummaryCards({
             aria-hidden
             className="pointer-events-none absolute inset-y-0 right-0 w-2/5 bg-[radial-gradient(circle_at_70%_40%,rgba(234,242,248,0.18),transparent_62%)]"
           />
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--staff-blue-soft)]">
-            Placement operations
-          </p>
+          <p className="text-xs font-medium text-[var(--staff-blue-soft)]">Placement operations</p>
           <h3 className="relative mt-2 max-w-xl text-2xl font-semibold tracking-tight sm:text-[28px]">
-            {heroTitle}
+            {summary.drivesOpen} open
           </h3>
-          <p className="relative mt-2 max-w-lg text-sm text-[var(--staff-blue-soft)]">
-            {needsAttention
-              ? "Review open and in-progress drives to keep the institution pipeline moving."
-              : "Company, drive, and pipeline counts stay here so you can open the next workspace quickly."}
-          </p>
           <div className="relative mt-5">
             <Link
               href={heroCta.href}

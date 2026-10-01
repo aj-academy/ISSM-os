@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus, Search } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
@@ -84,7 +84,9 @@ export function DriveWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
-  const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; row: Row } | null>(null);
+  const [modal, setModal] = useState<
+    { mode: "create" } | { mode: "edit" | "schedule"; row: Row } | null
+  >(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -135,9 +137,7 @@ export function DriveWorkspace({
 
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-lg">Drive list</CardTitle>
-          </div>
+          <CardTitle className="text-lg">Drives</CardTitle>
           {configured ? (
             <Button
               onClick={() => {
@@ -146,7 +146,8 @@ export function DriveWorkspace({
               }}
               disabled={companies.length === 0}
             >
-              Create drive
+              <Plus className="h-4 w-4" aria-hidden />
+              New Requirement
             </Button>
           ) : null}
         </CardHeader>
@@ -172,11 +173,18 @@ export function DriveWorkspace({
               );
             }}
           >
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder="Search drive title or company"
-            />
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
+                aria-hidden
+              />
+              <Input
+                name="search"
+                defaultValue={search}
+                placeholder="Search drive title or company"
+                className="pl-9"
+              />
+            </div>
             <select
               name="status"
               defaultValue={status}
@@ -256,6 +264,10 @@ export function DriveWorkspace({
                             setNotice(null);
                             setModal({ mode: "edit", row });
                           }}
+                          onSchedule={() => {
+                            setNotice(null);
+                            setModal({ mode: "schedule", row });
+                          }}
                         />
                       </td>
                     </tr>
@@ -278,7 +290,7 @@ export function DriveWorkspace({
       {modal ? (
         <DriveFormModal
           mode={modal.mode}
-          row={modal.mode === "edit" ? modal.row : null}
+          row={modal.mode === "create" ? null : modal.row}
           companies={companies}
           timeZone={timeZone}
           onClose={() => setModal(null)}
@@ -300,14 +312,14 @@ function DriveFormModal({
   onClose,
   onSuccess,
 }: {
-  mode: "create" | "edit";
+  mode: "create" | "edit" | "schedule";
   row: Row | null;
   companies: Array<{ id: string; label: string }>;
   timeZone: string | null;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
-  const action = mode === "edit" ? updateDraftPlacementDriveAction : createPlacementDriveAction;
+  const action = mode === "create" ? createPlacementDriveAction : updateDraftPlacementDriveAction;
   const [result, formAction, pending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
     null,
@@ -321,8 +333,7 @@ function DriveFormModal({
 
   return (
     <PlacementModal
-      title={mode === "edit" ? "Edit draft drive" : "Create drive"}
-      description="Only DRAFT drives can be edited. Fill registration and drive dates before opening."
+      title={mode === "schedule" ? "Schedule Drive" : mode === "edit" ? "Edit requirement" : "New Requirement"}
       size="lg"
       onClose={onClose}
     >
@@ -332,13 +343,14 @@ function DriveFormModal({
           companies={companies}
           defaults={driveDefaults(row, timeZone)}
           result={result}
+          variant={mode === "schedule" ? "schedule" : mode === "edit" ? "full" : "requirement"}
         />
         <PlacementModalFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending || companies.length === 0}>
-            {pending ? "Saving..." : "Save draft"}
+          <Button type="submit" disabled={pending || (mode === "create" && companies.length === 0)}>
+            {pending ? "Saving..." : mode === "schedule" ? "Schedule Drive" : "Save"}
           </Button>
         </PlacementModalFooter>
       </form>
@@ -350,10 +362,12 @@ function DriveActions({
   row,
   basePath,
   onEdit,
+  onSchedule,
 }: {
   row: Row;
   basePath: string;
   onEdit: () => void;
+  onSchedule: () => void;
 }) {
   const status = String(row.status) as PlacementDriveStatus;
   const id = String(row.id);
@@ -375,13 +389,18 @@ function DriveActions({
           <Pencil className="h-4 w-4" aria-hidden />
         </Button>
       ) : null}
+      {status === "DRAFT" && !row.drive_start_at ? (
+        <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} onClick={onSchedule}>
+          Schedule Drive
+        </Button>
+      ) : null}
       {status === "DRAFT" ? (
         <TransitionButton
           id={id}
           expectedStatus={status}
           label="Open"
           title="Open drive"
-          confirmMessage="Open this drive for registration? Students are not invited in this phase. A current eligibility snapshot is required."
+          confirmMessage="Open this drive for registration? A candidate list and schedule are required."
           action={openPlacementDriveAction}
         />
       ) : null}

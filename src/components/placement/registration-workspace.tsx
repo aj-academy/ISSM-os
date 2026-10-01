@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { CandidatePicker } from "@/components/placement/candidate-picker";
 import {
   PlacementEmptyState,
   PlacementSectionHeading,
@@ -108,23 +109,14 @@ export function RegistrationWorkspace({
         </Card>
       ) : null}
 
-      <div className="space-y-3">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Monitoring is read-only for Placement operators (Placement Head and Placement
-          Coordinator). Student responses are recorded through the Placement registration RPC —
-          this screen does not change responses.
-        </p>
-        <PlacementSummaryStats items={summaryItems} />
-      </div>
+      <PlacementSummaryStats items={summaryItems} />
 
       <Card>
-        <CardHeader>
-          <PlacementSectionHeading
-            title="Registrations"
-            description="Registered and not interested responses for this drive. Page counts below are for the current page only."
-          />
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <PlacementSectionHeading title="Students" />
         </CardHeader>
         <CardContent className="space-y-4">
+          {configured ? <CandidatePicker driveId={String(drive.id)} mode="participant" /> : null}
           <form
             className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {
@@ -149,9 +141,9 @@ export function RegistrationWorkspace({
               defaultValue={filter}
               className={PLACEMENT_FILTER_SELECT}
             >
-              <option value="ALL">All responses</option>
-              <option value="REGISTERED">Registered</option>
-              <option value="NOT_INTERESTED">Not interested</option>
+              <option value="ALL">All</option>
+              <option value="REGISTERED">Participating</option>
+              <option value="NOT_INTERESTED">Not Interested</option>
             </select>
             <Button type="submit" variant="secondary">
               Apply

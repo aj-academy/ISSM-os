@@ -354,7 +354,7 @@ export function InterviewWorkspace({
         <CardHeader className="space-y-3">
           <PlacementSectionHeading
             title="Interview operations"
-            description="Operate interview sessions under an existing hiring round. Interview recommendation is advisory — selection decisions stay in Hiring rounds."
+            description=""
           />
         </CardHeader>
         <CardContent className="space-y-4">
@@ -442,7 +442,7 @@ export function InterviewWorkspace({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <PlacementSectionHeading
                 title="Interview sessions"
-                description="Each session is a sitting under this hiring round — not a separate interview round."
+                description=""
               />
               <Button
                 type="button"
@@ -665,8 +665,8 @@ export function InterviewWorkspace({
             <CardHeader className="space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <PlacementSectionHeading
-                  title="Candidate appointments"
-                  description="Interview attendance is separate from drive attendance. Recommendation does not change the round decision."
+                  title="Interview attendance"
+                  description="Drive attendance is not changed."
                 />
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -1363,7 +1363,7 @@ export function InterviewWorkspace({
       {modal?.kind === "feedback" ? (
         <PlacementModal
           title="Interview feedback"
-          description="Panel-consolidated feedback. Recommendation is advisory and does not write the round decision."
+          description="Recommendation does not change the round decision."
           size="lg"
           onClose={() => setModal(null)}
         >

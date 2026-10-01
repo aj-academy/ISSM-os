@@ -84,6 +84,11 @@ import {
   finalizePlacementJoiningNotJoined,
   updatePlacementJoiningAwaiting,
 } from "@/server/services/placement/joinings";
+import {
+  addPlacementDriveParticipant,
+  includePlacementCandidate,
+  searchPlacementAcademicStudents,
+} from "@/server/services/placement/candidate-pool";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 
 export type PlacementActionResult =
@@ -226,6 +231,47 @@ export async function markPlacementDriveAttendanceAction(formData: FormData) {
         remarks: formData.get("remarks"),
       }),
     placementDriveChildPaths(driveId, "attendance"),
+  );
+}
+
+export async function searchPlacementAcademicStudentsAction(formData: FormData) {
+  try {
+    const students = await searchPlacementAcademicStudents(String(formData.get("query") ?? ""));
+    return { ok: true as const, students };
+  } catch (error) {
+    logger.error("Placement student search action failed", { error });
+    return { ok: false as const, message: "Students could not be searched.", students: [] };
+  }
+}
+
+export async function includePlacementCandidateAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  const studentIds = formData.getAll("studentId").map(String).filter(Boolean);
+  return run(
+    "Added to candidate pool.",
+    async () => {
+      for (const studentId of studentIds) {
+        await includePlacementCandidate({ driveId, studentId });
+      }
+    },
+    placementDriveChildPaths(driveId, "eligibility"),
+  );
+}
+
+export async function addPlacementDriveParticipantAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  const studentIds = formData.getAll("studentId").map(String).filter(Boolean);
+  if (studentIds.length === 0) {
+    return { ok: false as const, message: "Select a student." };
+  }
+  return run(
+    "Student is participating.",
+    async () => {
+      for (const studentId of studentIds) {
+        await addPlacementDriveParticipant({ driveId, studentId });
+      }
+    },
+    placementDriveChildPaths(driveId, "registrations"),
   );
 }
 

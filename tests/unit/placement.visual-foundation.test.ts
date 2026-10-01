@@ -97,6 +97,7 @@ describe("placement visual foundation contracts", () => {
     expect(chrome).toContain("Drive workspace");
     expect(nav).toContain("selection-stages");
     expect(nav).toContain('key: "interviews"');
-    expect(chrome).toContain("driveWorkspaceTabs");
+    expect(chrome).toContain("driveWorkspaceModes");
+    expect(chrome).not.toContain("Interviews");
   });
 });

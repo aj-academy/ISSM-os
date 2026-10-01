@@ -5,6 +5,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { listStudentOwnPlacementFinalSelection } from "@/server/services/placement/final-selection";
 import { listStudentOwnPlacementInterviewSchedule } from "@/server/services/placement/interviews";
+import { listOwnPlacementDriveCards } from "@/server/services/placement/registrations";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
 import type {
   PlacementStudentFinalSelectionItem,
@@ -20,11 +21,18 @@ export default async function PlacementsMySelectionStatusPage() {
   let rows: PlacementStudentSelectionItem[] = [];
   let interviews: PlacementStudentInterviewScheduleItem[] = [];
   let finalSelections: PlacementStudentFinalSelectionItem[] = [];
+  let history: Awaited<ReturnType<typeof listOwnPlacementDriveCards>> = [];
   let loadError: string | undefined;
   let interviewLoadError: string | undefined;
   let finalSelectionLoadError: string | undefined;
 
   if (configured) {
+    try {
+      history = await listOwnPlacementDriveCards();
+    } catch {
+      history = [];
+    }
+
     try {
       rows = await listStudentOwnPlacementSelectionStatus();
     } catch (error) {
@@ -52,14 +60,14 @@ export default async function PlacementsMySelectionStatusPage() {
 
   return (
     <DashboardShell
-      title="My selection status"
+      title="My Placement Journey"
       roleLabel="Student"
       userName={session.user.full_name}
       sidebarCurrent="my-selection-status"
       module="PLACEMENTS"
-      pageSubtitle="Your selection-stage progress"
     >
       <StudentMySelectionStatusWorkspace
+        history={history}
         rows={rows}
         interviews={interviews}
         finalSelections={finalSelections}

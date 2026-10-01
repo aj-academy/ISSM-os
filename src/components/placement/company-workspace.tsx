@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil } from "lucide-react";
+import { Eye, Pencil, Plus, Search } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
@@ -109,10 +110,7 @@ export function CompanyWorkspace({
 
       <Card>
         <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-lg">Employer list</CardTitle>
-            <CardDescription>Search and filter employers for this institution.</CardDescription>
-          </div>
+          <CardTitle className="text-lg">Companies</CardTitle>
           {configured ? (
             <Button
               onClick={() => {
@@ -120,7 +118,8 @@ export function CompanyWorkspace({
                 setModal({ mode: "create" });
               }}
             >
-              Add company
+              <Plus className="h-4 w-4" aria-hidden />
+              Add Company
             </Button>
           ) : null}
         </CardHeader>
@@ -140,11 +139,18 @@ export function CompanyWorkspace({
               );
             }}
           >
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder="Search company name or code"
-            />
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
+                aria-hidden
+              />
+              <Input
+                name="search"
+                defaultValue={search}
+                placeholder="Search company name or code"
+                className="pl-9"
+              />
+            </div>
             <select
               name="status"
               defaultValue={status}
@@ -185,17 +191,26 @@ export function CompanyWorkspace({
                 {rows.map((row) => (
                   <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
                     <td className={PLACEMENT_TD}>{String(row.company_code)}</td>
-                    <td className={PLACEMENT_TD}>{String(row.company_name)}</td>
+                    <td className={PLACEMENT_TD}>
+                      <Link
+                        href={`${basePath}/${String(row.id)}`}
+                        className="font-medium text-[var(--issm-navy)] underline-offset-4 hover:underline"
+                      >
+                        {String(row.company_name)}
+                      </Link>
+                    </td>
                     <td className={PLACEMENT_TD}>{row.industry ? String(row.industry) : "—"}</td>
                     <td className={PLACEMENT_TD}>
                       {row.website ? (
                         <a
                           href={String(row.website)}
-                          className="text-primary underline-offset-4 hover:underline"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--issm-navy)] hover:bg-[var(--issm-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
                           target="_blank"
                           rel="noreferrer"
+                          aria-label={`Open website for ${String(row.company_name)}`}
+                          title="Open website"
                         >
-                          Open
+                          <Eye className="h-4 w-4" aria-hidden />
                         </a>
                       ) : (
                         "—"
@@ -279,8 +294,7 @@ function CompanyFormModal({
 
   return (
     <PlacementModal
-      title={mode === "edit" ? "Edit company" : "Create company"}
-      description="Duplicate codes and names are blocked by the database. Companies are deactivated, not deleted."
+      title={mode === "edit" ? "Edit company" : "Add Company"}
       size="lg"
       onClose={onClose}
     >
@@ -292,7 +306,7 @@ function CompanyFormModal({
             Cancel
           </Button>
           <Button type="submit" disabled={pending}>
-            {pending ? "Saving..." : mode === "edit" ? "Save changes" : "Create company"}
+            {pending ? "Saving..." : mode === "edit" ? "Save" : "Add Company"}
           </Button>
         </PlacementModalFooter>
       </form>

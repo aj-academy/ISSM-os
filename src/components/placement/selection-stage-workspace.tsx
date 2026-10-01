@@ -1,8 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -33,6 +32,7 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+import { HiringJourneyBoard, OpenedRoundBar } from "@/components/placement/hiring-journey-board";
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import {
@@ -40,7 +40,6 @@ import {
   canEnterSelectionDecisions,
   canGenerateSelectionCandidates,
 } from "@/lib/placement/selection-lifecycle";
-import { cn } from "@/lib/utils";
 import {
   bulkImportPlacementSelectionDecisionsAction,
   createPlacementSelectionStageAction,
@@ -61,6 +60,7 @@ import {
   PLACEMENT_SELECTION_STAGE_TYPE_LABELS,
   PLACEMENT_SELECTION_STAGE_TYPES,
   selectionDecisionLabelForStage,
+  type PlacementAssessmentListItem,
   type PlacementSelectionCandidate,
   type PlacementSelectionCandidateSource,
   type PlacementSelectionDecision,
@@ -99,25 +99,6 @@ function formatGdGroup(code: string | null | undefined) {
   return `Group ${trimmed}`;
 }
 
-function nextActionHint(status: PlacementSelectionStageStatus) {
-  switch (status) {
-    case "DRAFT":
-      return "Open this round when you are ready to add students.";
-    case "OPEN":
-      return "Add students, then record each decision.";
-    case "RESULTS_DRAFT":
-      return "Review decisions. Placement Head publishes results.";
-    case "RESULTS_PUBLISHED":
-      return "Close the round when it is finished.";
-    case "CLOSED":
-      return "This round is closed.";
-    case "CANCELLED":
-      return "This round was cancelled.";
-    default:
-      return null;
-  }
-}
-
 export function SelectionStageWorkspace({
   drive,
   stages,
@@ -128,6 +109,7 @@ export function SelectionStageWorkspace({
   loadError,
   canPublish,
   roundCounts = {},
+  assessments = [],
   publishedAssessments = [],
   studentOptions = [],
   timeZone: _timeZone,
@@ -142,6 +124,7 @@ export function SelectionStageWorkspace({
   loadError?: string;
   canPublish: boolean;
   roundCounts?: Record<string, DriveRoundCount>;
+  assessments?: PlacementAssessmentListItem[];
   publishedAssessments?: { id: string; name: string }[];
   studentOptions?: { id: string; name: string; registerNumber: string }[];
   timeZone: string | null;
@@ -152,8 +135,9 @@ export function SelectionStageWorkspace({
     () => [...stages].sort((a, b) => a.sequence_no - b.sequence_no),
     [stages],
   );
-  const selected =
-    sortedStages.find((row) => row.id === selectedStageId) ?? sortedStages[0] ?? null;
+  const selected = selectedStageId
+    ? sortedStages.find((row) => row.id === selectedStageId) ?? null
+    : null;
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createNotice, setCreateNotice] = useState<string | null>(null);
@@ -208,6 +192,40 @@ export function SelectionStageWorkspace({
 
   return (
     <div className="space-y-6">
+      {selected ? (
+        <OpenedRoundBar
+          driveId={driveId}
+          stageId={selected.id}
+          stageName={selected.display_name}
+          stageType={selected.stage_type}
+          studentCount={roundCounts[selected.id]?.students ?? candidates.length}
+          basePath={basePath}
+        />
+      ) : (
+        <>
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              disabled={!configured}
+              onClick={() => {
+                setCreateNotice(null);
+                setShowCreateForm(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              Add Round
+            </Button>
+          </div>
+          {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
+          <HiringJourneyBoard
+            driveId={driveId}
+            assessments={assessments}
+            stages={stages}
+            roundCounts={roundCounts}
+            basePath={basePath}
+          />
+        </>
+      )}
       {loadError ? (
         <Card>
           <CardHeader>
@@ -224,96 +242,12 @@ export function SelectionStageWorkspace({
         />
       ) : null}
 
-      <Card>
-        <CardHeader className="space-y-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <PlacementSectionHeading
-              title="Hiring rounds"
-              description="Rounds configured for this drive."
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!configured}
-              onClick={() => {
-                setCreateNotice(null);
-                setShowCreateForm(true);
-              }}
-            >
-              Create hiring round
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
-
-          {configured && sortedStages.length === 0 && !loadError ? (
-            <PlacementEmptyState
-              title="No hiring rounds yet"
-              description="Create the first round for this drive."
-              actionHint="Create a hiring round, then add students."
-            />
-          ) : null}
-
-          {sortedStages.length > 0 ? (
-            <ol className="flex flex-col gap-2">
-              {sortedStages.map((row, index) => {
-                const isSelected = selected?.id === row.id;
-                return (
-                  <li key={row.id} className="flex flex-col">
-                    <div
-                      className={cn(
-                        "flex min-w-0 flex-col gap-2 rounded-md border px-3 py-3 sm:flex-row sm:items-center sm:justify-between",
-                        isSelected
-                          ? "border-[var(--issm-brand)] bg-[var(--issm-brand)]/5"
-                          : "border-[var(--issm-line)] bg-[var(--issm-bg)]",
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-start justify-between gap-2 sm:justify-start">
-                          <p className="text-sm font-semibold text-[var(--issm-navy)]">
-                            {row.display_name}
-                          </p>
-                          <PlacementSelectionStatusBadge status={row.status} />
-                        </div>
-                        <p className="mt-1 text-xs text-[var(--issm-muted)]">
-                          {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type]}
-                        </p>
-                        {roundCounts[row.id] ? (
-                          <p className="mt-1 text-xs text-[var(--issm-navy)]">
-                            {roundCounts[row.id]!.students} students · {roundCounts[row.id]!.progressed}{" "}
-                            progressed · {roundCounts[row.id]!.notProgressed} not progressed ·{" "}
-                            {roundCounts[row.id]!.pending} pending
-                          </p>
-                        ) : null}
-                      </div>
-                      <Button size="sm" variant="outline" className={cn(PLACEMENT_ROW_ACTION, "shrink-0")} asChild>
-                        <Link href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}>
-                          Open round
-                        </Link>
-                      </Button>
-                    </div>
-                    {index < sortedStages.length - 1 ? (
-                      <div className="flex items-center justify-center py-1 text-[var(--issm-muted)]" aria-hidden>
-                        <ChevronDown className="h-4 w-4" />
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ol>
-          ) : null}
-        </CardContent>
-      </Card>
-
       {selected ? (
         <>
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div className="space-y-1">
-                  <CardTitle className="text-base">{selected.display_name}</CardTitle>
                   <CardDescription>
                     {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[selected.stage_type]}
                     {selected.stage_mode
@@ -326,22 +260,16 @@ export function SelectionStageWorkspace({
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-sm text-[var(--issm-navy)]">
-                {nextActionHint(selected.status) ??
-                  PLACEMENT_SELECTION_STAGE_STATUS_LABELS[selected.status]}
-              </p>
-              {!canPublish ? (
-                <p className="text-xs text-[var(--issm-muted)]">
-                  Final publication to students requires Placement Head. You can prepare
-                  results operationally; Results published is hidden from the next-status list
-                  for your role.
-                </p>
-              ) : null}
-
-              <details className="rounded-md border border-[var(--issm-line)] px-3 py-2">
-                <summary className="cursor-pointer text-sm font-medium text-[var(--issm-navy)]">
+              <details className="group rounded-md border border-[var(--issm-line)] px-3 py-2">
+                <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--issm-navy)] [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
                   Advanced
                 </summary>
+              {!canPublish ? (
+                <p className="mt-3 text-xs text-[var(--issm-muted)]">
+                  Final publication to students requires Placement Head.
+                </p>
+              ) : null}
               <form action={transitionAction} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <input type="hidden" name="driveId" value={driveId} />
                 <input type="hidden" name="id" value={selected.id} />
@@ -407,26 +335,29 @@ export function SelectionStageWorkspace({
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <PlacementSectionHeading
-                  title="Students"
-                  description="Add students, then record each decision."
-                />
+                <h3 className="text-base font-semibold text-[var(--issm-navy)]">Students</h3>
                 <div className="flex flex-wrap gap-2">
-                  {canDecide && candidates.length === 0 ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setPoolNotice(null);
-                        setDecisionModal({ kind: "manual" });
-                      }}
-                    >
-                      Record decision
-                    </Button>
-                  ) : null}
                   <Button
                     type="button"
+                    size="sm"
+                    disabled={!canDecide}
+                    onClick={() => {
+                      setPoolNotice(null);
+                      const pending = candidates.find(
+                        (row) => !decisionsByStudent.has(row.student_id),
+                      );
+                      setDecisionModal(
+                        pending
+                          ? { kind: "candidate", studentId: pending.student_id }
+                          : { kind: "manual" },
+                      );
+                    }}
+                  >
+                    Record Results
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
                     size="sm"
                     disabled={!canGenerate}
                     onClick={() => {
@@ -443,14 +374,7 @@ export function SelectionStageWorkspace({
               {poolNotice ? <PlacementFeedback ok message={poolNotice} /> : null}
 
               {candidates.length === 0 ? (
-                <PlacementEmptyState
-                  title="No candidates yet"
-                  description={
-                    canGenerate
-                      ? "Add registered students, present students, or students qualified from a published assessment or the previous round."
-                      : "Open this stage (or move to Results draft) before generating candidates."
-                  }
-                />
+                <p className="text-sm text-[var(--issm-muted)]">No students found.</p>
               ) : (
                 <PlacementTable minWidth={640}>
                   <thead>
@@ -510,16 +434,12 @@ export function SelectionStageWorkspace({
                 </PlacementTable>
               )}
 
-              {!canDecide ? (
-                <p className="text-xs text-[var(--issm-muted)]">
-                  Decisions can be entered only while the round is Open or Results draft.
-                </p>
-              ) : null}
             </CardContent>
           </Card>
 
-          <details className="rounded-md border border-[var(--issm-line)] px-3 py-2">
-            <summary className="cursor-pointer text-sm font-medium text-[var(--issm-navy)]">
+          <details className="group rounded-md border border-[var(--issm-line)] px-3 py-2">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-[var(--issm-navy)] [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
               Import
             </summary>
             <div className="mt-3">
@@ -588,11 +508,8 @@ export function SelectionStageWorkspace({
             </div>
           </details>
         </>
-      ) : configured && !loadError ? (
-        <PlacementEmptyState
-          title="No stage selected"
-          description="Create a hiring round, then open it to record decisions."
-        />
+      ) : configured && !loadError && sortedStages.length > 0 ? (
+        <PlacementEmptyState title="No round open" description="Open a round to record results." />
       ) : null}
 
       {showCreateForm ? (
@@ -667,8 +584,7 @@ function CreateStageModal({
 
   return (
     <PlacementModal
-      title="Create hiring round"
-      description="New stages start as Draft. Add them in the order students will move through."
+      title="Add Round"
       size="md"
       onClose={onClose}
     >
@@ -742,7 +658,7 @@ function CreateStageModal({
             Cancel
           </Button>
           <Button type="submit" disabled={!configured || pending}>
-            {pending ? "Creating…" : "Create hiring round"}
+            {pending ? "Saving..." : "Add Round"}
           </Button>
         </PlacementModalFooter>
       </form>

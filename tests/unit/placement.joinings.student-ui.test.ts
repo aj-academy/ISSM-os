@@ -100,7 +100,7 @@ describe("placement student My Offers joining integration (Phase 11 Step 4)", ()
     const workspace = read(workspacePath);
     expect(workspace).toContain("joiningByOfferId");
     expect(workspace).toContain("rows.map");
-    expect(workspace).toContain("Each offer is independent");
+    expect(workspace).toContain("StudentJourneyNav");
     expect(workspace).not.toContain("Successfully Placed");
     expect(workspace).not.toContain("Placement Completed");
     expect(workspace).not.toMatch(/global.?placed/i);

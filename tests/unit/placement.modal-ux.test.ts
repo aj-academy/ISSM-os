@@ -82,15 +82,15 @@ describe("placement modal/popup UX standard", () => {
     expect(src).toContain("EligibilityRuleForm");
     expect(src).not.toContain("<PlacementModal");
     expect(src).toContain("PlacementConfirmActionButton");
-    expect(src).toContain("Generate eligibility snapshot");
+    expect(src).toContain("Find Students");
     expect(src).toContain("savePlacementEligibilityRuleAction");
   });
 
-  it("P4 Registrations: roster stays read-only monitoring with no staff forms", () => {
+  it("P4 Registrations: staff add participants without a second application table", () => {
     const src = read("src/components/placement/registration-workspace.tsx");
     expect(src).not.toContain("PlacementModal");
-    expect(src).not.toContain("useActionState");
-    expect(src).toContain("Monitoring is read-only");
+    expect(src).toContain("CandidatePicker");
+    expect(src).toContain('mode="participant"');
   });
 
   it("P5 Attendance: Mark/Correct use a focused modal with required correction reason", () => {

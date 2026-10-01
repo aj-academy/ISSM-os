@@ -22,10 +22,7 @@ function Checklist({
 }) {
   return (
     <Field name={name} label={label} error={error}>
-      <p className="text-xs text-[var(--issm-muted)]">
-        Leave all unchecked for no restriction. Multiple selections in this list use OR.
-      </p>
-      <div className="mt-2 space-y-2 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+      <div className="space-y-2 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
         {options.length === 0 ? (
           <p className="text-sm text-[var(--issm-muted)]">
             Active programme options could not be loaded. Ask an Academic Admin to confirm active
@@ -78,13 +75,8 @@ export function EligibilityRuleForm({
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-[var(--issm-muted)]">
-        A student must match every restricted group (AND). Inside one group, any checked value is enough.
-        CGPA and backlogs are not available here.
-      </p>
-
       <div className="space-y-3">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        <h4 className="text-xs font-semibold text-[var(--issm-muted)]">
           Programme structure
         </h4>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -108,7 +100,7 @@ export function EligibilityRuleForm({
       </div>
 
       <div className="space-y-3">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        <h4 className="text-xs font-semibold text-[var(--issm-muted)]">
           Cohort timing
         </h4>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -132,7 +124,7 @@ export function EligibilityRuleForm({
       </div>
 
       <div className="space-y-3">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        <h4 className="text-xs font-semibold text-[var(--issm-muted)]">
           Section assignment
         </h4>
         <div className="grid gap-4 lg:grid-cols-2">
