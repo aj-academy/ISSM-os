@@ -9,8 +9,14 @@ import { AppError } from "@/lib/errors/app-error";
 import { admissionWorkQueueQuerySchema, zodFieldErrors } from "@/lib/validation/admissions";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { listCrmTasksForWorkQueue } from "@/server/services/admissions/crm-tasks";
-import { listFollowups } from "@/server/services/admissions/lead-followups";
+import {
+  countCrmTasksForWorkQueue,
+  listCrmTasksForWorkQueue,
+} from "@/server/services/admissions/crm-tasks";
+import {
+  countFollowupsForWorkQueue,
+  listFollowups,
+} from "@/server/services/admissions/lead-followups";
 import {
   admissionLeadDisplayName,
   ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS,
@@ -191,14 +197,27 @@ export async function getWorkQueueCounts(
 ) {
   requireConfigured();
   await requireAdmissionsUser();
+  const activityType = filters.activityType ?? "ALL";
+  const includeFollowups = activityType === "ALL" || activityType === "FOLLOW_UP";
+  const includeTasks = activityType === "ALL" || activityType === "TASK";
   const buckets = ["TODAY", "OVERDUE", "UPCOMING", "COMPLETED"] as const;
-  const counts = await Promise.all(
-    buckets.map((bucket) => getWorkQueue({ scope, bucket, ...filters })),
+
+  async function countBucket(bucket: (typeof buckets)[number]) {
+    const query = { scope, bucket, ...filters };
+    const [followupCount, taskCount] = await Promise.all([
+      includeFollowups ? countFollowupsForWorkQueue(query) : Promise.resolve(0),
+      includeTasks ? countCrmTasksForWorkQueue(query) : Promise.resolve(0),
+    ]);
+    return followupCount + taskCount;
+  }
+
+  const [today, overdue, upcoming, completed] = await Promise.all(
+    buckets.map((bucket) => countBucket(bucket)),
   );
   return {
-    TODAY: counts[0]!.length,
-    OVERDUE: counts[1]!.length,
-    UPCOMING: counts[2]!.length,
-    COMPLETED: counts[3]!.length,
+    TODAY: today,
+    OVERDUE: overdue,
+    UPCOMING: upcoming,
+    COMPLETED: completed,
   };
 }

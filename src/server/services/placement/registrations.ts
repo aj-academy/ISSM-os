@@ -189,63 +189,100 @@ export async function listStudentEligibleOpenDrives() {
   }
 
   const now = new Date().toISOString();
-  const rows: StudentEligibleDriveRow[] = [];
-  for (const drive of openDrives ?? []) {
-    if (
-      !drive.registration_opens_at ||
-      !drive.registration_deadline ||
-      drive.registration_opens_at > now ||
-      drive.registration_deadline < now
-    ) {
-      continue;
-    }
+  const registrationWindowDrives = (openDrives ?? []).filter(
+    (drive) =>
+      drive.registration_opens_at &&
+      drive.registration_deadline &&
+      drive.registration_opens_at <= now &&
+      drive.registration_deadline >= now,
+  );
+  if (registrationWindowDrives.length === 0) {
+    return [] as StudentEligibleDriveRow[];
+  }
 
-    const { data: snapshots, error: snapshotError } = await supabase
+  const driveIds = registrationWindowDrives.map((drive) => drive.id);
+  const institutionId = session.user.institution_id;
+
+  const [
+    { data: snapshotRows, error: snapshotError },
+    { data: generationRows, error: generationError },
+    { data: registrationRows, error: registrationError },
+  ] = await Promise.all([
+    supabase
       .from("placement_eligibility_snapshots")
-      .select("rule_version")
-      .eq("drive_id", drive.id)
-      .eq("institution_id", session.user.institution_id)
+      .select("drive_id, rule_version")
+      .in("drive_id", driveIds)
+      .eq("institution_id", institutionId)
       .eq("student_id", profile.id)
-      .eq("eligible", true)
-      .order("rule_version", { ascending: false })
-      .limit(1);
-    if (snapshotError) {
-      logger.error("Placement eligible snapshot lookup failed", { code: snapshotError.code });
-      throw new AppError("INTERNAL_ERROR");
-    }
-    const snapshot = snapshots?.[0];
-    if (!snapshot) continue;
-
-    const { data: generations, error: generationError } = await supabase
+      .eq("eligible", true),
+    supabase
       .from("placement_eligibility_generations")
-      .select("rule_version")
-      .eq("drive_id", drive.id)
-      .eq("institution_id", session.user.institution_id)
-      .order("rule_version", { ascending: false })
-      .limit(1);
-    if (generationError) {
-      logger.error("Placement eligible generation lookup failed", { code: generationError.code });
-      throw new AppError("INTERNAL_ERROR");
+      .select("drive_id, rule_version")
+      .in("drive_id", driveIds)
+      .eq("institution_id", institutionId),
+    supabase
+      .from("placement_registrations")
+      .select("drive_id, status")
+      .in("drive_id", driveIds)
+      .eq("student_id", profile.id),
+  ]);
+  if (snapshotError) {
+    logger.error("Placement eligible snapshot lookup failed", { code: snapshotError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (generationError) {
+    logger.error("Placement eligible generation lookup failed", { code: generationError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (registrationError) {
+    logger.error("Placement eligible registration lookup failed", { code: registrationError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const latestSnapshotRuleByDrive = new Map<string, number>();
+  for (const row of snapshotRows ?? []) {
+    const driveId = String(row.drive_id);
+    const ruleVersion = Number(row.rule_version);
+    const existing = latestSnapshotRuleByDrive.get(driveId);
+    if (existing === undefined || ruleVersion > existing) {
+      latestSnapshotRuleByDrive.set(driveId, ruleVersion);
     }
-    const currentGeneration = generations?.[0];
-    if (!currentGeneration || Number(currentGeneration.rule_version) !== Number(snapshot.rule_version)) {
+  }
+
+  const latestGenerationRuleByDrive = new Map<string, number>();
+  for (const row of generationRows ?? []) {
+    const driveId = String(row.drive_id);
+    const ruleVersion = Number(row.rule_version);
+    const existing = latestGenerationRuleByDrive.get(driveId);
+    if (existing === undefined || ruleVersion > existing) {
+      latestGenerationRuleByDrive.set(driveId, ruleVersion);
+    }
+  }
+
+  const registrationStatusByDrive = new Map<string, PlacementRegistrationStatus>();
+  for (const row of registrationRows ?? []) {
+    registrationStatusByDrive.set(String(row.drive_id), String(row.status) as PlacementRegistrationStatus);
+  }
+
+  const rows: StudentEligibleDriveRow[] = [];
+  for (const drive of registrationWindowDrives) {
+    const driveId = String(drive.id);
+    const snapshotRuleVersion = latestSnapshotRuleByDrive.get(driveId);
+    if (snapshotRuleVersion === undefined) continue;
+
+    const currentGenerationRule = latestGenerationRuleByDrive.get(driveId);
+    if (currentGenerationRule === undefined || currentGenerationRule !== snapshotRuleVersion) {
       continue;
     }
-
-    const { data: existing } = await supabase
-      .from("placement_registrations")
-      .select("status")
-      .eq("drive_id", drive.id)
-      .eq("student_id", profile.id)
-      .maybeSingle();
 
     const companyNested = (drive as { placement_companies?: unknown }).placement_companies;
     const companyRec = (
       Array.isArray(companyNested) ? companyNested[0] : companyNested
     ) as { company_name?: string } | undefined;
 
+    const existingStatus = registrationStatusByDrive.get(driveId);
     rows.push({
-      drive_id: String(drive.id),
+      drive_id: driveId,
       drive_code: String(drive.drive_code),
       title: String(drive.title),
       company_name: companyRec?.company_name ? String(companyRec.company_name) : "",
@@ -253,10 +290,8 @@ export async function listStudentEligibleOpenDrives() {
       registration_opens_at: drive.registration_opens_at,
       registration_deadline: drive.registration_deadline,
       drive_start_at: drive.drive_start_at == null ? null : String(drive.drive_start_at),
-      rule_version: Number(snapshot.rule_version),
-      existing_response: existing?.status
-        ? (String(existing.status) as PlacementRegistrationStatus)
-        : null,
+      rule_version: snapshotRuleVersion,
+      existing_response: existingStatus ?? null,
     });
   }
   return rows;

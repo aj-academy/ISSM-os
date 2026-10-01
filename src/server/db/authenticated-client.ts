@@ -1,9 +1,15 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 
-export async function createAuthenticatedServerClient() {
+/**
+ * Request-scoped authenticated Supabase client.
+ * React `cache()` dedupes within a single RSC/server-action request only —
+ * never across users or HTTP requests.
+ */
+export const createAuthenticatedServerClient = cache(async () => {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Authentication is not configured.");
   }
@@ -27,4 +33,4 @@ export async function createAuthenticatedServerClient() {
       },
     },
   });
-}
+});

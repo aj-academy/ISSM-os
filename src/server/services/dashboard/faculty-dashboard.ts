@@ -1,6 +1,10 @@
 import "server-only";
 
-import { mappedStudentCountFromAssignments, uniqueCount } from "@/lib/dashboard/aggregates";
+import {
+  classPlacementKey,
+  mappedStudentCountFromAssignments,
+  uniqueCount,
+} from "@/lib/dashboard/aggregates";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { requireRole } from "@/server/authz/require-user";
@@ -12,6 +16,32 @@ import {
 } from "@/server/services/dashboard/academic-ops";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
 import type { FacultyDashboardDto } from "@/types/dashboard";
+
+function assignmentScopeOrFilter(
+  assignments: Array<{
+    programme_id: string;
+    batch_id: string;
+    semester_id: string;
+    section_id: string;
+  }>,
+) {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const row of assignments) {
+    const key = classPlacementKey({
+      programmeId: row.programme_id,
+      batchId: row.batch_id,
+      semesterId: row.semester_id,
+      sectionId: row.section_id,
+    });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(
+      `and(programme_id.eq.${row.programme_id},batch_id.eq.${row.batch_id},semester_id.eq.${row.semester_id},section_id.eq.${row.section_id})`,
+    );
+  }
+  return parts.join(",");
+}
 
 export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
   if (!isPublicSupabaseConfigured()) {
@@ -47,11 +77,18 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
     return emptyFacultyDashboard();
   }
 
-  const { data: studentRows, error: studentError } = await supabase
-    .from("student_academic_enrolments")
-    .select("student_profile_id, programme_id, batch_id, semester_id, section_id, status")
-    .eq("status", "ACTIVE")
-    .limit(1000);
+  const scopeOrFilter = assignmentScopeOrFilter(rows);
+  const [{ data: studentRows, error: studentError }, todaysClasses, academicOpsSnapshot] =
+    await Promise.all([
+      supabase
+        .from("student_academic_enrolments")
+        .select("student_profile_id, programme_id, batch_id, semester_id, section_id, status")
+        .eq("status", "ACTIVE")
+        .or(scopeOrFilter)
+        .limit(1000),
+      loadTodaysClassesMetric(session.user.institution_id),
+      loadAcademicOpsSnapshot(supabase, { userId: session.user.id }),
+    ]);
   if (studentError) {
     throw new AppError("INTERNAL_ERROR");
   }
@@ -87,9 +124,9 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
       sectionName: nameOf(row.sections),
       assignedAt: row.created_at,
     })),
-    todaysClasses: await loadTodaysClassesMetric(session.user.institution_id),
+    todaysClasses,
     academicOps: {
-      ...(await loadAcademicOpsSnapshot(supabase, { userId: session.user.id })),
+      ...academicOpsSnapshot,
       publishedResults: null,
     },
   };

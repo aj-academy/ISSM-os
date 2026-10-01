@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -83,7 +84,12 @@ function mergeSessionRoles(
   return codes;
 }
 
-export async function requireAuthenticatedUser(): Promise<SessionUser> {
+/**
+ * Canonical authenticated actor for the current server request.
+ * Deduped via React `cache()` — one getUser + users/roles load per request.
+ * Not persisted across requests; never shared between users.
+ */
+export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => {
   const supabase = await createAuthenticatedServerClient();
   const {
     data: { user: authUser },
@@ -121,10 +127,14 @@ export async function requireAuthenticatedUser(): Promise<SessionUser> {
     throw new AppError("UNAUTHENTICATED");
   }
 
-  const { data: roleRows, error: roleError } = await supabase
-    .from("user_roles")
-    .select("status, roles!inner(code)")
-    .eq("user_id", authUser.id);
+  const [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }] =
+    await Promise.all([
+      supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", authUser.id),
+      supabase
+        .from("user_module_roles")
+        .select("status, modules!inner(code, status), roles!inner(code)")
+        .eq("user_id", authUser.id),
+    ]);
 
   if (roleError) {
     logger.error("Failed to load user roles", {
@@ -133,11 +143,6 @@ export async function requireAuthenticatedUser(): Promise<SessionUser> {
     });
     throw new AppError("INTERNAL_ERROR");
   }
-
-  const { data: moduleRoleRows, error: moduleRoleError } = await supabase
-    .from("user_module_roles")
-    .select("status, modules!inner(code, status), roles!inner(code)")
-    .eq("user_id", authUser.id);
 
   if (moduleRoleError) {
     // Table may not exist until Phase 8F migration is applied; fail closed to empty.
@@ -157,7 +162,7 @@ export async function requireAuthenticatedUser(): Promise<SessionUser> {
     roles: mergeSessionRoles(globalRoles, moduleRoles),
     moduleRoles,
   };
-}
+});
 
 export async function requireActiveUser(): Promise<SessionUser> {
   const session = await requireAuthenticatedUser();
