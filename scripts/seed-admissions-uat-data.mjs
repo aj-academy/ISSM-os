@@ -105,6 +105,11 @@ async function main() {
     .maybeSingle();
   if (!programme?.id) throw new Error("no programme");
 
+  const yearStart = "2026-01-01";
+  const yearEnd = "2026-12-31";
+  const openAt = "2026-02-01T00:00:00.000Z";
+  const closeAt = "2026-11-30T23:59:59.000Z";
+
   // Cycle
   let { data: cycle } = await admin
     .from("admission_cycles")
@@ -119,7 +124,10 @@ async function main() {
         institution_id: institutionId,
         code: `${TAG}-2026`,
         name: `${TAG} Cycle 2026`,
-        status: "OPEN",
+        academic_year_label: "2026-27",
+        starts_on: yearStart,
+        ends_on: yearEnd,
+        status: "ACTIVE",
         created_by: actorId,
         updated_by: actorId,
       })
@@ -141,10 +149,12 @@ async function main() {
       .from("admission_intakes")
       .insert({
         institution_id: institutionId,
-        cycle_id: cycle.id,
+        admission_cycle_id: cycle.id,
         code: `${TAG}-INT-1`,
         name: `${TAG} Intake 1`,
-        status: "OPEN",
+        starts_on: yearStart,
+        ends_on: yearEnd,
+        status: "ACTIVE",
         created_by: actorId,
         updated_by: actorId,
       })
@@ -160,7 +170,7 @@ async function main() {
     .select("id")
     .eq("institution_id", institutionId)
     .eq("programme_id", programme.id)
-    .eq("intake_id", intake.id)
+    .eq("admission_intake_id", intake.id)
     .maybeSingle();
   if (!offering?.id) {
     const { data, error } = await admin
@@ -168,8 +178,11 @@ async function main() {
       .insert({
         institution_id: institutionId,
         programme_id: programme.id,
-        intake_id: intake.id,
-        cycle_id: cycle.id,
+        admission_intake_id: intake.id,
+        application_opens_at: openAt,
+        application_closes_at: closeAt,
+        seat_capacity: 30,
+        waitlist_capacity: 5,
         status: "OPEN",
         created_by: actorId,
         updated_by: actorId,
@@ -177,7 +190,6 @@ async function main() {
       .select("id")
       .single();
     if (error) {
-      // Column set may vary — try minimal insert next
       console.error(`offering_insert_hint=${error.message}`);
       throw error;
     }
@@ -187,7 +199,8 @@ async function main() {
   const leadSpecs = [
     {
       key: "LEAD-A",
-      full_name: `${TAG} Lead Alpha`,
+      first_name: "UAT",
+      last_name: "Alpha",
       mobile: "9000000001",
       email: "uat-lead-alpha@issm.test",
       status: "NEW",
@@ -195,7 +208,8 @@ async function main() {
     },
     {
       key: "LEAD-B",
-      full_name: `${TAG} Lead Beta`,
+      first_name: "UAT",
+      last_name: "Beta",
       mobile: "9000000002",
       email: "uat-lead-beta@issm.test",
       status: "CONTACTED",
@@ -203,11 +217,30 @@ async function main() {
     },
     {
       key: "LEAD-C",
-      full_name: `${TAG} Lead Gamma`,
+      first_name: "UAT",
+      last_name: "Gamma",
       mobile: "9000000003",
       email: "uat-lead-gamma@issm.test",
+      status: "FOLLOW_UP",
+      assigned: counsellorId,
+    },
+    {
+      key: "LEAD-D",
+      first_name: "UAT",
+      last_name: "Delta",
+      mobile: "9000000004",
+      email: "uat-lead-delta@issm.test",
       status: "QUALIFIED",
       assigned: managerId || counsellorId,
+    },
+    {
+      key: "LEAD-E",
+      first_name: "UAT",
+      last_name: "Epsilon",
+      mobile: "9000000005",
+      email: "uat-lead-epsilon@issm.test",
+      status: "NEW",
+      assigned: counsellorId,
     },
   ];
 
@@ -220,17 +253,25 @@ async function main() {
       .eq("email", spec.email)
       .maybeSingle();
     if (!lead?.id) {
+      const { data: leadNumber, error: numErr } = await admin.rpc("admissions_next_lead_number", {
+        p_institution_id: institutionId,
+      });
+      if (numErr) throw numErr;
       const { data, error } = await admin
         .from("admission_leads")
         .insert({
           institution_id: institutionId,
-          full_name: spec.full_name,
+          lead_number: leadNumber,
+          first_name: spec.first_name,
+          last_name: spec.last_name,
           mobile: spec.mobile,
           email: spec.email,
           status: spec.status,
-          source: "MANUAL_IMPORT",
+          source: "OTHER",
           programme_id: programme.id,
+          admission_program_offering_id: offering.id,
           assigned_to_user_id: spec.assigned,
+          enquiry_summary: `${TAG} synthetic lead`,
           created_by: actorId,
           updated_by: actorId,
         })
@@ -328,22 +369,23 @@ async function main() {
     } else console.log("task=exists");
   }
 
-  // Applicant + application for Lead C (qualified)
-  const leadC = leadIds["LEAD-C"];
+  // Applicant + application for Lead D (qualified E2E candidate)
+  const leadD = leadIds["LEAD-D"];
   let { data: applicant } = await admin
     .from("admission_applicants")
     .select("id")
     .eq("institution_id", institutionId)
-    .eq("email", "uat-lead-gamma@issm.test")
+    .eq("email", "uat-lead-delta@issm.test")
     .maybeSingle();
   if (!applicant?.id) {
     const { data, error } = await admin
       .from("admission_applicants")
       .insert({
         institution_id: institutionId,
-        full_name: `${TAG} Lead Gamma`,
-        mobile: "9000000003",
-        email: "uat-lead-gamma@issm.test",
+        first_name: "UAT",
+        last_name: "Delta",
+        mobile: "9000000004",
+        email: "uat-lead-delta@issm.test",
         created_by: actorId,
         updated_by: actorId,
       })
@@ -360,17 +402,20 @@ async function main() {
     .eq("applicant_id", applicant.id)
     .maybeSingle();
   if (!application?.id) {
+    const { data: appNumber, error: appNumErr } = await admin.rpc("admissions_next_application_number", {
+      p_institution_id: institutionId,
+    });
+    if (appNumErr) throw appNumErr;
+    const submittedAt = new Date().toISOString();
     const { data, error } = await admin
       .from("admission_applications")
       .insert({
         institution_id: institutionId,
         applicant_id: applicant.id,
-        programme_id: programme.id,
-        intake_id: intake.id,
-        cycle_id: cycle.id,
-        offering_id: offering.id,
-        lead_id: leadC.id,
+        admission_program_offering_id: offering.id,
+        application_number: appNumber,
         status: "SUBMITTED",
+        submitted_at: submittedAt,
         created_by: actorId,
         updated_by: actorId,
       })
@@ -378,12 +423,24 @@ async function main() {
       .single();
     if (error) throw error;
     application = data;
+
+    // Mark lead converted if schema allows
+    await admin
+      .from("admission_leads")
+      .update({
+        status: "CONVERTED",
+        converted_applicant_id: applicant.id,
+        converted_application_id: application.id,
+        converted_at: submittedAt,
+        updated_by: actorId,
+      })
+      .eq("id", leadD.id);
   }
   console.log(`application=${application.id} number=${application.application_number || "n/a"}`);
 
   console.log("seed_status=OK");
   console.log(
-    "note=Documents/Eligibility/Interviews/Offers/Confirmed seeds require those tables; extend after migrations verify.",
+    "note=Documents/Eligibility/Interviews/Offers/Confirmed remain for Phase 4 E2E; synthetic leads prepared.",
   );
 }
 
