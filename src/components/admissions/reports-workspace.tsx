@@ -8,6 +8,7 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsFilterBar,
+  AdmissionsPageHeader,
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import {
@@ -110,22 +111,28 @@ export function AdmissionsReportsWorkspace({
         }
       `}</style>
 
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Admissions MIS + Performance Reports{canViewTeamReports ? "" : " · your data only"}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
-            Print / Save as PDF
-          </Button>
-          <Button asChild size="sm" variant="outline">
-            <Link href={exportHref("csv")}>Export CSV</Link>
-          </Button>
-          <Button asChild size="sm" variant="outline">
-            <Link href={exportHref("xlsx")}>Export XLSX</Link>
-          </Button>
-        </div>
-      </div>
+      <AdmissionsPageHeader
+        className="no-print"
+        title="Reports"
+        description={
+          canViewTeamReports
+            ? "Institution MIS · funnel, CRM, selection, offers, and confirmations"
+            : "Your admissions performance reports"
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
+              Print / Save as PDF
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href={exportHref("csv")}>Export CSV</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href={exportHref("xlsx")}>Export XLSX</Link>
+            </Button>
+          </div>
+        }
+      />
 
       {!configured ? (
         <AdmissionsEmptyState

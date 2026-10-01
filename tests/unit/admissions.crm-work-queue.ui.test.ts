@@ -81,7 +81,8 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(commandCenter).toContain("Tasks Due Today");
     expect(commandCenter).toContain("Call Follow-ups Today");
     expect(commandCenter).toContain("followUpType=CALL");
-    expect(commandCenter).toContain('activityType=TASK&bucket=OVERDUE');
+    expect(commandCenter).toContain("activityType=TASK&bucket=TODAY");
+    expect(commandCenter).toContain("All open/in-progress");
     expect(commandCenterService).toContain("openTasks");
     expect(commandCenterService).toContain("tasksDueToday");
     expect(commandCenterService).toContain("callbacksDue");

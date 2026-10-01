@@ -34,7 +34,14 @@ export function AdmissionsApplicationProgress({
 
   function onStageSelect(tabId: string) {
     if (!interactive) return;
-    router.push(`${pathname}?tab=${encodeURIComponent(tabId)}`, { scroll: false });
+    // Preserve unrelated query params (e.g. desk, filters) when switching stage tabs.
+    const params =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : new URLSearchParams();
+    params.set("tab", tabId);
+    const qs = params.toString();
+    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
   const stepper = (

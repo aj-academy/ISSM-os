@@ -151,6 +151,7 @@ export default async function AdmissionsLeadsPage({
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
   let deskData: LeadWorkspaceDeskData | null = null;
+  let deskLoadFailed = false;
 
   if (configured) {
     try {
@@ -177,10 +178,14 @@ export default async function AdmissionsLeadsPage({
       duplicateLeads = duplicates.leads;
       duplicateApplicants = duplicates.applicants;
       deskData = desk;
+      deskLoadFailed = Boolean(deskId) && desk === null;
       if (programmeRows.error) loadError = "Some filter options could not be loaded.";
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Leads could not be loaded.";
+      if (deskId) deskLoadFailed = true;
     }
+  } else if (deskId) {
+    deskLoadFailed = true;
   }
 
   const roleLabel =
@@ -232,6 +237,8 @@ export default async function AdmissionsLeadsPage({
         roleLabel={roleLabel}
         initialMode={createMode ? "create" : "list"}
         deskData={deskData}
+        deskId={deskId}
+        deskLoadFailed={deskLoadFailed}
       />
     </DashboardShell>
   );

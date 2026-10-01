@@ -31,6 +31,7 @@ import {
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsErrorState,
   AdmissionsFilterBar,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
@@ -41,6 +42,7 @@ import {
   AdmissionsLeadWorkspaceDrawer,
   type LeadWorkspaceDeskData,
 } from "@/components/admissions/lead-workspace-drawer";
+import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 
 const BASE = "/admissions/leads";
 
@@ -80,6 +82,8 @@ export function AdmissionsLeadsWorkspace({
   roleLabel,
   initialMode = "list",
   deskData = null,
+  deskId = "",
+  deskLoadFailed = false,
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -119,6 +123,8 @@ export function AdmissionsLeadsWorkspace({
   roleLabel: string;
   initialMode?: "list" | "create";
   deskData?: LeadWorkspaceDeskData | null;
+  deskId?: string;
+  deskLoadFailed?: boolean;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create">(initialMode);
@@ -231,6 +237,36 @@ export function AdmissionsLeadsWorkspace({
           </div>
         }
       />
+      {deskId && deskLoadFailed ? (
+        <AdmissionsErrorState
+          title="Lead workspace could not be opened"
+          description="The selected lead desk failed to load. Retry, or open the full lead page."
+          className="mb-3"
+        />
+      ) : null}
+      {deskId && deskLoadFailed ? (
+        <div className="-mt-2 mb-4 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const base = hrefFor({});
+              const joiner = base.includes("?") ? "&" : "?";
+              router.push(`${base}${joiner}desk=${deskId}`);
+              router.refresh();
+            }}
+          >
+            Retry desk
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/admissions/leads/${deskId}`}>Open full lead</Link>
+          </Button>
+          <Button asChild size="sm" variant="ghost">
+            <Link href={hrefFor({})}>Dismiss</Link>
+          </Button>
+        </div>
+      ) : null}
       <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} />
       {canManageLeadOps || creating ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -807,40 +843,10 @@ export function AdmissionsLeadsWorkspace({
                                   Call
                                 </Link>
                               </Button>
-                              <details className="relative">
-                                <summary className="cursor-pointer list-none rounded border border-[var(--issm-line)] px-2 py-1 text-[11px] font-semibold text-[var(--issm-navy)]">
-                                  More
-                                </summary>
-                                <div className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded border border-[var(--issm-line)] bg-white p-1 shadow-md">
-                                  <Link
-                                    href={`/admissions/leads/${lead.id}`}
-                                    className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
-                                  >
-                                    Full page
-                                  </Link>
-                                  <Link
-                                    href={`/admissions/leads/${lead.id}#lead-followups`}
-                                    className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
-                                  >
-                                    Follow-up
-                                  </Link>
-                                  {lead.converted_application_id ? (
-                                    <Link
-                                      href={`/admissions/applications/${lead.converted_application_id}`}
-                                      className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
-                                    >
-                                      Application
-                                    </Link>
-                                  ) : (
-                                    <Link
-                                      href={`/admissions/leads/${lead.id}#lead-convert`}
-                                      className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
-                                    >
-                                      Convert
-                                    </Link>
-                                  )}
-                                </div>
-                              </details>
+                              <LeadRowMoreMenu
+                                leadId={lead.id}
+                                convertedApplicationId={lead.converted_application_id}
+                              />
                             </div>
                           </td>
                         </tr>

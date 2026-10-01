@@ -397,6 +397,8 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(detail).toContain("syncToUrl");
     expect(progress).toContain("AdmissionsLifecycleStepper");
     expect(progress).toContain("interactive");
+    expect(progress).toContain("window.location.search");
+    expect(progress).toContain('params.set("tab", tabId)');
     expect(tabs).toContain("syncToUrl");
     expect(tabs).toContain("paramName");
   });

@@ -13,19 +13,28 @@ function QueueLink({
   label,
   value,
   href,
+  hint,
 }: {
   label: string;
   value: number;
   href: string;
+  hint?: string;
 }) {
   return (
     <li className="list-none">
       <Link
         href={href}
-        className="flex items-center justify-between rounded border border-[var(--issm-line)] px-3 py-2 text-sm no-underline hover:border-[var(--issm-brand)]/40"
+        className="flex items-center justify-between gap-2 rounded border border-[var(--issm-line)] px-3 py-2 text-sm no-underline hover:border-[var(--issm-brand)]/40"
       >
-        <span className="text-[var(--issm-muted)]">{label}</span>
-        <span className="font-bold tabular-nums text-[var(--issm-ink)]">{value}</span>
+        <span className="min-w-0">
+          <span className="block text-[var(--issm-muted)]">{label}</span>
+          {hint ? (
+            <span className="mt-0.5 block text-[10px] leading-snug text-[var(--issm-muted)]">
+              {hint}
+            </span>
+          ) : null}
+        </span>
+        <span className="shrink-0 font-bold tabular-nums text-[var(--issm-ink)]">{value}</span>
       </Link>
     </li>
   );
@@ -73,6 +82,10 @@ export function AdmissionsCommandCenter({
   const { kpis, queues, funnel, performance } = metrics;
   const maxFunnel = Math.max(...funnel.map((s) => s.count), 1);
   const isCounsellor = /counsellor/i.test(roleLabel);
+  const isReviewer = /reviewer/i.test(roleLabel);
+  const isPanel = /panel/i.test(roleLabel);
+  const isManager = /manager/i.test(roleLabel);
+  const isAdmin = (/admin/i.test(roleLabel) || roleLabel === "Admin") && !isManager;
 
   const todayWork = [
     {
@@ -89,6 +102,7 @@ export function AdmissionsCommandCenter({
       label: "Call Follow-ups Today",
       value: queues.callbacksDue,
       href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL",
+      hint: "CALL-type follow-ups due today",
     },
     {
       label: "Tasks Due Today",
@@ -97,33 +111,57 @@ export function AdmissionsCommandCenter({
     },
   ];
 
+  // Work queue has no all-open bucket — keep Open Tasks count honest by sending
+  // operators to the task queue with clear copy (not the Overdue bucket).
   const processQueues = [
-    {
-      label: "Unassigned Leads",
-      value: queues.unassignedLeads,
-      href: "/admissions/leads?queue=UNASSIGNED",
-    },
-    {
-      label: "Upcoming Interviews",
-      value: queues.upcomingInterviews,
-      href: "/admissions/interviews?filter=upcoming",
-    },
-    {
-      label: "Pending Offers",
-      value: queues.pendingOffers,
-      href: "/admissions/offers?status=ISSUED",
-    },
-    {
-      label: "Recent Confirmations",
-      value: queues.recentConfirmations,
-      href: "/admissions/confirmed",
-    },
+    ...(isReviewer
+      ? []
+      : [
+          {
+            label: "Unassigned Leads",
+            value: queues.unassignedLeads,
+            href: "/admissions/leads?queue=UNASSIGNED",
+          },
+        ]),
+    ...(isPanel || isReviewer
+      ? []
+      : [
+          {
+            label: "Upcoming Interviews",
+            value: queues.upcomingInterviews,
+            href: "/admissions/interviews?filter=upcoming",
+          },
+        ]),
+    ...(isReviewer || isPanel || isCounsellor
+      ? []
+      : [
+          {
+            label: "Pending Offers",
+            value: queues.pendingOffers,
+            href: "/admissions/offers?status=ISSUED",
+          },
+          {
+            label: "Recent Confirmations",
+            value: queues.recentConfirmations,
+            href: "/admissions/confirmed",
+          },
+        ]),
+    ...(isPanel
+      ? [
+          {
+            label: "Assigned Interviews",
+            value: queues.upcomingInterviews,
+            href: "/admissions/interviews?filter=assigned",
+          },
+        ]
+      : []),
     {
       label: "Open Tasks",
       value: queues.openTasks,
-      href: "/admissions/work?activityType=TASK&bucket=OVERDUE",
+      href: "/admissions/work?activityType=TASK&bucket=TODAY",
+      hint: "All open/in-progress · opens Today task list",
     },
-    ...(canManageTeam
+    ...(canManageTeam || isManager || isAdmin
       ? [
           {
             label: "Counsellor Performance",
@@ -161,28 +199,69 @@ export function AdmissionsCommandCenter({
 
       <section aria-label="Key performance indicators">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <AdmissionsStatCard label="Total Leads" value={kpis.totalLeads} href="/admissions/leads" tone="brand" />
-          <AdmissionsStatCard label="New Leads" value={kpis.newLeads} href="/admissions/leads?status=NEW" />
-          <AdmissionsStatCard
-            label="Applications"
-            value={kpis.applications}
-            href="/admissions/applications"
-          />
-          <AdmissionsStatCard label="Selected" value={kpis.selected} href="/admissions/applications" />
-          <AdmissionsStatCard
-            label="Offers Issued"
-            value={kpis.offersIssued}
-            href="/admissions/offers?status=ISSUED"
-          />
-          <AdmissionsStatCard
-            label="Confirmed Admissions"
-            value={kpis.confirmedAdmissions}
-            href="/admissions/confirmed"
-            tone="success"
-          />
+          {isReviewer ? (
+            <>
+              <AdmissionsStatCard
+                label="Pending Documents"
+                value={kpis.pendingDocuments}
+                hint="Uploaded / under review"
+                tone="warning"
+                href="/admissions/queues/documents"
+              />
+              <AdmissionsStatCard
+                label="Pending Eligibility"
+                value={kpis.pendingEligibility}
+                tone="warning"
+                href="/admissions/queues/eligibility"
+              />
+              <AdmissionsStatCard
+                label="Applications"
+                value={kpis.applications}
+                href="/admissions/applications"
+              />
+            </>
+          ) : isPanel ? (
+            <>
+              <AdmissionsStatCard
+                label="Upcoming Interviews"
+                value={kpis.upcomingInterviews}
+                href="/admissions/interviews?filter=assigned"
+                tone="brand"
+              />
+              <AdmissionsStatCard
+                label="Applications"
+                value={kpis.applications}
+                href="/admissions/applications"
+              />
+              <AdmissionsStatCard label="Selected" value={kpis.selected} href="/admissions/applications" />
+            </>
+          ) : (
+            <>
+              <AdmissionsStatCard label="Total Leads" value={kpis.totalLeads} href="/admissions/leads" tone="brand" />
+              <AdmissionsStatCard label="New Leads" value={kpis.newLeads} href="/admissions/leads?status=NEW" />
+              <AdmissionsStatCard
+                label="Applications"
+                value={kpis.applications}
+                href="/admissions/applications"
+              />
+              <AdmissionsStatCard label="Selected" value={kpis.selected} href="/admissions/applications" />
+              <AdmissionsStatCard
+                label="Offers Issued"
+                value={kpis.offersIssued}
+                href="/admissions/offers?status=ISSUED"
+              />
+              <AdmissionsStatCard
+                label="Confirmed Admissions"
+                value={kpis.confirmedAdmissions}
+                href="/admissions/confirmed"
+                tone="success"
+              />
+            </>
+          )}
         </div>
       </section>
 
+      {!isReviewer && !isPanel ? (
       <section className="grid gap-4 lg:grid-cols-2" aria-label="Funnel and today's work">
         <AdmissionsMetricCard title="Conversion funnel">
           <ol className="m-0 space-y-2 p-0">
@@ -227,6 +306,7 @@ export function AdmissionsCommandCenter({
           </ul>
         </AdmissionsMetricCard>
       </section>
+      ) : null}
 
       <section aria-label="Process queues">
         <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -244,26 +324,35 @@ export function AdmissionsCommandCenter({
             href="/admissions/queues/eligibility"
           />
           <AdmissionsStatCard
-            label="Upcoming Interviews"
+            label={isPanel ? "Assigned Interviews" : "Upcoming Interviews"}
             value={kpis.upcomingInterviews}
-            href="/admissions/interviews?filter=upcoming"
+            href={
+              isPanel
+                ? "/admissions/interviews?filter=assigned"
+                : "/admissions/interviews?filter=upcoming"
+            }
           />
-          <AdmissionsStatCard
-            label="Pending Handovers"
-            value={kpis.pendingHandovers}
-            href="/admissions/confirmed?handoverStatus=PENDING"
-            tone="danger"
-          />
+          {!isReviewer && !isPanel ? (
+            <AdmissionsStatCard
+              label="Pending Handovers"
+              value={kpis.pendingHandovers}
+              href="/admissions/confirmed?handoverStatus=PENDING"
+              tone="danger"
+            />
+          ) : null}
         </div>
-        <AdmissionsMetricCard title="Needs Attention">
+        {!isReviewer ? (
+        <AdmissionsMetricCard title={isCounsellor ? "Needs my attention" : "Needs Attention"}>
           <ul className="m-0 grid gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3">
             {processQueues.map((item) => (
               <QueueLink key={item.label} {...item} />
             ))}
           </ul>
         </AdmissionsMetricCard>
+        ) : null}
       </section>
 
+      {!isReviewer && !isPanel ? (
       <section aria-label="Performance">
         <AdmissionsMetricCard
           title={`Performance · ${performance.dateRangeLabel}`}
@@ -328,6 +417,7 @@ export function AdmissionsCommandCenter({
           </div>
         </AdmissionsMetricCard>
       </section>
+      ) : null}
     </div>
   );
 }
