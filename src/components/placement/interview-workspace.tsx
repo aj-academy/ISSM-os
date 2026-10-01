@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
 function MutationSuccessWatcher({
   result,
@@ -224,6 +225,7 @@ export function InterviewWorkspace({
   );
   const selectedStage =
     sortedStages.find((row) => row.id === selectedStageId) ?? sortedStages[0] ?? null;
+  const router = useRouter();
   const selectedSession =
     sessions.find((row) => row.id === selectedSessionId) ??
     sessions.find((row) => row.status !== "CANCELLED") ??
@@ -376,7 +378,7 @@ export function InterviewWorkspace({
                     value={selectedStage?.id ?? ""}
                     onChange={(event) => {
                       const next = event.target.value;
-                      if (next) window.location.assign(interviewsHref(next));
+                      if (next) router.push(interviewsHref(next));
                     }}
                   >
                     {sortedStages.map((stage) => (

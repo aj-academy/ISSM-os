@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, OS_MODULES, isOsModule } from "@/lib/modules/catalog";
@@ -17,7 +18,11 @@ import {
   satisfiesAdminRole,
 } from "@/types/roles";
 
-export async function listAuthorizedModules(userId: string): Promise<OsModule[]> {
+/**
+ * Request-scoped module access list for a user id.
+ * When the caller matches the cached active session, skips redundant role probes.
+ */
+export const listAuthorizedModules = cache(async (userId: string): Promise<OsModule[]> => {
   const session = await requireActiveUser().catch(() => null);
   if (session && session.user.id === userId && isGlobalSuperAdminRole(session.roles)) {
     return [...OS_MODULES];
@@ -55,7 +60,7 @@ export async function listAuthorizedModules(userId: string): Promise<OsModule[]>
   return (data ?? [])
     .map((row) => row.module)
     .filter(isOsModule);
-}
+});
 
 export async function userHasModule(userId: string, moduleCode: OsModule) {
   const modules = await listAuthorizedModules(userId);

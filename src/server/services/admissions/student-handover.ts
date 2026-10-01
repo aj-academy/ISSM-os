@@ -300,10 +300,10 @@ export async function getStudentHandoverReadiness(
       applicant_id,
       application_id,
       admission_program_offering_id,
-      admission_applicants!inner (
+      admission_applicants!admission_confirmations_applicant_id_fkey!inner (
         id, email, mobile, user_id, first_name, middle_name, last_name
       ),
-      admission_program_offerings (
+      admission_program_offerings!admission_confirmations_admission_program_offering_id_fkey (
         id, programme_id
       )
     `,
@@ -524,7 +524,7 @@ export async function getStudentHandoverReadinessForApplication(
         institution_id,
         applicant_id,
         admission_program_offering_id,
-        admission_applicants!inner (email, mobile, user_id)
+        admission_applicants!admission_applications_applicant_id_fkey!inner (email, mobile, user_id)
       `,
       )
       .eq("id", applicationId)
@@ -623,7 +623,7 @@ export async function handoverConfirmedAdmission(
       application_id,
       applicant_id,
       admission_program_offering_id,
-      admission_applicants!inner (
+      admission_applicants!admission_confirmations_applicant_id_fkey!inner (
         id, email, mobile, user_id, first_name, middle_name, last_name
       )
     `,

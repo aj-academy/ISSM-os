@@ -477,3 +477,60 @@ export async function listCrmTasksForWorkQueue(input: unknown) {
   }
   return (data ?? []).map((row) => mapTaskRow(row as Record<string, unknown>));
 }
+
+export async function countCrmTasksForWorkQueue(input: unknown): Promise<number> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
+  if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+
+  let request = supabase
+    .from("admission_crm_tasks")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", ctx.session.user.institution_id);
+
+  if (query.scope === "MY") {
+    request = request.eq("assigned_to_user_id", ctx.session.user.id);
+  } else if (query.counsellorId) {
+    request = request.eq("assigned_to_user_id", query.counsellorId);
+  }
+
+  const now = new Date();
+  const startOfDay = (date: Date) =>
+    new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const endOfDay = (date: Date) =>
+    new Date(startOfDay(date).getTime() + 24 * 60 * 60 * 1000 - 1);
+  const targetDay = query.date ? new Date(query.date) : now;
+  const todayStart = startOfDay(targetDay).toISOString();
+  const todayEnd = endOfDay(targetDay).toISOString();
+
+  if (query.bucket === "COMPLETED") {
+    request = request.eq("status", "COMPLETED");
+  } else if (query.bucket === "OVERDUE") {
+    request = request
+      .in("status", ["OPEN", "IN_PROGRESS"])
+      .not("due_at", "is", null)
+      .lt("due_at", now.toISOString());
+  } else if (query.bucket === "UPCOMING") {
+    request = request
+      .in("status", ["OPEN", "IN_PROGRESS"])
+      .not("due_at", "is", null)
+      .gt("due_at", todayEnd);
+  } else {
+    request = request
+      .in("status", ["OPEN", "IN_PROGRESS"])
+      .not("due_at", "is", null)
+      .gte("due_at", todayStart)
+      .lte("due_at", todayEnd);
+  }
+
+  const { count, error } = await request;
+  if (error) {
+    logger.error("Admissions CRM task work-queue count failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return count ?? 0;
+}

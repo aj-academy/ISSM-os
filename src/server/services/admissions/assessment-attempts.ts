@@ -125,7 +125,7 @@ export async function getApplicationAssessmentPanel(
     supabase
       .from("admission_assessment_attempts")
       .select(
-        `*, admission_assessment_definitions!inner (code, name)`,
+        `*, admission_assessment_definitions!admission_assessment_attempts_assessment_definition_id_fkey!inner (code, name)`,
       )
       .eq("institution_id", institutionId)
       .eq("application_id", applicationId)

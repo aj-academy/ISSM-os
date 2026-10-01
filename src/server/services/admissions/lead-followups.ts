@@ -112,9 +112,9 @@ function endOfUtcDay(date = new Date()) {
 
 const FOLLOWUP_SELECT = `
   *,
-  admission_leads!inner (
+  admission_leads!admission_lead_followups_lead_id_fkey!inner (
     lead_number, first_name, middle_name, last_name, assigned_to_user_id, programme_id,
-    programmes ( code, name )
+    programmes!admission_leads_programme_id_fkey ( code, name )
   )
 `;
 
@@ -399,22 +399,82 @@ export async function listFollowups(input: unknown) {
   return (data ?? []).map((row) => mapFollowupRow(row as Record<string, unknown>));
 }
 
+const FOLLOWUP_WORK_QUEUE_COUNT_SELECT =
+  "id, admission_leads!admission_lead_followups_lead_id_fkey!inner ( assigned_to_user_id, programme_id )";
+
+export async function countFollowupsForWorkQueue(input: unknown): Promise<number> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
+  if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+
+  let request = supabase
+    .from("admission_lead_followups")
+    .select(FOLLOWUP_WORK_QUEUE_COUNT_SELECT, { count: "exact", head: true })
+    .eq("institution_id", institutionId);
+
+  if (query.scope === "MY") {
+    request = request.eq("admission_leads.assigned_to_user_id", ctx.session.user.id);
+  } else if (query.counsellorId) {
+    request = request.eq("admission_leads.assigned_to_user_id", query.counsellorId);
+  }
+  if (query.programmeId) {
+    request = request.eq("admission_leads.programme_id", query.programmeId);
+  }
+
+  const now = new Date();
+  const todayStart = startOfUtcDay(query.date ? new Date(query.date) : now).toISOString();
+  const todayEnd = endOfUtcDay(query.date ? new Date(query.date) : now).toISOString();
+
+  if (query.bucket === "COMPLETED") {
+    request = request.eq("status", "COMPLETED");
+  } else if (query.bucket === "OVERDUE") {
+    request = request
+      .eq("status", "OPEN")
+      .not("due_at", "is", null)
+      .lt("due_at", now.toISOString());
+  } else if (query.bucket === "UPCOMING") {
+    request = request
+      .eq("status", "OPEN")
+      .not("due_at", "is", null)
+      .gt("due_at", todayEnd);
+  } else {
+    request = request
+      .eq("status", "OPEN")
+      .not("due_at", "is", null)
+      .gte("due_at", todayStart)
+      .lte("due_at", todayEnd);
+  }
+
+  const { count, error } = await request;
+  if (error) {
+    logger.error("Admissions follow-up work-queue count failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return count ?? 0;
+}
+
 export async function getFollowupWorkQueueCounts(scope: "MY" | "TEAM", counsellorId?: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   if (scope === "TEAM" && !ctx.canManageLeadOps) {
     throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
   }
+  const base = counsellorId ? { scope, counsellorId } : { scope };
   const [today, overdue, upcoming, completed] = await Promise.all([
-    listFollowups({ scope, bucket: "TODAY", counsellorId }),
-    listFollowups({ scope, bucket: "OVERDUE", counsellorId }),
-    listFollowups({ scope, bucket: "UPCOMING", counsellorId }),
-    listFollowups({ scope, bucket: "COMPLETED", counsellorId }),
+    countFollowupsForWorkQueue({ ...base, bucket: "TODAY" }),
+    countFollowupsForWorkQueue({ ...base, bucket: "OVERDUE" }),
+    countFollowupsForWorkQueue({ ...base, bucket: "UPCOMING" }),
+    countFollowupsForWorkQueue({ ...base, bucket: "COMPLETED" }),
   ]);
   return {
-    TODAY: today.length,
-    OVERDUE: overdue.length,
-    UPCOMING: upcoming.length,
-    COMPLETED: completed.length,
+    TODAY: today,
+    OVERDUE: overdue,
+    UPCOMING: upcoming,
+    COMPLETED: completed,
   };
 }

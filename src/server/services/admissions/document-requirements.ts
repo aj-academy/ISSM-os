@@ -134,7 +134,7 @@ export async function listDocumentRequirementsForOffering(offeringId: string) {
   const { data, error } = await supabase
     .from("admission_document_requirements")
     .select(
-      `*, admission_document_types!inner (
+      `*, admission_document_types!admission_document_requirements_document_type_id_fkey!inner (
         code, name, category, status, allowed_mime_types, max_file_size_mb
       )`,
     )

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
@@ -55,6 +55,7 @@ function AdmissionsTopbarSearch() {
 
 function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }) {
   const [query, setQuery] = useState(initialQuery);
+  const router = useRouter();
 
   function onAdmissionsSearch(raw: string) {
     const q = raw.trim();
@@ -71,9 +72,9 @@ function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }
         href = `/admissions/leads?search=${encodeURIComponent(q)}`;
       }
     }
-    // Full navigation so same-path query changes (e.g. leads?search=A → leads?search=B) always apply.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- soft-nav drops same-path search updates
-    window.location.assign(href);
+    // Soft navigation; refresh so same-path query updates (leads?search=A → B) re-fetch.
+    router.push(href);
+    router.refresh();
   }
 
   return (

@@ -169,44 +169,61 @@ export default async function AdmissionsApplicationDetailPage({
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
 
   try {
-    [
-      application,
-      openOfferings,
-      documentChecklist,
-      eligibilityDetail,
-      assessmentPanel,
-      interviewPanel,
-      selectionPanel,
-      offerPanel,
-      confirmationPanel,
-      handoverPanel,
-    ] = await Promise.all([
-      getApplication(applicationId),
-      listOpenOfferingsForApplications(),
-      getApplicationDocumentChecklist(applicationId),
-      getEligibilityReview(applicationId),
-      getApplicationAssessmentPanel(applicationId),
-      getApplicationInterviewPanel(applicationId),
-      getApplicationSelectionPanel(applicationId),
-      getApplicationOfferPanel(applicationId),
-      getApplicationConfirmationPanel(applicationId),
-      getApplicationHandoverPanel(applicationId),
-    ]);
-    if (ctx.canScheduleInterviews) {
-      eligiblePanelMembers = await listEligiblePanelMembers();
-    }
-    if (ctx.canManageLeadOps) {
-      try {
-        communicationJobs = await listCommunicationJobs({ applicationId, limit: 20 });
-      } catch {
-        communicationJobs = [];
-      }
-    }
+    application = await getApplication(applicationId);
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
     }
     throw error;
+  }
+
+  const settled = await Promise.allSettled([
+    listOpenOfferingsForApplications(),
+    getApplicationDocumentChecklist(applicationId),
+    getEligibilityReview(applicationId),
+    getApplicationAssessmentPanel(applicationId),
+    getApplicationInterviewPanel(applicationId),
+    getApplicationSelectionPanel(applicationId),
+    getApplicationOfferPanel(applicationId),
+    getApplicationConfirmationPanel(applicationId),
+    getApplicationHandoverPanel(applicationId),
+  ]);
+
+  const take = <T,>(index: number, fallback: T): T => {
+    const result = settled[index];
+    if (result.status === "fulfilled") return result.value as T;
+    if (
+      isAppError(result.reason) &&
+      (result.reason.code === "NOT_FOUND" || result.reason.code === "VALIDATION_ERROR")
+    ) {
+      return fallback;
+    }
+    return fallback;
+  };
+
+  openOfferings = take(0, openOfferings);
+  documentChecklist = take(1, documentChecklist);
+  eligibilityDetail = take(2, eligibilityDetail);
+  assessmentPanel = take(3, assessmentPanel);
+  interviewPanel = take(4, interviewPanel);
+  selectionPanel = take(5, selectionPanel);
+  offerPanel = take(6, offerPanel);
+  confirmationPanel = take(7, confirmationPanel);
+  handoverPanel = take(8, handoverPanel);
+
+  if (ctx.canScheduleInterviews) {
+    try {
+      eligiblePanelMembers = await listEligiblePanelMembers();
+    } catch {
+      eligiblePanelMembers = [];
+    }
+  }
+  if (ctx.canManageLeadOps) {
+    try {
+      communicationJobs = await listCommunicationJobs({ applicationId, limit: 20 });
+    } catch {
+      communicationJobs = [];
+    }
   }
 
   const roleLabel =
