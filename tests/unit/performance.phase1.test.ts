@@ -45,17 +45,29 @@ describe("Performance Phase 1 — query shape regressions", () => {
     );
   });
 
-  it("batches eligible placement drive lookups instead of per-drive awaits", () => {
+  it("loads eligible placement drives in one student-safe read instead of per-drive awaits", () => {
     const src = read("src/server/services/placement/registrations.ts");
-    expect(src).toContain("listStudentEligibleOpenDrives");
-    expect(src).toContain('.in("drive_id", driveIds)');
-    expect(src).toContain("placement_eligibility_snapshots");
-    expect(src).toContain("placement_eligibility_generations");
-    expect(src).toContain("placement_registrations");
-    // No sequential per-drive snapshot await inside for-of remaining
-    expect(src).not.toMatch(
-      /for \(const drive of (openDrives|registrationWindowDrives)[\s\S]*?await supabase[\s\S]*?placement_eligibility_snapshots/,
-    );
+    const start = src.indexOf("export async function listStudentEligibleOpenDrives");
+    const end = src.indexOf("export async function ", start + 1);
+    const fn = src.slice(start, end);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(fn.match(/await supabase\.rpc\(/g)).toHaveLength(1);
+    expect(fn).toContain('rpc("list_own_placement_opportunities")');
+    expect(fn).not.toMatch(/\.from\(|\.in\("drive_id"|for\s*\(/);
+    expect(fn).not.toMatch(/placement_eligibility_snapshots|placement_eligibility_generations/);
+
+    const sql = read("supabase/migrations/20261001143000_placement_student_opportunities.sql");
+    const sqlStart = sql.indexOf("function public.list_own_placement_opportunities");
+    const sqlEnd = sql.indexOf("revoke all on function public.list_own_placement_opportunities");
+    const body = sql.slice(sqlStart, sqlEnd);
+    expect(sqlStart).toBeGreaterThanOrEqual(0);
+    expect(body).not.toMatch(/\bLOOP\b|\bFOR\s+\w+\s+IN\b|\bEXECUTE\b/);
+    expect(body).toContain("placement_eligibility_generations");
+    expect(body).toContain("placement_eligibility_snapshots");
+    expect(body).toContain("s.eligible = true");
+    expect(body).toContain("placement_candidate_inclusions");
+    expect(body).toContain("placement_registrations");
   });
 
   it("work-queue counts use head count queries", () => {
