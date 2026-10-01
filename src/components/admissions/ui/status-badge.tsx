@@ -58,10 +58,9 @@ export function toneForLeadStatus(status: string): AdmissionsStatusTone {
     case "FOLLOW_UP":
       return "warning";
     case "QUALIFIED":
-      return "success";
     case "CONVERTED":
       return "success";
-    case "DISQUALIFIED":
+    case "NOT_INTERESTED":
     case "CLOSED":
       return "danger";
     default:
@@ -74,7 +73,6 @@ export function toneForApplicationStatus(status: string): AdmissionsStatusTone {
     case "DRAFT":
       return "neutral";
     case "SUBMITTED":
-    case "UNDER_REVIEW":
       return "info";
     case "CANCELLED":
       return "danger";

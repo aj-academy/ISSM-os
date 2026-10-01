@@ -11,3 +11,4 @@ export type { LifecycleStage, LifecycleStageState } from "./lifecycle-stepper";
 export { AdmissionsApplicationProgress } from "./application-progress";
 export { AdmissionsTimeline } from "./timeline";
 export type { TimelineItem } from "./timeline";
+export { AdmissionsDrawer } from "./drawer";

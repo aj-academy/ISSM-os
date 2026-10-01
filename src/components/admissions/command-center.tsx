@@ -86,9 +86,9 @@ export function AdmissionsCommandCenter({
       href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
     },
     {
-      label: "Callbacks Due",
+      label: "Call Follow-ups Today",
       value: queues.callbacksDue,
-      href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY",
+      href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL",
     },
     {
       label: "Tasks Due Today",
@@ -121,7 +121,7 @@ export function AdmissionsCommandCenter({
     {
       label: "Open Tasks",
       value: queues.openTasks,
-      href: "/admissions/work?activityType=TASK&bucket=TODAY",
+      href: "/admissions/work?activityType=TASK&bucket=OVERDUE",
     },
     ...(canManageTeam
       ? [

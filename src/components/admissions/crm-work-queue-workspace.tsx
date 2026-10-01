@@ -68,6 +68,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
     counsellorId: string;
     programmeId: string;
     activityType: "FOLLOW_UP" | "TASK" | "ALL";
+    followUpType?: string;
   };
   staffOptions: StaffOption[];
   institutionId?: string;
@@ -120,8 +121,17 @@ export function AdmissionsCrmWorkQueueWorkspace({
     if (merged.activityType && merged.activityType !== "ALL") {
       params.set("activityType", merged.activityType);
     }
+    if (merged.followUpType) params.set("followUpType", merged.followUpType);
     return `${BASE}?${params.toString()}`;
   }
+
+  const visibleItems =
+    filters.followUpType && filters.followUpType !== "ALL"
+      ? items.filter(
+          (item) =>
+            item.activityType === "FOLLOW_UP" && item.followUpType === filters.followUpType,
+        )
+      : items;
 
   const buckets = [
     { key: "TODAY" as const, label: "Today", count: counts.TODAY },
@@ -299,7 +309,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
         </div>
       ) : null}
 
-      {items.length === 0 ? (
+      {visibleItems.length === 0 ? (
         <AdmissionsEmptyState
           title={emptyCopy.title}
           description={emptyCopy.description}
@@ -323,7 +333,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
             </tr>
           </thead>
           <tbody>
-            {items.map((item) => (
+            {visibleItems.map((item) => (
               <tr key={`${item.activityType}-${item.id}`} className="border-b border-[var(--issm-line)]">
                 <td className="px-2 py-2.5">
                   {item.leadId ? (

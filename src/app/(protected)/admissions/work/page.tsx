@@ -37,6 +37,7 @@ export default async function AdmissionsWorkQueuePage({
     status: first(params.status),
     date: first(params.date),
   });
+  const followUpType = (first(params.followUpType) ?? "").trim().toUpperCase();
   const scope = query.scope === "TEAM" && !ctx.canManageLeadOps ? "MY" : query.scope;
   const effectiveQuery = { ...query, scope };
 
@@ -84,12 +85,12 @@ export default async function AdmissionsWorkQueuePage({
 
   return (
     <DashboardShell
-      title="My Work"
+      title="Follow-ups / My Work"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="work"
       module="ADMISSIONS"
-      pageSubtitle="Follow-ups, calls & tasks"
+      pageSubtitle="Overdue, today, upcoming & completed"
     >
       <AdmissionsCrmWorkQueueWorkspace
         items={items}
@@ -101,6 +102,7 @@ export default async function AdmissionsWorkQueuePage({
           counsellorId: query.counsellorId,
           programmeId: query.programmeId,
           activityType: query.activityType,
+          followUpType: followUpType || undefined,
         }}
         staffOptions={staffOptions}
         institutionId={ctx.session.user.institution_id}

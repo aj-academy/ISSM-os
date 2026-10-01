@@ -1,6 +1,7 @@
 /**
  * Frontend-only display labels for Admissions backend enums.
  * Does NOT change database values — operators see readable language.
+ * Maps must match canonical types in src/types/admissions.ts.
  */
 
 const LEAD_STATUS_LABELS: Record<string, string> = {
@@ -9,15 +10,13 @@ const LEAD_STATUS_LABELS: Record<string, string> = {
   FOLLOW_UP: "Follow-up",
   QUALIFIED: "Qualified",
   CONVERTED: "Converted",
-  DISQUALIFIED: "Disqualified",
+  NOT_INTERESTED: "Not Interested",
   CLOSED: "Closed",
-  LOST: "Lost",
 };
 
 const APPLICATION_STATUS_LABELS: Record<string, string> = {
   DRAFT: "Draft",
   SUBMITTED: "Submitted",
-  UNDER_REVIEW: "Under review",
   CANCELLED: "Cancelled",
 };
 
@@ -31,10 +30,11 @@ const OFFER_STATUS_LABELS: Record<string, string> = {
 };
 
 const SELECTION_DECISION_LABELS: Record<string, string> = {
+  PENDING: "Pending",
   SELECTED: "Selected",
   WAITLISTED: "Waitlisted",
   REJECTED: "Rejected",
-  DEFERRED: "Deferred",
+  HOLD: "Hold",
 };
 
 const CONFIRMATION_STATUS_LABELS: Record<string, string> = {
@@ -55,7 +55,7 @@ const DOCUMENT_STATUS_LABELS: Record<string, string> = {
   UPLOADED: "Uploaded",
   UNDER_REVIEW: "Under review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected",
+  REJECTED: "Rejected — resubmission required",
 };
 
 const INTERVIEW_STATUS_LABELS: Record<string, string> = {

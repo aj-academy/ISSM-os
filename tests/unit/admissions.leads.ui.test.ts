@@ -34,10 +34,16 @@ describe("admissions leads UI contracts", () => {
 
   it("wires protected routes, navigation and dashboard counts", () => {
     expect(listPage).toContain("guardAdmissionsStaffRoute");
+    expect(listPage).toContain("deskData");
+    expect(listPage).toContain("loadDeskData");
     expect(detailPage).toContain("getLead");
     expect(nav).toContain('href: "/admissions/leads"');
     expect(nav).toContain('label: "Leads"');
+    expect(nav).toContain('href: "/admissions/calls"');
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(commandCenter).toContain("/admissions/leads");
+    expect(workspace).toContain("Lead Command Desk");
+    expect(workspace).toContain("AdmissionsLeadWorkspaceDrawer");
+    expect(workspace).toContain("desk=");
   });
 });

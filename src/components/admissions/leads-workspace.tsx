@@ -32,10 +32,15 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsFilterBar,
+  AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   toneForLeadStatus,
 } from "@/components/admissions/ui";
+import {
+  AdmissionsLeadWorkspaceDrawer,
+  type LeadWorkspaceDeskData,
+} from "@/components/admissions/lead-workspace-drawer";
 
 const BASE = "/admissions/leads";
 
@@ -74,6 +79,7 @@ export function AdmissionsLeadsWorkspace({
   loadError,
   roleLabel,
   initialMode = "list",
+  deskData = null,
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -112,6 +118,7 @@ export function AdmissionsLeadsWorkspace({
   loadError?: string;
   roleLabel: string;
   initialMode?: "list" | "create";
+  deskData?: LeadWorkspaceDeskData | null;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create">(initialMode);
@@ -204,28 +211,49 @@ export function AdmissionsLeadsWorkspace({
   const creating = mode === "create";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--issm-muted)]">Lead & enquiry CRM · {roleLabel}</p>
+    <div className="space-y-4">
+      <AdmissionsPageHeader
+        title="Lead Command Desk"
+        description={`Counsellor CRM · ${roleLabel}`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/work">Follow-ups / My Work</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/calls">Calls</Link>
+            </Button>
+            {canManageLeads ? (
+              <Button type="button" size="sm" onClick={() => setMode("create")}>
+                New lead
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} />
+      {canManageLeadOps || creating ? (
         <div className="flex flex-wrap items-center gap-2">
           {canManageLeadOps ? (
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/imports">Bulk imports</Link>
             </Button>
           ) : null}
-          {canManageLeads ? (
+          {creating && canManageLeads ? (
             <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => {
-                setMode(creating ? "list" : "create");
+                setMode("list");
                 setShowDuplicates(false);
               }}
             >
-              {creating ? "Back to list" : "New Lead"}
+              Back to list
             </Button>
           ) : null}
         </div>
-      </div>
+      ) : null}
 
       {!configured ? (
         <Card>
@@ -681,23 +709,22 @@ export function AdmissionsLeadsWorkspace({
                             />
                           </th>
                         ) : null}
-                        <th className="px-2 py-2 font-semibold">Lead ID</th>
-                        <th className="px-2 py-2 font-semibold">Student</th>
-                        <th className="px-2 py-2 font-semibold">Mobile</th>
+                        <th className="px-2 py-2 font-semibold">Lead</th>
+                        <th className="hidden px-2 py-2 font-semibold lg:table-cell">Mobile</th>
                         <th className="px-2 py-2 font-semibold">Programme</th>
-                        <th className="px-2 py-2 font-semibold">Source</th>
-                        <th className="px-2 py-2 font-semibold">Assigned To</th>
+                        <th className="hidden px-2 py-2 font-semibold md:table-cell">Source</th>
+                        <th className="px-2 py-2 font-semibold">Owner</th>
                         <th className="px-2 py-2 font-semibold">Status</th>
-                        <th className="px-2 py-2 font-semibold">Next Follow-up</th>
-                        <th className="px-2 py-2 font-semibold">Created</th>
-                        <th className="px-2 py-2 font-semibold">Action</th>
+                        <th className="px-2 py-2 font-semibold">Next FU</th>
+                        <th className="hidden px-2 py-2 font-semibold xl:table-cell">Updated</th>
+                        <th className="px-2 py-2 font-semibold">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {leads.map((lead) => (
                         <tr key={lead.id} className="border-b border-[var(--issm-line)]">
                           {canManageLeadOps ? (
-                            <td className="px-2 py-3">
+                            <td className="px-2 py-2">
                               {lead.status !== "CONVERTED" ? (
                                 <input
                                   type="checkbox"
@@ -708,33 +735,113 @@ export function AdmissionsLeadsWorkspace({
                               ) : null}
                             </td>
                           ) : null}
-                          <td className="px-2 py-3 font-mono text-xs">{lead.lead_number}</td>
-                          <td className="px-2 py-3 font-semibold">
-                            {admissionLeadDisplayName(lead)}
+                          <td className="px-2 py-2">
+                            <button
+                              type="button"
+                              className="text-left"
+                              onClick={() => {
+                                const base = hrefFor({});
+                                const joiner = base.includes("?") ? "&" : "?";
+                                router.push(`${base}${joiner}desk=${lead.id}`);
+                              }}
+                            >
+                              <span className="block font-semibold text-[var(--issm-ink)]">
+                                {admissionLeadDisplayName(lead)}
+                              </span>
+                              <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
+                                {lead.lead_number}
+                              </span>
+                            </button>
                           </td>
-                          <td className="px-2 py-3">{lead.mobile}</td>
-                          <td className="px-2 py-3">
-                            {lead.programme_code
-                              ? `${lead.programme_code} — ${lead.programme_name}`
-                              : "—"}
+                          <td className="hidden px-2 py-2 lg:table-cell">
+                            <a
+                              href={`tel:${lead.mobile}`}
+                              className="text-[var(--issm-navy)] no-underline hover:underline"
+                            >
+                              {lead.mobile}
+                            </a>
                           </td>
-                          <td className="px-2 py-3">
+                          <td className="px-2 py-2 text-[11px]">
+                            {lead.programme_code ?? "—"}
+                          </td>
+                          <td className="hidden px-2 py-2 text-[11px] md:table-cell">
                             {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
                           </td>
-                          <td className="px-2 py-3">{lead.assigned_to_name ?? "Unassigned"}</td>
-                          <td className="px-2 py-3">
+                          <td className="px-2 py-2 text-[11px]">
+                            {lead.assigned_to_name ?? (
+                              <span className="text-[var(--issm-amber)]">Unassigned</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-2">
                             <AdmissionsStatusBadge
                               domain="lead"
                               value={lead.status}
                               tone={toneForLeadStatus(lead.status)}
                             />
                           </td>
-                          <td className="px-2 py-3">{formatDateTime(lead.next_follow_up_at)}</td>
-                          <td className="px-2 py-3">{formatDateTime(lead.created_at)}</td>
-                          <td className="px-2 py-3">
-                            <Button asChild size="sm" variant="outline">
-                              <Link href={`${BASE}/${lead.id}`}>Open</Link>
-                            </Button>
+                          <td className="px-2 py-2 whitespace-nowrap text-[11px]">
+                            {formatDateTime(lead.next_follow_up_at)}
+                          </td>
+                          <td className="hidden px-2 py-2 whitespace-nowrap text-[11px] xl:table-cell">
+                            {formatDateTime(lead.updated_at)}
+                          </td>
+                          <td className="px-2 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const base = hrefFor({});
+                                  const joiner = base.includes("?") ? "&" : "?";
+                                  router.push(`${base}${joiner}desk=${lead.id}`);
+                                }}
+                              >
+                                Desk
+                              </Button>
+                              <Button asChild size="sm" variant="ghost">
+                                <Link
+                                  href={`/admissions/leads/${lead.id}#lead-calls`}
+                                  title="Log call"
+                                >
+                                  Call
+                                </Link>
+                              </Button>
+                              <details className="relative">
+                                <summary className="cursor-pointer list-none rounded border border-[var(--issm-line)] px-2 py-1 text-[11px] font-semibold text-[var(--issm-navy)]">
+                                  More
+                                </summary>
+                                <div className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded border border-[var(--issm-line)] bg-white p-1 shadow-md">
+                                  <Link
+                                    href={`/admissions/leads/${lead.id}`}
+                                    className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
+                                  >
+                                    Full page
+                                  </Link>
+                                  <Link
+                                    href={`/admissions/leads/${lead.id}#lead-followups`}
+                                    className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
+                                  >
+                                    Follow-up
+                                  </Link>
+                                  {lead.converted_application_id ? (
+                                    <Link
+                                      href={`/admissions/applications/${lead.converted_application_id}`}
+                                      className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
+                                    >
+                                      Application
+                                    </Link>
+                                  ) : (
+                                    <Link
+                                      href={`/admissions/leads/${lead.id}#lead-convert`}
+                                      className="block rounded px-2 py-1.5 text-xs no-underline hover:bg-[var(--issm-bg)]"
+                                    >
+                                      Convert
+                                    </Link>
+                                  )}
+                                </div>
+                              </details>
+                            </div>
                           </td>
                         </tr>
                       ))}

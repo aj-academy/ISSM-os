@@ -26,10 +26,12 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toContain("dashboard");
     expect(staff.map((l) => l.key)).toContain("leads");
     expect(staff.map((l) => l.key)).toContain("work");
+    expect(staff.map((l) => l.key)).toContain("calls");
     expect(staff.map((l) => l.key)).toContain("applications");
     expect(staff.find((l) => l.key === "dashboard")?.group).toBe("Overview");
     expect(staff.find((l) => l.key === "leads")?.group).toBe("CRM");
     expect(staff.find((l) => l.key === "work")?.label).toBe("Follow-ups / My Work");
+    expect(staff.find((l) => l.key === "calls")?.label).toBe("Calls / Activities");
     expect(staff.find((l) => l.key === "work")?.group).toBe("CRM");
     expect(staff.find((l) => l.key === "applications")?.group).toBe("Admissions Process");
     // Counsellors no longer receive Imports / Integrations / Automation in nav.
@@ -184,9 +186,20 @@ describe("admissions UI foundation — command center", () => {
     const labels = read("src/lib/admissions/status-labels.ts");
     expect(labels).toContain('NEW: "New"');
     expect(labels).toContain('FOLLOW_UP: "Follow-up"');
+    expect(labels).toContain('NOT_INTERESTED: "Not Interested"');
     expect(labels).toContain('SUBMITTED: "Submitted"');
+    expect(labels).toContain('PENDING: "Pending"');
+    expect(labels).toContain('HOLD: "Hold"');
+    expect(labels).toContain("Rejected — resubmission required");
+    expect(labels).not.toContain("DISQUALIFIED");
+    expect(labels).not.toContain('DEFERRED: "Deferred"');
     expect(labels).toContain("labelAdmissionStatus");
     expect(labels).toContain("Does NOT change database values");
+    // Application map must not invent UNDER_REVIEW as an application status.
+    expect(labels).toMatch(/const APPLICATION_STATUS_LABELS[\s\S]*?CANCELLED: "Cancelled"/);
+    expect(labels).not.toMatch(
+      /const APPLICATION_STATUS_LABELS[\s\S]*?UNDER_REVIEW[\s\S]*?const OFFER_STATUS_LABELS/,
+    );
   });
 });
 
@@ -195,9 +208,11 @@ describe("admissions UI foundation — lists and detail", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
     expect(workspace).toContain("AdmissionsDataTable");
     expect(workspace).toContain("AdmissionsStatusBadge");
-    expect(workspace).toContain("Student");
-    expect(workspace).toContain("Assigned To");
-    expect(workspace).toContain("Next Follow-up");
+    expect(workspace).toContain("Lead");
+    expect(workspace).toContain("Owner");
+    expect(workspace).toContain("Next FU");
+    expect(workspace).toContain("Programme");
+    expect(workspace).toContain("Source");
     expect(workspace).not.toMatch(/\bPriority\b/);
     expect(workspace).not.toMatch(/Last Contact/);
   });

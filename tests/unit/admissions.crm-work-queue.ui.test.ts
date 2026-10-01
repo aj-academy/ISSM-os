@@ -50,9 +50,11 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(activitiesPage).toContain('redirect("/admissions/work")');
   });
 
-  it("replaces Follow-ups/Activities nav links with a single Follow-ups / My Work entry", () => {
+  it("replaces Follow-ups/Activities nav links with Follow-ups / My Work and Calls entries", () => {
     expect(nav).toContain('href: "/admissions/work"');
     expect(nav).toContain('label: "Follow-ups / My Work"');
+    expect(nav).toContain('href: "/admissions/calls"');
+    expect(nav).toContain('label: "Calls / Activities"');
     expect(nav).not.toContain('key: "follow-ups"');
     expect(nav).not.toContain('key: "activities"');
     expect(nav).not.toContain('href: "/admissions/activities"');
@@ -77,7 +79,9 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(commandCenter).toContain("/admissions/work");
     expect(commandCenter).toContain("Open Tasks");
     expect(commandCenter).toContain("Tasks Due Today");
-    expect(commandCenter).toContain("Callbacks Due");
+    expect(commandCenter).toContain("Call Follow-ups Today");
+    expect(commandCenter).toContain("followUpType=CALL");
+    expect(commandCenter).toContain('activityType=TASK&bucket=OVERDUE');
     expect(commandCenterService).toContain("openTasks");
     expect(commandCenterService).toContain("tasksDueToday");
     expect(commandCenterService).toContain("callbacksDue");

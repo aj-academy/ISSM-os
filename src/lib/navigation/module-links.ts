@@ -189,6 +189,17 @@ export function getAdmissionsNavLinks(
     },
     showMyWork,
   );
+  push(
+    links,
+    {
+      href: "/admissions/calls",
+      label: "Calls / Activities",
+      key: "calls",
+      icon: "Phone",
+      group: "CRM",
+    },
+    showMyWork,
+  );
 
   // —— Admissions Process ——
   push(
