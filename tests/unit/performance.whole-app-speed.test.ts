@@ -30,6 +30,10 @@ describe("Performance whole-app speed — query shape", () => {
     expect(src).toContain("countExact");
     expect(src).toContain('{ count: "exact", head: true }');
     expect(src).not.toContain("getPlacementReportDashboardSummary");
+    expect(src).not.toContain("listPlacementDrives");
+    expect(src).not.toMatch(
+      /\.from\("placement_eligibility_snapshots"\)\s*\.select\("drive_id, student_id/,
+    );
   });
 
   it("admission offer lists do not per-row RPC for logical expiry", () => {

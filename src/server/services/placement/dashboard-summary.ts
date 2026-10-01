@@ -7,7 +7,6 @@ import type { PlacementReportDashboardSummary } from "@/lib/placement/reports-ty
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listStudentOwnPlacementAssessments } from "@/server/services/placement/assessments";
-import { listPlacementDrives } from "@/server/services/placement/drives";
 import {
   listStudentEligibleOpenDrives,
   type StudentEligibleDriveRow,
@@ -99,7 +98,7 @@ async function countExact(
   supabase: Authed,
   table: string,
   institutionId: string,
-  extra?: Record<string, string | null>,
+  extra?: Record<string, string | number | boolean | null>,
   notNullColumn?: string,
 ): Promise<number> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -137,10 +136,10 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       companyTotal,
       companyActive,
       drivesTotal,
-      open,
-      inProgress,
-      registrationClosed,
-      draft,
+      drivesOpen,
+      drivesInProgress,
+      drivesRegistrationClosed,
+      drivesDraft,
       registeredParticipation,
       presentParticipation,
       finalSelectedParticipation,
@@ -152,27 +151,16 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       acceptedStudentRows,
       joinedStudentRows,
       generations,
-      eligibleSnapshots,
     ] = await Promise.all([
       countExact(supabase, "placement_companies", institutionId),
       countExact(supabase, "placement_companies", institutionId, { status: "ACTIVE" }),
       countExact(supabase, "placement_drives", institutionId),
-      listPlacementDrives({ page: 1, pageSize: 1, search: "", status: "OPEN", companyId: null }),
-      listPlacementDrives({
-        page: 1,
-        pageSize: 1,
-        search: "",
-        status: "IN_PROGRESS",
-        companyId: null,
-      }),
-      listPlacementDrives({
-        page: 1,
-        pageSize: 1,
-        search: "",
+      countExact(supabase, "placement_drives", institutionId, { status: "OPEN" }),
+      countExact(supabase, "placement_drives", institutionId, { status: "IN_PROGRESS" }),
+      countExact(supabase, "placement_drives", institutionId, {
         status: "REGISTRATION_CLOSED",
-        companyId: null,
       }),
-      listPlacementDrives({ page: 1, pageSize: 1, search: "", status: "DRAFT", companyId: null }),
+      countExact(supabase, "placement_drives", institutionId, { status: "DRAFT" }),
       countExact(supabase, "placement_registrations", institutionId, { status: "REGISTERED" }),
       countExact(supabase, "placement_drive_attendance", institutionId, { status: "PRESENT" }),
       countExact(supabase, "placement_final_selection_results", institutionId, {
@@ -201,18 +189,11 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
         .eq("institution_id", institutionId)
         .order("rule_version", { ascending: false })
         .limit(5000),
-      supabase
-        .from("placement_eligibility_snapshots")
-        .select("drive_id, student_id, rule_version")
-        .eq("institution_id", institutionId)
-        .eq("eligible", true)
-        .limit(10000),
     ]);
 
     if (acceptedStudentRows.error) throw acceptedStudentRows.error;
     if (joinedStudentRows.error) throw joinedStudentRows.error;
     if (generations.error) throw generations.error;
-    if (eligibleSnapshots.error) throw eligibleSnapshots.error;
 
     const latestVersionByDrive = new Map<string, number>();
     for (const row of generations.data ?? []) {
@@ -222,14 +203,18 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       }
     }
 
-    const eligiblePairs = new Set<string>();
-    for (const row of eligibleSnapshots.data ?? []) {
-      const driveId = String(row.drive_id);
-      const latest = latestVersionByDrive.get(driveId);
-      if (latest === undefined || Number(row.rule_version) !== latest) continue;
-      eligiblePairs.add(`${driveId}:${row.student_id}`);
-    }
-    const eligibleParticipation = eligiblePairs.size;
+    // Head-count eligible pairs per latest generation — avoids downloading snapshot rows.
+    const eligibleParticipation = (
+      await Promise.all(
+        [...latestVersionByDrive.entries()].map(([driveId, ruleVersion]) =>
+          countExact(supabase, "placement_eligibility_snapshots", institutionId, {
+            drive_id: driveId,
+            rule_version: ruleVersion,
+            eligible: true,
+          }),
+        ),
+      )
+    ).reduce((sum, n) => sum + n, 0);
 
     const uniqueStudentsWithAcceptedOffers = new Set(
       (acceptedStudentRows.data ?? []).map((row) => String(row.student_id)),
@@ -242,10 +227,10 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       companyTotal,
       companyActive,
       drivesTotal,
-      drivesOpen: open.total,
-      drivesInProgress: inProgress.total,
-      drivesRegistrationClosed: registrationClosed.total,
-      drivesDraft: draft.total,
+      drivesOpen,
+      drivesInProgress,
+      drivesRegistrationClosed,
+      drivesDraft,
       eligibleParticipation,
       registeredParticipation,
       presentParticipation,
