@@ -187,6 +187,12 @@ export default async function AdmissionsApplicationDetailPage({
     getApplicationOfferPanel(applicationId),
     getApplicationConfirmationPanel(applicationId),
     getApplicationHandoverPanel(applicationId),
+    ctx.canScheduleInterviews
+      ? listEligiblePanelMembers()
+      : Promise.resolve([] as Awaited<ReturnType<typeof listEligiblePanelMembers>>),
+    ctx.canManageLeadOps
+      ? listCommunicationJobs({ applicationId, limit: 20 })
+      : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationJobs>>),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -210,21 +216,8 @@ export default async function AdmissionsApplicationDetailPage({
   offerPanel = take(6, offerPanel);
   confirmationPanel = take(7, confirmationPanel);
   handoverPanel = take(8, handoverPanel);
-
-  if (ctx.canScheduleInterviews) {
-    try {
-      eligiblePanelMembers = await listEligiblePanelMembers();
-    } catch {
-      eligiblePanelMembers = [];
-    }
-  }
-  if (ctx.canManageLeadOps) {
-    try {
-      communicationJobs = await listCommunicationJobs({ applicationId, limit: 20 });
-    } catch {
-      communicationJobs = [];
-    }
-  }
+  eligiblePanelMembers = take(9, eligiblePanelMembers);
+  communicationJobs = take(10, communicationJobs);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"

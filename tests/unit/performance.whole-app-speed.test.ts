@@ -1,0 +1,85 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(rel: string) {
+  return readFileSync(path.resolve(process.cwd(), rel), "utf8");
+}
+
+describe("Performance whole-app speed — query shape", () => {
+  it("admissions dashboard loads context and metrics in parallel", () => {
+    const src = read("src/app/(protected)/admissions/dashboard/page.tsx");
+    expect(src).toContain("Promise.all([");
+    expect(src).toContain("getAdmissionsDashboardContext");
+    expect(src).toContain("getAdmissionsCommandCenterMetrics");
+    expect(src).not.toMatch(
+      /await getAdmissionsDashboardContext[\s\S]*await getAdmissionsCommandCenterMetrics/,
+    );
+  });
+
+  it("drive round roster batches candidates and decisions instead of per-stage awaits", () => {
+    const src = read("src/server/services/placement/drive-round-roster.ts");
+    expect(src).toContain('.in("stage_id", stageIds)');
+    expect(src).toContain("Promise.all([");
+    expect(src).not.toContain("listPlacementSelectionCandidates(stage.id)");
+    expect(src).not.toContain("listPlacementSelectionDecisions(stage.id)");
+  });
+
+  it("placement staff summary uses head counts instead of full report facts", () => {
+    const src = read("src/server/services/placement/dashboard-summary.ts");
+    expect(src).toContain("countExact");
+    expect(src).toContain('{ count: "exact", head: true }');
+    expect(src).not.toContain("getPlacementReportDashboardSummary");
+  });
+
+  it("admission offer lists do not per-row RPC for logical expiry", () => {
+    const src = read("src/server/services/admissions/offers.ts");
+    const listStart = src.indexOf("export async function listOffers");
+    const listEnd = src.indexOf("export async function listApplicationOffers");
+    const listFn = src.slice(listStart, listEnd);
+    expect(listFn).toContain("isAdmissionOfferLogicallyExpired");
+    expect(listFn).not.toContain("applyLogicalExpiry");
+    expect(listFn).not.toContain("admission_offer_apply_logical_expiry");
+  });
+
+  it("lead list select avoids star overfetch", () => {
+    const src = read("src/server/services/admissions/leads.ts");
+    expect(src).toContain("const LEAD_LIST_SELECT");
+    const start = src.indexOf("const LEAD_LIST_SELECT");
+    const end = src.indexOf("`;", start);
+    const block = src.slice(start, end);
+    expect(block).not.toMatch(/^\s*\*/m);
+    expect(block).toContain("lead_number");
+    expect(block).toContain("first_name");
+  });
+
+  it("shell streams notification bell so unread count does not block chrome", () => {
+    const src = read("src/components/layout/dashboard-shell.tsx");
+    expect(src).toContain("<Suspense");
+    expect(src).toContain("NotificationBell");
+  });
+
+  it("hot list routes have loading boundaries", () => {
+    for (const file of [
+      "src/app/(protected)/admissions/leads/loading.tsx",
+      "src/app/(protected)/admissions/applications/loading.tsx",
+      "src/app/(protected)/admissions/offers/loading.tsx",
+      "src/app/(protected)/placements/companies/loading.tsx",
+      "src/app/(protected)/placements/drives/loading.tsx",
+    ]) {
+      expect(read(file)).toContain("aria-busy");
+    }
+  });
+
+  it("client placement workspaces defer search filtering", () => {
+    for (const file of [
+      "src/components/placement/offers-workspace.tsx",
+      "src/components/placement/joinings-workspace.tsx",
+      "src/components/placement/final-selection-workspace.tsx",
+    ]) {
+      const src = read(file);
+      expect(src).toContain("useDeferredValue");
+      expect(src).toContain("deferredSearch");
+    }
+  });
+});

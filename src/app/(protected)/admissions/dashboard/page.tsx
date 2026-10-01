@@ -12,24 +12,26 @@ export default async function AdmissionsDashboardPage() {
   const fallback = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
-  const context = configured
-    ? await getAdmissionsDashboardContext().catch((error) => {
-        loadError = isAppError(error) ? error.safeMessage : "Admissions dashboard could not be loaded.";
-        return null;
-      })
-    : null;
-  const ctx = context ?? fallback;
-  const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
-  const metrics = configured
-    ? await getAdmissionsCommandCenterMetrics().catch((error) => {
-        if (!loadError) {
+  const [context, metrics] = configured
+    ? await Promise.all([
+        getAdmissionsDashboardContext().catch((error) => {
           loadError = isAppError(error)
             ? error.safeMessage
-            : "Command Center metrics could not be loaded.";
-        }
-        return null;
-      })
-    : null;
+            : "Admissions dashboard could not be loaded.";
+          return null;
+        }),
+        getAdmissionsCommandCenterMetrics().catch((error) => {
+          if (!loadError) {
+            loadError = isAppError(error)
+              ? error.safeMessage
+              : "Command Center metrics could not be loaded.";
+          }
+          return null;
+        }),
+      ])
+    : [null, null];
+  const ctx = context ?? fallback;
+  const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
 
   return (
     <DashboardShell

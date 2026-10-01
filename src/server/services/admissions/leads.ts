@@ -192,7 +192,11 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
 }
 
 const LEAD_LIST_SELECT = `
-  *,
+  id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
+  alternate_mobile, programme_id, admission_program_offering_id, source, status,
+  assigned_to_user_id, enquiry_summary, next_follow_up_at, converted_applicant_id,
+  converted_application_id, converted_at, external_provider, external_lead_id,
+  external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by,
   programmes ( code, name ),
   users!admission_leads_assigned_to_user_id_fkey ( full_name, email ),
   admission_program_offerings ( id, programmes ( code, name ) )

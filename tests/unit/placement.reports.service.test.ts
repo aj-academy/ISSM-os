@@ -51,8 +51,10 @@ describe("placement reports service contracts", () => {
     expect(service).not.toContain("Content-Disposition");
   });
 
-  it("dashboard summary consumes canonical Phase 12 reporting service", () => {
-    expect(dashboardSummary).toContain("getPlacementReportDashboardSummary");
+  it("dashboard staff summary uses head counts; reports keep canonical Phase 12 summary", () => {
+    expect(service).toContain("getPlacementReportDashboardSummary");
+    expect(dashboardSummary).toContain("countExact");
+    expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
     expect(dashboardSummary).not.toContain("listPlacementCompanies");
   });
 

@@ -131,7 +131,8 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(workspace).not.toContain("Export Excel");
     expect(workspace).not.toContain("XLSX");
     expect(dashboardCards).toContain("Placement Pipeline");
-    expect(dashboardSummary).toContain("getPlacementReportDashboardSummary");
+    expect(dashboardSummary).toContain("countExact");
+    expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
     expect(page).not.toContain('.insert(');
     expect(workspace).not.toContain('.insert(');
   });

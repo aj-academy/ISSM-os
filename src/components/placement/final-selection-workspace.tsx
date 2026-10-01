@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Input } from "@/components/ui/input";
@@ -197,8 +197,9 @@ export function FinalSelectionWorkspace({
     };
   }, [pool]);
 
+  const deferredSearch = useDeferredValue(search);
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return pool.filter((row) => {
       const uiStatus: UiResultStatus = row.result_status ?? "NOT_DECIDED";
       if (statusFilter !== "ALL" && uiStatus !== statusFilter) return false;
@@ -208,7 +209,7 @@ export function FinalSelectionWorkspace({
         row.full_name.toLowerCase().includes(q)
       );
     });
-  }, [pool, search, statusFilter]);
+  }, [pool, deferredSearch, statusFilter]);
 
   const headerStatus = header?.status ?? null;
   const unpublished = headerStatus === "DRAFT" || headerStatus === "RESULTS_DRAFT";
