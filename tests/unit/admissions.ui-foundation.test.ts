@@ -139,8 +139,11 @@ describe("admissions UI foundation — navigation", () => {
     expect(shell).toContain("issm-nav-toggle");
     expect(shell).toContain("issm-sidebar-collapse");
     expect(shell).toContain("issm-drawer-close");
-    expect(shell).toContain("useSyncExternalStore");
-    expect(shell).toContain("getSidebarCollapsedServerSnapshot");
+    // Hydration-safe preference: start expanded, apply localStorage after mount
+    // asynchronously (avoids react-hooks/set-state-in-effect + SSR mismatch).
+    expect(shell).toContain("issm.admissions.sidebarCollapsed");
+    expect(shell).toContain("useState(false)");
+    expect(shell).toContain("setTimeout(applyPreference, 0)");
     expect(shell).toContain("effectiveCollapsed");
     expect(shell).not.toContain("sidebarReady");
     expect(shell).not.toContain("Close menu");

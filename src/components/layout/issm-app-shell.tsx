@@ -87,26 +87,35 @@ function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }
 }
 
 function useAdmissionsSidebarCollapsed() {
-  // Always start expanded so SSR HTML matches the first client render.
-  // Apply the persisted preference only after mount (no hydration mismatch).
+  // SSR + first client render stay expanded to avoid hydration mismatch.
+  // Preference is applied asynchronously after mount (lint-safe; not sync setState-in-effect).
   const [collapsed, setCollapsedState] = useState(false);
 
   useEffect(() => {
-    try {
-      setCollapsedState(window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1");
-    } catch {
-      // ignore
-    }
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== ADMISSIONS_SIDEBAR_COLLAPSED_KEY && event.key !== null) return;
+    let cancelled = false;
+
+    const applyPreference = () => {
+      if (cancelled) return;
       try {
         setCollapsedState(window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1");
       } catch {
         // ignore
       }
     };
+
+    const timeoutId = window.setTimeout(applyPreference, 0);
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== ADMISSIONS_SIDEBAR_COLLAPSED_KEY && event.key !== null) return;
+      applyPreference();
+    };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   function setCollapsed(next: boolean) {
