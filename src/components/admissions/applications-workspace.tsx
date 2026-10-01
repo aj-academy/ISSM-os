@@ -18,6 +18,11 @@ import {
   createApplicationAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-applications";
+import { listStagePresentation } from "@/lib/admissions/application-next-action";
+import {
+  AdmissionsStatusBadge,
+  toneForApplicationStatus,
+} from "@/components/admissions/ui";
 import {
   ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_STATUSES,
@@ -28,10 +33,6 @@ import {
   type AdmissionCycle,
   type AdmissionIntake,
 } from "@/types/admissions";
-import {
-  AdmissionsStatusBadge,
-  toneForApplicationStatus,
-} from "@/components/admissions/ui";
 
 const BASE = "/admissions/applications";
 
@@ -548,24 +549,27 @@ export function AdmissionsApplicationsWorkspace({
                   <table className="min-w-full text-left text-sm">
                     <thead className="border-b border-[var(--issm-border)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
                       <tr>
-                        <th className="px-2 py-2 font-semibold">Application ID</th>
+                        <th className="px-2 py-2 font-semibold">Application</th>
                         <th className="px-2 py-2 font-semibold">Applicant</th>
-                        <th className="px-2 py-2 font-semibold">Contact</th>
-                        <th className="px-2 py-2 font-semibold">Programme</th>
-                        <th className="px-2 py-2 font-semibold">Intake</th>
+                        <th className="hidden px-2 py-2 font-semibold md:table-cell">Programme</th>
+                        <th className="hidden px-2 py-2 font-semibold lg:table-cell">Intake</th>
                         <th className="px-2 py-2 font-semibold">Status</th>
-                        <th className="px-2 py-2 font-semibold">Date</th>
+                        <th className="px-2 py-2 font-semibold">Stage</th>
+                        <th className="hidden px-2 py-2 font-semibold xl:table-cell">Next</th>
+                        <th className="hidden px-2 py-2 font-semibold sm:table-cell">Updated</th>
                         <th className="px-2 py-2 font-semibold">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {applications.map((row) => (
+                      {applications.map((row) => {
+                        const stage = listStagePresentation(row.status);
+                        return (
                         <tr key={row.id} className="border-b border-[var(--issm-border)]">
-                          <td className="px-2 py-3 font-mono text-xs">{row.application_number}</td>
-                          <td className="px-2 py-3">
+                          <td className="px-2 py-2 font-mono text-xs">{row.application_number}</td>
+                          <td className="px-2 py-2">
                             <Link
                               href={`/admissions/applicants/${row.applicant_id}`}
-                              className="font-semibold text-[var(--issm-brand-dark)] hover:underline"
+                              className="font-semibold text-[var(--issm-ink)] no-underline hover:underline"
                             >
                               {admissionApplicantDisplayName({
                                 first_name: row.applicant_first_name,
@@ -573,28 +577,31 @@ export function AdmissionsApplicationsWorkspace({
                                 last_name: row.applicant_last_name,
                               })}
                             </Link>
+                            <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)] md:hidden">
+                              {row.programme_code}
+                            </span>
                           </td>
-                          <td className="px-2 py-3 text-[var(--issm-muted)]">
-                            <div>{row.applicant_mobile}</div>
-                            <div className="text-xs">{row.applicant_email}</div>
-                          </td>
-                          <td className="px-2 py-3">
+                          <td className="hidden px-2 py-2 text-[11px] md:table-cell">
                             {row.programme_code} — {row.programme_name}
                           </td>
-                          <td className="px-2 py-3">
+                          <td className="hidden px-2 py-2 text-[11px] lg:table-cell">
                             {row.intake_name}
-                            <div className="text-xs text-[var(--issm-muted)]">{row.cycle_name}</div>
+                            <div className="text-[10px] text-[var(--issm-muted)]">{row.cycle_name}</div>
                           </td>
-                          <td className="px-2 py-3">
+                          <td className="px-2 py-2">
                             <StatusBadge status={row.status} />
                           </td>
-                          <td className="px-2 py-3">
+                          <td className="px-2 py-2 text-[11px] font-semibold">{stage.currentStage}</td>
+                          <td className="hidden px-2 py-2 text-[11px] text-[var(--issm-muted)] xl:table-cell">
+                            {stage.nextAction}
+                          </td>
+                          <td className="hidden px-2 py-2 text-[11px] sm:table-cell">
                             {row.status === "SUBMITTED"
                               ? formatDate(row.submitted_at)
-                              : formatDate(row.created_at)}
+                              : formatDate(row.updated_at ?? row.created_at)}
                           </td>
-                          <td className="px-2 py-3">
-                            <div className="flex flex-wrap gap-2">
+                          <td className="px-2 py-2">
+                            <div className="flex flex-wrap gap-1">
                               <Button asChild size="sm" variant="outline">
                                 <Link href={`${BASE}/${row.id}`}>Open</Link>
                               </Button>
@@ -606,7 +613,7 @@ export function AdmissionsApplicationsWorkspace({
                                 >
                                   <input type="hidden" name="institutionId" value={institutionId} />
                                   <input type="hidden" name="id" value={row.id} />
-                                  <Button type="submit" size="sm" variant="outline">
+                                  <Button type="submit" size="sm" variant="ghost">
                                     Cancel
                                   </Button>
                                 </form>
@@ -614,7 +621,8 @@ export function AdmissionsApplicationsWorkspace({
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

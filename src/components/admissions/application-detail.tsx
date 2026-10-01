@@ -24,11 +24,17 @@ import { ApplicationStudentHandoverPanel } from "@/components/admissions/applica
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import {
+  blockersFromStages,
+  currentStageFromStages,
+  nextActionFromStages,
+} from "@/lib/admissions/application-next-action";
+import {
   cancelApplicationAction,
   submitApplicationAction,
   updateDraftApplicationAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-applications";
+import { labelAdmissionStatus } from "@/lib/admissions/status-labels";
 import {
   ADMISSION_APPLICATION_TRANSITIONS,
   admissionApplicantDisplayName,
@@ -146,6 +152,10 @@ export function AdmissionsApplicationDetail({
     confirmationPanel,
     handoverPanel,
   });
+  const nextAction = nextActionFromStages(stages);
+  const currentStage = currentStageFromStages(stages);
+  const blockers = blockersFromStages(stages);
+  const docsSummary = documentCompleteness.summary;
 
   const [updateResult, updateAction, updatePending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -393,41 +403,95 @@ export function AdmissionsApplicationDetail({
         title={applicantName}
         description={`${application.application_number} · ${application.programme_code} — ${application.programme_name} · ${application.intake_name}`}
         meta={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <AdmissionsStatusBadge
               domain="application"
               value={application.status}
               tone={toneForApplicationStatus(application.status)}
             />
-            <span>Owner role context: {roleLabel}</span>
-            <span>Cycle: {application.cycle_name}</span>
+            <span className="rounded border border-[var(--issm-line)] px-1.5 py-0.5 font-semibold text-[var(--issm-navy)]">
+              Stage: {currentStage?.label ?? "—"}
+            </span>
+            <span className="text-[var(--issm-muted)]">Cycle: {application.cycle_name}</span>
+            <span className="text-[var(--issm-muted)]">Role: {roleLabel}</span>
+            {application.submitted_at ? (
+              <span className="text-[var(--issm-muted)]">
+                Submitted {formatDateTime(application.submitted_at)}
+              </span>
+            ) : null}
           </div>
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
-              <Link href="/admissions/applications">Back to applications</Link>
+              <Link href="/admissions/applications">Applications</Link>
             </Button>
             <Button asChild variant="outline" size="sm">
               <Link href={`/admissions/applicants/${application.applicant_id}`}>
-                View applicant
+                Applicant
               </Link>
             </Button>
           </div>
         }
       />
 
-      <AdmissionsApplicationProgress stages={stages} />
+      {blockers.length > 0 ? (
+        <div
+          className="rounded-lg border border-[var(--issm-danger)]/30 bg-[var(--issm-danger)]/5 px-3 py-2 text-sm text-[var(--issm-danger)]"
+          role="status"
+        >
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide">Blockers</p>
+          <ul className="m-0 mt-1 list-disc pl-4">
+            {blockers.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <AdmissionsApplicationProgress stages={stages} interactive />
 
       <AdmissionsTabs
         defaultTabId="overview"
         syncToUrl
         tabs={[
-          { id: "overview", label: "Overview", content: overview },
+          {
+            id: "overview",
+            label: "Overview",
+            content: (
+              <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <AdmissionsSectionCard title="Current stage">
+                    <p className="m-0 text-sm font-semibold">{currentStage?.label ?? "—"}</p>
+                    <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                      {currentStage?.detail ?? labelAdmissionStatus("application", application.status)}
+                    </p>
+                  </AdmissionsSectionCard>
+                  <AdmissionsSectionCard title="Next action">
+                    <p className="m-0 text-sm font-semibold">{nextAction.label}</p>
+                    <Button asChild size="sm" className="mt-2" variant="outline">
+                      <Link href={`?tab=${nextAction.tabId}`}>Go to stage</Link>
+                    </Button>
+                  </AdmissionsSectionCard>
+                  <AdmissionsSectionCard title="Documents">
+                    <p className="m-0 text-sm font-semibold">{docsSummary}</p>
+                    <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                      {documentCompleteness.requiredVerified} / {documentCompleteness.requiredTotal}{" "}
+                      required verified
+                    </p>
+                  </AdmissionsSectionCard>
+                </div>
+                {overview}
+              </div>
+            ),
+          },
           {
             id: "documents",
             label: "Documents",
-            badge: documentCompleteness.requiredVerified,
+            badge: `${documentCompleteness.requiredVerified}/${documentCompleteness.requiredTotal}`,
             content: (
               <ApplicationDocumentsPanel
                 applicationId={application.id}

@@ -387,12 +387,16 @@ describe("admissions UI foundation — lists and detail", () => {
     const tabs = read("src/components/admissions/ui/tabs.tsx");
     const progress = read("src/components/admissions/ui/application-progress.tsx");
     expect(detail).toContain("AdmissionsApplicationProgress");
-    expect(detail).toContain("AdmissionsTabs");
+    expect(detail).toContain("interactive");
+    expect(detail).toContain("nextActionFromStages");
+    expect(detail).toContain("Blockers");
+    expect(detail).toContain("Current stage");
     expect(detail).toContain("deriveApplicationLifecycleStages");
     expect(detail).toContain('id: "history"');
     expect(detail).toContain("ApplicationDocumentsPanel");
     expect(detail).toContain("syncToUrl");
     expect(progress).toContain("AdmissionsLifecycleStepper");
+    expect(progress).toContain("interactive");
     expect(tabs).toContain("syncToUrl");
     expect(tabs).toContain("paramName");
   });

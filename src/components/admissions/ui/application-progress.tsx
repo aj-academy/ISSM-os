@@ -1,3 +1,6 @@
+"use client";
+
+import { useRouter, usePathname } from "next/navigation";
 import {
   AdmissionsLifecycleStepper,
   type LifecycleStage,
@@ -13,30 +16,48 @@ import { cn } from "@/lib/utils";
 export function AdmissionsApplicationProgress({
   stages,
   title = "Admission journey",
-  description = "Live stage progress from the canonical admissions workflow.",
+  description = "Live stage progress from the canonical admissions workflow. Select a stage to open it.",
   className,
   compact = false,
+  interactive = false,
 }: {
   stages: LifecycleStage[];
   title?: string;
   description?: string;
   className?: string;
   compact?: boolean;
+  /** When true, clicking a stage updates ?tab= on the current route. */
+  interactive?: boolean;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+
+  function onStageSelect(tabId: string) {
+    if (!interactive) return;
+    router.push(`${pathname}?tab=${encodeURIComponent(tabId)}`, { scroll: false });
+  }
+
+  const stepper = (
+    <AdmissionsLifecycleStepper
+      stages={stages}
+      onStageSelect={interactive ? onStageSelect : undefined}
+    />
+  );
+
   if (compact) {
     return (
       <div className={cn("rounded-lg border border-[var(--issm-line)] bg-white p-3", className)}>
         <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
           {title}
         </p>
-        <AdmissionsLifecycleStepper stages={stages} />
+        {stepper}
       </div>
     );
   }
 
   return (
     <AdmissionsSectionCard title={title} description={description} className={className}>
-      <AdmissionsLifecycleStepper stages={stages} />
+      {stepper}
     </AdmissionsSectionCard>
   );
 }
