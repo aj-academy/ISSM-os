@@ -27,8 +27,18 @@ describe("placement visual foundation contracts", () => {
     ]);
     expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
     expect(placementsCoordinatorNavLinks.some((l) => /Coordinator/i.test(l.label))).toBe(false);
-    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual(["⌂", "▣", "▶", "▦"]);
-    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual(["⌂", "▣", "▶", "▦"]);
+    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual([
+      "LayoutDashboard",
+      "Building2",
+      "BriefcaseBusiness",
+      "ChartNoAxesCombined",
+    ]);
+    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual([
+      "LayoutDashboard",
+      "Building2",
+      "BriefcaseBusiness",
+      "ChartNoAxesCombined",
+    ]);
   });
 
   it("Head and Coordinator land on the Placement dashboard", () => {

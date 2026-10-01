@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -32,6 +33,7 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import {
   ALLOWED_SELECTION_STAGE_TRANSITIONS,
@@ -100,17 +102,17 @@ function formatGdGroup(code: string | null | undefined) {
 function nextActionHint(status: PlacementSelectionStageStatus) {
   switch (status) {
     case "DRAFT":
-      return "Open this stage when you are ready to generate candidates and enter decisions.";
+      return "Open this round when you are ready to add students.";
     case "OPEN":
-      return "Generate the candidate pool, enter decisions, then move to Results draft.";
+      return "Add students, then record each decision.";
     case "RESULTS_DRAFT":
-      return "Review decisions, then publish results (Placement Head) or continue editing.";
+      return "Review decisions. Placement Head publishes results.";
     case "RESULTS_PUBLISHED":
-      return "Close the stage when the round is finished, or cancel if it must be voided.";
+      return "Close the round when it is finished.";
     case "CLOSED":
-      return "This stage is closed. No further transitions are available.";
+      return "This round is closed.";
     case "CANCELLED":
-      return "This stage was cancelled. No further transitions are available.";
+      return "This round was cancelled.";
     default:
       return null;
   }
@@ -125,6 +127,7 @@ export function SelectionStageWorkspace({
   configured,
   loadError,
   canPublish,
+  roundCounts = {},
   publishedAssessments = [],
   studentOptions = [],
   timeZone: _timeZone,
@@ -138,6 +141,7 @@ export function SelectionStageWorkspace({
   configured: boolean;
   loadError?: string;
   canPublish: boolean;
+  roundCounts?: Record<string, DriveRoundCount>;
   publishedAssessments?: { id: string; name: string }[];
   studentOptions?: { id: string; name: string; registerNumber: string }[];
   timeZone: string | null;
@@ -225,7 +229,7 @@ export function SelectionStageWorkspace({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <PlacementSectionHeading
               title="Hiring rounds"
-              description="Stages for this drive, ordered by sequence. Open a stage to manage candidates and decisions."
+              description="Rounds configured for this drive."
             />
             <Button
               type="button"
@@ -246,62 +250,53 @@ export function SelectionStageWorkspace({
 
           {configured && sortedStages.length === 0 && !loadError ? (
             <PlacementEmptyState
-              title="No selection stages yet"
-              description="Create the first stage to start the shortlisting and selection pipeline for this drive."
+              title="No hiring rounds yet"
+              description="Create the first round for this drive."
               actionHint="Create a hiring round, then add students."
             />
           ) : null}
 
           {sortedStages.length > 0 ? (
-            <ol className="flex flex-col gap-0 lg:flex-row lg:flex-wrap lg:items-stretch">
+            <ol className="flex flex-col gap-2">
               {sortedStages.map((row, index) => {
                 const isSelected = selected?.id === row.id;
                 return (
-                  <li
-                    key={row.id}
-                    className="flex flex-col lg:flex-row lg:items-stretch"
-                  >
+                  <li key={row.id} className="flex flex-col">
                     <div
                       className={cn(
-                        "flex min-w-0 flex-1 flex-col gap-2 rounded-md border px-3 py-3",
+                        "flex min-w-0 flex-col gap-2 rounded-md border px-3 py-3 sm:flex-row sm:items-center sm:justify-between",
                         isSelected
                           ? "border-[var(--issm-brand)] bg-[var(--issm-brand)]/5"
                           : "border-[var(--issm-line)] bg-[var(--issm-bg)]",
                       )}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--issm-muted)]">
-                          Step {row.sequence_no}
+                      <div className="min-w-0">
+                        <div className="flex items-start justify-between gap-2 sm:justify-start">
+                          <p className="text-sm font-semibold text-[var(--issm-navy)]">
+                            {row.display_name}
+                          </p>
+                          <PlacementSelectionStatusBadge status={row.status} />
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--issm-muted)]">
+                          {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type]}
                         </p>
-                        <PlacementSelectionStatusBadge status={row.status} />
+                        {roundCounts[row.id] ? (
+                          <p className="mt-1 text-xs text-[var(--issm-navy)]">
+                            {roundCounts[row.id]!.students} students · {roundCounts[row.id]!.progressed}{" "}
+                            progressed · {roundCounts[row.id]!.notProgressed} not progressed ·{" "}
+                            {roundCounts[row.id]!.pending} pending
+                          </p>
+                        ) : null}
                       </div>
-                      <p className="text-sm font-semibold text-[var(--issm-navy)]">
-                        {row.display_name}
-                      </p>
-                      <p className="text-xs text-[var(--issm-muted)]">
-                        {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[row.stage_type]}
-                      </p>
-                      {isSelected ? (
-                        <p className="text-xs text-[var(--issm-muted)]">
-                          {candidates.length} candidate
-                          {candidates.length === 1 ? "" : "s"}
-                        </p>
-                      ) : null}
-                      <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
-                        <Link
-                          href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}
-                        >
+                      <Button size="sm" variant="outline" className={cn(PLACEMENT_ROW_ACTION, "shrink-0")} asChild>
+                        <Link href={`${basePath}/${driveId}/selection-stages?stageId=${row.id}`}>
                           Open round
                         </Link>
                       </Button>
                     </div>
                     {index < sortedStages.length - 1 ? (
-                      <div
-                        className="flex items-center justify-center px-2 py-1 text-[var(--issm-muted)] lg:px-3"
-                        aria-hidden
-                      >
-                        <span className="lg:hidden">↓</span>
-                        <span className="hidden lg:inline">→</span>
+                      <div className="flex items-center justify-center py-1 text-[var(--issm-muted)]" aria-hidden>
+                        <ChevronDown className="h-4 w-4" />
                       </div>
                     ) : null}
                   </li>
@@ -320,8 +315,7 @@ export function SelectionStageWorkspace({
                 <div className="space-y-1">
                   <CardTitle className="text-base">{selected.display_name}</CardTitle>
                   <CardDescription>
-                    {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[selected.stage_type]} · sequence{" "}
-                    {selected.sequence_no}
+                    {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[selected.stage_type]}
                     {selected.stage_mode
                       ? ` · ${PLACEMENT_SELECTION_STAGE_MODE_LABELS[selected.stage_mode]}`
                       : ""}
@@ -332,29 +326,23 @@ export function SelectionStageWorkspace({
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-3">
-                <PlacementSectionHeading
-                  title="Stage lifecycle"
-                  description={
-                    nextActionHint(selected.status) ??
-                    `Current status: ${PLACEMENT_SELECTION_STAGE_STATUS_LABELS[selected.status]}`
-                  }
-                />
-                {nextStatuses.length > 0 ? (
-                  <p className="mt-2 text-sm font-medium text-[var(--issm-navy)]">
-                    Next action: move to{" "}
-                    {PLACEMENT_SELECTION_STAGE_STATUS_LABELS[
-                      effectiveNextStatus as PlacementSelectionStageStatus
-                    ] ?? effectiveNextStatus}
-                  </p>
-                ) : (
-                  <p className="mt-2 text-sm text-[var(--issm-muted)]">
-                    No further status changes are available.
-                  </p>
-                )}
-              </div>
+              <p className="text-sm text-[var(--issm-navy)]">
+                {nextActionHint(selected.status) ??
+                  PLACEMENT_SELECTION_STAGE_STATUS_LABELS[selected.status]}
+              </p>
+              {!canPublish ? (
+                <p className="text-xs text-[var(--issm-muted)]">
+                  Final publication to students requires Placement Head. You can prepare
+                  results operationally; Results published is hidden from the next-status list
+                  for your role.
+                </p>
+              ) : null}
 
-              <form action={transitionAction} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <details className="rounded-md border border-[var(--issm-line)] px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium text-[var(--issm-navy)]">
+                  Advanced
+                </summary>
+              <form action={transitionAction} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <input type="hidden" name="driveId" value={driveId} />
                 <input type="hidden" name="id" value={selected.id} />
                 <input type="hidden" name="expectedStatus" value={selected.status} />
@@ -406,20 +394,13 @@ export function SelectionStageWorkspace({
                 </div>
               </form>
 
-              {!canPublish ? (
-                <p className="text-xs text-[var(--issm-muted)]">
-                  Final publication to students requires Placement Head. You can prepare
-                  results operationally; Results published is hidden from the next-status list
-                  for your role.
-                </p>
-              ) : null}
-
               {transitionResult ? (
                 <PlacementFeedback
                   ok={transitionResult.ok}
                   message={transitionResult.message}
                 />
               ) : null}
+              </details>
             </CardContent>
           </Card>
 
@@ -427,8 +408,8 @@ export function SelectionStageWorkspace({
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <PlacementSectionHeading
-                  title="Candidate pool"
-                  description="Add students from an existing group, then record each decision."
+                  title="Students"
+                  description="Add students, then record each decision."
                 />
                 <div className="flex flex-wrap gap-2">
                   {canDecide && candidates.length === 0 ? (
@@ -531,24 +512,22 @@ export function SelectionStageWorkspace({
 
               {!canDecide ? (
                 <p className="text-xs text-[var(--issm-muted)]">
-                  Decisions can be entered only while the stage is Open or Results draft.
+                  Decisions can be entered only while the round is Open or Results draft.
                 </p>
               ) : null}
-              <p className="text-xs text-[var(--issm-muted)]">
-                Students marked Progressed (or Qualified for GD) can feed the next stage when
-                you generate candidates with source &quot;Previous stage progressed&quot;.
-              </p>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
+          <details className="rounded-md border border-[var(--issm-line)] px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium text-[var(--issm-navy)]">
+              Import
+            </summary>
+            <div className="mt-3">
               <PlacementSectionHeading
                 title="Bulk import"
                 description="CSV columns: register_number, decision, gd_group_code, remarks"
               />
-            </CardHeader>
-            <CardContent>
+            <div className="mt-3">
               {!canDecide ? (
                 <PlacementEmptyState
                   title="Import unavailable"
@@ -605,8 +584,9 @@ export function SelectionStageWorkspace({
                   ) : null}
                 </form>
               )}
-            </CardContent>
-          </Card>
+            </div>
+            </div>
+          </details>
         </>
       ) : configured && !loadError ? (
         <PlacementEmptyState
@@ -912,7 +892,7 @@ function DecisionModal({
       title={existingDecision ? "Edit decision" : "Set decision"}
       description={
         manual
-          ? "Record a decision for a student outside the generated pool (company shortlist)."
+          ? "Record a decision for a student who is not already in this round."
           : `${candidate?.student_profiles?.full_name ?? "Candidate"} · ${
               candidate?.student_profiles?.register_number ?? "—"
             }`

@@ -24,7 +24,10 @@ export const PLACEMENT_TR_BODY = "border-b border-border/70";
 export const PLACEMENT_ROW_ACTION = "h-8 px-2.5 text-xs font-semibold";
 
 /** Action cell wrapper: consistent 6px gaps, vertical centering, clean wrap. */
-export const PLACEMENT_ROW_ACTIONS_CELL = "flex flex-wrap items-center gap-1.5";
+export const PLACEMENT_ROW_ACTIONS_CELL = "flex flex-wrap items-center justify-end gap-1.5";
+
+/** Reports stay in a controlled horizontal wrap. Operational lists expand with the page. */
+const PLACEMENT_TABLE_SCROLL_MIN = 1100;
 
 export function PlacementTable({
   children,
@@ -32,13 +35,24 @@ export function PlacementTable({
   className,
 }: {
   children: ReactNode;
-  /** Wider operational tables (drives, eligibility) — scroll stays inside the wrap. */
+  /** Only widths at or above 1100px keep an inner horizontal scrollbar (reports). */
   minWidth?: number;
   className?: string;
 }) {
+  const wide = typeof minWidth === "number" && minWidth >= PLACEMENT_TABLE_SCROLL_MIN;
   return (
-    <div className={cn(PLACEMENT_TABLE_WRAP, className)}>
-      <table style={minWidth ? { minWidth } : undefined}>{children}</table>
+    <div
+      className={cn(
+        PLACEMENT_TABLE_WRAP,
+        wide
+          ? "overflow-x-auto overflow-y-visible"
+          : "overflow-visible [&_table]:!min-w-0",
+        className,
+      )}
+    >
+      <table className="w-full" style={wide ? { minWidth } : undefined}>
+        {children}
+      </table>
     </div>
   );
 }
@@ -57,7 +71,7 @@ export function PlacementTablePagination({
   nextHref: string;
 }) {
   const control =
-    "inline-flex h-11 w-11 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]";
+    "inline-flex h-9 w-9 items-center justify-center rounded-md border border-input text-[var(--issm-navy)] hover:bg-[var(--issm-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
       <p>
@@ -65,9 +79,13 @@ export function PlacementTablePagination({
       </p>
       <div className="flex items-center gap-2">
         {page <= 1 ? (
-          <span className={cn(control, "opacity-40")} aria-disabled="true">
+          <span
+            className={cn(control, "pointer-events-none opacity-40")}
+            aria-disabled="true"
+            aria-label="Previous page"
+            title="Previous page"
+          >
             <ChevronLeft className="h-4 w-4" aria-hidden />
-            <span className="sr-only">Previous page</span>
           </span>
         ) : (
           <Link href={prevHref} aria-label="Previous page" title="Previous page" className={control}>
@@ -78,9 +96,13 @@ export function PlacementTablePagination({
           Page {page} of {pageCount}
         </span>
         {page >= pageCount ? (
-          <span className={cn(control, "opacity-40")} aria-disabled="true">
+          <span
+            className={cn(control, "pointer-events-none opacity-40")}
+            aria-disabled="true"
+            aria-label="Next page"
+            title="Next page"
+          >
             <ChevronRight className="h-4 w-4" aria-hidden />
-            <span className="sr-only">Next page</span>
           </span>
         ) : (
           <Link href={nextHref} aria-label="Next page" title="Next page" className={control}>

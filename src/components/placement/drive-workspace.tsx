@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
   PlacementConfirmActionButton,
@@ -366,7 +367,7 @@ function DriveActions({
         <Button
           size="sm"
           variant="outline"
-          className="h-11 w-11 p-0"
+          className="h-9 w-9 p-0"
           onClick={onEdit}
           title="Edit"
           aria-label={`Edit ${String(row.title ?? "drive")}`}
@@ -415,7 +416,9 @@ function DriveActions({
         />
       ) : null}
       {status !== "COMPLETED" && status !== "CANCELLED" ? (
-        <CancelButton id={id} expectedStatus={status} />
+        <PlacementMoreMenu label={`More actions for ${String(row.title ?? "drive")}`}>
+          <CancelButton id={id} expectedStatus={status} />
+        </PlacementMoreMenu>
       ) : null}
     </div>
   );

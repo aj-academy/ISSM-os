@@ -35,7 +35,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
+import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import {
   bulkImportPlacementAssessmentResultsAction,
@@ -145,7 +145,7 @@ export function AssessmentWorkspace({
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <PlacementSectionHeading
             title="Assessments"
-            description="Drive-scoped assessment rounds and result workflow."
+            description="Name, participants, and results for this drive."
           />
           <Button
             type="button"
@@ -168,7 +168,7 @@ export function AssessmentWorkspace({
           {configured && assessments.length === 0 && !loadError ? (
             <PlacementEmptyState
               title="No assessments yet"
-              description="Create an assessment to schedule rounds, generate participants, and enter results."
+              description="Create an assessment, add participants, then record results."
               actionHint='Use "Create assessment" to start a Draft round.'
             />
           ) : null}
@@ -421,6 +421,15 @@ function SelectedAssessmentPanel({
   const canGenerate = canGenerateAssessmentParticipants(status);
   const primaryNext = setupTransitions.find((next) => next !== "CANCELLED") ?? null;
   const [resultNotice, setResultNotice] = useState<string | null>(null);
+  let qualified = 0;
+  let notQualified = 0;
+  let pending = 0;
+  for (const participant of participants) {
+    const outcome = resultsByStudent.get(participant.student_id)?.outcome;
+    if (outcome === "QUALIFIED") qualified += 1;
+    else if (outcome === "NOT_QUALIFIED") notQualified += 1;
+    else pending += 1;
+  }
 
   return (
     <div className="space-y-6">
@@ -430,11 +439,15 @@ function SelectedAssessmentPanel({
             <CardTitle>{assessment.name}</CardTitle>
             <PlacementAssessmentStatusBadge status={status} />
           </div>
+          <p className="text-sm text-[var(--issm-navy)]">
+            {participants.length} {participants.length === 1 ? "participant" : "participants"} · {qualified} qualified · {notQualified} not qualified
+            · {pending} pending
+          </p>
           <CardDescription>
             {PLACEMENT_ASSESSMENT_TYPE_LABELS[assessment.assessment_type]} ·{" "}
             {PLACEMENT_ASSESSMENT_MODE_LABELS[assessment.assessment_mode]}
             {assessment.scheduled_at
-              ? ` · ${new Date(assessment.scheduled_at).toLocaleString()}`
+              ? ` · ${formatDriveDateTime(assessment.scheduled_at, timeZone)}`
               : ""}
           </CardDescription>
         </CardHeader>
@@ -444,7 +457,7 @@ function SelectedAssessmentPanel({
         <CardHeader>
           <PlacementSectionHeading
             title="Setup"
-            description="Advance this assessment through its lifecycle."
+            description="Move this assessment forward when the current step is done."
           />
         </CardHeader>
         <CardContent className="space-y-4">

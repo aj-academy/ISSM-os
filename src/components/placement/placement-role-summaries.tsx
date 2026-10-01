@@ -188,33 +188,33 @@ export function PlacementStaffSummaryCards({
         <Surface>
           <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Placement Pipeline</h3>
           <p className="mt-1 text-xs text-[var(--staff-muted)]">
-            Participation stages use student×drive counts; offers and joining use row counts.
+            Counts of students in drives. Offers and joining count records.
           </p>
           <ul className="mt-3">
             <PipelineRow
               label="Eligible"
               value={summary.eligibleParticipation}
-              hint="Student × drive participation"
+              hint="Students in drives"
             />
             <PipelineRow
               label="Registered"
               value={summary.registeredParticipation}
-              hint="Student × drive participation"
+              hint="Students in drives"
             />
             <PipelineRow
               label="Present"
               value={summary.presentParticipation}
-              hint="Student × drive participation"
+              hint="Students in drives"
             />
             <PipelineRow
               label="Final selected"
               value={summary.finalSelectedParticipation}
-              hint="Student × drive participation"
+              hint="Students in drives"
             />
             <PipelineRow
               label="Offers issued"
               value={summary.offersIssued}
-              hint="Offer rows (published_at set)"
+              hint="Issued offers"
             />
             <PipelineRow
               label="Accepted"

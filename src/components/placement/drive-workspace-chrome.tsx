@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarClock, Clock3 } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarClock, Clock3, LayoutDashboard, Users, Workflow } from "lucide-react";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
-import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
+import { formatDriveHeaderInstant } from "@/lib/placement/institution-datetime";
 import {
   DRIVE_PRIMARY_WORKSPACES,
   drivePrimaryWorkspaceForTab,
@@ -20,32 +20,12 @@ function asOptionalString(value: unknown) {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function formatHeaderInstant(iso: string | null, timeZone: string | null) {
-  if (!iso) return "—";
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "—";
-  const zone = timeZone?.trim() ?? "";
-  const zoned = zone && isValidIanaTimeZone(zone) ? { timeZone: zone } : {};
-  const when = new Date(ms);
-  const dateParts = new Intl.DateTimeFormat("en-US", {
-    ...zoned,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).formatToParts(when);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    dateParts.find((item) => item.type === type)?.value ?? "";
-  const date = `${part("day")} ${part("month")} ${part("year")}`;
-  const time = new Intl.DateTimeFormat("en-GB", {
-    ...zoned,
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h12",
-  })
-    .format(when)
-    .replace(/\u202f/g, " ")
-    .toUpperCase();
-  return `${date} • ${time}`;
+function DriveWorkspaceIcon({ workspaceKey }: { workspaceKey: string }) {
+  const className = "h-4 w-4 shrink-0";
+  if (workspaceKey === "students") return <Users className={className} aria-hidden />;
+  if (workspaceKey === "hiring") return <Workflow className={className} aria-hidden />;
+  if (workspaceKey === "outcomes") return <Briefcase className={className} aria-hidden />;
+  return <LayoutDashboard className={className} aria-hidden />;
 }
 
 export function DriveWorkspaceChrome({
@@ -73,8 +53,8 @@ export function DriveWorkspaceChrome({
   const code = String(drive.drive_code ?? "");
   const status = String(drive.status ?? "");
 
-  const deadline = formatHeaderInstant(asOptionalString(drive.registration_deadline), timeZone);
-  const driveStart = formatHeaderInstant(asOptionalString(drive.drive_start_at), timeZone);
+  const deadline = formatDriveHeaderInstant(asOptionalString(drive.registration_deadline), timeZone);
+  const driveStart = formatDriveHeaderInstant(asOptionalString(drive.drive_start_at), timeZone);
 
   return (
     <div className="space-y-4">
@@ -134,13 +114,14 @@ export function DriveWorkspaceChrome({
                   href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-11 items-center px-3 py-2 text-sm font-medium",
+                    "inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                     active
                       ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
                       : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
                   )}
                 >
+                  <DriveWorkspaceIcon workspaceKey={workspace.key} />
                   {workspace.label}
                 </Link>
               </li>

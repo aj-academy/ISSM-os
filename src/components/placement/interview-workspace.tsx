@@ -16,6 +16,7 @@ function MutationSuccessWatcher({
 }
 import Link from "next/link";
 import { Pencil } from "lucide-react";
+import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -86,6 +87,7 @@ import {
   PLACEMENT_INTERVIEW_RECOMMENDATION_LABELS,
   PLACEMENT_INTERVIEW_RECOMMENDATIONS,
   PLACEMENT_SELECTION_DECISION_LABELS,
+  PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
   PLACEMENT_SELECTION_STAGE_TYPE_LABELS,
   type PlacementInterviewAppointment,
   type PlacementInterviewMode,
@@ -379,9 +381,9 @@ export function InterviewWorkspace({
                   >
                     {sortedStages.map((stage) => (
                       <option key={stage.id} value={stage.id}>
-                        {stage.sequence_no}. {stage.display_name} (
+                        {stage.display_name} (
                         {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[stage.stage_type] ?? stage.stage_type}
-                        ) — {stage.status}
+                        ) — {PLACEMENT_SELECTION_STAGE_STATUS_LABELS[stage.status]}
                       </option>
                     ))}
                   </select>
@@ -410,10 +412,14 @@ export function InterviewWorkspace({
                         PLACEMENT_SELECTION_STAGE_TYPE_LABELS[selectedStage.stage_type] ??
                         selectedStage.stage_type,
                     },
-                    { label: "Sessions", value: sessions.length },
+                    { label: "Needs scheduling", value: schedulableCandidates.length },
                     {
-                      label: "Active appointments",
+                      label: "Scheduled",
                       value: activeAppointments.filter((row) => row.status === "SCHEDULED").length,
+                    },
+                    {
+                      label: "Completed",
+                      value: activeAppointments.filter((row) => row.status === "COMPLETED").length,
                     },
                   ]}
                 />
@@ -509,7 +515,7 @@ export function InterviewWorkspace({
                                     type="button"
                                     size="row"
                                     variant="outline"
-                                    className="h-11 w-11 p-0"
+                                    className="h-9 w-9 p-0"
                                     title="Edit"
                                     aria-label="Edit session"
                                     onClick={() => {
@@ -537,33 +543,37 @@ export function InterviewWorkspace({
                                       </Button>
                                     </form>
                                   ) : null}
-                                  <form action={sessionAction}>
-                                    <input type="hidden" name="driveId" value={driveId} />
-                                    <input type="hidden" name="intent" value="delete" />
-                                    <input type="hidden" name="id" value={row.id} />
-                                    <Button
-                                      type="submit"
-                                      size="row"
-                                      variant="ghost"
-                                      className={PLACEMENT_ROW_ACTION}
-                                      disabled={sessionPending}
-                                    >
-                                      Delete draft
-                                    </Button>
-                                  </form>
                                 </>
                               ) : null}
-                              {(row.status === "DRAFT" || row.status === "SCHEDULED") &&
-                              canOperate ? (
-                                <Button
-                                  type="button"
-                                  size="row"
-                                  variant="ghost"
-                                  className={PLACEMENT_ROW_ACTION}
-                                  onClick={() => setModal({ kind: "cancel-session", session: row })}
-                                >
-                                  Cancel
-                                </Button>
+                              {canOperate &&
+                              (row.status === "DRAFT" || row.status === "SCHEDULED") ? (
+                                <PlacementMoreMenu label={`More actions for ${row.title?.trim() || "session"}`}>
+                                  {row.status === "DRAFT" ? (
+                                    <form action={sessionAction}>
+                                      <input type="hidden" name="driveId" value={driveId} />
+                                      <input type="hidden" name="intent" value="delete" />
+                                      <input type="hidden" name="id" value={row.id} />
+                                      <Button
+                                        type="submit"
+                                        size="row"
+                                        variant="ghost"
+                                        className={PLACEMENT_ROW_ACTION}
+                                        disabled={sessionPending}
+                                      >
+                                        Delete draft
+                                      </Button>
+                                    </form>
+                                  ) : null}
+                                  <Button
+                                    type="button"
+                                    size="row"
+                                    variant="ghost"
+                                    className={PLACEMENT_ROW_ACTION}
+                                    onClick={() => setModal({ kind: "cancel-session", session: row })}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </PlacementMoreMenu>
                               ) : null}
                             </div>
                           </td>

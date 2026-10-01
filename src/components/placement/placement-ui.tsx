@@ -58,12 +58,12 @@ export function PlacementSummaryStats({
       {items.map((item) => (
         <div
           key={item.label}
-          className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2"
+          className="flex h-full min-h-[4.5rem] flex-col justify-between rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2"
         >
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--issm-muted)]">
             {item.label}
           </p>
-          <p className="mt-1 text-xl font-semibold text-[var(--issm-navy)]">{item.value}</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums text-[var(--issm-navy)]">{item.value}</p>
         </div>
       ))}
     </div>
