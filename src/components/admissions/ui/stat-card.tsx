@@ -31,7 +31,7 @@ export function AdmissionsStatCard({
   const body = (
     <div
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] border-l-4 bg-white px-3 py-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        "rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)]",
         toneBorder,
         href && "transition hover:border-[var(--issm-brand)]/40",
         className,
@@ -41,7 +41,11 @@ export function AdmissionsStatCard({
         {label}
       </p>
       <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">{value}</p>
-      {hint ? <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{hint}</p> : null}
+      {hint ? (
+        <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 
@@ -69,12 +73,14 @@ export function AdmissionsMetricCard({
   return (
     <section
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]",
         className,
       )}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-sm font-bold text-[var(--issm-ink)]">{title}</h3>
+        <h3 className="m-0 text-[length:var(--issm-adm-section)] font-bold text-[var(--issm-ink)]">
+          {title}
+        </h3>
         {action}
       </div>
       {children}

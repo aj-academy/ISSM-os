@@ -1,32 +1,53 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+/**
+ * Canonical Admissions section surface.
+ * Prefer this over raw shadcn Card for page chrome (Group A / dual-chrome reduction).
+ */
 export function AdmissionsSectionCard({
   title,
   description,
   actions,
+  count,
   children,
   className,
+  inset = false,
 }: {
   title?: string;
   description?: string;
   actions?: ReactNode;
+  /** Optional count / status chip beside the title. */
+  count?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Quieter inset surface for nested groupings (not a floating card). */
+  inset?: boolean;
 }) {
   return (
     <section
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        inset
+          ? "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/60"
+          : "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]",
         className,
       )}
     >
-      {title || description || actions ? (
+      {title || description || actions || count ? (
         <header className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--issm-line)] px-4 py-3">
           <div className="min-w-0">
-            {title ? <h3 className="m-0 text-sm font-bold text-[var(--issm-ink)]">{title}</h3> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {title ? (
+                <h2 className="m-0 text-[length:var(--issm-adm-section)] font-bold text-[var(--issm-ink)]">
+                  {title}
+                </h2>
+              ) : null}
+              {count ? <div className="shrink-0">{count}</div> : null}
+            </div>
             {description ? (
-              <p className="m-0 mt-0.5 text-xs text-[var(--issm-muted)]">{description}</p>
+              <p className="m-0 mt-0.5 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
+                {description}
+              </p>
             ) : null}
           </div>
           {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
@@ -47,7 +68,7 @@ export function AdmissionsFilterBar({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-2.5",
+        "flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/70 p-2.5",
         className,
       )}
     >
@@ -56,21 +77,39 @@ export function AdmissionsFilterBar({
   );
 }
 
+/**
+ * Dense operational table baseline.
+ * Set `stickyHeader` when the wrapping scroll region is tall enough to benefit.
+ */
 export function AdmissionsDataTable({
   children,
   className,
+  stickyHeader = false,
 }: {
   children: ReactNode;
   className?: string;
+  stickyHeader?: boolean;
 }) {
   return (
     <div
       className={cn(
-        "issm-table-wrap overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]",
+        "issm-table-wrap overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]",
+        stickyHeader && "issm-adm-table-sticky max-h-[min(70vh,40rem)] overflow-y-auto",
         className,
       )}
     >
-      <table className="w-full min-w-[640px] border-collapse text-left text-[12px] leading-snug [&_th]:whitespace-nowrap [&_th]:px-2.5 [&_th]:py-2 [&_th]:font-semibold [&_th]:text-[var(--issm-muted)] [&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle [&_tr:nth-child(even)]:bg-[var(--issm-bg)]/40">
+      <table
+        className={cn(
+          "w-full min-w-[640px] border-collapse text-left text-[12px] leading-snug",
+          "[&_th]:whitespace-nowrap [&_th]:px-2.5 [&_th]:py-2 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-[var(--issm-muted)]",
+          "[&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle [&_td]:text-[var(--issm-ink)]",
+          "[&_tbody_tr]:border-t [&_tbody_tr]:border-[var(--issm-line)]",
+          "[&_tbody_tr:nth-child(even)]:bg-[var(--issm-bg)]/40",
+          "[&_tbody_tr:hover]:bg-[var(--issm-brand-soft)]/40",
+          "[&_tbody_tr[aria-selected='true']]:bg-[var(--issm-brand-soft)]",
+          "[&_tbody_tr[data-selected='true']]:bg-[var(--issm-brand-soft)]",
+        )}
+      >
         {children}
       </table>
     </div>

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Accessible right-side workspace panel for Admissions CRM.
- * No new backend — productivity layer over existing routes/data.
+ * Visual foundation for Group C (Lead Workspace) — footer slot for next-action CTAs.
  */
 export function AdmissionsDrawer({
   open,
@@ -14,14 +14,19 @@ export function AdmissionsDrawer({
   title,
   description,
   children,
+  footer,
   wide = false,
+  closeLabel = "Close",
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   description?: string;
   children: ReactNode;
+  /** Sticky footer for primary/secondary actions (Group A foundation). */
+  footer?: ReactNode;
   wide?: boolean;
+  closeLabel?: string;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -59,7 +64,7 @@ export function AdmissionsDrawer({
       <button
         type="button"
         className="absolute inset-0 bg-[var(--issm-navy)]/35"
-        aria-label="Close lead workspace"
+        aria-label="Close panel"
         onClick={onClose}
       />
       <div
@@ -68,29 +73,39 @@ export function AdmissionsDrawer({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          "relative flex h-full w-full flex-col border-l border-[var(--issm-line)] bg-white shadow-xl",
+          "relative flex h-full w-full flex-col border-l border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-xl",
           wide ? "max-w-[min(100%,42rem)]" : "max-w-[min(100%,36rem)]",
         )}
       >
-        <header className="flex items-start justify-between gap-3 border-b border-[var(--issm-line)] px-4 py-3">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--issm-line)] px-4 py-3">
           <div className="min-w-0">
-            <h2 id={titleId} className="m-0 text-sm font-bold text-[var(--issm-ink)]">
+            <h2
+              id={titleId}
+              className="m-0 text-[length:var(--issm-adm-section)] font-bold text-[var(--issm-ink)]"
+            >
               {title}
             </h2>
             {description ? (
-              <p className="m-0 mt-0.5 text-xs text-[var(--issm-muted)]">{description}</p>
+              <p className="m-0 mt-0.5 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
+                {description}
+              </p>
             ) : null}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[var(--issm-line)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
-            aria-label="Close"
+            className="issm-adm-focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[var(--issm-line)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
+            aria-label={closeLabel}
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">{children}</div>
+        {footer ? (
+          <footer className="shrink-0 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">{footer}</div>
+          </footer>
+        ) : null}
       </div>
     </div>
   );

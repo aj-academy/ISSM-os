@@ -42,6 +42,28 @@
   --issm-fg: var(--issm-ink);
   --issm-surface-muted: #f1f3f6;
 
+  /*
+   * Admissions premium UI foundation tokens (Group A).
+   * Minimal semantic additions — do not fork a second design system.
+   */
+  --issm-shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --issm-adm-title: 20px;
+  --issm-adm-title-compact: 16px;
+  --issm-adm-section: 14px;
+  --issm-adm-body: 13px;
+  --issm-adm-meta: 12px;
+  --issm-adm-micro: 11px;
+  --issm-adm-space-1: 4px;
+  --issm-adm-space-2: 8px;
+  --issm-adm-space-3: 12px;
+  --issm-adm-space-4: 16px;
+  --issm-adm-space-5: 20px;
+  --issm-adm-space-6: 24px;
+  --issm-adm-space-7: 32px;
+  --issm-adm-control-h: 36px;
+  --issm-adm-skeleton: #e8ecf2;
+  --issm-adm-skeleton-soft: #f1f3f7;
+
   --foreground: var(--issm-ink);
   --card: var(--issm-surface);
   --card-foreground: var(--issm-ink);
@@ -373,6 +395,42 @@ body {
 
 .issm-shell-admissions .issm-content {
   padding: 12px 14px;
+  font-size: var(--issm-adm-body);
+  line-height: 1.45;
+}
+
+/* Admissions skeleton pulse — subtle, layout-stable loading foundation */
+@keyframes issm-adm-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.issm-adm-skeleton {
+  background: var(--issm-adm-skeleton);
+  border-radius: 6px;
+  animation: issm-adm-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.issm-adm-skeleton-soft {
+  background: var(--issm-adm-skeleton-soft);
+}
+
+.issm-adm-focus-ring:focus-visible {
+  outline: 2px solid var(--issm-brand);
+  outline-offset: 2px;
+}
+
+.issm-adm-table-sticky thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--issm-surface);
+  box-shadow: inset 0 -1px 0 var(--issm-line);
 }
 
 .issm-shell-admissions .issm-topbar {

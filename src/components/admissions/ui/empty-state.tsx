@@ -5,11 +5,14 @@ export function AdmissionsEmptyState({
   title,
   description,
   action,
+  icon,
   className,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  /** Optional lightweight visual — keep subtle; do not dominate. */
+  icon?: ReactNode;
   className?: string;
 }) {
   return (
@@ -20,38 +23,75 @@ export function AdmissionsEmptyState({
       )}
       role="status"
     >
-      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{title}</p>
-      {description ? (
-        <p className="mx-auto mt-1 max-w-md text-xs text-[var(--issm-muted)]">{description}</p>
+      {icon ? (
+        <div className="mb-2 flex justify-center text-[var(--issm-muted)]" aria-hidden>
+          {icon}
+        </div>
       ) : null}
-      {action ? <div className="mt-3 flex justify-center">{action}</div> : null}
+      <p className="m-0 text-[length:var(--issm-adm-body)] font-semibold text-[var(--issm-ink)]">
+        {title}
+      </p>
+      {description ? (
+        <p className="mx-auto mt-1 max-w-md text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
+          {description}
+        </p>
+      ) : null}
+      {action ? <div className="mt-3 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
 }
 
+/**
+ * Consistent error surface — distinct from empty/warning.
+ * Prefer human copy; never pass stack traces or raw provider payloads.
+ */
 export function AdmissionsErrorState({
   title = "Unable to load",
   description,
+  action,
+  retryLabel = "Retry",
+  onRetry,
   className,
 }: {
   title?: string;
   description: string;
+  /** Custom action cluster (overrides onRetry button when provided alone is fine). */
+  action?: ReactNode;
+  retryLabel?: string;
+  onRetry?: () => void;
   className?: string;
 }) {
   return (
     <div
       className={cn(
-        "rounded-lg border border-[var(--issm-danger)]/30 bg-[var(--issm-danger)]/5 px-4 py-3 text-sm text-[var(--issm-danger)]",
+        "rounded-lg border border-[var(--issm-danger)]/30 bg-[var(--issm-danger)]/5 px-4 py-3 text-[length:var(--issm-adm-body)] text-[var(--issm-danger)]",
         className,
       )}
       role="alert"
     >
       <p className="m-0 font-semibold">{title}</p>
-      <p className="m-0 mt-1 text-xs">{description}</p>
+      <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-danger)]/90">
+        {description}
+      </p>
+      {action || onRetry ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {action}
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="issm-adm-focus-ring inline-flex h-8 items-center rounded-md border border-[var(--issm-danger)]/35 bg-white px-2.5 text-[12px] font-semibold text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/5"
+            >
+              {retryLabel}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
 
+/** Inline / panel loading fallback. Prefer skeletons for route-level loading. */
 export function AdmissionsLoadingState({
   label = "Loading…",
   className,
@@ -61,11 +101,15 @@ export function AdmissionsLoadingState({
 }) {
   return (
     <div
-      className={cn("rounded-lg border border-[var(--issm-line)] bg-white px-4 py-6 text-center", className)}
+      className={cn(
+        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6 text-center",
+        className,
+      )}
       role="status"
       aria-live="polite"
+      aria-busy="true"
     >
-      <p className="m-0 text-sm text-[var(--issm-muted)]">{label}</p>
+      <p className="m-0 text-[length:var(--issm-adm-body)] text-[var(--issm-muted)]">{label}</p>
     </div>
   );
 }

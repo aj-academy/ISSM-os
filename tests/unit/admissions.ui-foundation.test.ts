@@ -158,6 +158,71 @@ describe("admissions UI foundation — navigation", () => {
   });
 });
 
+describe("admissions UI foundation — premium Group A primitives", () => {
+  it("defines admissions typography/spacing tokens without forking a second brand system", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--issm-adm-title: 20px");
+    expect(css).toContain("--issm-adm-section: 14px");
+    expect(css).toContain("--issm-shadow-soft");
+    expect(css).toContain(".issm-adm-skeleton");
+    expect(css).toContain(".issm-adm-table-sticky");
+    expect(css).toContain("--issm-brand: #e81848");
+  });
+
+  it("strengthens PageHeader hierarchy and keeps compact option", () => {
+    const header = read("src/components/admissions/ui/page-header.tsx");
+    expect(header).toContain('size = "default"');
+    expect(header).toContain("compact");
+    expect(header).toContain("--issm-adm-title");
+    expect(header).toContain("<h1");
+    expect(header).toContain("breadcrumb");
+    expect(header).toContain("status");
+  });
+
+  it("extends ErrorState with Retry and Drawer with sticky footer slot", () => {
+    const empty = read("src/components/admissions/ui/empty-state.tsx");
+    const drawer = read("src/components/admissions/ui/drawer.tsx");
+    expect(empty).toContain("onRetry");
+    expect(empty).toContain("retryLabel");
+    expect(empty).toContain("action");
+    expect(drawer).toContain("footer");
+    expect(drawer).toContain("<footer");
+  });
+
+  it("exports skeleton primitives and uses them on Admissions loading routes", () => {
+    const index = read("src/components/admissions/ui/index.ts");
+    const loading = read("src/app/(protected)/admissions/loading.tsx");
+    const dashboardLoading = read("src/app/(protected)/admissions/dashboard/loading.tsx");
+    const skeleton = read("src/components/admissions/ui/skeleton.tsx");
+    expect(index).toContain("AdmissionsPageSkeleton");
+    expect(index).toContain("AdmissionsField");
+    expect(index).toContain("ADMISSIONS_BUTTON_HIERARCHY");
+    expect(skeleton).toContain("AdmissionsSkeletonTable");
+    expect(skeleton).toContain("aria-busy");
+    expect(loading).toContain("AdmissionsPageSkeleton");
+    expect(loading).not.toContain("Loading Admissions…");
+    expect(dashboardLoading).toContain("AdmissionsSkeletonStatRow");
+    expect(dashboardLoading).not.toContain("bg-zinc-200");
+  });
+
+  it("refines DataTable hover/selected and optional sticky header without forcing it on", () => {
+    const table = read("src/components/admissions/ui/section-card.tsx");
+    expect(table).toContain("stickyHeader = false");
+    expect(table).toContain("issm-adm-table-sticky");
+    expect(table).toContain("aria-selected");
+    expect(table).toContain("data-selected");
+    expect(table).toContain("hover]:bg-[var(--issm-brand-soft)]/40");
+  });
+
+  it("documents button hierarchy and adds destructive variant additively", () => {
+    const hierarchy = read("src/components/admissions/ui/button-hierarchy.ts");
+    const button = read("src/components/ui/button.tsx");
+    expect(hierarchy).toContain("primary");
+    expect(hierarchy).toContain('destructive: "destructive"');
+    expect(button).toContain("destructive:");
+  });
+});
+
 describe("admissions UI foundation — command center", () => {
   it("loads real command center metrics on the dashboard via the shared reporting service", () => {
     const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
