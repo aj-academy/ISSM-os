@@ -2097,6 +2097,7 @@ export async function getDashboardAnalytics(
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
 
+  // KPI counts and performance reports are independent — run in one wave.
   const [
     { count: totalLeads },
     { count: newLeads },
@@ -2119,6 +2120,9 @@ export async function getDashboardAnalytics(
     { count: openTasks },
     { count: tasksDueToday },
     { count: callbacksDue },
+    programmeReport,
+    sourceReport,
+    counsellorReport,
   ] = await Promise.all([
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "NEW"),
@@ -2141,6 +2145,9 @@ export async function getDashboardAnalytics(
     supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]),
     supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]).gte("due_at", todayStart).lte("due_at", todayEnd),
     supabase.from("admission_lead_followups").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "OPEN").eq("follow_up_type", "CALL").gte("due_at", todayStart).lte("due_at", todayEnd),
+    getProgrammePerformanceReport(rawFilters),
+    getSourcePerformanceReport(rawFilters),
+    getCounsellorPerformanceReport(rawFilters),
   ]);
 
   const counts: FunnelCounts = {
@@ -2153,12 +2160,6 @@ export async function getDashboardAnalytics(
     confirmed: confirmedAdmissions ?? 0,
   };
   const funnel = buildFunnelStages(counts);
-
-  const [programmeReport, sourceReport, counsellorReport] = await Promise.all([
-    getProgrammePerformanceReport(rawFilters),
-    getSourcePerformanceReport(rawFilters),
-    getCounsellorPerformanceReport(rawFilters),
-  ]);
 
   return {
     kpis: {

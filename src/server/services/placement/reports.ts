@@ -543,8 +543,10 @@ async function loadInstitutionFacts(
   options: { includeJourneyDetails: boolean },
 ): Promise<PlacementReportFacts> {
   const supabase = await createAuthenticatedServerClient();
-  const companies = await loadCompanies(supabase, institutionId);
-  const drives = await loadDrives(supabase, institutionId, filters);
+  const [companies, drives] = await Promise.all([
+    loadCompanies(supabase, institutionId),
+    loadDrives(supabase, institutionId, filters),
+  ]);
   const driveIds = drives.map((d) => d.id);
 
   const [
