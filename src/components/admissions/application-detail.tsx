@@ -68,13 +68,12 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
 export function AdmissionsApplicationDetail({
@@ -401,7 +400,7 @@ export function AdmissionsApplicationDetail({
     <div className="space-y-5">
       <AdmissionsPageHeader
         title={applicantName}
-        description={`${application.application_number} · ${application.programme_code} — ${application.programme_name} · ${application.intake_name}`}
+        description={`${application.application_number} · ${application.programme_code} — ${application.programme_name}`}
         meta={
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <AdmissionsStatusBadge
@@ -409,38 +408,55 @@ export function AdmissionsApplicationDetail({
               value={application.status}
               tone={toneForApplicationStatus(application.status)}
             />
-            <span className="rounded border border-[var(--issm-line)] px-1.5 py-0.5 font-semibold text-[var(--issm-navy)]">
-              Stage: {currentStage?.label ?? "—"}
+            <span className="rounded border border-[var(--issm-line)] bg-[var(--issm-bg)] px-1.5 py-0.5 font-semibold text-[var(--issm-navy)]">
+              {currentStage?.label ?? "—"}
             </span>
-            <span className="text-[var(--issm-muted)]">Cycle: {application.cycle_name}</span>
-            <span className="text-[var(--issm-muted)]">Role: {roleLabel}</span>
-            {application.submitted_at ? (
-              <span className="text-[var(--issm-muted)]">
-                Submitted {formatDateTime(application.submitted_at)}
-              </span>
-            ) : null}
+            <span className="text-[var(--issm-muted)]">{application.intake_name}</span>
+            <span className="text-[var(--issm-muted)]">· {roleLabel}</span>
           </div>
         }
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" variant="ghost">
+              <Link href="/admissions/applications">All applications</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/admissions/applicants/${application.applicant_id}`}>Applicant</Link>
+            </Button>
             <Button asChild size="sm">
               <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admissions/applications">Applications</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href={`/admissions/applicants/${application.applicant_id}`}>
-                Applicant
-              </Link>
             </Button>
           </div>
         }
       />
 
+      <div className="grid gap-3 sm:grid-cols-3">
+        <AdmissionsSectionCard inset title="Current stage">
+          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+            {currentStage?.label ?? "—"}
+          </p>
+          <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+            {currentStage?.detail ?? labelAdmissionStatus("application", application.status)}
+          </p>
+        </AdmissionsSectionCard>
+        <AdmissionsSectionCard inset title="Next action">
+          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{nextAction.label}</p>
+          <Button asChild size="sm" className="mt-2">
+            <Link href={`?tab=${nextAction.tabId}`}>Go to stage</Link>
+          </Button>
+        </AdmissionsSectionCard>
+        <AdmissionsSectionCard inset title="Documents">
+          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{docsSummary}</p>
+          <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+            {documentCompleteness.requiredVerified} / {documentCompleteness.requiredTotal} required
+            verified
+          </p>
+        </AdmissionsSectionCard>
+      </div>
+
       {blockers.length > 0 ? (
         <div
-          className="rounded-lg border border-[var(--issm-danger)]/30 bg-[var(--issm-danger)]/5 px-3 py-2 text-sm text-[var(--issm-danger)]"
+          className="rounded-lg border border-[var(--issm-danger)]/30 bg-[var(--issm-danger)]/5 px-3 py-2.5 text-sm text-[var(--issm-danger)]"
           role="status"
         >
           <p className="m-0 text-[10px] font-semibold uppercase tracking-wide">Blockers</p>
@@ -461,32 +477,7 @@ export function AdmissionsApplicationDetail({
           {
             id: "overview",
             label: "Overview",
-            content: (
-              <div className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <AdmissionsSectionCard title="Current stage">
-                    <p className="m-0 text-sm font-semibold">{currentStage?.label ?? "—"}</p>
-                    <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
-                      {currentStage?.detail ?? labelAdmissionStatus("application", application.status)}
-                    </p>
-                  </AdmissionsSectionCard>
-                  <AdmissionsSectionCard title="Next action">
-                    <p className="m-0 text-sm font-semibold">{nextAction.label}</p>
-                    <Button asChild size="sm" className="mt-2" variant="outline">
-                      <Link href={`?tab=${nextAction.tabId}`}>Go to stage</Link>
-                    </Button>
-                  </AdmissionsSectionCard>
-                  <AdmissionsSectionCard title="Documents">
-                    <p className="m-0 text-sm font-semibold">{docsSummary}</p>
-                    <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
-                      {documentCompleteness.requiredVerified} / {documentCompleteness.requiredTotal}{" "}
-                      required verified
-                    </p>
-                  </AdmissionsSectionCard>
-                </div>
-                {overview}
-              </div>
-            ),
+            content: overview,
           },
           {
             id: "documents",

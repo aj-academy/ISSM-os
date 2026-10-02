@@ -21,7 +21,19 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("My Leads");
     expect(workspace).toContain("Overdue");
     expect(workspace).toContain("Create lead");
+    expect(workspace).toContain("AdmissionsSectionCard");
+    expect(workspace).toContain("AdmissionsField");
+    expect(workspace).toContain("AdmissionsErrorState");
+    expect(workspace).not.toMatch(/from \"@\/components\/ui\/card\"/);
     expect(workspace).not.toMatch(/dummy|mock lead|fake enquiry/i);
+  });
+
+  it("keeps command desk table actions hierarchical", () => {
+    expect(workspace).toContain("Desk");
+    expect(workspace).toContain("Call");
+    expect(workspace).toContain("LeadRowMoreMenu");
+    expect(workspace).toContain("stickyHeader");
+    expect(workspace).toContain("No leads match these filters");
   });
 
   it("supports follow-up logging and conversion with applicant reuse", () => {

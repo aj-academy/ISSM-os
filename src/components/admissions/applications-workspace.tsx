@@ -6,13 +6,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   cancelApplicationAction,
   createApplicantAction,
   createApplicationAction,
@@ -20,7 +13,14 @@ import {
 } from "@/server/actions/admissions-applications";
 import { listStagePresentation } from "@/lib/admissions/application-next-action";
 import {
+  AdmissionsDataTable,
+  AdmissionsEmptyState,
+  AdmissionsErrorState,
+  AdmissionsField,
+  AdmissionsPageHeader,
+  AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
 import {
@@ -59,11 +59,10 @@ function formatDate(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy}`;
 }
 
 export function AdmissionsApplicationsWorkspace({
@@ -173,59 +172,52 @@ export function AdmissionsApplicationsWorkspace({
   }
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const creating = mode === "new";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-[var(--issm-muted)]">
-            Operational applications workspace · {roleLabel}
-          </p>
-        </div>
-        {canManageApplications ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setMode(mode === "new" ? "list" : "new");
-              setSelectedApplicant(null);
-              setCreateApplicantOpen(false);
-            }}
-          >
-            {mode === "new" ? "Back to list" : "New Application"}
-          </Button>
-        ) : null}
-      </div>
+    <div className="space-y-4">
+      <AdmissionsPageHeader
+        title="Applications"
+        description={`Operational application desk · ${roleLabel}`}
+        actions={
+          canManageApplications ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={creating ? "outline" : "default"}
+              onClick={() => {
+                setMode(creating ? "list" : "new");
+                setSelectedApplicant(null);
+                setCreateApplicantOpen(false);
+              }}
+            >
+              {creating ? "Back to list" : "New application"}
+            </Button>
+          ) : undefined
+        }
+      />
 
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Connect the development Supabase project before managing applications.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState
+          title="Database is not configured"
+          description="Connect Supabase before managing applications."
+        />
       ) : null}
 
       {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load applications</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState
+          title="Unable to load applications"
+          description="Applications could not be loaded. Check your connection and try again."
+          onRetry={() => router.refresh()}
+        />
       ) : null}
 
-      {mode === "new" && canManageApplications ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>New application</CardTitle>
-            <CardDescription>
-              Search for an existing applicant first. Create a new applicant only when no match
-              exists.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+      {creating && canManageApplications ? (
+        <AdmissionsSectionCard
+          title="New application"
+          description="Search for an existing applicant first. Create a new applicant only when no match exists."
+        >
+          <div className="space-y-5">
             <form
               className="flex flex-wrap items-end gap-3"
               onSubmit={(event) => {
@@ -240,46 +232,51 @@ export function AdmissionsApplicationsWorkspace({
                 setMode("new");
               }}
             >
-              <div className="min-w-[240px] flex-1 space-y-1">
-                <label htmlFor="applicantSearch" className="text-xs font-semibold uppercase tracking-wide">
-                  Search applicant (name, email, mobile)
-                </label>
+              <AdmissionsField
+                id="applicantSearch"
+                label="Search applicant"
+                className="min-w-[240px] flex-1"
+                help="Name, email, or mobile"
+              >
                 <Input
                   id="applicantSearch"
                   name="applicantSearch"
                   defaultValue={filters.applicantSearch}
                   placeholder="e.g. 98765 or name@email.com"
                 />
-              </div>
-              <Button type="submit" variant="outline">
+              </AdmissionsField>
+              <Button type="submit" variant="outline" size="sm">
                 Search
               </Button>
             </form>
 
             {filters.applicantSearch ? (
               <div className="space-y-3">
-                <p className="text-sm font-semibold">Matching applicants</p>
+                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">Matching applicants</p>
                 {searchedApplicants.length === 0 ? (
-                  <p className="text-sm text-[var(--issm-muted)]">
-                    No matching ACTIVE applicants. Create a new applicant to continue.
-                  </p>
+                  <AdmissionsEmptyState
+                    title="No matching applicants"
+                    description="No ACTIVE applicants match this search. Create a new applicant to continue."
+                    className="py-5"
+                  />
                 ) : (
-                  <ul className="divide-y divide-[var(--issm-border)] rounded border border-[var(--issm-border)]">
+                  <ul className="m-0 divide-y divide-[var(--issm-line)] rounded-lg border border-[var(--issm-line)] p-0">
                     {searchedApplicants.map((applicant) => (
                       <li
                         key={applicant.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
+                        className="flex list-none flex-wrap items-center justify-between gap-3 px-3 py-2"
                       >
                         <div>
-                          <p className="font-semibold">
+                          <p className="m-0 font-semibold">
                             {admissionApplicantDisplayName(applicant)}
                           </p>
-                          <p className="text-sm text-[var(--issm-muted)]">
+                          <p className="m-0 text-sm text-[var(--issm-muted)]">
                             {applicant.email} · {applicant.mobile}
                           </p>
                         </div>
                         <Button
                           type="button"
+                          size="sm"
                           variant={selectedApplicant?.id === applicant.id ? "default" : "outline"}
                           onClick={() => {
                             setSelectedApplicant(applicant);
@@ -294,6 +291,7 @@ export function AdmissionsApplicationsWorkspace({
                 )}
                 <Button
                   type="button"
+                  size="sm"
                   variant="outline"
                   onClick={() => {
                     setCreateApplicantOpen(true);
@@ -304,89 +302,72 @@ export function AdmissionsApplicationsWorkspace({
                 </Button>
               </div>
             ) : (
-              <p className="text-sm text-[var(--issm-muted)]">
+              <p className="m-0 text-sm text-[var(--issm-muted)]">
                 Enter a search term to look up existing applicants before creating a new identity.
               </p>
             )}
 
             {createApplicantOpen ? (
-              <form action={createApplicantFormAction} className="space-y-3 rounded border border-[var(--issm-border)] p-4">
+              <form
+                action={createApplicantFormAction}
+                className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-4"
+              >
                 <input type="hidden" name="institutionId" value={institutionId} />
-                <p className="font-semibold">Create applicant</p>
+                <p className="m-0 font-semibold">Create applicant</p>
                 <div className="grid gap-3 md:grid-cols-3">
-                  <div className="space-y-1">
-                    <label htmlFor="firstName" className="text-xs font-semibold uppercase">
-                      First name
-                    </label>
+                  <AdmissionsField id="firstName" label="First name" required>
                     <Input id="firstName" name="firstName" required />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="middleName" className="text-xs font-semibold uppercase">
-                      Middle name
-                    </label>
+                  </AdmissionsField>
+                  <AdmissionsField id="middleName" label="Middle name">
                     <Input id="middleName" name="middleName" />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="lastName" className="text-xs font-semibold uppercase">
-                      Last name
-                    </label>
+                  </AdmissionsField>
+                  <AdmissionsField id="lastName" label="Last name" required>
                     <Input id="lastName" name="lastName" required />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="email" className="text-xs font-semibold uppercase">
-                      Email
-                    </label>
+                  </AdmissionsField>
+                  <AdmissionsField id="email" label="Email" required>
                     <Input id="email" name="email" type="email" required />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="mobile" className="text-xs font-semibold uppercase">
-                      Mobile
-                    </label>
+                  </AdmissionsField>
+                  <AdmissionsField id="mobile" label="Mobile" required>
                     <Input id="mobile" name="mobile" required />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="alternateMobile" className="text-xs font-semibold uppercase">
-                      Alternate mobile
-                    </label>
+                  </AdmissionsField>
+                  <AdmissionsField id="alternateMobile" label="Alternate mobile">
                     <Input id="alternateMobile" name="alternateMobile" />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="dateOfBirth" className="text-xs font-semibold uppercase">
-                      Date of birth
-                    </label>
+                  </AdmissionsField>
+                  <AdmissionsField id="dateOfBirth" label="Date of birth">
                     <Input id="dateOfBirth" name="dateOfBirth" type="date" />
-                  </div>
+                  </AdmissionsField>
                 </div>
                 {createApplicantResult && !createApplicantResult.ok ? (
-                  <p className="text-sm text-red-700" role="alert">
-                    {createApplicantResult.message}
-                  </p>
+                  <AdmissionsErrorState
+                    title="Could not create applicant"
+                    description={createApplicantResult.message}
+                  />
                 ) : null}
-                <Button type="submit" disabled={createApplicantPending}>
+                <Button type="submit" size="sm" disabled={createApplicantPending}>
                   {createApplicantPending ? "Saving…" : "Save applicant"}
                 </Button>
               </form>
             ) : null}
 
             {selectedApplicant ? (
-              <form action={createAppFormAction} className="space-y-3 rounded border border-[var(--issm-border)] p-4">
+              <form
+                action={createAppFormAction}
+                className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-4"
+              >
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="applicantId" value={selectedApplicant.id} />
-                <p className="font-semibold">
+                <p className="m-0 font-semibold">
                   Create draft for {admissionApplicantDisplayName(selectedApplicant)}
                 </p>
-                <p className="text-sm text-[var(--issm-muted)]">
+                <p className="m-0 text-sm text-[var(--issm-muted)]">
                   {selectedApplicant.email} · {selectedApplicant.mobile}
                 </p>
-                <div className="space-y-1">
-                  <label htmlFor="admissionProgramOfferingId" className="text-xs font-semibold uppercase">
-                    Programme offering
-                  </label>
+                <AdmissionsField id="admissionProgramOfferingId" label="Programme offering" required>
                   <select
                     id="admissionProgramOfferingId"
                     name="admissionProgramOfferingId"
                     required
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    className={admissionsControlClassName}
                     defaultValue=""
                   >
                     <option value="" disabled>
@@ -398,251 +379,241 @@ export function AdmissionsApplicationsWorkspace({
                       </option>
                     ))}
                   </select>
-                </div>
+                </AdmissionsField>
                 {openOfferings.length === 0 ? (
-                  <p className="text-sm text-[var(--issm-muted)]">
+                  <p className="m-0 text-sm text-[var(--issm-muted)]">
                     No OPEN programme offerings are available. Open an offering in Admissions Setup
                     first.
                   </p>
                 ) : null}
                 {createAppResult && !createAppResult.ok ? (
-                  <p className="text-sm text-red-700" role="alert">
-                    {createAppResult.message}
-                  </p>
+                  <AdmissionsErrorState
+                    title="Could not create application"
+                    description={createAppResult.message}
+                  />
                 ) : null}
-                <Button type="submit" disabled={createAppPending || openOfferings.length === 0}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={createAppPending || openOfferings.length === 0}
+                >
                   {createAppPending ? "Creating…" : "Create draft application"}
                 </Button>
               </form>
             ) : null}
-          </CardContent>
-        </Card>
+          </div>
+        </AdmissionsSectionCard>
       ) : (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>Filters</CardTitle>
-              <CardDescription>
-                Search by application ID, applicant, email, mobile, or programme.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form
-                className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const formData = new FormData(event.currentTarget);
-                  router.push(
-                    hrefFor({
-                      search: String(formData.get("search") ?? ""),
-                      status: String(formData.get("status") ?? "ALL"),
-                      cycleId: String(formData.get("cycleId") ?? ""),
-                      intakeId: String(formData.get("intakeId") ?? ""),
-                      programmeId: String(formData.get("programmeId") ?? ""),
-                      page: 1,
-                    }),
-                  );
-                }}
-              >
-                <div className="space-y-1 md:col-span-2 lg:col-span-3">
-                  <label htmlFor="search" className="text-xs font-semibold uppercase">
-                    Search
-                  </label>
-                  <Input id="search" name="search" defaultValue={filters.search} />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="status" className="text-xs font-semibold uppercase">
-                    Status
-                  </label>
-                  <select
-                    id="status"
-                    name="status"
-                    defaultValue={filters.status}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="ALL">All</option>
-                    {ADMISSION_APPLICATION_STATUSES.map((status) => (
-                      <option key={status} value={status}>
-                        {ADMISSION_APPLICATION_STATUS_LABELS[status]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="cycleId" className="text-xs font-semibold uppercase">
-                    Cycle
-                  </label>
-                  <select
-                    id="cycleId"
-                    name="cycleId"
-                    defaultValue={filters.cycleId}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="">All cycles</option>
-                    {cycles.map((cycle) => (
-                      <option key={cycle.id} value={cycle.id}>
-                        {cycle.code} — {cycle.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="intakeId" className="text-xs font-semibold uppercase">
-                    Intake
-                  </label>
-                  <select
-                    id="intakeId"
-                    name="intakeId"
-                    defaultValue={filters.intakeId}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="">All intakes</option>
-                    {filteredIntakes.map((intake) => (
-                      <option key={intake.id} value={intake.id}>
-                        {intake.code} — {intake.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="programmeId" className="text-xs font-semibold uppercase">
-                    Programme
-                  </label>
-                  <select
-                    id="programmeId"
-                    name="programmeId"
-                    defaultValue={filters.programmeId}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="">All programmes</option>
-                    {programmes.map((programme) => (
-                      <option key={programme.id} value={programme.id}>
-                        {programme.code} — {programme.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-                  <Button type="submit">Apply filters</Button>
-                  <Button type="button" variant="outline" asChild>
-                    <Link href={BASE}>Reset</Link>
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
+          <AdmissionsSectionCard inset>
+            <form
+              className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const formData = new FormData(event.currentTarget);
+                router.push(
+                  hrefFor({
+                    search: String(formData.get("search") ?? ""),
+                    status: String(formData.get("status") ?? "ALL"),
+                    cycleId: String(formData.get("cycleId") ?? ""),
+                    intakeId: String(formData.get("intakeId") ?? ""),
+                    programmeId: String(formData.get("programmeId") ?? ""),
+                    page: 1,
+                  }),
+                );
+              }}
+            >
+              <AdmissionsField id="search" label="Search" className="md:col-span-2 lg:col-span-3">
+                <Input
+                  id="search"
+                  name="search"
+                  defaultValue={filters.search}
+                  placeholder="Application ID, applicant, email, mobile…"
+                />
+              </AdmissionsField>
+              <AdmissionsField id="status" label="Status">
+                <select
+                  id="status"
+                  name="status"
+                  defaultValue={filters.status}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All</option>
+                  {ADMISSION_APPLICATION_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {ADMISSION_APPLICATION_STATUS_LABELS[status]}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="cycleId" label="Cycle">
+                <select
+                  id="cycleId"
+                  name="cycleId"
+                  defaultValue={filters.cycleId}
+                  className={admissionsControlClassName}
+                >
+                  <option value="">All cycles</option>
+                  {cycles.map((cycle) => (
+                    <option key={cycle.id} value={cycle.id}>
+                      {cycle.code} — {cycle.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="intakeId" label="Intake">
+                <select
+                  id="intakeId"
+                  name="intakeId"
+                  defaultValue={filters.intakeId}
+                  className={admissionsControlClassName}
+                >
+                  <option value="">All intakes</option>
+                  {filteredIntakes.map((intake) => (
+                    <option key={intake.id} value={intake.id}>
+                      {intake.code} — {intake.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="programmeId" label="Programme">
+                <select
+                  id="programmeId"
+                  name="programmeId"
+                  defaultValue={filters.programmeId}
+                  className={admissionsControlClassName}
+                >
+                  <option value="">All programmes</option>
+                  {programmes.map((programme) => (
+                    <option key={programme.id} value={programme.id}>
+                      {programme.code} — {programme.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
+                <Button type="submit" size="sm">
+                  Apply filters
+                </Button>
+                <Button type="button" size="sm" variant="outline" asChild>
+                  <Link href={BASE}>Reset</Link>
+                </Button>
+              </div>
+            </form>
+          </AdmissionsSectionCard>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Applications</CardTitle>
-              <CardDescription>
-                {total} record{total === 1 ? "" : "s"} · page {page} of {totalPages}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {applications.length === 0 ? (
-                <p className="text-sm text-[var(--issm-muted)]">
-                  No applications match the current filters.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
-                    <thead className="border-b border-[var(--issm-border)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-                      <tr>
-                        <th className="px-2 py-2 font-semibold">Application</th>
-                        <th className="px-2 py-2 font-semibold">Applicant</th>
-                        <th className="hidden px-2 py-2 font-semibold md:table-cell">Programme</th>
-                        <th className="hidden px-2 py-2 font-semibold lg:table-cell">Intake</th>
-                        <th className="px-2 py-2 font-semibold">Status</th>
-                        <th className="px-2 py-2 font-semibold">Stage</th>
-                        <th className="hidden px-2 py-2 font-semibold xl:table-cell">Next</th>
-                        <th className="hidden px-2 py-2 font-semibold sm:table-cell">Updated</th>
-                        <th className="px-2 py-2 font-semibold">Actions</th>
+          <AdmissionsSectionCard
+            title="Applications"
+            description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
+          >
+            {applications.length === 0 ? (
+              <AdmissionsEmptyState
+                title="No applications match these filters"
+                description="Adjust filters or create a new application to get started."
+                action={
+                  canManageApplications ? (
+                    <Button type="button" size="sm" onClick={() => setMode("new")}>
+                      New application
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <AdmissionsDataTable stickyHeader>
+                <thead>
+                  <tr>
+                    <th>Application</th>
+                    <th>Applicant</th>
+                    <th className="hidden md:table-cell">Programme</th>
+                    <th className="hidden lg:table-cell">Intake</th>
+                    <th>Status</th>
+                    <th>Stage</th>
+                    <th className="hidden xl:table-cell">Next</th>
+                    <th className="hidden sm:table-cell">Updated</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {applications.map((row) => {
+                    const stage = listStagePresentation(row.status);
+                    return (
+                      <tr key={row.id}>
+                        <td className="font-mono text-[11px]">{row.application_number}</td>
+                        <td>
+                          <Link
+                            href={`/admissions/applicants/${row.applicant_id}`}
+                            className="block max-w-[11rem] truncate font-semibold text-[var(--issm-ink)] no-underline hover:underline"
+                          >
+                            {admissionApplicantDisplayName({
+                              first_name: row.applicant_first_name,
+                              middle_name: row.applicant_middle_name,
+                              last_name: row.applicant_last_name,
+                            })}
+                          </Link>
+                          <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)] md:hidden">
+                            {row.programme_code}
+                          </span>
+                        </td>
+                        <td className="hidden max-w-[10rem] truncate text-[11px] md:table-cell">
+                          {row.programme_code} — {row.programme_name}
+                        </td>
+                        <td className="hidden text-[11px] lg:table-cell">
+                          {row.intake_name}
+                          <div className="text-[10px] text-[var(--issm-muted)]">{row.cycle_name}</div>
+                        </td>
+                        <td>
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td className="text-[11px] font-semibold">{stage.currentStage}</td>
+                        <td className="hidden max-w-[9rem] truncate text-[11px] text-[var(--issm-muted)] xl:table-cell">
+                          {stage.nextAction}
+                        </td>
+                        <td className="hidden whitespace-nowrap text-[11px] sm:table-cell">
+                          {row.status === "SUBMITTED"
+                            ? formatDate(row.submitted_at)
+                            : formatDate(row.updated_at ?? row.created_at)}
+                        </td>
+                        <td>
+                          <div className="flex flex-nowrap items-center gap-1">
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={`${BASE}/${row.id}`}>Open</Link>
+                            </Button>
+                            {canManageApplications && row.status !== "CANCELLED" ? (
+                              <form
+                                action={async (formData) => {
+                                  await cancelApplicationAction(formData);
+                                }}
+                              >
+                                <input type="hidden" name="institutionId" value={institutionId} />
+                                <input type="hidden" name="id" value={row.id} />
+                                <Button type="submit" size="sm" variant="ghost">
+                                  Cancel
+                                </Button>
+                              </form>
+                            ) : null}
+                          </div>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {applications.map((row) => {
-                        const stage = listStagePresentation(row.status);
-                        return (
-                        <tr key={row.id} className="border-b border-[var(--issm-border)]">
-                          <td className="px-2 py-2 font-mono text-xs">{row.application_number}</td>
-                          <td className="px-2 py-2">
-                            <Link
-                              href={`/admissions/applicants/${row.applicant_id}`}
-                              className="font-semibold text-[var(--issm-ink)] no-underline hover:underline"
-                            >
-                              {admissionApplicantDisplayName({
-                                first_name: row.applicant_first_name,
-                                middle_name: row.applicant_middle_name,
-                                last_name: row.applicant_last_name,
-                              })}
-                            </Link>
-                            <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)] md:hidden">
-                              {row.programme_code}
-                            </span>
-                          </td>
-                          <td className="hidden px-2 py-2 text-[11px] md:table-cell">
-                            {row.programme_code} — {row.programme_name}
-                          </td>
-                          <td className="hidden px-2 py-2 text-[11px] lg:table-cell">
-                            {row.intake_name}
-                            <div className="text-[10px] text-[var(--issm-muted)]">{row.cycle_name}</div>
-                          </td>
-                          <td className="px-2 py-2">
-                            <StatusBadge status={row.status} />
-                          </td>
-                          <td className="px-2 py-2 text-[11px] font-semibold">{stage.currentStage}</td>
-                          <td className="hidden px-2 py-2 text-[11px] text-[var(--issm-muted)] xl:table-cell">
-                            {stage.nextAction}
-                          </td>
-                          <td className="hidden px-2 py-2 text-[11px] sm:table-cell">
-                            {row.status === "SUBMITTED"
-                              ? formatDate(row.submitted_at)
-                              : formatDate(row.updated_at ?? row.created_at)}
-                          </td>
-                          <td className="px-2 py-2">
-                            <div className="flex flex-wrap gap-1">
-                              <Button asChild size="sm" variant="outline">
-                                <Link href={`${BASE}/${row.id}`}>Open</Link>
-                              </Button>
-                              {canManageApplications && row.status !== "CANCELLED" ? (
-                                <form
-                                  action={async (formData) => {
-                                    await cancelApplicationAction(formData);
-                                  }}
-                                >
-                                  <input type="hidden" name="institutionId" value={institutionId} />
-                                  <input type="hidden" name="id" value={row.id} />
-                                  <Button type="submit" size="sm" variant="ghost">
-                                    Cancel
-                                  </Button>
-                                </form>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {totalPages > 1 ? (
-                <div className="mt-4 flex gap-2">
-                  {page > 1 ? (
-                    <Button asChild variant="outline" size="sm">
-                      <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
-                    </Button>
-                  ) : null}
-                  {page < totalPages ? (
-                    <Button asChild variant="outline" size="sm">
-                      <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-            </CardContent>
-          </Card>
+                    );
+                  })}
+                </tbody>
+              </AdmissionsDataTable>
+            )}
+            {totalPages > 1 ? (
+              <div className="mt-4 flex gap-2">
+                {page > 1 ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
+                  </Button>
+                ) : null}
+                {page < totalPages ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={hrefFor({ page: page + 1 })}>Next</Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </AdmissionsSectionCard>
         </>
       )}
     </div>

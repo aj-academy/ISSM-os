@@ -40,7 +40,7 @@ export function AdmissionsStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide",
+        "inline-flex max-w-full items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold tracking-wide",
         TONE_CLASS[tone],
         className,
       )}

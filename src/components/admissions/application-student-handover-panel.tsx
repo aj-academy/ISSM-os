@@ -4,13 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   handoverConfirmedAdmissionAction,
   resolveHandoverReviewAction,
@@ -97,17 +91,43 @@ export function ApplicationStudentHandoverPanel({
   );
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Student handover</CardTitle>
-        <CardDescription>
-          Create or link the canonical user and student profile, then enrol into Academics.
+    <AdmissionsSectionCard
+      title="Student handover"
+      description="Create or link the canonical user and student profile, then enrol into Academics.
           Placement records are not created here. Incomplete handovers can be safely retried —
-          do not delete the User to recover.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="rounded border border-[var(--issm-border)] p-3 text-sm">
+          do not delete the User to recover."
+    >
+      <div className="space-y-4">
+        {handover?.status === "COMPLETED" ? (
+          <div
+            className="rounded-lg border border-[var(--issm-green)]/35 bg-[var(--issm-green)]/5 px-4 py-3"
+            role="status"
+          >
+            <p className="m-0 text-sm font-bold text-[var(--issm-green)]">Handover completed</p>
+            <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
+              The applicant is now an Academics student. Placement is not created here.
+            </p>
+            <ul className="m-0 mt-3 space-y-1.5 p-0 text-[13px] text-[var(--issm-ink)]">
+              <li className="list-none">
+                <span className="font-semibold">User</span>
+                {" · "}
+                {artifactLabel(reconciliation?.userState)}
+              </li>
+              <li className="list-none">
+                <span className="font-semibold">Student profile</span>
+                {" · "}
+                {artifactLabel(reconciliation?.studentProfileState)}
+              </li>
+              <li className="list-none">
+                <span className="font-semibold">Academic enrollment</span>
+                {" · "}
+                {artifactLabel(reconciliation?.academicEnrollmentState)}
+              </li>
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3 text-sm">
           <p className="font-semibold">{readiness.summary}</p>
           {readiness.admissionNumber ? (
             <p className="mt-1 text-xs text-[var(--issm-muted)]">
@@ -319,7 +339,7 @@ export function ApplicationStudentHandoverPanel({
             <Link href="/admissions/settings">Configure academic mapping</Link>
           </Button>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

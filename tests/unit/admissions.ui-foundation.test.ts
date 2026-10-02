@@ -158,6 +158,71 @@ describe("admissions UI foundation — navigation", () => {
   });
 });
 
+describe("admissions UI foundation — premium Group A primitives", () => {
+  it("defines admissions typography/spacing tokens without forking a second brand system", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--issm-adm-title: 20px");
+    expect(css).toContain("--issm-adm-section: 14px");
+    expect(css).toContain("--issm-shadow-soft");
+    expect(css).toContain(".issm-adm-skeleton");
+    expect(css).toContain(".issm-adm-table-sticky");
+    expect(css).toContain("--issm-brand: #e81848");
+  });
+
+  it("strengthens PageHeader hierarchy and keeps compact option", () => {
+    const header = read("src/components/admissions/ui/page-header.tsx");
+    expect(header).toContain('size = "default"');
+    expect(header).toContain("compact");
+    expect(header).toContain("--issm-adm-title");
+    expect(header).toContain("<h1");
+    expect(header).toContain("breadcrumb");
+    expect(header).toContain("status");
+  });
+
+  it("extends ErrorState with Retry and Drawer with sticky footer slot", () => {
+    const empty = read("src/components/admissions/ui/empty-state.tsx");
+    const drawer = read("src/components/admissions/ui/drawer.tsx");
+    expect(empty).toContain("onRetry");
+    expect(empty).toContain("retryLabel");
+    expect(empty).toContain("action");
+    expect(drawer).toContain("footer");
+    expect(drawer).toContain("<footer");
+  });
+
+  it("exports skeleton primitives and uses them on Admissions loading routes", () => {
+    const index = read("src/components/admissions/ui/index.ts");
+    const loading = read("src/app/(protected)/admissions/loading.tsx");
+    const dashboardLoading = read("src/app/(protected)/admissions/dashboard/loading.tsx");
+    const skeleton = read("src/components/admissions/ui/skeleton.tsx");
+    expect(index).toContain("AdmissionsPageSkeleton");
+    expect(index).toContain("AdmissionsField");
+    expect(index).toContain("ADMISSIONS_BUTTON_HIERARCHY");
+    expect(skeleton).toContain("AdmissionsSkeletonTable");
+    expect(skeleton).toContain("aria-busy");
+    expect(loading).toContain("AdmissionsPageSkeleton");
+    expect(loading).not.toContain("Loading Admissions…");
+    expect(dashboardLoading).toContain("AdmissionsSkeletonStatRow");
+    expect(dashboardLoading).not.toContain("bg-zinc-200");
+  });
+
+  it("refines DataTable hover/selected and optional sticky header without forcing it on", () => {
+    const table = read("src/components/admissions/ui/section-card.tsx");
+    expect(table).toContain("stickyHeader = false");
+    expect(table).toContain("issm-adm-table-sticky");
+    expect(table).toContain("aria-selected");
+    expect(table).toContain("data-selected");
+    expect(table).toContain("hover]:bg-[var(--issm-brand-soft)]/40");
+  });
+
+  it("documents button hierarchy and adds destructive variant additively", () => {
+    const hierarchy = read("src/components/admissions/ui/button-hierarchy.ts");
+    const button = read("src/components/ui/button.tsx");
+    expect(hierarchy).toContain("primary");
+    expect(hierarchy).toContain('destructive: "destructive"');
+    expect(button).toContain("destructive:");
+  });
+});
+
 describe("admissions UI foundation — command center", () => {
   it("loads real command center metrics on the dashboard via the shared reporting service", () => {
     const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
@@ -166,16 +231,19 @@ describe("admissions UI foundation — command center", () => {
     const reportingService = read("src/server/services/admissions/reporting/index.ts");
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
-    expect(commandCenter).toContain("Total Leads");
+    expect(commandCenter).toContain("Admissions Command Center");
     expect(commandCenter).toContain("Conversion funnel");
-    expect(commandCenter).toContain("Today's operational work");
+    expect(commandCenter).toContain("Today / needs attention");
     expect(commandCenter).toContain("My work today");
-    expect(commandCenter).toContain("Needs Attention");
-    expect(commandCenter).toContain("Top Programmes");
-    expect(commandCenter).toContain("Top Lead Sources");
-    expect(commandCenter).toContain("Counsellor Performance");
-    expect(commandCenter).toContain('href="/admissions/queues/documents"');
-    expect(commandCenter).toContain('href="/admissions/queues/eligibility"');
+    expect(commandCenter).toContain("Process queues");
+    expect(commandCenter).toContain("Team performance");
+    expect(commandCenter).toContain("View today’s work");
+    expect(commandCenter).toContain("Open My Work");
+    expect(commandCenter).toContain("Top programmes");
+    expect(commandCenter).toContain("Top lead sources");
+    expect(commandCenter).toContain("Counsellor load");
+    expect(commandCenter).toContain('"/admissions/queues/documents"');
+    expect(commandCenter).toContain('"/admissions/queues/eligibility"');
     // command-center.ts is a thin adapter over the reporting service now —
     // real queries live in reporting/index.ts, shared with the Reports workspace.
     expect(service).toContain("getDashboardAnalytics");
@@ -183,6 +251,22 @@ describe("admissions UI foundation — command center", () => {
     expect(reportingService).toContain("admission_confirmations");
     expect(service).not.toMatch(/localStorage|fake|mock data/i);
     expect(reportingService).not.toMatch(/localStorage|fake|mock data/i);
+  });
+
+  it("keeps Group B dashboard hierarchy frontend-only with role-aware emphasis", () => {
+    const commandCenter = read("src/components/admissions/command-center.tsx");
+    expect(commandCenter).toContain("primaryCta");
+    expect(commandCenter).toContain("secondaryLinks");
+    expect(commandCenter).toContain("attentionItems");
+    expect(commandCenter).toContain("primaryKpis");
+    expect(commandCenter).toContain("secondaryKpis");
+    expect(commandCenter).toContain("isCounsellor");
+    expect(commandCenter).toContain("isReviewer");
+    expect(commandCenter).toContain("isPanel");
+    expect(commandCenter).toContain("AdmissionsSectionCard");
+    expect(commandCenter).toContain("AdmissionsErrorState");
+    expect(commandCenter).toContain("Retry");
+    expect(commandCenter).not.toContain("from \"@/components/ui/card\"");
   });
 
   it("exposes frontend-only status labels without changing backend enums", () => {

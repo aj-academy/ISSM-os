@@ -25,8 +25,11 @@ describe("admissions calls / command desk UI contracts", () => {
     expect(drawer).toContain("Communication");
     expect(drawer).toContain("Application");
     expect(drawer).toContain("AdmissionsApplicationProgress");
-    expect(drawer).toContain("Full lead page");
+    expect(drawer).toContain("Full details");
     expect(drawer).toContain("Application not started");
     expect(drawer).toContain("Lead → Applicant → Application");
+    expect(drawer).toContain("footer=");
+    expect(drawer).toContain("Add follow-up");
+    expect(drawer).toContain("Log call");
   });
 });

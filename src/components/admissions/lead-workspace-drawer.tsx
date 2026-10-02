@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   AdmissionsApplicationProgress,
   AdmissionsDrawer,
+  AdmissionsEmptyState,
   AdmissionsStatusBadge,
   AdmissionsTimeline,
   toneForLeadStatus,
@@ -28,13 +29,12 @@ function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
 function nextActionForLead(lead: AdmissionLeadListItem): { label: string; href: string } {
@@ -48,7 +48,7 @@ function nextActionForLead(lead: AdmissionLeadListItem): { label: string; href: 
     return { label: "Log call", href: `/admissions/leads/${lead.id}#lead-calls` };
   }
   if (lead.status === "FOLLOW_UP" || lead.next_follow_up_at) {
-    return { label: "Open follow-ups", href: `/admissions/leads/${lead.id}#lead-followups` };
+    return { label: "Add follow-up", href: `/admissions/leads/${lead.id}#lead-followups` };
   }
   if (lead.status === "QUALIFIED") {
     return { label: "Convert to application", href: `/admissions/leads/${lead.id}#lead-convert` };
@@ -89,6 +89,17 @@ export function AdmissionsLeadWorkspaceDrawer({
   if (!data) return null;
   const { lead } = data;
   const next = nextActionForLead(lead);
+  const callHref = `/admissions/leads/${lead.id}#lead-calls`;
+  const followUpHref = `/admissions/leads/${lead.id}#lead-followups`;
+  const fullLeadHref = `/admissions/leads/${lead.id}`;
+  const secondaryHref =
+    lead.status === "CONVERTED"
+      ? null
+      : next.href === callHref
+        ? { label: "Add follow-up", href: followUpHref }
+        : next.href === followUpHref
+          ? { label: "Log call", href: callHref }
+          : { label: "Log call", href: callHref };
 
   function close() {
     router.push(onClosePath);
@@ -120,186 +131,275 @@ export function AdmissionsLeadWorkspaceDrawer({
     })),
   ].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 
+  const programmeLabel = lead.programme_code
+    ? `${lead.programme_code}${lead.programme_name ? ` — ${lead.programme_name}` : ""}`
+    : "Programme undecided";
+
   return (
     <AdmissionsDrawer
       open
       onClose={close}
-      title={admissionLeadDisplayName(lead)}
-      description={`${lead.lead_number} · ${ADMISSION_LEAD_SOURCE_LABELS[lead.source]}`}
       wide
+      title={admissionLeadDisplayName(lead)}
+      description={
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-mono text-[11px]">{lead.lead_number}</span>
+          <span aria-hidden>·</span>
+          <span>{programmeLabel}</span>
+          <span aria-hidden>·</span>
+          <span>{lead.assigned_to_name ?? "Unassigned"}</span>
+        </span>
+      }
+      footer={
+        <>
+          <Button asChild size="sm" variant="ghost">
+            <Link href={fullLeadHref}>Full details</Link>
+          </Button>
+          {secondaryHref ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href={secondaryHref.href}>{secondaryHref.label}</Link>
+            </Button>
+          ) : null}
+          <Button asChild size="sm">
+            <Link href={next.href}>{next.label}</Link>
+          </Button>
+        </>
+      }
     >
-      <div className="mb-3 flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-2">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={
-              tab === item.id
-                ? "rounded border border-[var(--issm-navy)] bg-[var(--issm-navy)] px-2.5 py-1 text-[11px] font-semibold text-white"
-                : "rounded border border-[var(--issm-line)] bg-white px-2.5 py-1 text-[11px] font-semibold text-[var(--issm-navy)]"
-            }
-            aria-pressed={tab === item.id}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <AdmissionsStatusBadge
+          domain="lead"
+          value={lead.status}
+          tone={toneForLeadStatus(lead.status)}
+        />
+        <a
+          href={`tel:${lead.mobile}`}
+          className="text-[12px] font-medium text-[var(--issm-navy)] no-underline hover:underline"
+        >
+          {lead.mobile}
+        </a>
+        {lead.next_follow_up_at ? (
+          <span className="text-[11px] text-[var(--issm-muted)]">
+            Next FU · {formatDateTime(lead.next_follow_up_at)}
+          </span>
+        ) : null}
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Lead workspace sections"
+        className="mb-3 flex gap-1 overflow-x-auto border-b border-[var(--issm-line)] pb-px"
+      >
+        {TABS.map((item) => {
+          const selected = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`lead-tab-${item.id}`}
+              aria-selected={selected}
+              aria-controls={`lead-panel-${item.id}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setTab(item.id)}
+              className={
+                selected
+                  ? "shrink-0 rounded-t border border-[var(--issm-line)] border-b-white bg-white px-3 py-2 text-[12px] font-semibold text-[var(--issm-brand-dark)]"
+                  : "shrink-0 rounded-t border border-transparent px-3 py-2 text-[12px] font-semibold text-[var(--issm-muted)] hover:text-[var(--issm-ink)]"
+              }
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
       {tab === "overview" ? (
-        <div className="space-y-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <AdmissionsStatusBadge
-              domain="lead"
-              value={lead.status}
-              tone={toneForLeadStatus(lead.status)}
-            />
-            <span className="text-xs text-[var(--issm-muted)]">{lead.mobile}</span>
-          </div>
-          <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-            <div>
-              <dt className="font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
-              <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                {lead.programme_code
-                  ? `${lead.programme_code} — ${lead.programme_name}`
-                  : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold uppercase text-[var(--issm-muted)]">Counsellor</dt>
-              <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                {lead.assigned_to_name ?? "Unassigned"}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold uppercase text-[var(--issm-muted)]">Primary source</dt>
-              <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
-                <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)]">
-                  Primary source is attribution-locked by policy
-                </span>
-                {lead.external_provider ? (
-                  <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)]">
-                    Provider: {lead.external_provider}
-                    {lead.external_form_or_campaign
-                      ? ` · ${lead.external_form_or_campaign}`
-                      : ""}
-                  </span>
-                ) : null}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold uppercase text-[var(--issm-muted)]">Next follow-up</dt>
-              <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                {formatDateTime(lead.next_follow_up_at)}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
-              <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                {formatDateTime(lead.created_at)}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold uppercase text-[var(--issm-muted)]">Updated</dt>
-              <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                {formatDateTime(lead.updated_at)}
-              </dd>
-            </div>
-          </dl>
-          <div className="rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-brand)]/5 px-3 py-2">
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Next action
-            </p>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              <Button asChild size="sm">
-                <Link href={next.href}>{next.label}</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline">
-                <Link href={`/admissions/leads/${lead.id}`}>Full lead page</Link>
-              </Button>
-            </div>
-          </div>
+        <div
+          role="tabpanel"
+          id="lead-panel-overview"
+          aria-labelledby="lead-tab-overview"
+          className="space-y-4 text-sm"
+        >
+          <section className="space-y-2">
+            <h3 className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Contact
+            </h3>
+            <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Mobile</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">{lead.mobile}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Email</dt>
+                <dd className="m-0 mt-0.5 break-all text-[var(--issm-ink)]">
+                  {lead.email ?? "—"}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Interest &amp; ownership
+            </h3>
+            <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">{programmeLabel}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Counsellor</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
+                  {lead.assigned_to_name ?? (
+                    <span className="text-[var(--issm-amber)]">Unassigned</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Source</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
+                  {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
+                  {lead.external_provider ? (
+                    <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)]">
+                      Provider: {lead.external_provider}
+                      {lead.external_form_or_campaign
+                        ? ` · ${lead.external_form_or_campaign}`
+                        : ""}
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Next follow-up</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
+                  {formatDateTime(lead.next_follow_up_at)}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Activity
+            </h3>
+            <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
+                  {formatDateTime(lead.created_at)}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Updated</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
+                  {formatDateTime(lead.updated_at)}
+                </dd>
+              </div>
+            </dl>
+          </section>
         </div>
       ) : null}
 
       {tab === "journey" ? (
-        <AdmissionsTimeline
-          items={journeyItems.slice(0, 40)}
-          empty="No journey events recorded yet."
-        />
+        <div role="tabpanel" id="lead-panel-journey" aria-labelledby="lead-tab-journey">
+          {journeyItems.length === 0 ? (
+            <AdmissionsEmptyState
+              title="No journey events yet"
+              description="Calls, follow-ups, and CRM actions will appear here as they are logged."
+              className="py-6"
+            />
+          ) : (
+            <AdmissionsTimeline items={journeyItems.slice(0, 40)} />
+          )}
+        </div>
       ) : null}
 
       {tab === "communication" ? (
-        <div className="space-y-4 text-sm">
+        <div
+          role="tabpanel"
+          id="lead-panel-communication"
+          aria-labelledby="lead-tab-communication"
+          className="space-y-5 text-sm"
+        >
           <section>
-            <h3 className="mb-2 text-xs font-bold uppercase text-[var(--issm-muted)]">
-              Logged calls
+            <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Calls
             </h3>
             {data.calls.length === 0 ? (
-              <p className="text-xs text-[var(--issm-muted)]">No calls logged.</p>
+              <AdmissionsEmptyState
+                title="No calls logged"
+                description="Log the first call from the action bar below."
+                className="py-5"
+              />
             ) : (
-              <ul className="m-0 space-y-2 p-0">
+              <ul className="m-0 space-y-0 border-l border-[var(--issm-line)] pl-3">
                 {data.calls.slice(0, 12).map((call) => (
-                  <li
-                    key={call.id}
-                    className="list-none rounded border border-[var(--issm-line)] px-2.5 py-2"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">
+                  <li key={call.id} className="list-none pb-3 last:pb-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-[var(--issm-ink)]">
                         {ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}
                       </span>
-                      <span className="text-[11px] text-[var(--issm-muted)]">
+                      <span className="text-[10px] uppercase tracking-wide text-[var(--issm-muted)]">
                         {formatDateTime(call.called_at)}
                       </span>
                     </div>
-                    <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                    <p className="m-0 mt-0.5 text-[11px] text-[var(--issm-muted)]">
                       {call.staff_name ?? "Staff"}
                       {call.duration_seconds != null ? ` · ${call.duration_seconds}s` : ""}
                     </p>
-                    {call.remarks ? <p className="m-0 mt-1 text-xs">{call.remarks}</p> : null}
-                    <p className="m-0 mt-1 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                      Logged activity
-                    </p>
+                    {call.remarks ? (
+                      <p className="m-0 mt-1 text-[12px] text-[var(--issm-ink)]">{call.remarks}</p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             )}
-            <Button asChild size="sm" variant="outline" className="mt-2">
-              <Link href={`/admissions/leads/${lead.id}#lead-calls`}>Log call</Link>
-            </Button>
           </section>
+
           <section>
-            <h3 className="mb-2 text-xs font-bold uppercase text-[var(--issm-muted)]">
+            <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
               Follow-ups
             </h3>
             {data.followups.length === 0 ? (
-              <p className="text-xs text-[var(--issm-muted)]">No follow-ups.</p>
+              <AdmissionsEmptyState
+                title="No follow-ups"
+                description="Schedule the next touch from the action bar."
+                className="py-5"
+              />
             ) : (
-              <ul className="m-0 space-y-1.5 p-0 text-xs">
+              <ul className="m-0 space-y-0 border-l border-[var(--issm-line)] pl-3">
                 {data.followups.slice(0, 8).map((item) => (
-                  <li key={item.id} className="list-none">
-                    <span className="font-semibold">{item.status}</span>
-                    {" · "}
-                    {item.summary}
-                    {item.due_at ? ` · due ${formatDateTime(item.due_at)}` : ""}
+                  <li key={item.id} className="list-none pb-3 last:pb-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-[var(--issm-ink)]">
+                        {item.status} · {item.follow_up_type}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wide text-[var(--issm-muted)]">
+                        {item.due_at ? `Due ${formatDateTime(item.due_at)}` : formatDateTime(item.created_at)}
+                      </span>
+                    </div>
+                    {item.summary ? (
+                      <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">{item.summary}</p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             )}
           </section>
+
           <section>
-            <h3 className="mb-2 text-xs font-bold uppercase text-[var(--issm-muted)]">
-              Communication jobs
+            <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Outbound jobs
             </h3>
             {data.communicationJobs.length === 0 ? (
-              <p className="text-xs text-[var(--issm-muted)]">
-                No queued/sent jobs. External providers remain deferred.
+              <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                No queued or sent jobs. WhatsApp / email providers remain deferred.
               </p>
             ) : (
-              <ul className="m-0 space-y-1.5 p-0 text-xs">
+              <ul className="m-0 space-y-1.5 p-0 text-[12px]">
                 {data.communicationJobs.slice(0, 8).map((job) => (
-                  <li key={job.id} className="list-none">
+                  <li key={job.id} className="list-none text-[var(--issm-ink)]">
                     {job.channel} · {job.status}
                   </li>
                 ))}
@@ -310,25 +410,30 @@ export function AdmissionsLeadWorkspaceDrawer({
       ) : null}
 
       {tab === "application" ? (
-        <div className="space-y-3 text-sm">
+        <div
+          role="tabpanel"
+          id="lead-panel-application"
+          aria-labelledby="lead-tab-application"
+          className="space-y-3 text-sm"
+        >
           {lead.status !== "CONVERTED" || !lead.converted_application_id ? (
-            <>
-              <p className="m-0 font-semibold text-[var(--issm-ink)]">Application not started</p>
-              <p className="m-0 text-xs text-[var(--issm-muted)]">
-                Lead → Applicant → Application remain separate entities. Convert when the lead is
-                qualified.
-              </p>
-              {lead.status === "QUALIFIED" ||
-              lead.status === "FOLLOW_UP" ||
-              lead.status === "CONTACTED" ? (
-                <Button asChild size="sm">
-                  <Link href={`/admissions/leads/${lead.id}#lead-convert`}>Start conversion</Link>
-                </Button>
-              ) : null}
-            </>
+            <AdmissionsEmptyState
+              title="Application not started"
+              description="Lead → Applicant → Application remain separate. Convert when the lead is qualified."
+              className="py-6"
+              action={
+                lead.status === "QUALIFIED" ||
+                lead.status === "FOLLOW_UP" ||
+                lead.status === "CONTACTED" ? (
+                  <Button asChild size="sm">
+                    <Link href={`/admissions/leads/${lead.id}#lead-convert`}>Start conversion</Link>
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <>
-              <p className="m-0 text-xs text-[var(--issm-muted)]">
+              <p className="m-0 text-[11px] text-[var(--issm-muted)]">
                 Lead → Applicant → Application (linked)
               </p>
               <p className="m-0 font-semibold">
@@ -348,7 +453,7 @@ export function AdmissionsLeadWorkspaceDrawer({
                   title="Admission journey"
                 />
               ) : (
-                <p className="text-xs text-[var(--issm-muted)]">
+                <p className="text-[12px] text-[var(--issm-muted)]">
                   Progress details load on the full application page.
                 </p>
               )}

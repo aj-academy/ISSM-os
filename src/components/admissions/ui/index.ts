@@ -3,6 +3,16 @@ export type { AdmissionsStatusTone } from "./status-badge";
 export { AdmissionsPageHeader } from "./page-header";
 export { AdmissionsStatCard, AdmissionsMetricCard } from "./stat-card";
 export { AdmissionsEmptyState, AdmissionsErrorState, AdmissionsLoadingState } from "./empty-state";
+export {
+  AdmissionsSkeleton,
+  AdmissionsSkeletonPageHeader,
+  AdmissionsSkeletonStatRow,
+  AdmissionsSkeletonTable,
+  AdmissionsSkeletonPanel,
+  AdmissionsSkeletonList,
+  AdmissionsSkeletonFrame,
+  AdmissionsPageSkeleton,
+} from "./skeleton";
 export { AdmissionsSectionCard, AdmissionsFilterBar, AdmissionsDataTable } from "./section-card";
 export { AdmissionsTabs } from "./tabs";
 export type { AdmissionsTabItem } from "./tabs";
@@ -12,3 +22,10 @@ export { AdmissionsApplicationProgress } from "./application-progress";
 export { AdmissionsTimeline } from "./timeline";
 export type { TimelineItem } from "./timeline";
 export { AdmissionsDrawer } from "./drawer";
+export {
+  AdmissionsField,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "./field";
+export { AdmissionsDialogHeader, AdmissionsDialogActions } from "./dialog-chrome";
+export { ADMISSIONS_BUTTON_HIERARCHY } from "./button-hierarchy";
