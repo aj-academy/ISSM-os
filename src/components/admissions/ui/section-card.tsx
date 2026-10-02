@@ -15,7 +15,7 @@ export function AdmissionsSectionCard({
   inset = false,
 }: {
   title?: string;
-  description?: string;
+  description?: ReactNode;
   actions?: ReactNode;
   /** Optional count / status chip beside the title. */
   count?: ReactNode;
@@ -45,9 +45,9 @@ export function AdmissionsSectionCard({
               {count ? <div className="shrink-0">{count}</div> : null}
             </div>
             {description ? (
-              <p className="m-0 mt-0.5 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
+              <div className="mt-0.5 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
                 {description}
-              </p>
+              </div>
             ) : null}
           </div>
           {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

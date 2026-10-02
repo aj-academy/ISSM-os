@@ -96,6 +96,9 @@ export function currentStageFromStages(stages: LifecycleStage[]): LifecycleStage
     stages.find((s) => s.state === "current") ??
     stages.find((s) => s.state === "blocked") ??
     stages.find((s) => s.state === "pending") ??
+    // When the journey is fully complete there is no "current" stage —
+    // surface the last completed stage for workspace clarity.
+    [...stages].reverse().find((s) => s.state === "completed") ??
     null
   );
 }

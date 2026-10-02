@@ -43,4 +43,14 @@ describe("application next-action presentation", () => {
     expect(listStagePresentation("SUBMITTED").currentStage).toBe("In process");
     expect(listStagePresentation("CANCELLED").nextAction).toBe("—");
   });
+
+  it("surfaces last completed stage when the journey is finished", () => {
+    const stages: LifecycleStage[] = [
+      { id: "application", label: "Application", state: "completed" },
+      { id: "documents", label: "Documents", state: "completed" },
+      { id: "handover", label: "Student Handover", state: "completed" },
+    ];
+    expect(currentStageFromStages(stages)?.id).toBe("handover");
+    expect(nextActionFromStages(stages).label).toMatch(/complete|Completed/i);
+  });
 });

@@ -4,13 +4,7 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   acceptOfferAction,
   createOfferAction,
@@ -97,12 +91,8 @@ export function ApplicationOfferPanel({
   );
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Offers</CardTitle>
-        <CardDescription>{panel.confirmation.summary}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <AdmissionsSectionCard title="Offers" description={panel.confirmation.summary}>
+      <div className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (createResult && !createResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
@@ -215,8 +205,8 @@ export function ApplicationOfferPanel({
             <li className="p-4 text-sm text-[var(--issm-muted)]">No offers yet.</li>
           ) : null}
         </ul>
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }
 

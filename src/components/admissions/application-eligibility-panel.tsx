@@ -3,13 +3,7 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   finalizeEligibilityReviewAction,
   reopenEligibilityReviewAction,
@@ -68,17 +62,18 @@ export function ApplicationEligibilityPanel({
   const mandatory = detail.results.filter((row) => row.is_mandatory !== false).length;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Eligibility</CardTitle>
-        <CardDescription>
-          {review
+    <AdmissionsSectionCard
+      title="Eligibility"
+      description={
+          <>
+            {review
             ? ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS[review.status]
             : "Not started"}{" "}
           · Documents: {docs.summary}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          </>
+        }
+    >
+      <div className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (startResult && !startResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
@@ -267,7 +262,7 @@ export function ApplicationEligibilityPanel({
             No eligibility review has been started for this application.
           </p>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

@@ -25,6 +25,10 @@ describe("admissions applications UI contracts", () => {
     expect(workspace).toContain("Create new applicant");
     expect(workspace).toContain("Create draft application");
     expect(workspace).toContain("OPEN offering");
+    expect(workspace).toContain("AdmissionsPageHeader");
+    expect(workspace).toContain("AdmissionsSectionCard");
+    expect(workspace).toContain("AdmissionsDataTable");
+    expect(workspace).not.toMatch(/from \"@\/components\/ui\/card\"/);
     expect(workspace).not.toMatch(/dummy|mock applicant|fake application/i);
   });
 
@@ -33,10 +37,14 @@ describe("admissions applications UI contracts", () => {
     expect(workspace).toContain("cycleId");
     expect(workspace).toContain("intakeId");
     expect(workspace).toContain("programmeId");
+    expect(workspace).toContain("No applications match these filters");
     expect(detail).toContain("Edit draft");
     expect(detail).toContain("Submit application");
     expect(detail).toContain("Cancel application");
     expect(detail).toContain("ADMISSION_APPLICATION_TRANSITIONS");
+    expect(detail).toContain("Current stage");
+    expect(detail).toContain("Next action");
+    expect(detail).toContain("Blockers");
   });
 
   it("wires protected routes and navigation", () => {
