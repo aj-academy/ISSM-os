@@ -44,7 +44,7 @@ export default async function AdmissionsLeadImportsPage() {
       userName={ctx.session.user.full_name}
       sidebarCurrent="imports"
       module="ADMISSIONS"
-      pageSubtitle="Bulk lead intake"
+      pageSubtitle="CSV / Excel intake"
     >
       <AdmissionsLeadImportsWorkspace
         batches={batches}

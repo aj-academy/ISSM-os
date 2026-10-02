@@ -6,12 +6,16 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdmissionsDataTable,
+  AdmissionsEmptyState,
+  AdmissionsErrorState,
+  AdmissionsField,
+  AdmissionsFilterBar,
+  AdmissionsPageHeader,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  admissionsControlClassName,
+} from "@/components/admissions/ui";
 import {
   assignAdmissionsRoleAction,
   setAdmissionsMembershipStatusAction,
@@ -28,7 +32,6 @@ import {
   type AdmissionsStaffMembershipListItem,
   type AdmissionsStaffRole,
 } from "@/types/admissions";
-import { AdmissionsStatusBadge } from "@/components/admissions/ui";
 
 const BASE = "/admissions/team";
 
@@ -85,26 +88,21 @@ export function AdmissionsTeamWorkspace({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      <AdmissionsPageHeader
+        title="Team Access"
+        description="Assign and manage Admissions staff memberships for this institution."
+      />
+
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Team Access is ready in code. Connect the development Supabase project and apply the
-              Admissions access foundation migration before assigning roles.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsEmptyState
+          title="Database is not configured"
+          description="Team Access is ready in code. Connect the development Supabase project and apply the Admissions access foundation migration before assigning roles."
+        />
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load Admissions team</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState title="Unable to load Admissions team" description={loadError} />
       ) : null}
 
       {notice && !notice.ok ? (
@@ -118,66 +116,66 @@ export function AdmissionsTeamWorkspace({
         </p>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Assign Admissions role</CardTitle>
-          <CardDescription>
-            Choose an existing institution user. This does not create accounts, change global roles,
-            or grant Academics or Placements.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {configured && eligibleUsers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No eligible users are available. Create the person in shared user management first, or
-              they already have an Admissions membership.
-            </p>
-          ) : (
-            <form action={assignAction} className="grid gap-3 md:grid-cols-[1fr_220px_auto]">
-              <div className="issm-field">
-                <label htmlFor="userId">Institution user</label>
-                <select id="userId" name="userId" required className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!configured}>
-                  <option value="">Select a user</option>
-                  {eligibleUsers.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.full_name} ({user.email})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="issm-field">
-                <label htmlFor="roleCode">Admissions role</label>
-                <select id="roleCode" name="roleCode" required className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!configured}>
-                  {ADMISSIONS_STAFF_ROLES.map((role) => (
-                    <option key={role} value={role}>
-                      {ADMISSIONS_STAFF_ROLE_LABELS[role]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-end">
-                <Button type="submit" disabled={!configured || pending}>
-                  {assignPending ? "Assigning..." : "Assign role"}
-                </Button>
-              </div>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+      <AdmissionsSectionCard
+        title="Assign Admissions role"
+        description="Choose an existing institution user. This does not create accounts, change global roles, or grant Academics or Placements."
+      >
+        {configured && eligibleUsers.length === 0 ? (
+          <AdmissionsEmptyState
+            title="No eligible users available"
+            description="Create the person in shared user management first, or they already have an Admissions membership."
+          />
+        ) : (
+          <form action={assignAction} className="grid gap-3 md:grid-cols-[1fr_220px_auto]">
+            <AdmissionsField id="userId" label="Institution user" required>
+              <select
+                id="userId"
+                name="userId"
+                required
+                className={admissionsControlClassName}
+                disabled={!configured}
+              >
+                <option value="">Select a user</option>
+                {eligibleUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.full_name} ({user.email})
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="roleCode" label="Admissions role" required>
+              <select
+                id="roleCode"
+                name="roleCode"
+                required
+                className={admissionsControlClassName}
+                disabled={!configured}
+              >
+                {ADMISSIONS_STAFF_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {ADMISSIONS_STAFF_ROLE_LABELS[role]}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <div className="flex items-end">
+              <Button type="submit" disabled={!configured || pending}>
+                {assignPending ? "Assigning..." : "Assign role"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>Admissions team</CardTitle>
-            <CardDescription>
-              One Admissions role per user. Deactivate or suspend instead of deleting. Search and
-              pagination run on the server.
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard
+        title="Admissions team"
+        description="One Admissions role per user. Deactivate or suspend instead of deleting. Search and pagination run on the server."
+        count={
+          <span className="text-[11px] font-semibold text-[var(--issm-muted)]">{total} members</span>
+        }
+      >
+        <div className="space-y-4">
           <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
@@ -190,96 +188,108 @@ export function AdmissionsTeamWorkspace({
               );
             }}
           >
-            <div className="issm-field">
-              <label htmlFor="search">Search name or email</label>
-              <Input id="search" name="search" defaultValue={search} maxLength={80} />
-            </div>
-            <div className="issm-field">
-              <label htmlFor="status">Status</label>
-              <select id="status" name="status" defaultValue={status} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-                <option value="ALL">All</option>
-                {ADMISSIONS_MEMBERSHIP_STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {ADMISSIONS_MEMBERSHIP_STATUS_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-end">
-              <Button type="submit" variant="secondary">
-                Filter
-              </Button>
-            </div>
+            <AdmissionsFilterBar>
+              <AdmissionsField id="search" label="Search name or email" className="min-w-[12rem] flex-1">
+                <Input id="search" name="search" defaultValue={search} maxLength={80} />
+              </AdmissionsField>
+              <AdmissionsField id="status" label="Status" className="w-[180px]">
+                <select
+                  id="status"
+                  name="status"
+                  defaultValue={status}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All</option>
+                  {ADMISSIONS_MEMBERSHIP_STATUSES.map((value) => (
+                    <option key={value} value={value}>
+                      {ADMISSIONS_MEMBERSHIP_STATUS_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <div className="flex items-end">
+                <Button type="submit" variant="secondary" size="sm">
+                  Filter
+                </Button>
+              </div>
+            </AdmissionsFilterBar>
           </form>
 
           {configured && rows.length === 0 && !loadError ? (
-            <p className="text-sm text-muted-foreground">No Admissions memberships match this filter.</p>
+            <AdmissionsEmptyState
+              title="No Admissions memberships match this filter"
+              description="Adjust search or status, or assign a role to an eligible institution user."
+            />
           ) : null}
 
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead>
-                <tr className="border-b text-[11px] uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-3 font-semibold">Name</th>
-                  <th className="py-2 pr-3 font-semibold">Email</th>
-                  <th className="py-2 pr-3 font-semibold">Role</th>
-                  <th className="py-2 pr-3 font-semibold">Status</th>
-                  <th className="py-2 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="border-b align-top">
-                    <td className="py-3 pr-3 font-medium">{row.full_name}</td>
-                    <td className="py-3 pr-3">{row.email}</td>
-                    <td className="py-3 pr-3">{ADMISSIONS_STAFF_ROLE_LABELS[row.role_code]}</td>
-                    <td className="py-3 pr-3">
-                      <StatusBadge status={row.status} />
-                    </td>
-                    <td className="py-3">
-                      <MembershipActions
-                        row={row}
-                        editing={editingId === row.id}
-                        pending={pending}
-                        onEdit={() => setEditingId(row.id)}
-                        onCancel={() => setEditingId(null)}
-                        updateAction={updateAction}
-                        statusAction={statusAction}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {rows.length > 0 ? (
+            <>
+              <div className="hidden md:block">
+                <AdmissionsDataTable stickyHeader>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="font-medium">{row.full_name}</td>
+                        <td>{row.email}</td>
+                        <td>{ADMISSIONS_STAFF_ROLE_LABELS[row.role_code]}</td>
+                        <td>
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td>
+                          <MembershipActions
+                            row={row}
+                            editing={editingId === row.id}
+                            pending={pending}
+                            onEdit={() => setEditingId(row.id)}
+                            onCancel={() => setEditingId(null)}
+                            updateAction={updateAction}
+                            statusAction={statusAction}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </AdmissionsDataTable>
+              </div>
 
-          <div className="grid gap-3 md:hidden">
-            {rows.map((row) => (
-              <Card key={row.id}>
-                <CardHeader>
-                  <CardTitle className="text-base">{row.full_name}</CardTitle>
-                  <CardDescription>{row.email}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <p className="text-sm">
-                    {ADMISSIONS_STAFF_ROLE_LABELS[row.role_code]} · <StatusBadge status={row.status} />
-                  </p>
-                  <MembershipActions
-                    row={row}
-                    editing={editingId === row.id}
-                    pending={pending}
-                    onEdit={() => setEditingId(row.id)}
-                    onCancel={() => setEditingId(null)}
-                    updateAction={updateAction}
-                    statusAction={statusAction}
-                  />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+              <div className="grid gap-3 md:hidden">
+                {rows.map((row) => (
+                  <AdmissionsSectionCard
+                    key={row.id}
+                    inset
+                    title={row.full_name}
+                    description={row.email}
+                    actions={<StatusBadge status={row.status} />}
+                  >
+                    <p className="m-0 mb-3 text-sm text-[var(--issm-muted)]">
+                      {ADMISSIONS_STAFF_ROLE_LABELS[row.role_code]}
+                    </p>
+                    <MembershipActions
+                      row={row}
+                      editing={editingId === row.id}
+                      pending={pending}
+                      onEdit={() => setEditingId(row.id)}
+                      onCancel={() => setEditingId(null)}
+                      updateAction={updateAction}
+                      statusAction={statusAction}
+                    />
+                  </AdmissionsSectionCard>
+                ))}
+              </div>
+            </>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <p className="text-muted-foreground">
+            <p className="m-0 text-[var(--issm-muted)]">
               Page {page} of {pageCount} · {total} memberships
             </p>
             <div className="flex gap-2">
@@ -289,14 +299,17 @@ export function AdmissionsTeamWorkspace({
                 </Link>
               </Button>
               <Button asChild variant="outline" size="sm">
-                <Link href={hrefFor({ page: Math.min(pageCount, page + 1) })} aria-disabled={page >= pageCount}>
+                <Link
+                  href={hrefFor({ page: Math.min(pageCount, page + 1) })}
+                  aria-disabled={page >= pageCount}
+                >
                   Next
                 </Link>
               </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </AdmissionsSectionCard>
     </div>
   );
 }
@@ -351,7 +364,7 @@ function MembershipActions({
             id={`role-${row.id}`}
             name="roleCode"
             defaultValue={row.role_code}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            className={admissionsControlClassName}
             disabled={pending}
           >
             {ADMISSIONS_STAFF_ROLES.map((role) => (
@@ -372,7 +385,7 @@ function MembershipActions({
           Change role
         </Button>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 border-t border-[var(--issm-line)] pt-2">
         {row.status !== "ACTIVE" ? (
           <StatusForm
             id={row.id}
@@ -380,6 +393,7 @@ function MembershipActions({
             label="Activate"
             pending={pending}
             action={statusAction}
+            variant="secondary"
           />
         ) : null}
         {row.status !== "INACTIVE" ? (
@@ -390,6 +404,7 @@ function MembershipActions({
             confirmMessage="Deactivate this Admissions membership? The user will lose Admissions access unless they are a Super Admin."
             pending={pending}
             action={statusAction}
+            variant="ghost"
           />
         ) : null}
         {row.status !== "SUSPENDED" ? (
@@ -400,6 +415,7 @@ function MembershipActions({
             confirmMessage="Suspend this Admissions membership? The user will lose Admissions access unless they are a Super Admin."
             pending={pending}
             action={statusAction}
+            variant="ghost"
           />
         ) : null}
       </div>
@@ -414,6 +430,7 @@ function StatusForm({
   confirmMessage,
   pending,
   action,
+  variant = "secondary",
 }: {
   id: string;
   status: AdmissionsMembershipStatus;
@@ -421,6 +438,7 @@ function StatusForm({
   confirmMessage?: string;
   pending: boolean;
   action: (formData: FormData) => void;
+  variant?: "secondary" | "ghost" | "outline";
 }) {
   return (
     <form
@@ -433,7 +451,7 @@ function StatusForm({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
-      <Button type="submit" size="sm" variant="secondary" disabled={pending}>
+      <Button type="submit" size="sm" variant={variant} disabled={pending}>
         {label}
       </Button>
     </form>

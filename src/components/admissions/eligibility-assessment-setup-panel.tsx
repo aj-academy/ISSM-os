@@ -3,14 +3,10 @@
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdmissionsSectionCard,
+} from "@/components/admissions/ui";
+import { Input } from "@/components/ui/input";
 import {
   createAssessmentDefinitionAction,
   createEligibilityRuleAction,
@@ -79,14 +75,8 @@ export function EligibilityAssessmentSetupPanel({
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Eligibility rules</CardTitle>
-          <CardDescription>
-            Configure offering-level eligibility requirements for human review.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Eligibility rules" description="Configure offering-level eligibility requirements for human review.">
+          <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Programme offering
             <select
@@ -204,17 +194,11 @@ export function EligibilityAssessmentSetupPanel({
               <li className="p-3 text-sm text-[var(--issm-muted)]">No eligibility rules yet.</li>
             ) : null}
           </ul>
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Assessment definitions</CardTitle>
-          <CardDescription>
-            Institution catalogue for MET and related admissions assessments.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Assessment definitions" description="Institution catalogue for MET and related admissions assessments.">
+          <div className="space-y-4">
           <form action={assessmentAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <label className="text-xs font-semibold uppercase">
@@ -296,17 +280,11 @@ export function EligibilityAssessmentSetupPanel({
               </li>
             ))}
           </ul>
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Programme assessment mapping</CardTitle>
-          <CardDescription>
-            Attach assessments to the selected programme offering.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Programme assessment mapping" description="Attach assessments to the selected programme offering.">
+          <div className="space-y-4">
           {selectedOfferingId ? (
             <form action={mapAction} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="institutionId" value={institutionId} />
@@ -406,8 +384,8 @@ export function EligibilityAssessmentSetupPanel({
               </li>
             ))}
           </ul>
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
     </div>
   );
 }

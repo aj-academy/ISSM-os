@@ -190,7 +190,7 @@ export default async function AdmissionsSettingsPage({
       userName={ctx.session.user.full_name}
       sidebarCurrent="settings"
       module="ADMISSIONS"
-      pageSubtitle="Cycles, intakes, offerings, documents, eligibility, assessments, interviews, academic handover"
+      pageSubtitle="Masters & programme setup"
     >
       <div className="space-y-8">
         <AdmissionsSetupWorkspace

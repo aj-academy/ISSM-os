@@ -3,14 +3,10 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdmissionsSectionCard,
+} from "@/components/admissions/ui";
+import { Input } from "@/components/ui/input";
 import {
   createDocumentRequirementAction,
   createDocumentTypeAction,
@@ -88,14 +84,8 @@ export function DocumentsSetupPanel({
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Document types</CardTitle>
-          <CardDescription>
-            Institution-wide catalogue used by programme offering requirements.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Document types" description="Institution-wide catalogue used by programme offering requirements.">
+          <div className="space-y-4">
           <form action={typeAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             {editingType ? <input type="hidden" name="id" value={editingType.id} /> : null}
@@ -225,17 +215,11 @@ export function DocumentsSetupPanel({
               {statusResult.message}
             </p>
           ) : null}
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Programme offering requirements</CardTitle>
-          <CardDescription>
-            Map required and optional documents to the selected programme offering.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Programme offering requirements" description="Map required and optional documents to the selected programme offering.">
+          <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Programme offering
             <select
@@ -360,8 +344,8 @@ export function DocumentsSetupPanel({
               </li>
             ) : null}
           </ul>
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
     </div>
   );
 }

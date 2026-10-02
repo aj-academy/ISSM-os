@@ -4,10 +4,11 @@ import { useActionState, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsErrorState,
+  AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
@@ -125,38 +126,34 @@ export function AdmissionsLeadImportsWorkspace({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--issm-muted)]">Bulk lead intake · {roleLabel}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm" variant="outline">
-            <a href={`${BASE}/template?format=csv`} download>
-              Download Sample CSV
-            </a>
-          </Button>
-          <Button asChild size="sm" variant="outline">
-            <a href={`${BASE}/template?format=xlsx`} download>
-              Download Sample Excel
-            </a>
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <AdmissionsPageHeader
+        title="Lead Imports"
+        description={`Bulk CSV / Excel intake · ${roleLabel}`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline">
+              <a href={`${BASE}/template?format=csv`} download>
+                Download Sample CSV
+              </a>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href={`${BASE}/template?format=xlsx`} download>
+                Download Sample Excel
+              </a>
+            </Button>
+          </div>
+        }
+      />
 
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>Connect Supabase before importing leads.</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsEmptyState
+          title="Database is not configured"
+          description="Connect Supabase before importing leads."
+        />
       ) : null}
       {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load import history</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState title="Unable to load import history" description={loadError} />
       ) : null}
 
       {canManageLeadOps ? (

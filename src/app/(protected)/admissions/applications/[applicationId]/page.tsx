@@ -21,6 +21,9 @@ import { getApplicationHandoverPanel } from "@/server/services/admissions/studen
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import { listIntakeReceiptsForLead } from "@/server/services/admissions/crm-events";
+import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
+import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -167,6 +170,7 @@ export default async function AdmissionsApplicationDetailPage({
   };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let sourceAttribution = buildSourceAttributionView({ lead: null });
 
   try {
     application = await getApplication(applicationId);
@@ -175,6 +179,19 @@ export default async function AdmissionsApplicationDetailPage({
       notFound();
     }
     throw error;
+  }
+
+  try {
+    const linkedLead = await getLeadByConvertedApplicationId(applicationId);
+    if (linkedLead) {
+      const intakeReceipts = await listIntakeReceiptsForLead(linkedLead.id);
+      sourceAttribution = buildSourceAttributionView({
+        lead: linkedLead,
+        intakeReceipts,
+      });
+    }
+  } catch {
+    sourceAttribution = buildSourceAttributionView({ lead: null });
   }
 
   const settled = await Promise.allSettled([
@@ -278,6 +295,7 @@ export default async function AdmissionsApplicationDetailPage({
         handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
         communicationJobs={communicationJobs}
+        sourceAttribution={sourceAttribution}
         roleLabel={roleLabel}
       />
     </DashboardShell>
