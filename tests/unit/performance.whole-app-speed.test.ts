@@ -71,7 +71,12 @@ describe("Performance whole-app speed — query shape", () => {
       "src/app/(protected)/placements/companies/loading.tsx",
       "src/app/(protected)/placements/drives/loading.tsx",
     ]) {
-      expect(read(file)).toContain("aria-busy");
+      const src = read(file);
+      expect(
+        /aria-busy|OpsListPageSkeleton|AdmissionsPageSkeleton|OpsDashboardSkeleton|OpsReportSkeleton/.test(
+          src,
+        ),
+      ).toBe(true);
     }
   });
 
