@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsEmptyState,
+  AdmissionsErrorState,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
@@ -34,6 +35,42 @@ function toneForStatus(status: string) {
     default:
       return "info" as const;
   }
+}
+
+function readinessCopy(integration: AdmissionIntegrationPublic) {
+  const secrets = String(integration.secrets_status ?? "");
+  if (integration.status === "CONNECTED" && integration.enabled) {
+    return {
+      label: "Configured",
+      detail: "Provider credentials are present and the integration is enabled.",
+    };
+  }
+  if (integration.status === "ERROR") {
+    return {
+      label: "Requires attention",
+      detail:
+        integration.last_error_summary ??
+        "The last provider attempt failed. Review history and re-test when credentials are ready.",
+    };
+  }
+  if (integration.status === "DISABLED" || !integration.enabled) {
+    return {
+      label: "Disabled",
+      detail: "This provider is turned off for the institution.",
+    };
+  }
+  if (secrets === "Not Configured" || /not configured|missing|absent/i.test(secrets)) {
+    return {
+      label: "Requires provider input",
+      detail:
+        "Provider configuration has not been completed for this environment. An Admin must supply credentials before live intake.",
+    };
+  }
+  return {
+    label: "Not configured",
+    detail:
+      "Provider configuration has not been completed for this environment. Status reflects stored config only — not a live health check.",
+  };
 }
 
 function formatDateTime(value: string | null) {
@@ -84,15 +121,20 @@ function IntegrationCard({
 
   const provider = integration.provider as AdmissionIntegrationProvider;
   const label = ADMISSION_INTEGRATION_PROVIDER_LABELS[provider] ?? provider;
+  const readiness = readinessCopy(integration);
 
   return (
     <AdmissionsSectionCard
       title={label}
       description={integration.display_name}
       actions={
-        <AdmissionsStatusBadge label={integration.status} tone={toneForStatus(integration.status)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <AdmissionsStatusBadge label={readiness.label} tone={toneForStatus(integration.status)} />
+          <AdmissionsStatusBadge label={integration.status} tone={toneForStatus(integration.status)} />
+        </div>
       }
     >
+      <p className="m-0 mb-3 text-sm text-[var(--issm-muted)]">{readiness.detail}</p>
       <div className="grid gap-3 text-sm md:grid-cols-4">
         <div>
           <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
@@ -355,7 +397,7 @@ export function AdmissionsIntegrationsWorkspace({
   canConfigure,
   configured,
   loadError,
-  roleLabel,
+  roleLabel: _roleLabel,
 }: {
   integrations: AdmissionIntegrationPublic[];
   canConfigure: boolean;
@@ -370,11 +412,7 @@ export function AdmissionsIntegrationsWorkspace({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Lead source integrations · {roleLabel}
-        </p>
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
           <Button asChild size="sm" variant="outline">
             <Link href="/admissions/integrations/history">Data Intake Monitor</Link>
           </Button>
@@ -388,7 +426,6 @@ export function AdmissionsIntegrationsWorkspace({
               </Button>
             </form>
           ) : null}
-        </div>
       </div>
 
       {!configured ? (
@@ -398,13 +435,29 @@ export function AdmissionsIntegrationsWorkspace({
         />
       ) : null}
       {loadError ? (
-        <AdmissionsEmptyState title="Unable to load integrations" description={loadError} />
+        <AdmissionsErrorState title="Unable to load integrations" description={loadError} />
       ) : null}
       {ensureResult ? (
         <p className={`text-sm ${ensureResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
           {ensureResult.message}
         </p>
       ) : null}
+
+      <AdmissionsSectionCard
+        title="Email & WhatsApp channels"
+        description="Outbound messaging providers are managed under Automation → Channels. They are separate from lead-source intake."
+        actions={
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admissions/automation/channels">Open channels</Link>
+          </Button>
+        }
+        inset
+      >
+        <p className="m-0 text-sm text-[var(--issm-muted)]">
+          Provider configuration may be deferred for this environment. Deferred channels must not be
+          presented as connected until credentials are supplied.
+        </p>
+      </AdmissionsSectionCard>
 
       <AdmissionsSectionCard
         title="Manual Excel / CSV Import"
@@ -423,7 +476,7 @@ export function AdmissionsIntegrationsWorkspace({
 
       {integrations.length === 0 ? (
         <AdmissionsEmptyState
-          title="No integrations yet"
+          title="No integrations configured"
           description={
             canConfigure
               ? "Click Ensure providers to create Meta, Google Ads, Sheets, and Website API cards."
@@ -431,7 +484,7 @@ export function AdmissionsIntegrationsWorkspace({
           }
         />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {integrations.map((integration) => (
             <IntegrationCard
               key={integration.id}

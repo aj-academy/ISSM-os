@@ -50,7 +50,7 @@ export default async function AdmissionsTeamPage({
       userName={ctx.session.user.full_name}
       sidebarCurrent="team"
       module="ADMISSIONS"
-      pageSubtitle="Admissions staff memberships"
+      pageSubtitle="Staff memberships"
     >
       <AdmissionsTeamWorkspace
         rows={rows}

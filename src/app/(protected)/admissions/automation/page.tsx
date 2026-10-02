@@ -1,6 +1,6 @@
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AutomationNav, AutomationOverviewCards } from "@/components/admissions/automation/automation-nav";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
+import { AdmissionsEmptyState, AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -34,11 +34,15 @@ export default async function AdmissionsAutomationPage() {
         />
         <AutomationNav current="overview" />
         {!configured ? (
-          <p className="text-sm text-[var(--issm-muted)]">Database is not configured.</p>
+          <AdmissionsEmptyState
+            title="Database is not configured"
+            description="Connect Supabase before managing communications automation."
+          />
         ) : !ctx.canManageLeadOps ? (
-          <p className="text-sm text-[var(--issm-muted)]">
-            Only Admissions Admin / Manager can manage automation.
-          </p>
+          <AdmissionsEmptyState
+            title="Automation management is restricted"
+            description="Only Admissions Admin or Manager can manage rules, templates, and channels."
+          />
         ) : (
           <AutomationOverviewCards />
         )}

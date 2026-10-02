@@ -6,13 +6,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   createAdmissionCycleAction,
   createAdmissionIntakeAction,
   createAdmissionProgramOfferingAction,
@@ -42,7 +35,7 @@ import {
   type AdmissionProgramOfferingStatus,
   type CanonicalProgrammeOption,
 } from "@/types/admissions";
-import { AdmissionsPageHeader, AdmissionsStatusBadge } from "@/components/admissions/ui";
+import { AdmissionsPageHeader, AdmissionsStatusBadge, AdmissionsSectionCard, AdmissionsEmptyState, AdmissionsErrorState } from "@/components/admissions/ui";
 
 const BASE = "/admissions/settings";
 
@@ -175,35 +168,16 @@ export function AdmissionsSetupWorkspace({
       />
 
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Admissions Setup is ready in code. Connect the development Supabase project and apply
-              Phase 1–2B Admissions migrations before entering masters data.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsEmptyState title="Database is not configured" description="Admissions Setup is ready in code. Connect the development Supabase project and apply Phase 1–2B Admissions migrations before entering masters data." />
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load Admissions Setup</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState title="Unable to load Admissions Setup" description={loadError} />
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Admission Cycles</CardTitle>
-          <CardDescription>
-            Institution-scoped admission years. Signed in as {roleLabel}. Soft archive only — no
-            hard delete.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Admission Cycles" description={<>Institution-scoped admission years. Signed in as {roleLabel}. Soft archive only — no
+            hard delete.</>}>
+          <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -310,7 +284,10 @@ export function AdmissionsSetupWorkspace({
           ) : null}
 
           {cycles.length === 0 ? (
-            <p className="text-sm text-[var(--issm-muted)]">No admission cycles yet.</p>
+            <AdmissionsEmptyState
+              title="No admission cycles yet"
+              description="Create the first cycle to start configuring intakes and programme offerings."
+            />
           ) : (
             <div className="space-y-3">
               {cycles.map((cycle) => (
@@ -367,19 +344,13 @@ export function AdmissionsSetupWorkspace({
               ))}
             </div>
           )}
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Intakes</CardTitle>
-          <CardDescription>
-            {selectedCycle
+      <AdmissionsSectionCard title="Intakes" description={selectedCycle
               ? `Intakes for ${selectedCycle.name} (${selectedCycle.code}).`
-              : "Select a cycle to manage intakes."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+              : "Select a cycle to manage intakes."}>
+          <div className="space-y-4">
           {!selectedCycle ? (
             <p className="text-sm text-[var(--issm-muted)]">Choose a cycle above to continue.</p>
           ) : (
@@ -545,19 +516,13 @@ export function AdmissionsSetupWorkspace({
               )}
             </>
           )}
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Program Offerings</CardTitle>
-          <CardDescription>
-            {selectedIntake
+      <AdmissionsSectionCard title="Program Offerings" description={selectedIntake
               ? `Canonical programme mappings for ${selectedIntake.name}.`
-              : "Select an intake to manage programme offerings."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+              : "Select an intake to manage programme offerings."}>
+          <div className="space-y-4">
           {!selectedIntake ? (
             <p className="text-sm text-[var(--issm-muted)]">Choose an intake above to continue.</p>
           ) : (
@@ -775,8 +740,8 @@ export function AdmissionsSetupWorkspace({
               )}
             </>
           )}
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
       <p className="sr-only">
         Status vocabularies: {ADMISSION_CYCLE_STATUSES.join(",")},{" "}
