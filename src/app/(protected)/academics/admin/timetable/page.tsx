@@ -1,5 +1,4 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { TimetableManagerWorkspace } from "@/components/timetable/manager-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,7 @@ export default async function SuperAdminTimetablePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseTimetableQuery(params);
   const weekStart = parseWeekStart(params);
@@ -43,17 +42,12 @@ export default async function SuperAdminTimetablePage({
   }
 
   return (
-    <DashboardShell
-      title="Timetable"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="timetable"
-    >
+    <>
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
       {configured ? (
         <TimetableManagerWorkspace items={items} assignments={assignments} week={week} weekStart={weekStart} />
       ) : null}
-    </DashboardShell>
+    </>
   );
 }

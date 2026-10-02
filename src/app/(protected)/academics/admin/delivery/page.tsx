@@ -1,5 +1,4 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DeliveryMonitor } from "@/components/notifications/delivery-monitor";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -9,7 +8,7 @@ import { listDeliveryMonitor, listFailedDeliveries } from "@/server/services/not
 export const dynamic = "force-dynamic";
 
 export default async function SuperAdminDeliveryPage() {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   const summaries = configured
@@ -26,17 +25,10 @@ export default async function SuperAdminDeliveryPage() {
     : [];
 
   return (
-    <DashboardShell
-      title="Notification Delivery"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="delivery"
-    >
       <div className="space-y-4">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
         <DeliveryMonitor summaries={summaries} failed={failed} />
       </div>
-    </DashboardShell>
   );
 }

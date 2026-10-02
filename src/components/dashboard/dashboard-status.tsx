@@ -1,5 +1,8 @@
+import { OpsDashboardSkeleton } from "@/components/layout/ops-page-skeleton";
+
+/** Shared fallback replacing blank “Loading...” text screens. */
 export function DashboardLoading({ label }: { label: string }) {
-  return <p className="p-8 text-sm text-muted-foreground">{label}</p>;
+  return <OpsDashboardSkeleton title={label.replace(/\.\.\.$/, "") || "Loading"} />;
 }
 
 export function DashboardError({ message }: { message: string }) {

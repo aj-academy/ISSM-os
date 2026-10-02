@@ -502,12 +502,13 @@ describe("Routes and scope guards", () => {
   };
 
   it("AROUTE-01 admin routes use the Academics shell and admin guard", () => {
+    const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(adminLayout).toContain("DashboardShell");
+    expect(adminLayout).toContain("guardRoleRoute");
     for (const file of [files.adminList, files.adminNew, files.adminDetail]) {
       const src = read(file);
-      expect(src).toContain("DashboardShell");
-      expect(src).toContain('roleLabel="Admin"');
+      expect(src).not.toContain("DashboardShell");
       expect(src).toContain('guardRoleRoute(["SUPER_ADMIN"])');
-      expect(src).toContain('sidebarCurrent="assessments"');
     }
   });
 

@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field } from "@/components/academic/fields";
@@ -12,7 +11,7 @@ import { assignScopeAction } from "@/server/actions/academic-mapping";
 export const dynamic = "force-dynamic";
 
 export default async function CoordinatorScopesPage() {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let coordinators: Array<{ id: string; user_id: string; users?: { full_name?: string; email?: string } | Array<{ full_name?: string; email?: string }> }> = [];
@@ -30,12 +29,6 @@ export default async function CoordinatorScopesPage() {
   }
 
   return (
-    <DashboardShell
-      title="Access Scope"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="scopes"
-    >
       <div className="space-y-6">
         <Card>
           <CardHeader>
@@ -125,6 +118,5 @@ export default async function CoordinatorScopesPage() {
           </CardContent>
         </Card>
       </div>
-    </DashboardShell>
   );
 }
