@@ -335,6 +335,37 @@ export async function getLead(leadId: string) {
   return mapLeadRow(data as Record<string, unknown>);
 }
 
+/**
+ * Read-only lookup: lead that was converted into this application.
+ * Reuses existing lead list mapping and RLS; does not change attribution rules.
+ */
+export async function getLeadByConvertedApplicationId(applicationId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      applicationId,
+    )
+  ) {
+    return null;
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_leads")
+    .select(LEAD_LIST_SELECT)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("converted_application_id", applicationId)
+    .maybeSingle();
+  if (error) {
+    logger.warn("Lead attribution lookup by application failed", {
+      code: error.code ?? "UNKNOWN",
+    });
+    return null;
+  }
+  if (!data) return null;
+  return mapLeadRow(data as Record<string, unknown>);
+}
+
 export async function searchLeadDuplicates(input: unknown) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();

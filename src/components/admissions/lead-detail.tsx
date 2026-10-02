@@ -43,6 +43,8 @@ import {
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
+import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
+import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 import type {
   AdmissionLeadCrmEvent,
   AdmissionLeadIntakeReceiptSummary,
@@ -443,14 +445,16 @@ export function AdmissionsLeadDetail({
           </div>
         </AdmissionsSectionCard>
 
-        <AdmissionsSectionCard title="Source / Attribution">
+        <SourceAttributionPanel
+          attribution={buildSourceAttributionView({
+            lead,
+            intakeReceipts,
+          })}
+          showLeadLink={false}
+        />
+
+        <AdmissionsSectionCard inset title="Intake metadata">
           <dl className="grid gap-2 text-sm md:grid-cols-2">
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Primary source
-              </dt>
-              <dd className="m-0 font-semibold">{ADMISSION_LEAD_SOURCE_LABELS[lead.source]}</dd>
-            </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
                 Received at
@@ -463,19 +467,13 @@ export function AdmissionsLeadDetail({
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
                 External provider
               </dt>
-              <dd className="m-0">{lead.external_provider ?? "—"}</dd>
+              <dd className="m-0">{lead.external_provider ?? "Not recorded"}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
                 Form / Campaign
               </dt>
-              <dd className="m-0">{lead.external_form_or_campaign ?? "—"}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                External lead id
-              </dt>
-              <dd className="m-0 font-mono text-xs">{lead.external_lead_id ?? "—"}</dd>
+              <dd className="m-0">{lead.external_form_or_campaign ?? "Not recorded"}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
@@ -485,30 +483,14 @@ export function AdmissionsLeadDetail({
             </div>
           </dl>
           {intakeReceipts.length > 0 ? (
-            <div className="mt-3 space-y-2 border-t pt-3">
-              <p className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Provider receipts
-              </p>
-              <ul className="space-y-1 text-xs">
-                {intakeReceipts.map((receipt) => (
-                  <li key={receipt.id} className="flex flex-wrap gap-x-2">
-                    <span className="font-semibold">{receipt.provider.replaceAll("_", " ")}</span>
-                    <span>{receipt.relation === "CREATED" ? "created this lead" : "matched as duplicate"}</span>
-                    <span className="font-mono">{receipt.external_lead_id ?? "—"}</span>
-                    {receipt.form_or_campaign ? <span>· {receipt.form_or_campaign}</span> : null}
-                    <span className="text-[var(--issm-muted)]">
-                      · received {formatDateTime(receipt.received_at)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            <p className="m-0 mt-3 text-xs">
               <Link
                 href="/admissions/integrations/history"
-                className="text-xs underline underline-offset-2"
+                className="underline underline-offset-2"
               >
                 Open Intake Monitor
               </Link>
-            </div>
+            </p>
           ) : null}
         </AdmissionsSectionCard>
       </div>

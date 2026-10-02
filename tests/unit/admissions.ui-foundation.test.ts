@@ -308,7 +308,8 @@ describe("admissions UI foundation — lists and detail", () => {
     const detail = read("src/components/admissions/lead-detail.tsx");
     expect(detail).toContain("Activity timeline");
     expect(detail).not.toContain("Coming in CRM Operations Phase");
-    expect(detail).toContain("Source / Attribution");
+    expect(detail).toContain("SourceAttributionPanel");
+    expect(detail).toContain("buildSourceAttributionView");
     expect(detail).toContain("Log call");
     expect(detail).toContain("#lead-followups");
     expect(detail).toContain("#lead-calls");

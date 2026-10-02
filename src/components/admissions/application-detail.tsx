@@ -21,6 +21,7 @@ import { ApplicationSelectionPanel } from "@/components/admissions/application-s
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
+import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import {
@@ -28,6 +29,7 @@ import {
   currentStageFromStages,
   nextActionFromStages,
 } from "@/lib/admissions/application-next-action";
+import type { SourceAttributionView } from "@/lib/admissions/source-attribution";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -102,6 +104,7 @@ export function AdmissionsApplicationDetail({
   handoverPanel,
   eligiblePanelMembers,
   communicationJobs = [],
+  sourceAttribution,
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
@@ -129,6 +132,7 @@ export function AdmissionsApplicationDetail({
   handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
   communicationJobs?: AdmissionCommunicationJob[];
+  sourceAttribution: SourceAttributionView;
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -467,6 +471,8 @@ export function AdmissionsApplicationDetail({
           </ul>
         </div>
       ) : null}
+
+      <SourceAttributionPanel attribution={sourceAttribution} compact />
 
       <AdmissionsApplicationProgress stages={stages} interactive />
 
