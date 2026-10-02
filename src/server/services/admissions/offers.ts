@@ -397,12 +397,12 @@ export async function listOffers(filters: unknown = {}): Promise<AdmissionOffer[
   const { data: rows, error } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
 
-  let offers = await Promise.all(
-    (rows ?? []).map(async (row) => {
-      const mapped = mapOfferRow(row as OfferJoinRow);
-      return applyLogicalExpiry(supabase, mapped);
-    }),
-  );
+  // List path: apply logical expiry in-memory only (no per-row RPC). Persist via detail/mutation.
+  let offers = (rows ?? []).map((row) => {
+    const mapped = mapOfferRow(row as OfferJoinRow);
+    if (!isAdmissionOfferLogicallyExpired(mapped)) return mapped;
+    return { ...mapped, status: "EXPIRED" as AdmissionOfferStatus };
+  });
 
   if (data.search) {
     const needle = data.search.toLowerCase();
@@ -451,12 +451,11 @@ export async function listApplicationOffers(
     .order("version", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR");
 
-  return Promise.all(
-    (data ?? []).map(async (row) => {
-      const mapped = mapOfferRow(row as OfferJoinRow);
-      return applyLogicalExpiry(supabase, mapped);
-    }),
-  );
+  return (data ?? []).map((row) => {
+    const mapped = mapOfferRow(row as OfferJoinRow);
+    if (!isAdmissionOfferLogicallyExpired(mapped)) return mapped;
+    return { ...mapped, status: "EXPIRED" as AdmissionOfferStatus };
+  });
 }
 
 export type AdmissionOfferDetail = {

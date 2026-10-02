@@ -1,41 +1,156 @@
 import { countDriveRound, latestStudentRounds } from "@/lib/placement/drive-student-journey";
-import {
-  listPlacementSelectionCandidates,
-  listPlacementSelectionDecisions,
-  listPlacementSelectionStagesForDrive,
-} from "@/server/services/placement/selection-stages";
-import type { PlacementSelectionStageListItem } from "@/types/placement";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { requireAuthenticatedUser } from "@/server/authz/require-user";
+import { listPlacementSelectionStagesForDrive } from "@/server/services/placement/selection-stages";
+import type {
+  PlacementSelectionCandidate,
+  PlacementSelectionDecision,
+  PlacementSelectionStageListItem,
+} from "@/types/placement";
 
 export type DriveRoundRosterEntry = {
   stage: PlacementSelectionStageListItem;
   counts: ReturnType<typeof countDriveRound>;
-  candidates: Awaited<ReturnType<typeof listPlacementSelectionCandidates>>;
-  decisions: Awaited<ReturnType<typeof listPlacementSelectionDecisions>>;
+  candidates: PlacementSelectionCandidate[];
+  decisions: PlacementSelectionDecision[];
 };
 
-/** Compose existing stage, candidate, and decision reads. No new query shape. */
+function mapCandidate(row: Record<string, unknown>): PlacementSelectionCandidate {
+  const nestedStudent = row.student_profiles as
+    | { register_number?: string; full_name?: string }
+    | { register_number?: string; full_name?: string }[]
+    | null
+    | undefined;
+  const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+  return {
+    id: String(row.id),
+    institution_id: String(row.institution_id),
+    stage_id: String(row.stage_id),
+    drive_id: String(row.drive_id),
+    student_id: String(row.student_id),
+    source: String(row.source) as PlacementSelectionCandidate["source"],
+    source_ref_id: row.source_ref_id == null ? null : String(row.source_ref_id),
+    gd_group_code: row.gd_group_code == null ? null : String(row.gd_group_code),
+    created_at: String(row.created_at),
+    created_by: row.created_by == null ? null : String(row.created_by),
+    student_profiles: student
+      ? {
+          register_number: String(student.register_number ?? ""),
+          full_name: String(student.full_name ?? ""),
+        }
+      : null,
+  };
+}
+
+function mapDecision(row: Record<string, unknown>): PlacementSelectionDecision {
+  const nestedStudent = row.student_profiles as
+    | { register_number?: string; full_name?: string }
+    | { register_number?: string; full_name?: string }[]
+    | null
+    | undefined;
+  const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+  return {
+    id: String(row.id),
+    institution_id: String(row.institution_id),
+    stage_id: String(row.stage_id),
+    candidate_id: String(row.candidate_id),
+    student_id: String(row.student_id),
+    decision: String(row.decision) as PlacementSelectionDecision["decision"],
+    remarks: row.remarks == null ? null : String(row.remarks),
+    entered_by: row.entered_by == null ? null : String(row.entered_by),
+    entered_at: String(row.entered_at),
+    updated_by: row.updated_by == null ? null : String(row.updated_by),
+    updated_at: String(row.updated_at),
+    correction_reason: row.correction_reason == null ? null : String(row.correction_reason),
+    student_profiles: student
+      ? {
+          register_number: String(student.register_number ?? ""),
+          full_name: String(student.full_name ?? ""),
+        }
+      : null,
+  };
+}
+
+/**
+ * Load stages once, then batch candidates + decisions for the drive
+ * (avoids 2N per-stage round trips). Authz matches prior per-stage helpers.
+ */
 export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundRosterEntry[]> {
   const stages = await listPlacementSelectionStagesForDrive(driveId);
-  return Promise.all(
-    stages.map(async (stage) => {
-      const [candidates, decisions] = await Promise.all([
-        listPlacementSelectionCandidates(stage.id),
-        listPlacementSelectionDecisions(stage.id),
-      ]);
-      return {
-        stage,
-        candidates,
-        decisions,
-        counts: countDriveRound({
-          candidateStudentIds: candidates.map((row) => row.student_id),
-          decisions: decisions.map((row) => ({
-            studentId: row.student_id,
-            decision: row.decision,
-          })),
-        }),
-      };
-    }),
-  );
+  if (stages.length === 0) return [];
+
+  const session = await requireAuthenticatedUser();
+  const supabase = await createAuthenticatedServerClient();
+  const stageIds = stages.map((stage) => stage.id);
+  const institutionId = session.user.institution_id;
+
+  const [candidatesResult, decisionsResult] = await Promise.all([
+    supabase
+      .from("placement_selection_candidates")
+      .select(
+        "id, institution_id, stage_id, drive_id, student_id, source, source_ref_id, gd_group_code, created_at, created_by, student_profiles(register_number, full_name)",
+      )
+      .eq("institution_id", institutionId)
+      .eq("drive_id", driveId)
+      .in("stage_id", stageIds)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("placement_selection_decisions")
+      .select(
+        "id, institution_id, stage_id, candidate_id, student_id, decision, remarks, entered_by, entered_at, updated_by, updated_at, correction_reason, student_profiles(register_number, full_name)",
+      )
+      .eq("institution_id", institutionId)
+      .in("stage_id", stageIds)
+      .order("updated_at", { ascending: false }),
+  ]);
+
+  if (candidatesResult.error) {
+    logger.error("Placement drive roster candidates failed", {
+      code: candidatesResult.error.code,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (decisionsResult.error) {
+    logger.error("Placement drive roster decisions failed", {
+      code: decisionsResult.error.code,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const candidatesByStage = new Map<string, PlacementSelectionCandidate[]>();
+  for (const row of candidatesResult.data ?? []) {
+    const mapped = mapCandidate(row as Record<string, unknown>);
+    const list = candidatesByStage.get(mapped.stage_id) ?? [];
+    list.push(mapped);
+    candidatesByStage.set(mapped.stage_id, list);
+  }
+
+  const decisionsByStage = new Map<string, PlacementSelectionDecision[]>();
+  for (const row of decisionsResult.data ?? []) {
+    const mapped = mapDecision(row as Record<string, unknown>);
+    const list = decisionsByStage.get(mapped.stage_id) ?? [];
+    list.push(mapped);
+    decisionsByStage.set(mapped.stage_id, list);
+  }
+
+  return stages.map((stage) => {
+    const candidates = candidatesByStage.get(stage.id) ?? [];
+    const decisions = decisionsByStage.get(stage.id) ?? [];
+    return {
+      stage,
+      candidates,
+      decisions,
+      counts: countDriveRound({
+        candidateStudentIds: candidates.map((row) => row.student_id),
+        decisions: decisions.map((row) => ({
+          studentId: row.student_id,
+          decision: row.decision,
+        })),
+      }),
+    };
+  });
 }
 
 export function studentRoundsFromRoster(roster: DriveRoundRosterEntry[]) {

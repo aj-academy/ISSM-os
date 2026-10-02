@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
@@ -168,8 +168,9 @@ export function JoiningsWorkspace({
     };
   }, [joinings, eligibleOffers.length]);
 
+  const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return joinings.filter((row) => {
       if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
       if (!q) return true;
@@ -179,7 +180,7 @@ export function JoiningsWorkspace({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [joinings, search, statusFilter]);
+  }, [joinings, deferredSearch, statusFilter]);
 
   const handleMutationSuccess = (message: string) => {
     setFeedback(message);

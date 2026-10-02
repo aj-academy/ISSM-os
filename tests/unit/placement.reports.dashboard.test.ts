@@ -17,15 +17,17 @@ describe("placement phase 12 step 2 dashboard integration", () => {
   const staffCards = read("src/components/placement/placement-role-summaries.tsx");
   const reportsService = read("src/server/services/placement/reports.ts");
 
-  it("uses canonical getPlacementReportDashboardSummary once from dashboard-summary", () => {
-    expect(dashboardSummary).toContain("getPlacementReportDashboardSummary");
+  it("uses head-count staff summary (not full report facts) from dashboard-summary", () => {
+    expect(dashboardSummary).toContain("countExact");
     expect(dashboardSummary).toContain("getPlacementStaffSummary");
+    expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
     expect(dashboardPage).toContain("getPlacementStaffSummary");
     expect(dashboardPage).not.toContain("getPlacementReportDashboardSummary");
     expect(staffCards).not.toContain("getPlacementReportDashboardSummary");
     expect(staffCards).not.toContain("listPlacementCompanies");
     expect(staffCards).not.toContain("listPlacementDrives");
     expect(staffCards).not.toContain("from(\"placement_");
+    expect(reportsService).toContain("getPlacementReportDashboardSummary");
   });
 
   it("does not reimplement Offers Issued as status === PUBLISHED in UI", () => {
