@@ -1,7 +1,6 @@
 import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { resolveAppUrl } from "@/lib/env/app-url";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -17,6 +16,7 @@ import { isServiceRoleConfigured } from "@/lib/env/server";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { assignAdmissionsStaffRole } from "@/server/services/admissions/memberships";
 import {
+  authInviteRedirectTo,
   ensureAuthAppUser,
   syncAppUserStatus,
   type AuthIdentityDelivery,
@@ -76,6 +76,7 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     fullName,
     institutionId,
     existingUserId: existingUserId ?? null,
+    inviteRedirectModule: "ADMISSIONS",
   });
 
   await syncAppUserStatus({
@@ -208,7 +209,7 @@ export async function sendAdmissionsStaffPasswordReset(
     throw new AppError("VALIDATION_ERROR", "This membership has no email address.");
   }
 
-  const redirectTo = `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=ADMISSIONS")}`;
+  const redirectTo = authInviteRedirectTo("ADMISSIONS");
   const { error: resetError } = await service.auth.resetPasswordForEmail(email, { redirectTo });
 
   if (resetError) {

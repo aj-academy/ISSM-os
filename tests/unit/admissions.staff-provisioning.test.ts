@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { admissionsStaffInviteSchema } from "@/lib/validation/admissions";
 import { canManageAdmissionsTeam } from "@/lib/admissions/access";
 import { ADMISSIONS_PROVISIONABLE_STAFF_ROLES } from "@/types/admissions";
@@ -27,6 +27,15 @@ describe("admissions staff provisioning", () => {
     expect(staffInvite).not.toContain('role: "STUDENT"');
     expect(staffInvite).not.toContain('module: "ACADEMICS"');
     expect(staffInvite).toContain("ADMISSIONS_STAFF_INVITED");
+  });
+
+  it("passes invite redirectTo via resolveAppUrl and shared auth callback", () => {
+    expect(provision).toContain("authInviteRedirectTo");
+    expect(provision).toContain("redirectTo: authInviteRedirectTo");
+    expect(staffInvite).toContain('inviteRedirectModule: "ADMISSIONS"');
+    expect(staffInvite).toContain('authInviteRedirectTo("ADMISSIONS")');
+    expect(provision).not.toContain("issm-os.vercel.app");
+    expect(staffInvite).not.toContain("issm-os.vercel.app");
   });
 
   it("authorizes only GSA and ADMISSIONS MODULE_ADMIN for team provisioning", () => {
@@ -105,5 +114,22 @@ describe("admissions staff provisioning", () => {
     expect(staffInvite).toContain("ADMISSIONS_STAFF_PASSWORD_RESET_SENT");
     expect(staffInvite).not.toMatch(/password:/i);
     expect(staffInvite).not.toContain("generateLink");
+  });
+});
+
+describe("authInviteRedirectTo", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("builds callback URL from NEXT_PUBLIC_APP_URL without localhost when configured", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://issm-os.vercel.app");
+    const { authInviteRedirectTo } = await import("@/lib/env/app-url");
+    const url = authInviteRedirectTo("ADMISSIONS");
+    expect(url).toBe(
+      "https://issm-os.vercel.app/auth/callback?next=%2Freset-password%3Fmodule%3DADMISSIONS",
+    );
+    expect(url).not.toContain("localhost");
   });
 });

@@ -21,4 +21,12 @@ describe("resolveAppUrl", () => {
     const { resolveAppUrl } = await import("@/lib/env/app-url");
     expect(resolveAppUrl()).toBe("https://issm-os.vercel.app");
   });
+
+  it("authInviteRedirectTo uses configured app origin and encoded reset path", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://issm-os.vercel.app");
+    const { authInviteRedirectTo } = await import("@/lib/env/app-url");
+    expect(authInviteRedirectTo("ADMISSIONS")).toBe(
+      "https://issm-os.vercel.app/auth/callback?next=%2Freset-password%3Fmodule%3DADMISSIONS",
+    );
+  });
 });

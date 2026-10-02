@@ -1,10 +1,14 @@
 import "server-only";
 
+import { authInviteRedirectTo } from "@/lib/env/app-url";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import type { OsModule } from "@/lib/modules/catalog";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { RoleCode } from "@/types/roles";
+
+export { authInviteRedirectTo };
 
 export { userStatusForFaculty, userStatusForStudent } from "@/lib/people/account-status";
 
@@ -40,6 +44,11 @@ export async function ensureAuthAppUser(input: {
   institutionId: string;
   /** Skip invite and reconcile this known Auth/app user id (orphan recovery). */
   existingUserId?: string | null;
+  /**
+   * Module context for invite email password-setup redirect.
+   * Defaults to ACADEMICS for academic People provisioning.
+   */
+  inviteRedirectModule?: OsModule;
 }): Promise<ProvisionedAuthIdentity> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -105,6 +114,7 @@ export async function ensureAuthAppUser(input: {
 
   const invite = await supabase.auth.admin.inviteUserByEmail(email, {
     data: { full_name: input.fullName },
+    redirectTo: authInviteRedirectTo(input.inviteRedirectModule ?? "ACADEMICS"),
   });
   data = invite.data;
   error = invite.error;
