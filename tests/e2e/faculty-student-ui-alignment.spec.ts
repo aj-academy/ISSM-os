@@ -33,9 +33,9 @@ test.describe("Faculty + Student shell parity with Academic Admin", () => {
       const content = document.querySelector(".issm-content") as HTMLElement | null;
       const brand = document.querySelector(".issm-brand");
       const cs = content ? getComputedStyle(content) : null;
-      const navIcons = Array.from(document.querySelectorAll(".issm-nav-btn .issm-nav-ico")).map(
-        (el) => el.textContent?.trim() ?? "",
-      );
+      const navIconSlots = Array.from(document.querySelectorAll(".issm-nav-btn .issm-nav-ico"));
+      const navIcons = navIconSlots.map((el) => el.textContent?.trim() ?? "");
+      const navHasLucide = navIconSlots.every((el) => Boolean(el.querySelector("svg")));
       return {
         sidebarWidth: sidebar?.getBoundingClientRect().width ?? 0,
         contentPadding: cs
@@ -49,6 +49,7 @@ test.describe("Faculty + Student shell parity with Academic Admin", () => {
         ),
         roleLabel: document.querySelector(".issm-side-user small")?.textContent?.trim() ?? "",
         navIcons,
+        navHasLucide,
       };
     });
   }
@@ -86,7 +87,9 @@ test.describe("Faculty + Student shell parity with Academic Admin", () => {
     expect(facultyMetrics.hasTopbar).toBe(false);
     expect(facultyMetrics.hasSidebarSignOut).toBe(true);
     expect(facultyMetrics.roleLabel).toBe("Faculty");
-    expect(facultyMetrics.navIcons.every((icon) => icon && icon !== "•")).toBe(true);
+    expect(facultyMetrics.navHasLucide || facultyMetrics.navIcons.every((icon) => icon && icon !== "•")).toBe(
+      true,
+    );
 
     const facultyTable = page.locator(".academic-table").first();
     if (await facultyTable.count()) {
@@ -118,6 +121,8 @@ test.describe("Faculty + Student shell parity with Academic Admin", () => {
     expect(studentMetrics.hasTopbar).toBe(false);
     expect(studentMetrics.hasSidebarSignOut).toBe(true);
     expect(studentMetrics.roleLabel).toBe("Student");
-    expect(studentMetrics.navIcons.every((icon) => icon && icon !== "•")).toBe(true);
+    expect(studentMetrics.navHasLucide || studentMetrics.navIcons.every((icon) => icon && icon !== "•")).toBe(
+      true,
+    );
   });
 });
