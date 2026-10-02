@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { PeopleWorkspace } from "@/components/people/people-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -13,7 +12,7 @@ export default async function StudentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseListQuery({
     page: params.page,
@@ -37,12 +36,6 @@ export default async function StudentsPage({
   }
 
   return (
-    <DashboardShell
-      title="Students"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="students"
-    >
       <PeopleWorkspace
         kind="students"
         rows={rows}
@@ -54,6 +47,5 @@ export default async function StudentsPage({
         configured={configured}
         loadError={loadError}
       />
-    </DashboardShell>
   );
 }

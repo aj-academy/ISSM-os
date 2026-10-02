@@ -25,7 +25,9 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
     expect(appShell).toContain("issm-shell-academics");
     expect(coordDash).toContain('roleLabel="Faculty Coordinator"');
     expect(coordDash).toContain("DashboardShell");
-    expect(adminStudents).toContain("DashboardShell");
+    const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(adminLayout).toContain("DashboardShell");
+    expect(adminStudents).not.toContain("DashboardShell");
   });
 
   it("COORD-UI-02 Sidebar width = 222px", () => {
@@ -89,7 +91,7 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   });
 
   it("COORD-UI-12 Admin UI unchanged", () => {
-    expect(adminStudents).toContain('title="Students"');
+    expect(adminStudents).toContain('kind="students"');
     expect(people).toContain('size="compact"');
     expect(people).toContain("issm-table-wrap");
     expect(people).not.toContain("Search and pagination run on the server");

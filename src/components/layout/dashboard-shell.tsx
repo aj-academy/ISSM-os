@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import {
   IssmAppShell,
   type IssmBreadcrumb,
@@ -88,7 +88,16 @@ export async function DashboardShell({
       breadcrumbs={breadcrumbs}
       headerExtras={
         showNotifications ? (
-          <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
+          <Suspense
+            fallback={
+              <span
+                className="inline-flex h-9 w-9 items-center justify-center"
+                aria-hidden
+              />
+            }
+          >
+            <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
+          </Suspense>
         ) : null
       }
     >

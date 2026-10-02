@@ -1,9 +1,5 @@
-import { AssessmentListSkeleton } from "@/components/academic-assessments/assessment-states";
+import { OpsListPageSkeleton } from "@/components/layout/ops-page-skeleton";
 
-export default function AdminAssessmentsLoading() {
-  return (
-    <div className="p-6">
-      <AssessmentListSkeleton />
-    </div>
-  );
+export default function Loading() {
+  return <OpsListPageSkeleton title="Assessments" />;
 }

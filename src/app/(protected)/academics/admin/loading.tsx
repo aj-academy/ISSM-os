@@ -1,5 +1,5 @@
-import { DashboardLoading } from "@/components/dashboard/dashboard-status";
+import { OpsDashboardSkeleton } from "@/components/layout/ops-page-skeleton";
 
 export default function Loading() {
-  return <DashboardLoading label="Loading..." />;
+  return <OpsDashboardSkeleton title="Academics" />;
 }

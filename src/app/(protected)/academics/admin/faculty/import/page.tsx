@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ImportWorkspace } from "@/components/people/import-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -13,7 +12,7 @@ export default async function FacultyImportPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const jobId = typeof params.jobId === "string" ? params.jobId : "";
   const configured = isPublicSupabaseConfigured();
@@ -36,12 +35,6 @@ export default async function FacultyImportPage({
   }
 
   return (
-    <DashboardShell
-      title="Import faculty"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="faculty"
-    >
       <ImportWorkspace
         type="FACULTY"
         configured={configured}
@@ -50,6 +43,5 @@ export default async function FacultyImportPage({
         currentJob={currentJob}
         rows={rows}
       />
-    </DashboardShell>
   );
 }

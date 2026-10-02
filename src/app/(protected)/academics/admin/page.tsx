@@ -4,7 +4,6 @@ import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-stat
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesPanel } from "@/components/dashboard/todays-classes-panel";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -14,7 +13,7 @@ import { getSuperAdminDashboard } from "@/server/services/dashboard/super-admin-
 export const dynamic = "force-dynamic";
 
 export default async function AcademicAdminDashboardPage() {
-  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
+  await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   const data = configured
@@ -25,13 +24,6 @@ export default async function AcademicAdminDashboardPage() {
     : null;
 
   return (
-    <DashboardShell
-      title="Admin Dashboard"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="dashboard"
-      suppressPageTitle
-    >
       <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
@@ -142,6 +134,5 @@ export default async function AcademicAdminDashboardPage() {
           </>
         ) : null}
       </div>
-    </DashboardShell>
   );
 }

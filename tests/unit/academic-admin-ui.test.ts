@@ -13,7 +13,8 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
   const todays = read("src/components/dashboard/todays-classes-panel.tsx");
 
   it("dashboard suppresses Admin Dashboard title and includes People tiles", () => {
-    expect(dashboard).toContain("suppressPageTitle");
+    const layout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(layout).toContain("suppressPageTitle");
     expect(dashboard).toContain("Academic Structure");
     expect(dashboard).toContain("People & Academic Operations");
     expect(dashboard).toContain("Active Enrolments");

@@ -1,5 +1,4 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -16,7 +15,7 @@ export default async function StudentProfilePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const { id } = await params;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -31,12 +30,6 @@ export default async function StudentProfilePage({
   }
 
   return (
-    <DashboardShell
-      title="Student profile"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="students"
-    >
       <div className="space-y-4">
         <AcademicBackLink href="/academics/admin/students" />
         {!configured ? (
@@ -75,6 +68,5 @@ export default async function StudentProfilePage({
           </Card>
         ) : null}
       </div>
-    </DashboardShell>
   );
 }

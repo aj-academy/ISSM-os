@@ -1,5 +1,4 @@
 import { AssessmentDetailView } from "@/components/academic-assessments/assessment-views";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ADMIN_ASSESSMENTS_PATH, parseAssessmentDialogAction } from "@/lib/academic/assessment-ui";
 import {
   academicAssessmentActionHandlers,
@@ -23,12 +22,6 @@ export default async function AdminAssessmentDetailPage({
   const data = await loadAssessmentDetailPage(session, id);
 
   return (
-    <DashboardShell
-      title="Assessment"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="assessments"
-    >
       <AssessmentDetailView
         role="ACADEMIC_ADMIN"
         basePath={ADMIN_ASSESSMENTS_PATH}
@@ -39,6 +32,5 @@ export default async function AdminAssessmentDetailPage({
         handlers={academicAssessmentActionHandlers}
         {...data}
       />
-    </DashboardShell>
   );
 }

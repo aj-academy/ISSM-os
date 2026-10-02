@@ -27,7 +27,9 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
     expect(shell).toContain('chrome={opsChrome ? "academic-admin" : "default"}');
     expect(facultyDash).toContain('roleLabel="Faculty"');
     expect(facultyDash).toContain("DashboardShell");
-    expect(adminStudents).toContain("DashboardShell");
+    const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(adminLayout).toContain("DashboardShell");
+    expect(adminStudents).not.toContain("DashboardShell");
   });
 
   it("FACULTY-UI-02 Faculty sidebar width = 222px", () => {
@@ -120,6 +122,6 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
     expect(studentDash).not.toContain("FACULTY_COORDINATOR");
     expect(studentDash).not.toContain("MODULE_ADMIN");
     expect(people).not.toContain("Search and pagination run on the server");
-    expect(adminStudents).toContain('title="Students"');
+    expect(adminStudents).toContain('kind="students"');
   });
 });
