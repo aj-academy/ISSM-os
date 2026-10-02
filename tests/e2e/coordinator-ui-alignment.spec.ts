@@ -66,9 +66,9 @@ test.describe("Coordinator UI matches Academic Admin shell", () => {
       const content = document.querySelector(".issm-content") as HTMLElement | null;
       const brand = document.querySelector(".issm-brand");
       const cs = content ? getComputedStyle(content) : null;
-      const navIcons = Array.from(document.querySelectorAll(".issm-nav-btn .issm-nav-ico")).map(
-        (el) => el.textContent?.trim() ?? "",
-      );
+      const navIconSlots = Array.from(document.querySelectorAll(".issm-nav-btn .issm-nav-ico"));
+      const navIcons = navIconSlots.map((el) => el.textContent?.trim() ?? "");
+      const navHasLucide = navIconSlots.every((el) => Boolean(el.querySelector("svg")));
       return {
         sidebarWidth: sidebar?.getBoundingClientRect().width ?? 0,
         contentPadding: cs ? `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}` : "",
@@ -79,6 +79,7 @@ test.describe("Coordinator UI matches Academic Admin shell", () => {
           document.querySelector(".issm-side-user")?.textContent?.includes("Sign out"),
         ),
         navIcons,
+        navHasLucide,
         roleLabel: document.querySelector(".issm-side-user small")?.textContent?.trim() ?? "",
       };
     });
@@ -96,7 +97,7 @@ test.describe("Coordinator UI matches Academic Admin shell", () => {
     expect(coordMetrics.hasSidebarSignOut).toBe(true);
     expect(coordMetrics.roleLabel).toBe("Faculty Coordinator");
     expect(coordMetrics.navIcons.length).toBeGreaterThan(0);
-    expect(coordMetrics.navIcons.every((icon) => icon && icon !== "•")).toBe(true);
+    expect(coordMetrics.navHasLucide || coordMetrics.navIcons.every((icon) => icon && icon !== "•")).toBe(true);
 
     const table = page.locator(".academic-table").first();
     if (await table.count()) {
