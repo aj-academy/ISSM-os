@@ -78,7 +78,7 @@ export default async function AdmissionsReportsPage({
       userName={ctx.session.user.full_name}
       sidebarCurrent="reports"
       module="ADMISSIONS"
-      pageSubtitle="Admissions MIS + Performance Reports"
+      pageSubtitle="MIS + Performance"
     >
       <AdmissionsReportsWorkspace
         reportId={reportId}

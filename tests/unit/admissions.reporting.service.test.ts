@@ -161,6 +161,18 @@ describe("admissions reports UI + export route", () => {
     expect(reportsWorkspace).toContain("no-print");
   });
 
+  it("uses grouped report navigation instead of numbered pill soup", () => {
+    expect(reportsWorkspace).toContain("Report categories");
+    expect(reportsWorkspace).toContain("Pipeline");
+    expect(reportsWorkspace).toContain("Performance");
+    expect(reportsWorkspace).toContain("Activity");
+    expect(reportsWorkspace).toContain("Operations");
+    expect(reportsWorkspace).toContain("Admissions Reports");
+    expect(reportsWorkspace).toContain("FunnelBars");
+    expect(reportsWorkspace).not.toMatch(/"1\. Funnel"/);
+    expect(reportsWorkspace).not.toMatch(/"14\. Import/);
+  });
+
   it("does not fabricate report rows client-side", () => {
     expect(reportsWorkspace).not.toMatch(/Math\.random/);
     expect(reportsWorkspace).not.toMatch(/\bmock\b/i);
