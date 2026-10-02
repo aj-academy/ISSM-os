@@ -77,12 +77,12 @@ describe("admissions CRM work queue UI contracts", () => {
 
   it("links command center metrics to the work queue and exposes task/callback counts", () => {
     expect(commandCenter).toContain("/admissions/work");
-    expect(commandCenter).toContain("Open Tasks");
-    expect(commandCenter).toContain("Tasks Due Today");
-    expect(commandCenter).toContain("Call Follow-ups Today");
+    expect(commandCenter).toContain("Open tasks");
+    expect(commandCenter).toContain("Tasks due today");
+    expect(commandCenter).toContain("Call follow-ups today");
     expect(commandCenter).toContain("followUpType=CALL");
     expect(commandCenter).toContain("activityType=TASK&bucket=TODAY");
-    expect(commandCenter).toContain("All open/in-progress");
+    expect(commandCenter).toContain("All open / in-progress");
     expect(commandCenterService).toContain("openTasks");
     expect(commandCenterService).toContain("tasksDueToday");
     expect(commandCenterService).toContain("callbacksDue");

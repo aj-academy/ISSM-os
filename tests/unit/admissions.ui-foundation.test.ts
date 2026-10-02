@@ -231,16 +231,19 @@ describe("admissions UI foundation — command center", () => {
     const reportingService = read("src/server/services/admissions/reporting/index.ts");
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
-    expect(commandCenter).toContain("Total Leads");
+    expect(commandCenter).toContain("Admissions Command Center");
     expect(commandCenter).toContain("Conversion funnel");
-    expect(commandCenter).toContain("Today's operational work");
+    expect(commandCenter).toContain("Today / needs attention");
     expect(commandCenter).toContain("My work today");
-    expect(commandCenter).toContain("Needs Attention");
-    expect(commandCenter).toContain("Top Programmes");
-    expect(commandCenter).toContain("Top Lead Sources");
-    expect(commandCenter).toContain("Counsellor Performance");
-    expect(commandCenter).toContain('href="/admissions/queues/documents"');
-    expect(commandCenter).toContain('href="/admissions/queues/eligibility"');
+    expect(commandCenter).toContain("Process queues");
+    expect(commandCenter).toContain("Team performance");
+    expect(commandCenter).toContain("View today’s work");
+    expect(commandCenter).toContain("Open My Work");
+    expect(commandCenter).toContain("Top programmes");
+    expect(commandCenter).toContain("Top lead sources");
+    expect(commandCenter).toContain("Counsellor load");
+    expect(commandCenter).toContain('"/admissions/queues/documents"');
+    expect(commandCenter).toContain('"/admissions/queues/eligibility"');
     // command-center.ts is a thin adapter over the reporting service now —
     // real queries live in reporting/index.ts, shared with the Reports workspace.
     expect(service).toContain("getDashboardAnalytics");
@@ -248,6 +251,22 @@ describe("admissions UI foundation — command center", () => {
     expect(reportingService).toContain("admission_confirmations");
     expect(service).not.toMatch(/localStorage|fake|mock data/i);
     expect(reportingService).not.toMatch(/localStorage|fake|mock data/i);
+  });
+
+  it("keeps Group B dashboard hierarchy frontend-only with role-aware emphasis", () => {
+    const commandCenter = read("src/components/admissions/command-center.tsx");
+    expect(commandCenter).toContain("primaryCta");
+    expect(commandCenter).toContain("secondaryLinks");
+    expect(commandCenter).toContain("attentionItems");
+    expect(commandCenter).toContain("primaryKpis");
+    expect(commandCenter).toContain("secondaryKpis");
+    expect(commandCenter).toContain("isCounsellor");
+    expect(commandCenter).toContain("isReviewer");
+    expect(commandCenter).toContain("isPanel");
+    expect(commandCenter).toContain("AdmissionsSectionCard");
+    expect(commandCenter).toContain("AdmissionsErrorState");
+    expect(commandCenter).toContain("Retry");
+    expect(commandCenter).not.toContain("from \"@/components/ui/card\"");
   });
 
   it("exposes frontend-only status labels without changing backend enums", () => {
