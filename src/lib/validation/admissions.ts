@@ -40,6 +40,7 @@ import {
   ADMISSION_PROGRAM_ASSESSMENT_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
+  ADMISSIONS_PROVISIONABLE_STAFF_ROLES,
   ADMISSIONS_STAFF_ROLES,
   normalizeAdmissionsCode,
   type AdmissionApplicationStatus,
@@ -103,6 +104,45 @@ export const admissionsMembershipStatusSchema = z
   .object({
     id: z.string().uuid("Select a valid membership."),
     status: z.enum(ADMISSIONS_MEMBERSHIP_STATUSES),
+  })
+  .strict();
+
+export const admissionsStaffInviteSchema = z
+  .object({
+    fullName: requiredTrimmed(MAX_PERSON_NAME, "Full name"),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Enter a valid email address.")
+      .max(MAX_EMAIL, "Email is too long."),
+    phone: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = typeof value === "string" ? value.trim() : "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) => value === null || mobileSchema.safeParse(value).success,
+        "Enter a valid mobile number.",
+      ),
+    roleCode: z.enum(ADMISSIONS_PROVISIONABLE_STAFF_ROLES),
+    /** Orphan recovery — resume from a previously provisioned Auth user id. */
+    existingUserId: z.string().uuid().optional().nullable(),
+  })
+  .strict();
+
+export const admissionsStaffPasswordResetSchema = z
+  .object({
+    membershipId: z.string().uuid("Select a valid membership."),
+  })
+  .strict();
+
+export const admissionsStaffHistorySchema = z
+  .object({
+    membershipId: z.string().uuid("Select a valid membership."),
   })
   .strict();
 

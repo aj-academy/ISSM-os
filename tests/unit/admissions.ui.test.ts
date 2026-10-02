@@ -43,6 +43,8 @@ describe("admissions UI and routing", () => {
     expect(workspace).not.toMatch(/\bDelete\b/);
     expect(workspace).not.toContain("createUser");
     expect(workspace).not.toContain("inviteUserByEmail");
+    expect(workspace).toContain("inviteAdmissionsStaffAction");
+    expect(workspace).toContain("+ Add Staff");
     expect(workspace).not.toContain("ACADEMICS");
     expect(workspace).not.toContain("PLACEMENTS");
     expect(workspace).toContain("window.confirm");

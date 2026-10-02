@@ -33,14 +33,38 @@ export const ADMISSIONS_MEMBERSHIP_STATUS_LABELS: Record<AdmissionsMembershipSta
   SUSPENDED: "Suspended",
 };
 
+/** Operational roles offered on Add Staff invite (existing enum subset). */
+export const ADMISSIONS_PROVISIONABLE_STAFF_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "COUNSELLOR",
+  "APPLICATION_REVIEWER",
+  "PANEL_MEMBER",
+] as const;
+export type AdmissionsProvisionableStaffRole =
+  (typeof ADMISSIONS_PROVISIONABLE_STAFF_ROLES)[number];
+
 export const ADMISSIONS_STAFF_AUDIT_ACTIONS = [
+  "ADMISSIONS_STAFF_INVITED",
   "ADMISSIONS_STAFF_ASSIGNED",
   "ADMISSIONS_STAFF_ROLE_CHANGED",
   "ADMISSIONS_STAFF_STATUS_CHANGED",
   "ADMISSIONS_MODULE_ACCESS_GRANTED",
   "ADMISSIONS_MODULE_ACCESS_REVOKED",
+  "ADMISSIONS_STAFF_PASSWORD_RESET_SENT",
 ] as const;
 export type AdmissionsStaffAuditAction = (typeof ADMISSIONS_STAFF_AUDIT_ACTIONS)[number];
+
+export type AdmissionsStaffHistoryItem = {
+  id: string;
+  action: string;
+  created_at: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  before_json: Record<string, unknown> | null;
+  after_json: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+};
 
 export type AdmissionsStaffMembership = {
   id: string;

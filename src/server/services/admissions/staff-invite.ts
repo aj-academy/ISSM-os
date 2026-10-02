@@ -1,0 +1,331 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { resolveAppUrl } from "@/lib/env/app-url";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  admissionsStaffHistorySchema,
+  admissionsStaffInviteSchema,
+  admissionsStaffPasswordResetSchema,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { requireAdmissionsSuperAdmin } from "@/server/authz/admissions";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { isServiceRoleConfigured } from "@/lib/env/server";
+import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { assignAdmissionsStaffRole } from "@/server/services/admissions/memberships";
+import {
+  ensureAuthAppUser,
+  syncAppUserStatus,
+  type AuthIdentityDelivery,
+} from "@/server/services/user-provisioning/provision";
+import {
+  ADMISSIONS_STAFF_ROLE_LABELS,
+  type AdmissionsStaffHistoryItem,
+} from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, roleCode: string) {
+  const roleLabel = ADMISSIONS_STAFF_ROLE_LABELS[roleCode as keyof typeof ADMISSIONS_STAFF_ROLE_LABELS] ?? roleCode;
+  if (reused || delivery === "REUSED") {
+    return `Admissions access assigned as ${roleLabel}. Existing account was reused — no duplicate identity created.`;
+  }
+  if (delivery === "INVITE_FALLBACK_NO_EMAIL") {
+    return `Staff account created as ${roleLabel}. Invite email could not be delivered (provider unavailable or rate-limited). Ask the user to use Forgot Password, or send a password reset from Team Access.`;
+  }
+  return `Invite sent. ${roleLabel} membership is active once the user sets their password from the invite email.`;
+}
+
+/**
+ * Invite or link an Admissions staff identity, then assign membership.
+ * Does not assign FACULTY/STUDENT or ACADEMICS. Does not set passwords.
+ */
+export async function inviteAdmissionsStaff(input: unknown, requestedInstitutionId?: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsSuperAdmin();
+  const institutionId = resolveInstitutionId(
+    ctx.session.user.institution_id,
+    requestedInstitutionId,
+  );
+  const parsed = admissionsStaffInviteSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  const { fullName, email, phone, roleCode, existingUserId } = parsed.data;
+
+  if (!isServiceRoleConfigured()) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Staff provisioning requires a configured development Supabase project.",
+    );
+  }
+
+  const identity = await ensureAuthAppUser({
+    email,
+    fullName,
+    institutionId,
+    existingUserId: existingUserId ?? null,
+  });
+
+  await syncAppUserStatus({
+    userId: identity.id,
+    institutionId,
+    status: "ACTIVE",
+    fullName,
+    phone: phone ?? null,
+  });
+
+  // Cross-institution guard: public.users must belong to actor institution.
+  const service = createServiceRoleClient();
+  const { data: appUser, error: appUserError } = await service
+    .from("users")
+    .select("id, institution_id, status, email")
+    .eq("id", identity.id)
+    .maybeSingle();
+  if (appUserError || !appUser) {
+    throw new AppError("INTERNAL_ERROR", "The application user record was not created.");
+  }
+  if (appUser.institution_id !== institutionId) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This email belongs to a user in another institution and cannot be invited here.",
+    );
+  }
+  if (appUser.status !== "ACTIVE") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This user account is not active. Reactivate the account before assigning Admissions access.",
+    );
+  }
+
+  const { data: existingMembership } = await service
+    .from("admissions_staff_memberships")
+    .select("id, role_code, status")
+    .eq("institution_id", institutionId)
+    .eq("user_id", identity.id)
+    .maybeSingle();
+
+  if (existingMembership) {
+    throw new AppError(
+      "CONFLICT",
+      `This user already has an Admissions membership (${existingMembership.role_code}, ${existingMembership.status}). Use Change Role or Activate instead of inviting again.`,
+    );
+  }
+
+  await assignAdmissionsStaffRole({ userId: identity.id, roleCode }, institutionId);
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
+      ? "GLOBAL_SUPER_ADMIN"
+      : "MODULE_ADMIN") as RoleCode,
+    action: "ADMISSIONS_STAFF_INVITED",
+    entityType: "ADMISSIONS_STAFF_MEMBERSHIP",
+    entityId: identity.id,
+    after: {
+      user_id: identity.id,
+      email,
+      role_code: roleCode,
+      delivery: identity.delivery,
+      reused: identity.reused,
+      provisioned: identity.provisioned,
+    },
+    metadata: {
+      full_name: fullName,
+      phone_provided: Boolean(phone),
+    },
+  });
+
+  return {
+    userId: identity.id,
+    email: identity.email,
+    roleCode,
+    delivery: identity.delivery,
+    reused: identity.reused,
+    provisioned: identity.provisioned,
+    message: inviteSuccessMessage(identity.delivery, identity.reused, roleCode),
+  };
+}
+
+/**
+ * Admin-triggered password reset via Supabase Auth recovery email.
+ * Never returns or stores a password.
+ */
+export async function sendAdmissionsStaffPasswordReset(
+  input: unknown,
+  requestedInstitutionId?: string,
+) {
+  requireConfigured();
+  const ctx = await requireAdmissionsSuperAdmin();
+  const institutionId = resolveInstitutionId(
+    ctx.session.user.institution_id,
+    requestedInstitutionId,
+  );
+  const parsed = admissionsStaffPasswordResetSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  if (!isServiceRoleConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Password reset requires a configured Supabase project.");
+  }
+
+  const service = createServiceRoleClient();
+  const { data: membership, error } = await service
+    .from("admissions_staff_memberships")
+    .select("id, user_id, institution_id, users!inner(email, full_name)")
+    .eq("id", parsed.data.membershipId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (error || !membership) {
+    throw new AppError("NOT_FOUND", "The selected membership was not found.");
+  }
+
+  const userJoin = membership.users as
+    | { email: string; full_name: string }
+    | { email: string; full_name: string }[]
+    | null;
+  const user = Array.isArray(userJoin) ? userJoin[0] : userJoin;
+  const email = String(user?.email ?? "")
+    .trim()
+    .toLowerCase();
+  if (!email) {
+    throw new AppError("VALIDATION_ERROR", "This membership has no email address.");
+  }
+
+  const redirectTo = `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=ADMISSIONS")}`;
+  const { error: resetError } = await service.auth.resetPasswordForEmail(email, { redirectTo });
+
+  if (resetError) {
+    logger.error("Admissions staff password reset email failed", {
+      code: resetError.code ?? "resetPasswordForEmail",
+    });
+    const deliveryBlocked =
+      resetError.status === 429 ||
+      /rate.?limit|smtp|email.*(not|un)configured|error sending|unable to send/i.test(
+        resetError.message ?? "",
+      );
+    if (deliveryBlocked) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Password reset email could not be delivered. Email provider may be unavailable or rate-limited.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Password reset could not be sent.");
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
+      ? "GLOBAL_SUPER_ADMIN"
+      : "MODULE_ADMIN") as RoleCode,
+    action: "ADMISSIONS_STAFF_PASSWORD_RESET_SENT",
+    entityType: "ADMISSIONS_STAFF_MEMBERSHIP",
+    entityId: membership.id,
+    after: { user_id: membership.user_id, email },
+  });
+
+  return {
+    ok: true as const,
+    message: "If email delivery is configured, a password reset link was sent to this staff member.",
+  };
+}
+
+/**
+ * Per-membership staff admin history from audit_logs (service-role read after authz).
+ * Not a global audit page.
+ */
+export async function listAdmissionsStaffHistory(
+  input: unknown,
+  requestedInstitutionId?: string,
+): Promise<{ items: AdmissionsStaffHistoryItem[] }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsSuperAdmin();
+  const institutionId = resolveInstitutionId(
+    ctx.session.user.institution_id,
+    requestedInstitutionId,
+  );
+  const parsed = admissionsStaffHistorySchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+
+  if (!isServiceRoleConfigured()) {
+    return { items: [] };
+  }
+
+  const service = createServiceRoleClient();
+  const { data: membership, error: membershipError } = await service
+    .from("admissions_staff_memberships")
+    .select("id, user_id, institution_id")
+    .eq("id", parsed.data.membershipId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (membershipError || !membership) {
+    throw new AppError("NOT_FOUND", "The selected membership was not found.");
+  }
+
+  const { data: rows, error } = await service
+    .from("audit_logs")
+    .select("id, action, created_at, actor_user_id, before_json, after_json, metadata, entity_id")
+    .eq("institution_id", institutionId)
+    .eq("entity_type", "ADMISSIONS_STAFF_MEMBERSHIP")
+    .or(`entity_id.eq.${membership.id},entity_id.eq.${membership.user_id}`)
+    .order("created_at", { ascending: false })
+    .limit(40);
+
+  if (error) {
+    logger.error("Admissions staff history load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Staff history could not be loaded.");
+  }
+
+  const actorIds = [
+    ...new Set(
+      (rows ?? [])
+        .map((row) => row.actor_user_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  const actorNames = new Map<string, string>();
+  if (actorIds.length > 0) {
+    const { data: actors } = await service
+      .from("users")
+      .select("id, full_name")
+      .in("id", actorIds);
+    for (const actor of actors ?? []) {
+      actorNames.set(String(actor.id), String(actor.full_name ?? "Admin"));
+    }
+  }
+
+  return {
+    items: (rows ?? []).map((row) => ({
+      id: String(row.id),
+      action: String(row.action),
+      created_at: String(row.created_at),
+      actor_user_id: row.actor_user_id ? String(row.actor_user_id) : null,
+      actor_name: row.actor_user_id ? (actorNames.get(String(row.actor_user_id)) ?? "Admin") : null,
+      before_json: (row.before_json as Record<string, unknown> | null) ?? null,
+      after_json: (row.after_json as Record<string, unknown> | null) ?? null,
+      metadata: (row.metadata as Record<string, unknown> | null) ?? null,
+    })),
+  };
+}
