@@ -20,8 +20,8 @@ export function AdmissionsDrawer({
 }: {
   open: boolean;
   onClose: () => void;
-  title: string;
-  description?: string;
+  title: ReactNode;
+  description?: ReactNode;
   children: ReactNode;
   /** Sticky footer for primary/secondary actions (Group A foundation). */
   footer?: ReactNode;
@@ -86,9 +86,9 @@ export function AdmissionsDrawer({
               {title}
             </h2>
             {description ? (
-              <p className="m-0 mt-0.5 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
+              <div className="mt-0.5 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
                 {description}
-              </p>
+              </div>
             ) : null}
           </div>
           <button

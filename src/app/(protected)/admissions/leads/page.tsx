@@ -197,7 +197,7 @@ export default async function AdmissionsLeadsPage({
 
   return (
     <DashboardShell
-      title="Lead Command Desk"
+      title="Leads"
       roleLabel={roleLabel}
       userName={ctx.session.user.full_name}
       sidebarCurrent="leads"

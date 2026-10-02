@@ -6,13 +6,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   createLeadAction,
   type AdmissionsLeadsActionResult,
 } from "@/server/actions/admissions-leads";
@@ -32,10 +25,13 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
+  AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
   toneForLeadStatus,
 } from "@/components/admissions/ui";
 import {
@@ -54,13 +50,12 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
 export function AdmissionsLeadsWorkspace({
@@ -222,13 +217,18 @@ export function AdmissionsLeadsWorkspace({
         title="Lead Command Desk"
         description={`Counsellor CRM · ${roleLabel}`}
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/work">Follow-ups / My Work</Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" variant="ghost">
+              <Link href="/admissions/work">My Work</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/calls">Calls</Link>
             </Button>
+            {canManageLeadOps ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href="/admissions/imports">Imports</Link>
+              </Button>
+            ) : null}
             {canManageLeads ? (
               <Button type="button" size="sm" onClick={() => setMode("create")}>
                 New lead
@@ -242,70 +242,46 @@ export function AdmissionsLeadsWorkspace({
           title="Lead workspace could not be opened"
           description="The selected lead desk failed to load. Retry, or open the full lead page."
           className="mb-3"
+          action={
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const base = hrefFor({});
+                  const joiner = base.includes("?") ? "&" : "?";
+                  router.push(`${base}${joiner}desk=${deskId}`);
+                  router.refresh();
+                }}
+              >
+                Retry desk
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/admissions/leads/${deskId}`}>Open full lead</Link>
+              </Button>
+              <Button asChild size="sm" variant="ghost">
+                <Link href={hrefFor({})}>Dismiss</Link>
+              </Button>
+            </>
+          }
         />
       ) : null}
-      {deskId && deskLoadFailed ? (
-        <div className="-mt-2 mb-4 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const base = hrefFor({});
-              const joiner = base.includes("?") ? "&" : "?";
-              router.push(`${base}${joiner}desk=${deskId}`);
-              router.refresh();
-            }}
-          >
-            Retry desk
-          </Button>
-          <Button asChild size="sm" variant="outline">
-            <Link href={`/admissions/leads/${deskId}`}>Open full lead</Link>
-          </Button>
-          <Button asChild size="sm" variant="ghost">
-            <Link href={hrefFor({})}>Dismiss</Link>
-          </Button>
-        </div>
-      ) : null}
       <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} />
-      {canManageLeadOps || creating ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {canManageLeadOps ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/imports">Bulk imports</Link>
-            </Button>
-          ) : null}
-          {creating && canManageLeads ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setMode("list");
-                setShowDuplicates(false);
-              }}
-            >
-              Back to list
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
 
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>Connect Supabase before managing leads.</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState
+          title="Database is not configured"
+          description="Connect Supabase before managing leads."
+        />
       ) : null}
       {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load leads</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <AdmissionsErrorState
+          title="Unable to load leads"
+          description="Leads could not be loaded. Check your connection and try again."
+          onRetry={() => router.refresh()}
+          retryLabel="Retry"
+        />
       ) : null}
 
       <AdmissionsFilterBar>
@@ -322,14 +298,24 @@ export function AdmissionsLeadsWorkspace({
       </AdmissionsFilterBar>
 
       {creating && canManageLeads ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Create lead</CardTitle>
-            <CardDescription>
-              Check for matching leads or applicants before creating a new enquiry record.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <AdmissionsSectionCard
+          title="Create lead"
+          description="Check for matching leads or applicants before creating a new enquiry record."
+          actions={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setMode("list");
+                setShowDuplicates(false);
+              }}
+            >
+              Back to list
+            </Button>
+          }
+        >
+          <div className="space-y-5">
             <form
               className="flex flex-wrap items-end gap-3"
               onSubmit={(event) => {
@@ -342,26 +328,20 @@ export function AdmissionsLeadsWorkspace({
                 setMode("create");
               }}
             >
-              <div className="space-y-1">
-                <label htmlFor="draftMobile" className="text-xs font-semibold uppercase">
-                  Mobile
-                </label>
+              <AdmissionsField id="draftMobile" label="Mobile">
                 <Input id="draftMobile" name="draftMobile" placeholder="Search duplicates" />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="draftEmail" className="text-xs font-semibold uppercase">
-                  Email
-                </label>
+              </AdmissionsField>
+              <AdmissionsField id="draftEmail" label="Email">
                 <Input id="draftEmail" name="draftEmail" type="email" placeholder="Optional" />
-              </div>
-              <Button type="submit" variant="outline">
+              </AdmissionsField>
+              <Button type="submit" variant="outline" size="sm">
                 Check duplicates
               </Button>
             </form>
 
             {showDuplicates && (duplicateLeads.length > 0 || duplicateApplicants.length > 0) ? (
-              <div className="space-y-3 rounded border border-[var(--issm-border)] p-3">
-                <p className="text-sm font-semibold">Possible matches</p>
+              <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-3">
+                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">Possible matches</p>
                 {duplicateLeads.map((lead) => (
                   <div key={lead.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <div>
@@ -385,294 +365,297 @@ export function AdmissionsLeadsWorkspace({
                     </Button>
                   </div>
                 ))}
-                <p className="text-xs text-[var(--issm-muted)]">
+                <p className="m-0 text-xs text-[var(--issm-muted)]">
                   You may continue creating a new lead if this is a legitimate repeat enquiry.
                 </p>
               </div>
             ) : null}
 
-            <form action={createAction} className="grid gap-3 md:grid-cols-2">
+            <form action={createAction} className="space-y-5">
               <input type="hidden" name="institutionId" value={institutionId} />
-              <div className="space-y-1">
-                <label htmlFor="firstName" className="text-xs font-semibold uppercase">
-                  First name
-                </label>
-                <Input id="firstName" name="firstName" required />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="middleName" className="text-xs font-semibold uppercase">
-                  Middle name
-                </label>
-                <Input id="middleName" name="middleName" />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="lastName" className="text-xs font-semibold uppercase">
-                  Last name
-                </label>
-                <Input id="lastName" name="lastName" required />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="mobile" className="text-xs font-semibold uppercase">
-                  Mobile
-                </label>
-                <Input id="mobile" name="mobile" required />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="email" className="text-xs font-semibold uppercase">
-                  Email
-                </label>
-                <Input id="email" name="email" type="email" />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="alternateMobile" className="text-xs font-semibold uppercase">
-                  Alternate mobile
-                </label>
-                <Input id="alternateMobile" name="alternateMobile" />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="source" className="text-xs font-semibold uppercase">
-                  Source
-                </label>
-                <select
-                  id="source"
-                  name="source"
-                  required
-                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  defaultValue="OTHER"
+
+              <fieldset className="m-0 space-y-3 border-0 p-0">
+                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Basic information
+                </legend>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <AdmissionsField id="firstName" label="First name" required>
+                    <Input id="firstName" name="firstName" required />
+                  </AdmissionsField>
+                  <AdmissionsField id="middleName" label="Middle name">
+                    <Input id="middleName" name="middleName" />
+                  </AdmissionsField>
+                  <AdmissionsField id="lastName" label="Last name" required>
+                    <Input id="lastName" name="lastName" required />
+                  </AdmissionsField>
+                </div>
+              </fieldset>
+
+              <fieldset className="m-0 space-y-3 border-0 p-0">
+                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Contact
+                </legend>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <AdmissionsField id="mobile" label="Mobile" required>
+                    <Input id="mobile" name="mobile" required />
+                  </AdmissionsField>
+                  <AdmissionsField id="email" label="Email">
+                    <Input id="email" name="email" type="email" />
+                  </AdmissionsField>
+                  <AdmissionsField id="alternateMobile" label="Alternate mobile">
+                    <Input id="alternateMobile" name="alternateMobile" />
+                  </AdmissionsField>
+                </div>
+              </fieldset>
+
+              <fieldset className="m-0 space-y-3 border-0 p-0">
+                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Programme interest
+                </legend>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <AdmissionsField id="programmeId" label="Programme interest">
+                    <select
+                      id="programmeId"
+                      name="programmeId"
+                      className={admissionsControlClassName}
+                      defaultValue=""
+                    >
+                      <option value="">Undecided</option>
+                      {programmes.map((programme) => (
+                        <option key={programme.id} value={programme.id}>
+                          {programme.code} — {programme.name}
+                        </option>
+                      ))}
+                    </select>
+                  </AdmissionsField>
+                  <AdmissionsField
+                    id="admissionProgramOfferingId"
+                    label="Programme offering"
+                    help="Optional — select when the intake is known."
+                  >
+                    <select
+                      id="admissionProgramOfferingId"
+                      name="admissionProgramOfferingId"
+                      className={admissionsControlClassName}
+                      defaultValue=""
+                    >
+                      <option value="">Not selected yet</option>
+                      {openOfferings.map((offering) => (
+                        <option key={offering.id} value={offering.id}>
+                          {offering.label}
+                        </option>
+                      ))}
+                    </select>
+                  </AdmissionsField>
+                </div>
+              </fieldset>
+
+              <fieldset className="m-0 space-y-3 border-0 p-0">
+                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Source &amp; assignment
+                </legend>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <AdmissionsField id="source" label="Source" required>
+                    <select
+                      id="source"
+                      name="source"
+                      required
+                      className={admissionsControlClassName}
+                      defaultValue="OTHER"
+                    >
+                      {ADMISSION_LEAD_SOURCES.map((source) => (
+                        <option key={source} value={source}>
+                          {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                        </option>
+                      ))}
+                    </select>
+                  </AdmissionsField>
+                  {canManageLeadOps ? (
+                    <AdmissionsField id="assignedToUserId" label="Assigned staff">
+                      <select
+                        id="assignedToUserId"
+                        name="assignedToUserId"
+                        className={admissionsControlClassName}
+                        defaultValue=""
+                      >
+                        <option value="">Unassigned</option>
+                        {staffOptions.map((staff) => (
+                          <option key={staff.id} value={staff.id}>
+                            {staff.full_name}
+                          </option>
+                        ))}
+                      </select>
+                    </AdmissionsField>
+                  ) : null}
+                  <AdmissionsField id="nextFollowUpAt" label="Next follow-up">
+                    <Input id="nextFollowUpAt" name="nextFollowUpAt" type="datetime-local" />
+                  </AdmissionsField>
+                </div>
+              </fieldset>
+
+              <fieldset className="m-0 space-y-3 border-0 p-0">
+                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Notes
+                </legend>
+                <AdmissionsField id="enquirySummary" label="Enquiry summary">
+                  <textarea
+                    id="enquirySummary"
+                    name="enquirySummary"
+                    rows={3}
+                    className={admissionsTextareaClassName}
+                  />
+                </AdmissionsField>
+              </fieldset>
+
+              {createResult && !createResult.ok ? (
+                <AdmissionsErrorState
+                  title="Could not create lead"
+                  description={createResult.message}
+                />
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] pt-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setMode("list");
+                    setShowDuplicates(false);
+                  }}
                 >
-                  {ADMISSION_LEAD_SOURCES.map((source) => (
-                    <option key={source} value={source}>
-                      {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={createPending}>
+                  {createPending ? "Saving…" : "Create lead"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </AdmissionsSectionCard>
+      ) : (
+        <>
+          <AdmissionsSectionCard inset>
+            <form
+              className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const formData = new FormData(event.currentTarget);
+                router.push(
+                  hrefFor({
+                    search: String(formData.get("search") ?? ""),
+                    status: String(formData.get("status") ?? "ALL"),
+                    source: String(formData.get("source") ?? "ALL"),
+                    assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
+                    programmeId: String(formData.get("programmeId") ?? ""),
+                    followUpDue: String(formData.get("followUpDue") ?? "ALL"),
+                    page: 1,
+                  }),
+                );
+              }}
+            >
+              <AdmissionsField id="search" label="Search" className="md:col-span-2 lg:col-span-3">
+                <Input
+                  id="search"
+                  name="search"
+                  defaultValue={filters.search}
+                  placeholder="Name, mobile, lead ID…"
+                />
+              </AdmissionsField>
+              <AdmissionsField id="status" label="Status">
+                <select
+                  id="status"
+                  name="status"
+                  defaultValue={filters.status}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All</option>
+                  {ADMISSION_LEAD_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {ADMISSION_LEAD_STATUS_LABELS[status]}
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="programmeId" className="text-xs font-semibold uppercase">
-                  Programme interest
-                </label>
+              </AdmissionsField>
+              <AdmissionsField id="source" label="Source">
+                <select
+                  id="source"
+                  name="source"
+                  defaultValue={filters.source}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All</option>
+                  {(Object.keys(ADMISSION_LEAD_SOURCE_LABELS) as AdmissionLeadSource[]).map(
+                    (source) => (
+                      <option key={source} value={source}>
+                        {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="assignedToUserId" label="Assigned staff">
+                <select
+                  id="assignedToUserId"
+                  name="assignedToUserId"
+                  defaultValue={filters.assignedToUserId}
+                  className={admissionsControlClassName}
+                >
+                  <option value="">All</option>
+                  {staffOptions.map((staff) => (
+                    <option key={staff.id} value={staff.id}>
+                      {staff.full_name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="programmeId" label="Programme">
                 <select
                   id="programmeId"
                   name="programmeId"
-                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  defaultValue=""
+                  defaultValue={filters.programmeId}
+                  className={admissionsControlClassName}
                 >
-                  <option value="">Undecided</option>
+                  <option value="">All</option>
                   {programmes.map((programme) => (
                     <option key={programme.id} value={programme.id}>
                       {programme.code} — {programme.name}
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="space-y-1 md:col-span-2">
-                <label
-                  htmlFor="admissionProgramOfferingId"
-                  className="text-xs font-semibold uppercase"
-                >
-                  Programme offering (optional)
-                </label>
+              </AdmissionsField>
+              <AdmissionsField id="followUpDue" label="Follow-up due">
                 <select
-                  id="admissionProgramOfferingId"
-                  name="admissionProgramOfferingId"
-                  className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  defaultValue=""
+                  id="followUpDue"
+                  name="followUpDue"
+                  defaultValue={filters.followUpDue}
+                  className={admissionsControlClassName}
                 >
-                  <option value="">Not selected yet</option>
-                  {openOfferings.map((offering) => (
-                    <option key={offering.id} value={offering.id}>
-                      {offering.label}
-                    </option>
-                  ))}
+                  <option value="ALL">All</option>
+                  <option value="OVERDUE">Overdue</option>
+                  <option value="TODAY">Today</option>
+                  <option value="UPCOMING">Upcoming</option>
                 </select>
-              </div>
-              {canManageLeadOps ? (
-                <div className="space-y-1">
-                  <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
-                    Assigned staff
-                  </label>
-                  <select
-                    id="assignedToUserId"
-                    name="assignedToUserId"
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                    defaultValue=""
-                  >
-                    <option value="">Unassigned</option>
-                    {staffOptions.map((staff) => (
-                      <option key={staff.id} value={staff.id}>
-                        {staff.full_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
-              <div className="space-y-1">
-                <label htmlFor="nextFollowUpAt" className="text-xs font-semibold uppercase">
-                  Next follow-up
-                </label>
-                <Input id="nextFollowUpAt" name="nextFollowUpAt" type="datetime-local" />
-              </div>
-              <div className="space-y-1 md:col-span-2">
-                <label htmlFor="enquirySummary" className="text-xs font-semibold uppercase">
-                  Enquiry summary
-                </label>
-                <textarea
-                  id="enquirySummary"
-                  name="enquirySummary"
-                  rows={3}
-                  className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-                />
-              </div>
-              {createResult && !createResult.ok ? (
-                <p className="md:col-span-2 text-sm text-red-700" role="alert">
-                  {createResult.message}
-                </p>
-              ) : null}
-              <div className="md:col-span-2">
-                <Button type="submit" disabled={createPending}>
-                  {createPending ? "Saving…" : "Create lead"}
+              </AdmissionsField>
+              <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
+                <Button type="submit" size="sm">
+                  Apply filters
+                </Button>
+                <Button asChild type="button" size="sm" variant="outline">
+                  <Link href={BASE}>Reset</Link>
                 </Button>
               </div>
             </form>
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          <AdmissionsSectionCard title="Filters">
-            <form
-                className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const formData = new FormData(event.currentTarget);
-                  router.push(
-                    hrefFor({
-                      search: String(formData.get("search") ?? ""),
-                      status: String(formData.get("status") ?? "ALL"),
-                      source: String(formData.get("source") ?? "ALL"),
-                      assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
-                      programmeId: String(formData.get("programmeId") ?? ""),
-                      followUpDue: String(formData.get("followUpDue") ?? "ALL"),
-                      page: 1,
-                    }),
-                  );
-                }}
-              >
-                <div className="space-y-1 md:col-span-2 lg:col-span-3">
-                  <label htmlFor="search" className="text-xs font-semibold uppercase">
-                    Search
-                  </label>
-                  <Input id="search" name="search" defaultValue={filters.search} />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="status" className="text-xs font-semibold uppercase">
-                    Status
-                  </label>
-                  <select
-                    id="status"
-                    name="status"
-                    defaultValue={filters.status}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="ALL">All</option>
-                    {ADMISSION_LEAD_STATUSES.map((status) => (
-                      <option key={status} value={status}>
-                        {ADMISSION_LEAD_STATUS_LABELS[status]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="source" className="text-xs font-semibold uppercase">
-                    Source
-                  </label>
-                  <select
-                    id="source"
-                    name="source"
-                    defaultValue={filters.source}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="ALL">All</option>
-                    {(Object.keys(ADMISSION_LEAD_SOURCE_LABELS) as AdmissionLeadSource[]).map(
-                      (source) => (
-                        <option key={source} value={source}>
-                          {ADMISSION_LEAD_SOURCE_LABELS[source]}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="assignedToUserId" className="text-xs font-semibold uppercase">
-                    Assigned staff
-                  </label>
-                  <select
-                    id="assignedToUserId"
-                    name="assignedToUserId"
-                    defaultValue={filters.assignedToUserId}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="">All</option>
-                    {staffOptions.map((staff) => (
-                      <option key={staff.id} value={staff.id}>
-                        {staff.full_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="programmeId" className="text-xs font-semibold uppercase">
-                    Programme
-                  </label>
-                  <select
-                    id="programmeId"
-                    name="programmeId"
-                    defaultValue={filters.programmeId}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="">All</option>
-                    {programmes.map((programme) => (
-                      <option key={programme.id} value={programme.id}>
-                        {programme.code} — {programme.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="followUpDue" className="text-xs font-semibold uppercase">
-                    Follow-up due
-                  </label>
-                  <select
-                    id="followUpDue"
-                    name="followUpDue"
-                    defaultValue={filters.followUpDue}
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                  >
-                    <option value="ALL">All</option>
-                    <option value="OVERDUE">Overdue</option>
-                    <option value="TODAY">Today</option>
-                    <option value="UPCOMING">Upcoming</option>
-                  </select>
-                </div>
-                <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-                  <Button type="submit">Apply filters</Button>
-                  <Button asChild type="button" variant="outline">
-                    <Link href={BASE}>Reset</Link>
-                  </Button>
-                </div>
-              </form>
           </AdmissionsSectionCard>
 
           {canManageLeadOps && selectedLeadIds.size > 0 ? (
             <AdmissionsSectionCard title={`Bulk assign ${selectedLeadIds.size} lead(s)`}>
               <form action={bulkAction} className="flex flex-wrap items-end gap-3">
-                <div className="space-y-1">
-                  <label htmlFor="bulkAssigneeUserId" className="text-xs font-semibold uppercase">
-                    Assign to counsellor
-                  </label>
+                <AdmissionsField id="bulkAssigneeUserId" label="Assign to counsellor">
                   <select
                     id="bulkAssigneeUserId"
                     name="assigneeUserId"
-                    className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    className={admissionsControlClassName}
                     defaultValue=""
                   >
                     <option value="">— Select counsellor —</option>
@@ -682,7 +665,7 @@ export function AdmissionsLeadsWorkspace({
                       </option>
                     ))}
                   </select>
-                </div>
+                </AdmissionsField>
                 <div className="flex items-center gap-2 pb-2">
                   <span className="text-sm text-[var(--issm-muted)]">or</span>
                   <label className="flex items-center gap-2 text-sm">
@@ -690,17 +673,24 @@ export function AdmissionsLeadsWorkspace({
                     Use assignment engine
                   </label>
                 </div>
-                <Button type="submit" disabled={bulkPending}>
+                <Button type="submit" size="sm" disabled={bulkPending}>
                   {bulkPending ? "Assigning…" : "Bulk assign"}
                 </Button>
-                <Button type="button" variant="outline" onClick={() => setSelectedLeadIds(new Set())}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSelectedLeadIds(new Set())}
+                >
                   Clear selection
                 </Button>
               </form>
               {bulkResult && !bulkResult.ok ? (
-                <p className="mt-2 text-sm text-red-700" role="alert">
-                  {bulkResult.message}
-                </p>
+                <AdmissionsErrorState
+                  title="Bulk assign failed"
+                  description={bulkResult.message}
+                  className="mt-3"
+                />
               ) : null}
               {bulkResult && bulkResult.ok ? (
                 <div className="mt-2 text-sm">
@@ -723,151 +713,164 @@ export function AdmissionsLeadsWorkspace({
             title="Leads"
             description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
           >
-              {leads.length === 0 ? (
-                <AdmissionsEmptyState
-                  title="No leads match the current filters"
-                  description="Adjust filters or create a new lead to get started."
-                />
-              ) : (
-                <AdmissionsDataTable>
-                    <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-                      <tr>
+            {leads.length === 0 ? (
+              <AdmissionsEmptyState
+                title="No leads match these filters"
+                description="Adjust filters or create a new lead to get started."
+                action={
+                  canManageLeads ? (
+                    <Button type="button" size="sm" onClick={() => setMode("create")}>
+                      New lead
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <AdmissionsDataTable stickyHeader>
+                <thead>
+                  <tr>
+                    {canManageLeadOps ? (
+                      <th>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all leads"
+                          checked={
+                            bulkAssignableLeads.length > 0 &&
+                            selectedLeadIds.size === bulkAssignableLeads.length
+                          }
+                          onChange={toggleSelectAll}
+                        />
+                      </th>
+                    ) : null}
+                    <th>Lead</th>
+                    <th className="hidden lg:table-cell">Mobile</th>
+                    <th>Programme</th>
+                    <th className="hidden md:table-cell">Source</th>
+                    <th>Owner</th>
+                    <th>Status</th>
+                    <th>Next FU</th>
+                    <th className="hidden xl:table-cell">Updated</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leads.map((lead) => {
+                    const deskOpen = deskId === lead.id;
+                    return (
+                      <tr
+                        key={lead.id}
+                        data-selected={deskOpen ? "true" : undefined}
+                      >
                         {canManageLeadOps ? (
-                          <th className="px-2 py-2 font-semibold">
-                            <input
-                              type="checkbox"
-                              aria-label="Select all leads"
-                              checked={
-                                bulkAssignableLeads.length > 0 &&
-                                selectedLeadIds.size === bulkAssignableLeads.length
-                              }
-                              onChange={toggleSelectAll}
-                            />
-                          </th>
+                          <td>
+                            {lead.status !== "CONVERTED" ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select lead ${lead.lead_number}`}
+                                checked={selectedLeadIds.has(lead.id)}
+                                onChange={() => toggleLead(lead.id)}
+                              />
+                            ) : null}
+                          </td>
                         ) : null}
-                        <th className="px-2 py-2 font-semibold">Lead</th>
-                        <th className="hidden px-2 py-2 font-semibold lg:table-cell">Mobile</th>
-                        <th className="px-2 py-2 font-semibold">Programme</th>
-                        <th className="hidden px-2 py-2 font-semibold md:table-cell">Source</th>
-                        <th className="px-2 py-2 font-semibold">Owner</th>
-                        <th className="px-2 py-2 font-semibold">Status</th>
-                        <th className="px-2 py-2 font-semibold">Next FU</th>
-                        <th className="hidden px-2 py-2 font-semibold xl:table-cell">Updated</th>
-                        <th className="px-2 py-2 font-semibold">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {leads.map((lead) => (
-                        <tr key={lead.id} className="border-b border-[var(--issm-line)]">
-                          {canManageLeadOps ? (
-                            <td className="px-2 py-2">
-                              {lead.status !== "CONVERTED" ? (
-                                <input
-                                  type="checkbox"
-                                  aria-label={`Select lead ${lead.lead_number}`}
-                                  checked={selectedLeadIds.has(lead.id)}
-                                  onChange={() => toggleLead(lead.id)}
-                                />
-                              ) : null}
-                            </td>
-                          ) : null}
-                          <td className="px-2 py-2">
-                            <button
+                        <td>
+                          <button
+                            type="button"
+                            className="text-left"
+                            onClick={() => {
+                              const base = hrefFor({});
+                              const joiner = base.includes("?") ? "&" : "?";
+                              router.push(`${base}${joiner}desk=${lead.id}`);
+                            }}
+                          >
+                            <span className="block max-w-[11rem] truncate font-semibold text-[var(--issm-ink)]">
+                              {admissionLeadDisplayName(lead)}
+                            </span>
+                            <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
+                              {lead.lead_number}
+                            </span>
+                          </button>
+                        </td>
+                        <td className="hidden lg:table-cell">
+                          <a
+                            href={`tel:${lead.mobile}`}
+                            className="text-[var(--issm-navy)] no-underline hover:underline"
+                          >
+                            {lead.mobile}
+                          </a>
+                        </td>
+                        <td className="max-w-[7rem] truncate text-[11px]">
+                          {lead.programme_code ?? "—"}
+                        </td>
+                        <td className="hidden max-w-[7rem] truncate text-[11px] md:table-cell">
+                          {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
+                        </td>
+                        <td className="max-w-[8rem] truncate text-[11px]">
+                          {lead.assigned_to_name ?? (
+                            <span className="text-[var(--issm-amber)]">Unassigned</span>
+                          )}
+                        </td>
+                        <td>
+                          <AdmissionsStatusBadge
+                            domain="lead"
+                            value={lead.status}
+                            tone={toneForLeadStatus(lead.status)}
+                          />
+                        </td>
+                        <td className="whitespace-nowrap text-[11px]">
+                          {formatDateTime(lead.next_follow_up_at)}
+                        </td>
+                        <td className="hidden whitespace-nowrap text-[11px] xl:table-cell">
+                          {formatDateTime(lead.updated_at)}
+                        </td>
+                        <td>
+                          <div className="flex flex-nowrap items-center gap-1">
+                            <Button
                               type="button"
-                              className="text-left"
+                              size="sm"
+                              variant={deskOpen ? "default" : "outline"}
                               onClick={() => {
                                 const base = hrefFor({});
                                 const joiner = base.includes("?") ? "&" : "?";
                                 router.push(`${base}${joiner}desk=${lead.id}`);
                               }}
                             >
-                              <span className="block font-semibold text-[var(--issm-ink)]">
-                                {admissionLeadDisplayName(lead)}
-                              </span>
-                              <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
-                                {lead.lead_number}
-                              </span>
-                            </button>
-                          </td>
-                          <td className="hidden px-2 py-2 lg:table-cell">
-                            <a
-                              href={`tel:${lead.mobile}`}
-                              className="text-[var(--issm-navy)] no-underline hover:underline"
-                            >
-                              {lead.mobile}
-                            </a>
-                          </td>
-                          <td className="px-2 py-2 text-[11px]">
-                            {lead.programme_code ?? "—"}
-                          </td>
-                          <td className="hidden px-2 py-2 text-[11px] md:table-cell">
-                            {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
-                          </td>
-                          <td className="px-2 py-2 text-[11px]">
-                            {lead.assigned_to_name ?? (
-                              <span className="text-[var(--issm-amber)]">Unassigned</span>
-                            )}
-                          </td>
-                          <td className="px-2 py-2">
-                            <AdmissionsStatusBadge
-                              domain="lead"
-                              value={lead.status}
-                              tone={toneForLeadStatus(lead.status)}
-                            />
-                          </td>
-                          <td className="px-2 py-2 whitespace-nowrap text-[11px]">
-                            {formatDateTime(lead.next_follow_up_at)}
-                          </td>
-                          <td className="hidden px-2 py-2 whitespace-nowrap text-[11px] xl:table-cell">
-                            {formatDateTime(lead.updated_at)}
-                          </td>
-                          <td className="px-2 py-2">
-                            <div className="flex flex-wrap gap-1">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  const base = hrefFor({});
-                                  const joiner = base.includes("?") ? "&" : "?";
-                                  router.push(`${base}${joiner}desk=${lead.id}`);
-                                }}
+                              Desk
+                            </Button>
+                            <Button asChild size="sm" variant="ghost">
+                              <Link
+                                href={`/admissions/leads/${lead.id}#lead-calls`}
+                                title="Log call"
                               >
-                                Desk
-                              </Button>
-                              <Button asChild size="sm" variant="ghost">
-                                <Link
-                                  href={`/admissions/leads/${lead.id}#lead-calls`}
-                                  title="Log call"
-                                >
-                                  Call
-                                </Link>
-                              </Button>
-                              <LeadRowMoreMenu
-                                leadId={lead.id}
-                                convertedApplicationId={lead.converted_application_id}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                </AdmissionsDataTable>
-              )}
-              {totalPages > 1 ? (
-                <div className="mt-4 flex gap-2">
-                  {page > 1 ? (
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
-                    </Button>
-                  ) : null}
-                  {page < totalPages ? (
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
+                                Call
+                              </Link>
+                            </Button>
+                            <LeadRowMoreMenu
+                              leadId={lead.id}
+                              convertedApplicationId={lead.converted_application_id}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </AdmissionsDataTable>
+            )}
+            {totalPages > 1 ? (
+              <div className="mt-4 flex gap-2">
+                {page > 1 ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
+                  </Button>
+                ) : null}
+                {page < totalPages ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={hrefFor({ page: page + 1 })}>Next</Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </AdmissionsSectionCard>
         </>
       )}
