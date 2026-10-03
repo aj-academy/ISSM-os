@@ -10,6 +10,11 @@ import {
   setAdmissionsStaffMembershipStatus,
   updateAdmissionsStaffRole,
 } from "@/server/services/admissions/memberships";
+import {
+  inviteAdmissionsStaff,
+  listAdmissionsStaffHistory,
+  sendAdmissionsStaffPasswordReset,
+} from "@/server/services/admissions/staff-invite";
 import { searchAdmissionsEligibleUsers } from "@/server/services/admissions/users";
 
 export type AdmissionsActionResult =
@@ -67,4 +72,56 @@ export async function setAdmissionsMembershipStatusAction(formData: FormData) {
       String(formData.get("institutionId") ?? ""),
     ),
   );
+}
+
+export async function inviteAdmissionsStaffAction(formData: FormData): Promise<AdmissionsActionResult> {
+  try {
+    const result = await inviteAdmissionsStaff(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    revalidatePath(TEAM_PATH);
+    revalidatePath("/admissions/dashboard");
+    return { ok: true, message: result.message };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions action failed", { label: "inviteAdmissionsStaff" });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function sendAdmissionsStaffPasswordResetAction(
+  formData: FormData,
+): Promise<AdmissionsActionResult> {
+  try {
+    const result = await sendAdmissionsStaffPasswordReset(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    revalidatePath(TEAM_PATH);
+    return { ok: true, message: result.message };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions action failed", { label: "sendAdmissionsStaffPasswordReset" });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function listAdmissionsStaffHistoryAction(
+  input: unknown,
+): Promise<
+  | { ok: true; items: Awaited<ReturnType<typeof listAdmissionsStaffHistory>>["items"] }
+  | { ok: false; message: string }
+> {
+  try {
+    const result = await listAdmissionsStaffHistory(input);
+    return { ok: true, items: result.items };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
 }

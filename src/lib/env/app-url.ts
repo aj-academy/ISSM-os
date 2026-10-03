@@ -1,4 +1,5 @@
 import { getPublicEnv } from "@/lib/env/public";
+import type { OsModule } from "@/lib/modules/catalog";
 
 /**
  * Absolute public origin for auth emails and redirects.
@@ -25,4 +26,12 @@ export function resolveAppUrl(): string {
   }
 
   return configured || "http://localhost:3000";
+}
+
+/**
+ * Canonical Auth invite / recovery redirect used by inviteUserByEmail and
+ * resetPasswordForEmail. Lands on /auth/callback then /reset-password.
+ */
+export function authInviteRedirectTo(moduleCode: OsModule = "ACADEMICS") {
+  return `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${moduleCode}`)}`;
 }
