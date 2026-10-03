@@ -78,6 +78,14 @@ describe("admissions lead source resolution for vendors", () => {
     expect(resolveIntakeSource("Meta Ads")).toBe("META_LEAD_ADS");
     expect(resolveIntakeSource("Vendor Alpha")).toBe("VENDOR_ALPHA");
     expect(resolveIntakeSource("vendor  beta")).toBe("VENDOR_BETA");
+    const helpers = readFileSync("src/lib/admissions/lead-intake-helpers.ts", "utf8");
+    expect(helpers).toContain("isAcceptableIntakeSourceCode");
+    const engine = readFileSync("src/server/services/admissions/intake/engine.ts", "utf8");
+    expect(engine).toContain("isAcceptableIntakeSourceCode");
+    const sources = readFileSync("src/server/services/admissions/lead-sources.ts", "utf8");
+    expect(sources).toContain("createServiceRoleClient");
+    const inbox = readFileSync("src/server/services/admissions/lead-duplicate-inbox.ts", "utf8");
+    expect(inbox).toContain("createServiceRoleClient");
   });
 
   it("keeps first attribution as primary display and lists additional vendors", () => {

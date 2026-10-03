@@ -88,9 +88,10 @@ export function buildSourceIntelligenceView(input: {
     ...attributions.map((row) => ({
       label: row.source_name ?? admissionLeadSourceLabel(row.source_code ?? "Source"),
       detail: row.form_or_campaign,
+      // APPLICATION is a channel dimension, not an acquisition touchpoint.
       relation: row.is_primary
         ? ("PRIMARY" as const)
-        : row.origin === "APPLICATION" || row.origin === "WEBSITE"
+        : row.origin === "APPLICATION"
           ? ("CHANNEL" as const)
           : ("ADDITIONAL" as const),
       receivedAt: row.last_seen_at ?? row.first_seen_at,
@@ -109,8 +110,11 @@ export function buildSourceIntelligenceView(input: {
     return aTime - bTime;
   });
 
+  // Latest Source = most recent acquisition touchpoint; never application channel.
   const latest =
-    [...subsequentTouchpoints].reverse().find(Boolean) ??
+    [...subsequentTouchpoints]
+      .reverse()
+      .find((item) => item.relation !== "CHANNEL") ??
     ({
       label: primary,
       detail: lead.external_form_or_campaign ?? null,
@@ -119,7 +123,8 @@ export function buildSourceIntelligenceView(input: {
     } satisfies SourceAttributionTouchpoint);
 
   const channelTouch =
-    subsequentTouchpoints.find((item) => item.relation === "CHANNEL") ?? null;
+    [...subsequentTouchpoints].reverse().find((item) => item.relation === "CHANNEL") ??
+    null;
 
   const closingLabel =
     input.closingSourceLabel ??

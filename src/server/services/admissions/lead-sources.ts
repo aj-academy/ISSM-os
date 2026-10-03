@@ -12,6 +12,7 @@ import {
 } from "@/lib/admissions/lead-source-catalogue";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   requireAdmissionsUser,
   type AdmissionsAccessContext,
@@ -203,7 +204,8 @@ export async function resolveSourceByCodeOrId(options: {
   /** When true, only active sources resolve for new capture. */
   activeOnly?: boolean;
 }) {
-  const supabase = await createAuthenticatedServerClient();
+  // Service role: intake/import/webhook paths have no cookie session.
+  const supabase = createServiceRoleClient();
   if (options.sourceId) {
     let q = supabase
       .from("admission_lead_sources")
@@ -246,7 +248,8 @@ export async function recordLeadSourceAttribution(input: {
   seenAt?: string | null;
 }): Promise<{ attributionId: string; isPrimary: boolean; created: boolean }> {
   requireConfigured();
-  const supabase = await createAuthenticatedServerClient();
+  // Service role: intake/import/webhook attribution must not depend on cookies.
+  const supabase = createServiceRoleClient();
   const seenAt = input.seenAt ?? new Date().toISOString();
 
   const { data: existing, error: existingError } = await supabase

@@ -45,7 +45,9 @@ export function formatAdmissionDateTime(value: string | null | undefined): strin
   const monthIdx = Number(parts.month ?? "0") - 1;
   const month = MONTHS[monthIdx] ?? "—";
   const year = parts.year ?? "—";
-  const hour = parts.hour ?? "00";
-  const minute = parts.minute ?? "00";
+  // Some ICU builds emit "24" for midnight with hour12:false; normalize for SSR/client parity.
+  const hourRaw = parts.hour ?? "00";
+  const hour = hourRaw === "24" ? "00" : hourRaw.padStart(2, "0");
+  const minute = (parts.minute ?? "00").padStart(2, "0");
   return `${day} ${month} ${year}, ${hour}:${minute}`;
 }

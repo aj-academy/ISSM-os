@@ -40,6 +40,15 @@ export function isValidIntakeSource(value: string): value is AdmissionLeadSource
   return (ADMISSION_LEAD_SOURCES as readonly string[]).includes(value);
 }
 
+/**
+ * Accept seeded enum sources and institution catalogue codes (e.g. VENDOR_ALPHA).
+ * Free-text is normalized by resolveIntakeSource before this check runs.
+ */
+export function isAcceptableIntakeSourceCode(value: string): boolean {
+  if (isValidIntakeSource(value)) return true;
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(value);
+}
+
 const SOURCE_ALIASES: Record<string, AdmissionLeadSource> = {
   FACEBOOK: "META_LEAD_ADS",
   FB: "META_LEAD_ADS",

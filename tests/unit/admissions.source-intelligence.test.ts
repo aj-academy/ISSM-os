@@ -83,7 +83,8 @@ describe("source intelligence dimensions", () => {
     });
 
     expect(view.primarySourceLabel).toBe("Meta Ads");
-    expect(view.latestTouchpointLabel).toBe("Website");
+    // Latest Source ignores APPLICATION channel rows.
+    expect(view.latestTouchpointLabel).toBe("Referral");
     expect(view.closingSourceLabel).toBe("Vendor Alpha");
     expect(view.applicationChannelLabel).toBe("Website");
     expect(view.touchpointCount).toBe(4);

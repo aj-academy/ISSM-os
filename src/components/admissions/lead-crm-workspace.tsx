@@ -351,7 +351,7 @@ function buildActivityEntries({
       kind: "source" as const,
       title: attr.is_primary
         ? `Lead received · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
-        : attr.origin === "APPLICATION" || attr.origin === "WEBSITE"
+        : attr.origin === "APPLICATION"
           ? `Application channel · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
           : `Existing lead received again · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`,
       detail: attr.form_or_campaign ?? attr.origin,

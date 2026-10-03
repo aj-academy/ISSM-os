@@ -90,7 +90,7 @@ export function buildSourceAttributionView(input: {
       detail: row.form_or_campaign,
       relation: row.is_primary
         ? ("PRIMARY" as const)
-        : row.origin === "APPLICATION" || row.origin === "WEBSITE"
+        : row.origin === "APPLICATION"
           ? ("CHANNEL" as const)
           : ("ADDITIONAL" as const),
       receivedAt: row.first_seen_at,
@@ -110,7 +110,9 @@ export function buildSourceAttributionView(input: {
   });
 
   const latestNonPrimary =
-    [...subsequentTouchpoints].reverse().find((item) => item.relation !== "PRIMARY") ?? null;
+    [...subsequentTouchpoints]
+      .reverse()
+      .find((item) => item.relation !== "PRIMARY" && item.relation !== "CHANNEL") ?? null;
 
   return {
     leadId: lead.id,
