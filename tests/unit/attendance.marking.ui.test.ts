@@ -65,7 +65,8 @@ describe("ATT-MARK Faculty Attendance marking", () => {
     expect(facultyWorkspace).toContain("resolveOwnFacultyWeek");
     expect(facultyWorkspace).toContain("listFacultyPeriodClassesForDate");
     expect(landing).toContain("Period-wise");
-    expect(landing).toContain("No classes are scheduled for this date.");
+    expect(landing).toContain("No classes are scheduled for this date");
+    expect(landing).toContain('data-empty-state="no-classes"');
   });
 
   it("ATT-MARK-07/08 Faculty cannot select unrelated section or class", () => {

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
@@ -27,7 +28,6 @@ export default async function CoordinatorDashboardPage() {
 
   return (
     <>
-
       <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
@@ -39,7 +39,38 @@ export default async function CoordinatorDashboardPage() {
         ) : null}
         {data?.hasScope ? (
           <>
+            <section className="space-y-2.5">
+              <SectionHeader title="Do next" />
+              <div className="flex flex-wrap gap-2">
+                <QuickAction
+                  href="/academics/coordinator/attendance?tab=ops"
+                  label="Review attendance corrections"
+                />
+                <QuickAction href="/academics/coordinator/timetable" label="Today's classes" variant="outline" />
+                <QuickAction href="/academics/coordinator/marks" label="Review marks" variant="outline" />
+                <QuickAction href="/academics/coordinator/assessments" label="Assessments" variant="outline" />
+                <QuickAction href="/academics/coordinator/enrolments" label="Students" variant="outline" />
+                <QuickAction href="/academics/coordinator/mappings" label="Mappings" variant="outline" />
+              </div>
+              <TodaysClassesCard
+                metric={data.todaysClasses}
+                href="/academics/coordinator/timetable"
+                label="Open timetable"
+              />
+            </section>
+
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              roleVariant="coordinator"
+              assessmentsHref="/academics/coordinator/assessments"
+              marksHref="/academics/coordinator/marks"
+              notificationsHref="/academics/coordinator/notifications"
+              announcementsHref="/academics/coordinator/announcements"
+              documentsHref="/academics/coordinator/documents"
+            />
+
             <ScopeSummary scopes={data.scopes} />
+
             <section className="space-y-2.5">
               <SectionHeader title="Work in my scope" />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -47,7 +78,6 @@ export default async function CoordinatorDashboardPage() {
                   compact
                   label="Students in My Scope"
                   value={data.studentsInScope}
-                  hint="ACTIVE enrolments inside assigned scope"
                   href="/academics/coordinator/enrolments"
                 />
                 <MetricCard
@@ -60,7 +90,6 @@ export default async function CoordinatorDashboardPage() {
                   compact
                   label="Faculty Teaching in My Scope"
                   value={data.facultyTeachingInScope}
-                  hint="Distinct faculty from ACTIVE assignments"
                 />
                 <MetricCard compact label="Sections in My Scope" value={data.sectionsInScope} />
                 <MetricCard
@@ -70,10 +99,19 @@ export default async function CoordinatorDashboardPage() {
                 />
               </div>
             </section>
+
             <section className="space-y-2.5">
               <SectionHeader title="Recent mapping activity" />
               {data.recentAssignments.length === 0 ? (
-                <p className="text-muted-foreground">No recent mappings in your scope.</p>
+                <p className="text-muted-foreground">
+                  No recent mappings in your scope.{" "}
+                  <Link
+                    className="font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
+                    href="/academics/coordinator/mappings"
+                  >
+                    Open mappings
+                  </Link>
+                </p>
               ) : (
                 <Card>
                   <CardHeader>
@@ -87,28 +125,9 @@ export default async function CoordinatorDashboardPage() {
                 </Card>
               )}
             </section>
-            <TodaysClassesCard metric={data.todaysClasses} href="/academics/coordinator/timetable" label="Open timetable" />
-            <AcademicOpsPanel
-              ops={data.academicOps}
-              assessmentsHref="/academics/coordinator/assessments"
-              marksHref="/academics/coordinator/marks"
-              notificationsHref="/academics/coordinator/notifications"
-              announcementsHref="/academics/coordinator/announcements"
-              documentsHref="/academics/coordinator/documents"
-            />
-            <section className="space-y-2.5">
-              <SectionHeader title="Quick actions" />
-              <div className="flex flex-wrap gap-2">
-                <QuickAction href="/academics/coordinator/enrolments" label="View Enrolments" />
-                <QuickAction href="/academics/coordinator/mappings" label="Faculty-Class Mappings" variant="outline" />
-                <QuickAction href="/academics/coordinator/attendance" label="Attendance" variant="outline" />
-                <QuickAction href="/academics/coordinator/mappings" label="Create Mapping" variant="outline" />
-              </div>
-            </section>
           </>
         ) : null}
       </div>
-    
     </>
   );
 }

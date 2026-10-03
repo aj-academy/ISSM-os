@@ -1,7 +1,9 @@
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { QuickAction } from "@/components/dashboard/quick-action";
-import type { AcademicOpsSummaryDto, TodaysClassesMetric } from "@/types/dashboard";
+import type { AcademicOpsSummaryDto } from "@/types/dashboard";
+
+export type AcademicOpsRoleVariant = "admin" | "coordinator" | "faculty" | "student";
 
 export function AcademicOpsPanel({
   ops,
@@ -13,22 +15,33 @@ export function AcademicOpsPanel({
   resultsHref,
   showMarksWorkflow = true,
   showPublishedResults = false,
+  roleVariant = "admin",
 }: {
   ops: AcademicOpsSummaryDto;
-  todayHref?: string;
   assessmentsHref: string;
   marksHref: string;
   notificationsHref: string;
   announcementsHref: string;
   documentsHref: string;
   resultsHref?: string;
-  todaysClasses?: TodaysClassesMetric;
   showMarksWorkflow?: boolean;
   showPublishedResults?: boolean;
+  roleVariant?: AcademicOpsRoleVariant;
 }) {
+  const marksPrimaryHref = marksHref;
+  const emphasizeFacultyMarks = roleVariant === "faculty";
+  const emphasizeCoordinatorMarks = roleVariant === "coordinator";
+  const emphasizeAdminMarks = roleVariant === "admin";
+
   return (
     <section className="space-y-2.5">
-      <SectionHeader title="Assessments, Marks & Inbox" />
+      <SectionHeader
+        title={
+          roleVariant === "student"
+            ? "Assessments & results"
+            : "What needs attention"
+        }
+      />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <MetricCard
           compact
@@ -51,23 +64,55 @@ export function AcademicOpsPanel({
           />
         ) : null}
         {showMarksWorkflow ? (
-          <MetricCard compact label="Marks Not Started" value={ops.marks.notStarted} href={marksHref} />
+          <MetricCard
+            compact
+            label={emphasizeFacultyMarks ? "Marks to start" : "Marks Not Started"}
+            value={ops.marks.notStarted}
+            href={marksPrimaryHref}
+          />
         ) : null}
       </div>
       {showMarksWorkflow ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <MetricCard compact label="Marks Draft" value={ops.marks.draft} href={marksHref} />
-          <MetricCard compact label="Marks Submitted" value={ops.marks.submitted} href={marksHref} />
-          <MetricCard compact label="Marks Locked" value={ops.marks.locked} href={marksHref} />
-          <MetricCard compact label="Results Published" value={ops.marks.published} href={marksHref} />
+          <MetricCard
+            compact
+            label={emphasizeFacultyMarks ? "Drafts to finish" : "Marks Draft"}
+            value={ops.marks.draft}
+            href={marksPrimaryHref}
+          />
+          <MetricCard
+            compact
+            label={
+              emphasizeCoordinatorMarks || emphasizeAdminMarks
+                ? "Submitted (review)"
+                : "Marks Submitted"
+            }
+            value={ops.marks.submitted}
+            href={marksPrimaryHref}
+          />
+          <MetricCard
+            compact
+            label={emphasizeAdminMarks ? "Locked (publish)" : "Marks Locked"}
+            value={ops.marks.locked}
+            href={marksPrimaryHref}
+          />
+          <MetricCard compact label="Results Published" value={ops.marks.published} href={marksPrimaryHref} />
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <QuickAction href={assessmentsHref} label="Assessments" />
-        <QuickAction href={marksHref} label="Marks" variant="outline" />
+        <QuickAction
+          href={showPublishedResults ? (resultsHref ?? marksHref) : marksHref}
+          label={showPublishedResults ? "Results" : "Marks"}
+          variant="outline"
+        />
         <QuickAction href={announcementsHref} label="Announcements" variant="outline" />
         <QuickAction href={documentsHref} label="Documents" variant="outline" />
-        <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
+        {ops.unreadNotifications > 0 ? (
+          <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
+        ) : (
+          <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
+        )}
       </div>
     </section>
   );

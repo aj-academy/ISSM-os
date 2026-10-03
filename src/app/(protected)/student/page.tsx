@@ -26,7 +26,6 @@ export default async function StudentDashboardPage() {
 
   return (
     <>
-
       <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
@@ -49,11 +48,42 @@ export default async function StudentDashboardPage() {
                 </p>
               </CardContent>
             </Card>
+
+            <section className="space-y-2.5">
+              <SectionHeader title="Do next" />
+              <div className="flex flex-wrap gap-2">
+                <QuickAction href="/academics/student/timetable" label="View Timetable" />
+                <QuickAction href="/academics/student/attendance" label="View Attendance" variant="outline" />
+                <QuickAction href="/academics/student/assessments" label="Assessments" variant="outline" />
+                <QuickAction href="/academics/student/results" label="View Results" variant="outline" />
+                <QuickAction href="/academics/student/announcements" label="Announcements" variant="outline" />
+              </div>
+              <TodaysClassesCard
+                metric={data.todaysClasses}
+                href="/academics/student/timetable"
+                label="Open timetable"
+              />
+            </section>
+
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              roleVariant="student"
+              assessmentsHref="/academics/student/assessments"
+              marksHref="/academics/student/results"
+              resultsHref="/academics/student/results"
+              notificationsHref="/academics/student/notifications"
+              announcementsHref="/academics/student/announcements"
+              documentsHref="/academics/student/documents"
+              showMarksWorkflow={false}
+              showPublishedResults
+            />
+
             <AcademicPlacementCard
               placement={data.currentAcademicPlacement}
               emptyTitle="Your academic placement has not been assigned yet."
               emptyDescription="Contact your coordinator if you expect an active enrolment."
             />
+
             {data.currentAcademicPlacement ? (
               <section className="space-y-2.5">
                 <SectionHeader title="Academic structure" />
@@ -76,6 +106,7 @@ export default async function StudentDashboardPage() {
                 </div>
               </section>
             ) : null}
+
             <div className="grid gap-3 sm:grid-cols-2">
               <MetricCard
                 compact
@@ -83,31 +114,11 @@ export default async function StudentDashboardPage() {
                 value={data.previousEnrolmentCount}
                 hint="Previous closed enrolments"
               />
-              <TodaysClassesCard
-                metric={data.todaysClasses}
-                href="/academics/student/timetable"
-                label="Open timetable"
-              />
-            </div>
-            <AcademicOpsPanel
-              ops={data.academicOps}
-              assessmentsHref="/academics/student/assessments"
-              marksHref="/academics/student/results"
-              resultsHref="/academics/student/results"
-              notificationsHref="/academics/student/notifications"
-              announcementsHref="/academics/student/announcements"
-              documentsHref="/academics/student/documents"
-              showMarksWorkflow={false}
-              showPublishedResults
-            />
-            <div className="flex flex-wrap gap-2">
-              <QuickAction href="/academics/student/profile" label="Open my profile" />
-              <QuickAction href="/academics/student/attendance" label="My Attendance" variant="outline" />
+              <QuickAction href="/academics/student/profile" label="Open my profile" variant="outline" />
             </div>
           </>
         ) : null}
       </div>
-    
     </>
   );
 }

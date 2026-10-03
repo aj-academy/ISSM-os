@@ -107,12 +107,17 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
           <tbody>
             {data.items.length === 0 ? (
               <tr>
-                <td
-                  colSpan={5}
-                  className="px-3 py-8 text-center text-[var(--issm-muted)]"
-                  data-empty-state="none"
-                >
-                  No academic announcements are available yet.
+                <td colSpan={5} className="px-3 py-8" data-empty-state="none">
+                  <div className="mx-auto max-w-md text-center">
+                    <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+                      No academic announcements yet
+                    </p>
+                    <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+                      {data.canCreate
+                        ? "Save a draft above, then publish when the audience and message are ready."
+                        : "Published announcements for your audience will appear here."}
+                    </p>
+                  </div>
                 </td>
               </tr>
             ) : (

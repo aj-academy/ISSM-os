@@ -115,16 +115,24 @@ export function MarksWorkspaceView({
     );
   }
 
-  function run(label: string, work: () => Promise<{ ok: boolean; message?: string }>) {
+  function run(
+    label: string,
+    work: () => Promise<{ ok: boolean; message?: string }>,
+    nextHint?: string,
+  ) {
     setError(null);
     setMessage(null);
     startTransition(async () => {
       const result = await work();
       if (!result.ok) {
-        setError(result.message || `${label} failed.`);
+        setError(result.message || `${label} failed. Please try again.`);
         return;
       }
-      setMessage(`${label} succeeded.`);
+      setMessage(
+        nextHint
+          ? `${label} succeeded. ${nextHint}`
+          : `${label} succeeded.`,
+      );
       router.refresh();
     });
   }
@@ -156,10 +164,14 @@ export function MarksWorkspaceView({
     if (!window.confirm("Submit marks? Editing will be blocked until review or correction.")) {
       return;
     }
-    run("Submit", async () => {
-      const result = await submitAcademicAssessmentMarksAction({ assessmentId: assessment.id });
-      return result.ok ? { ok: true } : { ok: false, message: result.message };
-    });
+    run(
+      "Submit",
+      async () => {
+        const result = await submitAcademicAssessmentMarksAction({ assessmentId: assessment.id });
+        return result.ok ? { ok: true } : { ok: false, message: result.message };
+      },
+      "Status is now Submitted. A coordinator or admin can review and lock.",
+    );
   }
 
   return (
@@ -201,12 +213,18 @@ export function MarksWorkspaceView({
                 variant="outline"
                 disabled={pending}
                 onClick={() =>
-                  run("Lock", async () => {
-                    const result = await lockAcademicAssessmentMarksAction({
-                      assessmentId: assessment.id,
-                    });
-                    return result.ok ? { ok: true } : { ok: false, message: result.message };
-                  })
+                  run(
+                    "Lock",
+                    async () => {
+                      const result = await lockAcademicAssessmentMarksAction({
+                        assessmentId: assessment.id,
+                      });
+                      return result.ok ? { ok: true } : { ok: false, message: result.message };
+                    },
+                    role === "ACADEMIC_ADMIN"
+                      ? "Next: Publish results when ready for students."
+                      : "Marks are locked. Admin can publish results.",
+                  )
                 }
               >
                 Lock
@@ -218,12 +236,16 @@ export function MarksWorkspaceView({
                 size="compact"
                 disabled={pending}
                 onClick={() =>
-                  run("Publish", async () => {
-                    const result = await publishAcademicAssessmentResultsAction({
-                      assessmentId: assessment.id,
-                    });
-                    return result.ok ? { ok: true } : { ok: false, message: result.message };
-                  })
+                  run(
+                    "Publish",
+                    async () => {
+                      const result = await publishAcademicAssessmentResultsAction({
+                        assessmentId: assessment.id,
+                      });
+                      return result.ok ? { ok: true } : { ok: false, message: result.message };
+                    },
+                    "Students can now see these results.",
+                  )
                 }
               >
                 Publish results
@@ -231,6 +253,22 @@ export function MarksWorkspaceView({
             ) : null}
           </div>
         </div>
+        <p className="mt-2 text-[12px] text-[var(--issm-muted)]" data-marks-workflow="hint">
+          Workflow: Draft → Submitted → Locked → Published.
+          {display === "NOT_STARTED" || display === "DRAFT"
+            ? " Next: save draft, then submit when every student is evaluated."
+            : display === "SUBMITTED"
+              ? role === "FACULTY"
+                ? " Waiting for coordinator/admin lock."
+                : " Next: review and lock."
+              : display === "LOCKED" && !assessment.resultsPublishedAt
+                ? role === "ACADEMIC_ADMIN"
+                  ? " Next: publish results."
+                  : " Waiting for admin publish."
+                : assessment.resultsPublishedAt
+                  ? " Results are published."
+                  : ""}
+        </p>
         {notEvaluatedCount > 0 && assessment.marksStatus === "DRAFT" ? (
           <p className="mt-2 text-[12px] text-amber-800" data-unevaluated-count={notEvaluatedCount}>
             {notEvaluatedCount} student(s) still Not evaluated. Submit requires every row to be
@@ -242,7 +280,11 @@ export function MarksWorkspaceView({
             {error}
           </p>
         ) : null}
-        {message ? <p className="mt-2 text-[13px] text-[var(--issm-brand-dark)]">{message}</p> : null}
+        {message ? (
+          <p role="status" data-success-state="marks" className="mt-2 text-[13px] text-[var(--issm-brand-dark)]">
+            {message}
+          </p>
+        ) : null}
       </div>
 
       <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
