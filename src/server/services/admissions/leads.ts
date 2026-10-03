@@ -485,6 +485,28 @@ export async function createLead(input: unknown, clientInstitutionId: string) {
   const data = parseOrThrow(admissionLeadInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
   await assertCanSetLeadOwner(ctx, supabase, null, data.assignedToUserId ?? null);
+
+  let catalogueSourceId: string | null = null;
+  try {
+    const { resolveSourceByCodeOrId } = await import("@/server/services/admissions/lead-sources");
+    const source = await resolveSourceByCodeOrId({
+      institutionId: ctx.session.user.institution_id,
+      sourceCode: data.source,
+      activeOnly: true,
+    });
+    if (!source) {
+      throw new AppError("VALIDATION_ERROR", "Select an approved active lead source.", {
+        fieldErrors: { source: "Select an approved active lead source." },
+      });
+    }
+    catalogueSourceId = source.id;
+    // Persist catalogue code (may differ from typed alias after normalization).
+    data.source = source.code;
+  } catch (error) {
+    if (error instanceof AppError && error.code === "VALIDATION_ERROR") throw error;
+    // Source master may be absent until migration is applied — fall through with legacy code.
+  }
+
   const { data: row, error } = await supabase.rpc("create_admission_lead", {
     p_first_name: data.firstName,
     p_middle_name: data.middleName,
@@ -502,7 +524,26 @@ export async function createLead(input: unknown, clientInstitutionId: string) {
       : null,
   });
   if (error) mapRpcError(error);
-  return row as AdmissionLead;
+  const lead = row as AdmissionLead;
+
+  if (catalogueSourceId) {
+    try {
+      const { recordLeadSourceAttribution } = await import(
+        "@/server/services/admissions/lead-sources"
+      );
+      await recordLeadSourceAttribution({
+        institutionId: ctx.session.user.institution_id,
+        leadId: lead.id,
+        sourceId: catalogueSourceId,
+        origin: "MANUAL",
+        capturedByUserId: ctx.session.user.id,
+      });
+    } catch {
+      // Attribution write is best-effort after lead create.
+    }
+  }
+
+  return lead;
 }
 
 export async function updateLead(input: unknown, clientInstitutionId: string) {

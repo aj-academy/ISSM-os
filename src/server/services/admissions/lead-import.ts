@@ -31,7 +31,6 @@ import {
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
   type AdmissionLeadImportRowNormalizedPayload,
-  type AdmissionLeadSource,
 } from "@/types/admissions";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import type { RoleCode } from "@/types/roles";
@@ -219,7 +218,7 @@ function splitStudentName(value: string): { firstName: string; lastName: string 
 function validateRow(
   row: Record<string, string>,
   lookups: LookupMaps,
-  fixedSource: AdmissionLeadSource | null,
+  fixedSource: string | null,
   options: { validateCounsellorColumn: boolean } = { validateCounsellorColumn: true },
 ): RowValidation {
   const reasons: string[] = [];
@@ -255,7 +254,7 @@ function validateRow(
   }
 
   const sourceRaw = (fixedSource ?? row.source ?? "").trim();
-  let source: AdmissionLeadSource | null = null;
+  let source: string | null = null;
   if (!sourceRaw) {
     reasons.push("Source is required.");
   } else {
@@ -327,7 +326,7 @@ export async function inspectLeadImportFile(file: File) {
 export async function previewLeadImport(
   file: File,
   options: {
-    fixedSource?: AdmissionLeadSource | null;
+    fixedSource?: string | null;
     columnMapping?: ImportColumnMapping | null;
     assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
     fixedAssigneeUserId?: string | null;

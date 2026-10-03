@@ -17,7 +17,7 @@ import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-steppe
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
-  ADMISSION_LEAD_SOURCE_LABELS,
+  admissionLeadSourceLabel,
   admissionLeadDisplayName,
   type AdmissionCommunicationJob,
   type AdmissionLeadCall,
@@ -259,7 +259,7 @@ export function AdmissionsLeadWorkspaceDrawer({
               <div>
                 <dt className="font-semibold uppercase text-[var(--issm-muted)]">Source</dt>
                 <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                  {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
+                  {admissionLeadSourceLabel(lead.source)}
                   {lead.external_provider ? (
                     <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)]">
                       Provider: {lead.external_provider}

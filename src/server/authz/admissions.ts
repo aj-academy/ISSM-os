@@ -28,6 +28,7 @@ import {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
   canManageAdmissionsSelection,
@@ -73,6 +74,8 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
+  /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */
+  canManageLeadSources: boolean;
   canManageCrmOperations: boolean;
   canViewReports: boolean;
   canViewTeamReports: boolean;
@@ -106,6 +109,7 @@ export {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
   canManageAdmissionsSelection,
@@ -143,6 +147,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageOffers: true,
     canManageConfirmations: true,
     canManageLeadOps: true,
+    canManageLeadSources: true,
     canManageCrmOperations: true,
     canViewReports: true,
     canViewTeamReports: true,
@@ -274,6 +279,12 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       data.role_code,
     ),
     canManageLeadOps: canManageAdmissionsLeadOps(
+      session.roles,
+      true,
+      session.moduleRoles,
+      data.role_code,
+    ),
+    canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,
       true,
       session.moduleRoles,

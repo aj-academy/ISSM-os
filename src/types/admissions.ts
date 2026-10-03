@@ -563,6 +563,17 @@ export const ADMISSION_LEAD_SOURCE_LABELS: Record<AdmissionLeadSource, string> =
   OTHER: "Other",
 };
 
+/** Display label for a catalogue source code (seeded or institution-defined). */
+export function admissionLeadSourceLabel(source: string | null | undefined): string {
+  if (!source) return "—";
+  const known = ADMISSION_LEAD_SOURCE_LABELS[source as AdmissionLeadSource];
+  if (known) return known;
+  return source
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 export const ADMISSION_LEAD_FOLLOWUP_TYPES = [
   "CALL",
   "WHATSAPP",
@@ -614,7 +625,10 @@ export type AdmissionLead = {
   alternate_mobile: string | null;
   programme_id: string | null;
   admission_program_offering_id: string | null;
-  source: AdmissionLeadSource;
+  /** Acquisition source catalogue code (legacy enum codes + institution vendors). */
+  source: string;
+  /** FK to admission_lead_sources when master/attribution migration is applied. */
+  primary_source_id?: string | null;
   status: AdmissionLeadStatus;
   assigned_to_user_id: string | null;
   enquiry_summary: string | null;
@@ -663,7 +677,7 @@ export type AdmissionLeadsListQuery = {
   pageSize: number;
   search: string;
   status: AdmissionLeadStatus | "ALL";
-  source: AdmissionLeadSource | "ALL";
+  source: string;
   assignedToUserId: string;
   programmeId: string;
   followUpDue: AdmissionLeadFollowupDueFilter;
@@ -2100,7 +2114,7 @@ export type AdmissionLeadImportBatch = {
   id: string;
   institution_id: string;
   source_filename: string;
-  fixed_source: AdmissionLeadSource | null;
+  fixed_source: string | null;
   /** Present after migration; may be absent until applied — see column_mapping.__importAssignment. */
   assignment_strategy?: AdmissionLeadImportAssignmentStrategy | null;
   fixed_assignee_user_id?: string | null;
@@ -2133,7 +2147,7 @@ export type AdmissionLeadImportRowNormalizedPayload = {
   email: string | null;
   programmeId: string | null;
   admissionProgramOfferingId: string | null;
-  source: AdmissionLeadSource;
+  source: string;
   counsellorUserId: string | null;
   enquirySummary: string | null;
 };
@@ -2483,7 +2497,7 @@ export type AdmissionLeadIntakePayload = {
   idempotencyKey: string;
   externalLeadId?: string | null;
   formOrCampaign?: string | null;
-  source: AdmissionLeadSource;
+  source: string;
   firstName: string;
   middleName?: string | null;
   lastName: string;
@@ -2517,7 +2531,7 @@ export type AdmissionLeadIntakeResult = {
   emailMatchLeadId?: string | null;
   reason: string | null;
   errorCategory: AdmissionIntakeErrorCategory | null;
-  source: AdmissionLeadSource | null;
+  source: string | null;
   externalLeadId: string | null;
   intakeEventId: string | null;
   assignmentMode: string | null;

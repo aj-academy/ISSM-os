@@ -97,6 +97,33 @@ export async function addLeadFollowupAction(formData: FormData) {
   );
 }
 
+/**
+ * Logs WhatsApp / email compose initiation (no delivery claim).
+ * Used when staff opens wa.me / mailto from Lead Desk.
+ */
+export async function logLeadChannelInitiationAction(formData: FormData) {
+  const leadId = String(formData.get("leadId") ?? "");
+  const channel = String(formData.get("channel") ?? "").toUpperCase();
+  const followUpType = channel === "EMAIL" ? "EMAIL" : "WHATSAPP";
+  const summary =
+    followUpType === "EMAIL" ? "Email compose initiated" : "WhatsApp initiated";
+  return run(
+    summary,
+    () =>
+      addLeadFollowup(
+        {
+          leadId,
+          followUpType,
+          summary,
+          outcome: "INITIATED",
+          occurredAt: new Date().toISOString(),
+        },
+        String(formData.get("institutionId") ?? ""),
+      ),
+    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+  );
+}
+
 export async function convertLeadAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   return run(

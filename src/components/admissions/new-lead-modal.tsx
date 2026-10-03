@@ -16,6 +16,7 @@ import {
   createLeadAction,
   type AdmissionsLeadsActionResult,
 } from "@/server/actions/admissions-leads";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
@@ -36,6 +37,7 @@ export function NewLeadModal({
   staffOptions,
   programmes,
   openOfferings,
+  activeSources,
   duplicateLeads,
   duplicateApplicants,
   onCheckDuplicates,
@@ -48,6 +50,8 @@ export function NewLeadModal({
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
+  /** Active catalogue sources; falls back to seeded enum when empty (pre-migration). */
+  activeSources?: AdmissionLeadSourceOption[];
   duplicateLeads: Array<
     Pick<
       AdmissionLead,
@@ -65,6 +69,17 @@ export function NewLeadModal({
   onCheckDuplicates: (mobile: string, email: string) => void;
   checkingDuplicates?: boolean;
 }) {
+  const sourceOptions =
+    activeSources && activeSources.length > 0
+      ? activeSources.map((source) => ({ code: source.code, name: source.name }))
+      : ADMISSION_LEAD_SOURCES.map((code) => ({
+          code,
+          name: ADMISSION_LEAD_SOURCE_LABELS[code],
+        }));
+  const defaultSource =
+    sourceOptions.find((source) => source.code === "OTHER")?.code ??
+    sourceOptions[0]?.code ??
+    "OTHER";
   const router = useRouter();
   const [toast, setToast] = useState<{ id: string; message: string } | null>(null);
   const hasDuplicates = duplicateLeads.length > 0 || duplicateApplicants.length > 0;
@@ -189,17 +204,22 @@ export function NewLeadModal({
               <AdmissionsField id="email" label="Email">
                 <Input id="email" name="email" type="email" />
               </AdmissionsField>
-              <AdmissionsField id="source" label="Source" required>
+              <AdmissionsField
+                id="source"
+                label="Source"
+                required
+                help="Select an approved acquisition source. New sources are managed in Settings → Lead Sources."
+              >
                 <select
                   id="source"
                   name="source"
                   required
                   className={admissionsControlClassName}
-                  defaultValue="OTHER"
+                  defaultValue={defaultSource}
                 >
-                  {ADMISSION_LEAD_SOURCES.map((source) => (
-                    <option key={source} value={source}>
-                      {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                  {sourceOptions.map((source) => (
+                    <option key={source.code} value={source.code}>
+                      {source.name}
                     </option>
                   ))}
                 </select>
