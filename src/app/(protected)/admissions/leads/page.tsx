@@ -33,9 +33,13 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
-import { listLeadSources } from "@/server/services/admissions/lead-sources";
+import {
+  listLeadSourceAttributionExtrasForLeads,
+  listLeadSources,
+} from "@/server/services/admissions/lead-sources";
 import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
+import type { LeadListSourceExtras } from "@/lib/admissions/lead-list-presentation";
 
 export const dynamic = "force-dynamic";
 
@@ -166,6 +170,7 @@ export default async function AdmissionsLeadsPage({
     CONVERTED: 0,
   };
   let activeSources: AdmissionLeadSourceOption[] = [];
+  let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
 
   if (configured) {
     try {
@@ -198,6 +203,9 @@ export default async function AdmissionsLeadsPage({
       deskLoadFailed = Boolean(deskId) && desk === null;
       queueCounts = counts;
       activeSources = sources;
+      sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
+        leadRows.rows.map((row) => row.id),
+      ).catch(() => ({}));
       if (programmeRows.error) loadError = "Some filter options could not be loaded.";
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Leads could not be loaded.";
@@ -242,6 +250,7 @@ export default async function AdmissionsLeadsPage({
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
         activeSources={activeSources}
+        sourceExtrasByLeadId={sourceExtrasByLeadId}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}

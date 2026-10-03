@@ -35,12 +35,21 @@ describe("admissions leads UI contracts", () => {
   });
 
   it("keeps command desk table actions hierarchical", () => {
-    expect(workspace).toContain("Desk");
+    expect(workspace).not.toMatch(/>\s*Desk\s*</);
+    expect(workspace).toContain("Open Lead Desk");
+    expect(workspace).toContain("PanelRightOpen");
+    expect(workspace).toContain("MessageCircle");
+    expect(workspace).toContain("Mail");
+    expect(workspace).toContain("Phone");
     expect(workspace).toContain("LeadRowMoreMenu");
+    expect(workspace).toContain("leadListJourney");
+    expect(workspace).toContain("formatLeadListSource");
     expect(workspace).toContain("stickyHeader");
     expect(workspace).toContain("No leads match these filters");
     expect(workspace).toContain("md:hidden");
     expect(workspace).toContain("WhatsApp");
+    expect(workspace).not.toMatch(/title="Call"\s*>\s*Call\s*</);
+    expect(workspace).not.toMatch(/title="WhatsApp"\s*>\s*WhatsApp\s*</);
   });
 
   it("supports permission-safe single and bulk assignment UI", () => {

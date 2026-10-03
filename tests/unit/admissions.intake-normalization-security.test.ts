@@ -159,7 +159,8 @@ describe("central normalization", () => {
     expect(resolveIntakeSource("google ad")).toBe("GOOGLE_ADS");
     expect(resolveIntakeSource("Walk-in")).toBe("WALK_IN");
     expect(resolveIntakeSource("WEBSITE")).toBe("WEBSITE");
-    expect(resolveIntakeSource("carrier pigeon")).toBeNull();
+    // Unknown free-text normalizes to a catalogue code so vendor sources can resolve.
+    expect(resolveIntakeSource("carrier pigeon")).toBe("CARRIER_PIGEON");
     expect(resolveIntakeSource("")).toBeNull();
   });
 

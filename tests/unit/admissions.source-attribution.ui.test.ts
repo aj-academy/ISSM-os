@@ -19,9 +19,10 @@ describe("admissions source attribution parity", () => {
     expect(detailPage).toContain("getLeadByConvertedApplicationId");
     expect(detailPage).toContain("listIntakeReceiptsForLead");
     expect(detailPage).toContain("buildSourceAttributionView");
-    expect(panel).toContain("Primary Source");
+    expect(panel).toContain("Primary Acquisition");
     expect(panel).toContain("Enrollment Attribution");
-    expect(panel).toContain("Latest Touchpoint");
+    expect(panel).toContain("Additional sources");
+    expect(panel).toContain("Source history");
     expect(panel).not.toMatch(/Add source touchpoint|Add Touchpoint/);
   });
 
@@ -64,11 +65,13 @@ describe("admissions source attribution parity", () => {
     expect(view.latestTouchpointLabel).toBeNull();
     expect(panel).toContain("Primary source not recorded");
     expect(panel).toContain("Enrollment attribution not yet available");
-    expect(panel).toContain("No additional touchpoints");
+    expect(panel).toContain("No additional vendor/source encounters");
   });
 
   it("does not introduce unauthorized mutation controls in Application Workspace", () => {
     expect(detail).not.toMatch(/addSourceTouchpoint|saveSourceTouchpoint|Add source touchpoint/i);
-    expect(panel).toContain("Adding source touchpoints is not available in Application Workspace");
+    expect(panel).not.toMatch(/addSourceTouchpoint|saveSourceTouchpoint|Add source touchpoint/i);
+    expect(panel).toContain("canChangePrimary");
+    expect(panel).toContain("changePrimarySlot");
   });
 });
