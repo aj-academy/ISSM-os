@@ -6,7 +6,6 @@ import {
   studentNavLinks,
 } from "@/components/layout/app-nav-links";
 import { academicsAdminNavLinks } from "@/lib/navigation/academics-admin-links";
-import { placementsAdminNavLinks } from "@/lib/navigation/module-links";
 import type { NavLink } from "@/lib/navigation/types";
 
 /** Same feature key → same Lucide icon name across Academics roles. */
@@ -25,8 +24,6 @@ const FEATURE_ICON: Record<string, string> = {
   notifications: "Bell",
   mappings: "Network",
   profile: "CircleUser",
-  "placement-companies": "Building2",
-  "placement-drives": "BriefcaseBusiness",
 };
 
 function assertLucideIcons(links: NavLink[], role: string) {
@@ -48,15 +45,10 @@ describe("Academics Lucide sidebar icon alignment", () => {
     assertLucideIcons(studentNavLinks, "Student");
   });
 
-  it("Placement shortcut icons match Placements module", () => {
-    const companies = academicsAdminNavLinks.find((l) => l.key === "placement-companies");
-    const drives = academicsAdminNavLinks.find((l) => l.key === "placement-drives");
-    expect(companies?.icon).toBe(
-      placementsAdminNavLinks.find((l) => l.key === "placement-companies")?.icon,
-    );
-    expect(drives?.icon).toBe(
-      placementsAdminNavLinks.find((l) => l.key === "placement-drives")?.icon,
-    );
+  it("Academics Admin nav does not deep-link into Placements Companies/Drives", () => {
+    expect(academicsAdminNavLinks.some((l) => l.key === "placement-companies")).toBe(false);
+    expect(academicsAdminNavLinks.some((l) => l.key === "placement-drives")).toBe(false);
+    expect(academicsAdminNavLinks.some((l) => /placement/i.test(l.href))).toBe(false);
   });
 
   it("shared renderer uses h-4 w-4 and strokeWidth 1.75", () => {

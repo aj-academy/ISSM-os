@@ -71,8 +71,6 @@ test.describe("Academics final UX browser verification", () => {
       "Notifications",
       "Notification Delivery",
       "Email Status",
-      "Companies",
-      "Drives",
     ]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }

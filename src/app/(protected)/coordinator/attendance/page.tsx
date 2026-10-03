@@ -28,6 +28,7 @@ export default async function CoordinatorAttendancePage({
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
+  let reportError: string | undefined;
   let today = "";
   let oversightRows: Awaited<ReturnType<typeof listOversightSessionsForDate>> = [];
   let collegeLeaveRows: Awaited<ReturnType<typeof listCollegeLeaveForDate>> = [];
@@ -55,8 +56,11 @@ export default async function CoordinatorAttendancePage({
           today,
           tab: tab === "ops" ? "overview" : tab,
         });
-      } catch {
+      } catch (error) {
         report = null;
+        reportError = isAppError(error)
+          ? error.safeMessage
+          : "Attendance reports could not be loaded.";
       }
 
       if (tab === "ops" || tab === "overview") {
@@ -76,118 +80,131 @@ export default async function CoordinatorAttendancePage({
     }
   }
 
-  return (
-    <>
+  const opsWorkspace = (
+    <CoordinatorAttendanceWorkspace
+      today={today}
+      oversightRows={oversightRows}
+      collegeLeaveRows={collegeLeaveRows as Array<Record<string, unknown>>}
+      sectionOptions={sectionOptions}
+      correctionRows={correctionRows}
+      initialTab="corrections"
+      hideTabStrip
+    />
+  );
 
-      <div className="space-y-3">
-        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
-        {loadError ? <p className="text-destructive">{loadError}</p> : null}
-        {configured && today && report ? (
-          tab === "ops" ? (
-            <AttendanceReportsWorkspace
-              basePath="/academics/coordinator/attendance"
-              roleLabel="Coordinator"
-              tabs={COORDINATOR_REPORT_TABS}
-              activeTab={tab}
-              fromDate={report.filter.fromDate}
-              toDate={report.filter.toDate}
-              filterOptions={report.filterOptions}
-              columns={[]}
-              rows={[]}
-              emptyMessage=""
-              total={0}
-              page={1}
-              pageCount={1}
-              overviewPanel={
-                <CoordinatorAttendanceWorkspace
-                  today={today}
-                  oversightRows={oversightRows}
-                  collegeLeaveRows={collegeLeaveRows as Array<Record<string, unknown>>}
-                  sectionOptions={sectionOptions}
-                  correctionRows={correctionRows}
-                  initialTab="corrections"
-                />
-              }
-            />
-          ) : (
-            <AttendanceReportsWorkspace
-              basePath="/academics/coordinator/attendance"
-              roleLabel="Coordinator"
-              tabs={COORDINATOR_REPORT_TABS}
-              activeTab={tab}
-              fromDate={report.filter.fromDate}
-              toDate={report.filter.toDate}
-              programmeId={report.filter.programmeId}
-              batchId={report.filter.batchId}
-              semesterId={report.filter.semesterId}
-              sectionId={report.filter.sectionId}
-              search={report.filter.search}
-              filterOptions={report.filterOptions}
-              metrics={
-                tab === "overview"
-                  ? report.metrics
-                  : undefined
-              }
-              columns={report.columns}
-              rows={report.rows}
-              emptyMessage={report.emptyMessage}
-              total={report.total}
-              page={report.page}
-              pageCount={report.pageCount}
-              exportKind={tabToExportKind(tab)}
-              noDataCount={report.noDataCount}
-              errorMessage={report.filterError}
-              overviewPanel={
-                tab === "overview" ? (
-                  <div className="space-y-2">
-                    <h2 className="text-[13px] font-semibold">Today&apos;s sessions</h2>
-                    {oversightRows.length === 0 ? (
-                      <p className="text-[13px] text-[var(--issm-muted)]">
-                        No attendance sessions or College Leave for today.
-                      </p>
-                    ) : (
-                      <div className="academic-table-wrap scrollbar-hidden">
-                        <table className="academic-table min-w-[640px]">
-                          <thead>
-                            <tr>
-                              <th>Programme</th>
-                              <th>Section</th>
-                              <th>Subject / Slot</th>
-                              <th>Status</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {oversightRows.map((row, index) => (
-                              <tr key={`${row.sessionId ?? "leave"}:${index}`}>
-                                <td>{row.programmeName}</td>
-                                <td>{row.sectionName}</td>
-                                <td>
-                                  {row.subjectName ??
-                                    (row.dailySlot === "AFTERNOON"
-                                      ? "Afternoon"
-                                      : row.dailySlot === "MORNING"
-                                        ? "Morning"
-                                        : "—")}
-                                </td>
-                                <td>{row.displayStatus}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                    <p className="text-[12px] text-[var(--issm-muted)]">
-                      Pending corrections: {correctionRows.length}. Open the Corrections tab to
-                      approve or reject.
-                    </p>
+  return (
+    <div className="space-y-3">
+      {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+      {loadError ? <p className="text-destructive">{loadError}</p> : null}
+      {configured && today && tab === "ops" ? (
+        report ? (
+          <AttendanceReportsWorkspace
+            basePath="/academics/coordinator/attendance"
+            roleLabel="Coordinator"
+            tabs={COORDINATOR_REPORT_TABS}
+            activeTab={tab}
+            fromDate={report.filter.fromDate}
+            toDate={report.filter.toDate}
+            filterOptions={report.filterOptions}
+            columns={[]}
+            rows={[]}
+            emptyMessage=""
+            total={0}
+            page={1}
+            pageCount={1}
+            overviewPanel={opsWorkspace}
+          />
+        ) : (
+          <div className="space-y-3">
+            {reportError ? (
+              <p role="alert" className="text-[13px] text-destructive">
+                {reportError} Pending corrections below are still available.
+              </p>
+            ) : null}
+            <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">
+              Pending attendance corrections
+            </h1>
+            {opsWorkspace}
+          </div>
+        )
+      ) : null}
+      {configured && today && tab !== "ops" && report ? (
+        <AttendanceReportsWorkspace
+          basePath="/academics/coordinator/attendance"
+          roleLabel="Coordinator"
+          tabs={COORDINATOR_REPORT_TABS}
+          activeTab={tab}
+          fromDate={report.filter.fromDate}
+          toDate={report.filter.toDate}
+          programmeId={report.filter.programmeId}
+          batchId={report.filter.batchId}
+          semesterId={report.filter.semesterId}
+          sectionId={report.filter.sectionId}
+          search={report.filter.search}
+          filterOptions={report.filterOptions}
+          metrics={tab === "overview" ? report.metrics : undefined}
+          columns={report.columns}
+          rows={report.rows}
+          emptyMessage={report.emptyMessage}
+          total={report.total}
+          page={report.page}
+          pageCount={report.pageCount}
+          exportKind={tabToExportKind(tab)}
+          noDataCount={report.noDataCount}
+          errorMessage={report.filterError}
+          overviewPanel={
+            tab === "overview" ? (
+              <div className="space-y-2">
+                <h2 className="text-[13px] font-semibold">Today&apos;s sessions</h2>
+                {oversightRows.length === 0 ? (
+                  <p className="text-[13px] text-[var(--issm-muted)]">
+                    No attendance sessions or College Leave for today.
+                  </p>
+                ) : (
+                  <div className="academic-table-wrap scrollbar-hidden">
+                    <table className="academic-table min-w-[640px]">
+                      <thead>
+                        <tr>
+                          <th>Programme</th>
+                          <th>Section</th>
+                          <th>Subject / Slot</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {oversightRows.map((row, index) => (
+                          <tr key={`${row.sessionId ?? "leave"}:${index}`}>
+                            <td>{row.programmeName}</td>
+                            <td>{row.sectionName}</td>
+                            <td>
+                              {row.subjectName ??
+                                (row.dailySlot === "AFTERNOON"
+                                  ? "Afternoon"
+                                  : row.dailySlot === "MORNING"
+                                    ? "Morning"
+                                    : "—")}
+                            </td>
+                            <td>{row.displayStatus}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                ) : null
-              }
-            />
-          )
-        ) : null}
-      </div>
-    
-    </>
+                )}
+                <p className="text-[12px] text-[var(--issm-muted)]">
+                  Pending corrections: {correctionRows.length}. Open the Pending review tab to
+                  approve or reject.
+                </p>
+              </div>
+            ) : null
+          }
+        />
+      ) : null}
+      {configured && today && tab !== "ops" && !report ? (
+        <p role="alert" className="text-[13px] text-destructive">
+          {reportError ?? "Attendance reports could not be loaded."}
+        </p>
+      ) : null}
+    </div>
   );
 }
