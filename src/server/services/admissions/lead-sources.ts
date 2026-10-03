@@ -454,3 +454,45 @@ export async function changeLeadPrimarySource(input: {
 
   return { leadId: input.leadId, sourceId: newSource.id };
 }
+
+/**
+ * Compact extras for Leads list Source column (+N and tooltip labels).
+ * Primary remains `admission_leads.source` / catalogue label on the row.
+ */
+export async function listLeadSourceAttributionExtrasForLeads(leadIds: string[]) {
+  requireConfigured();
+  const uniqueIds = [...new Set(leadIds.filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    return {} as Record<string, { additionalCount: number; additionalLabels: string[] }>;
+  }
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_source_attributions")
+    .select(
+      "lead_id, is_primary, admission_lead_sources ( code, name )",
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .in("lead_id", uniqueIds)
+    .order("first_seen_at", { ascending: true });
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  const map: Record<string, { additionalCount: number; additionalLabels: string[] }> = {};
+  for (const row of data ?? []) {
+    const leadId = row.lead_id as string;
+    if (row.is_primary) continue;
+    const source = Array.isArray(row.admission_lead_sources)
+      ? row.admission_lead_sources[0]
+      : row.admission_lead_sources;
+    const label =
+      (source as { name?: string } | null)?.name ??
+      (source as { code?: string } | null)?.code ??
+      "Additional source";
+    if (!map[leadId]) {
+      map[leadId] = { additionalCount: 0, additionalLabels: [] };
+    }
+    map[leadId].additionalCount += 1;
+    map[leadId].additionalLabels.push(label);
+  }
+  return map;
+}
