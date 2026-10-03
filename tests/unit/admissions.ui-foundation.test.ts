@@ -161,8 +161,8 @@ describe("admissions UI foundation — navigation", () => {
 describe("admissions UI foundation — premium Group A primitives", () => {
   it("defines admissions typography/spacing tokens without forking a second brand system", () => {
     const css = read("src/app/globals.css");
-    expect(css).toContain("--issm-adm-title: 20px");
-    expect(css).toContain("--issm-adm-section: 14px");
+    expect(css).toContain("--issm-adm-title: 22px");
+    expect(css).toContain("--issm-adm-section: 16px");
     expect(css).toContain("--issm-shadow-soft");
     expect(css).toContain(".issm-adm-skeleton");
     expect(css).toContain(".issm-adm-table-sticky");
@@ -232,18 +232,20 @@ describe("admissions UI foundation — command center", () => {
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
     expect(commandCenter).toContain("Admissions Command Center");
-    expect(commandCenter).toContain("Conversion funnel");
-    expect(commandCenter).toContain("Today / needs attention");
-    expect(commandCenter).toContain("My work today");
-    expect(commandCenter).toContain("Process queues");
+    expect(commandCenter).toContain("Admissions funnel");
+    expect(commandCenter).toContain("Today's priorities");
+    expect(commandCenter).toContain("Process queue");
     expect(commandCenter).toContain("Team performance");
-    expect(commandCenter).toContain("View today’s work");
+    expect(commandCenter).toContain("Admissions objectives");
+    expect(commandCenter).toContain("Lead source performance");
+    expect(commandCenter).toContain("Programme performance");
     expect(commandCenter).toContain("Open My Work");
-    expect(commandCenter).toContain("Top programmes");
-    expect(commandCenter).toContain("Top lead sources");
-    expect(commandCenter).toContain("Counsellor load");
+    expect(commandCenter).toContain("performance.topProgrammes");
+    expect(commandCenter).toContain("performance.topSources");
+    expect(commandCenter).toContain("performance.topCounsellors");
     expect(commandCenter).toContain('"/admissions/queues/documents"');
     expect(commandCenter).toContain('"/admissions/queues/eligibility"');
+    expect(commandCenter).toContain("AdmissionsBackButton");
     // command-center.ts is a thin adapter over the reporting service now —
     // real queries live in reporting/index.ts, shared with the Reports workspace.
     expect(service).toContain("getDashboardAnalytics");
@@ -256,17 +258,18 @@ describe("admissions UI foundation — command center", () => {
   it("keeps Group B dashboard hierarchy frontend-only with role-aware emphasis", () => {
     const commandCenter = read("src/components/admissions/command-center.tsx");
     expect(commandCenter).toContain("primaryCta");
-    expect(commandCenter).toContain("secondaryLinks");
     expect(commandCenter).toContain("attentionItems");
     expect(commandCenter).toContain("primaryKpis");
-    expect(commandCenter).toContain("secondaryKpis");
     expect(commandCenter).toContain("isCounsellor");
     expect(commandCenter).toContain("isReviewer");
     expect(commandCenter).toContain("isPanel");
-    expect(commandCenter).toContain("AdmissionsSectionCard");
+    expect(commandCenter).toContain("ClickableSurface");
     expect(commandCenter).toContain("AdmissionsErrorState");
     expect(commandCenter).toContain("Retry");
     expect(commandCenter).not.toContain("from \"@/components/ui/card\"");
+    // No invented admissions targets — empty state until config exists.
+    expect(commandCenter).toContain("No target configured");
+    expect(commandCenter).toContain("programmeId");
   });
 
   it("exposes frontend-only status labels without changing backend enums", () => {

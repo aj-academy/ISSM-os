@@ -1,6 +1,7 @@
 export { AdmissionsStatusBadge, toneForLeadStatus, toneForApplicationStatus, toneForOfferStatus, toneForInterviewStatus, toneForConfirmationStatus, toneForHandoverStatus } from "./status-badge";
 export type { AdmissionsStatusTone } from "./status-badge";
 export { AdmissionsPageHeader } from "./page-header";
+export { AdmissionsBackButton } from "./back-button";
 export { AdmissionsStatCard, AdmissionsMetricCard } from "./stat-card";
 export { AdmissionsEmptyState, AdmissionsErrorState, AdmissionsLoadingState } from "./empty-state";
 export {

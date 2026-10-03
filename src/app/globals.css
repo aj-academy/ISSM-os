@@ -47,9 +47,9 @@
    * Minimal semantic additions — do not fork a second design system.
    */
   --issm-shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.04);
-  --issm-adm-title: 20px;
+  --issm-adm-title: 22px;
   --issm-adm-title-compact: 16px;
-  --issm-adm-section: 14px;
+  --issm-adm-section: 16px;
   --issm-adm-body: 13px;
   --issm-adm-meta: 12px;
   --issm-adm-micro: 11px;
@@ -721,9 +721,10 @@ body {
     justify-content: center;
     position: static;
     z-index: 1;
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border-radius: 8px;
     border: 1px solid var(--issm-line);
