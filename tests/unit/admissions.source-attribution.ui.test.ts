@@ -10,7 +10,7 @@ function read(file: string) {
 const detail = read("src/components/admissions/application-detail.tsx");
 const detailPage = read("src/app/(protected)/admissions/applications/[applicationId]/page.tsx");
 const panel = read("src/components/admissions/source-attribution-panel.tsx");
-const leadDetail = read("src/components/admissions/lead-detail.tsx");
+const leadDetail = read("src/components/admissions/lead-crm-workspace.tsx");
 
 describe("admissions source attribution parity", () => {
   it("surfaces Source Attribution in Application Workspace before the journey", () => {

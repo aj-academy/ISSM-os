@@ -16,20 +16,13 @@ import {
 import type {
   DuplicateInboxListItem,
 } from "@/server/services/admissions/lead-duplicate-inbox";
+import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { admissionLeadSourceLabel } from "@/types/admissions";
 
 const BASE = "/admissions/duplicates";
 
 function formatWhen(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatAdmissionDateTime(value);
 }
 
 export function DuplicateInboxWorkspace({

@@ -312,11 +312,11 @@ describe("admissions UI foundation — lists and detail", () => {
   });
 
   it("polishes lead detail with a real merged timeline (no CRM phase placeholder)", () => {
-    const detail = read("src/components/admissions/lead-detail.tsx");
+    const detail = read("src/components/admissions/lead-crm-workspace.tsx");
     expect(detail).toContain("Activity timeline");
     expect(detail).not.toContain("Coming in CRM Operations Phase");
-    expect(detail).toContain("SourceAttributionPanel");
-    expect(detail).toContain("buildSourceAttributionView");
+    expect(detail).toContain("SourceIntelligenceCard");
+    expect(detail).toContain("buildSourceIntelligenceView");
     expect(detail).toContain("Log call");
     expect(detail).toContain("#lead-followups");
     expect(detail).toContain("#lead-calls");

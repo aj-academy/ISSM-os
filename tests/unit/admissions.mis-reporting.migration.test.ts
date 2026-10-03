@@ -75,7 +75,7 @@ describe("admissions MIS reporting migration", () => {
 describe("follow-up reschedule records a durable FOLLOW_UP_RESCHEDULED CRM event", () => {
   const service = read("src/server/services/admissions/lead-followups.ts");
   const crmEvents = read("src/server/services/admissions/crm-events.ts");
-  const leadDetail = read("src/components/admissions/lead-detail.tsx");
+  const leadDetail = read("src/components/admissions/lead-crm-workspace.tsx");
 
   it("rescheduleFollowup calls recordCrmEvent with eventType FOLLOW_UP_RESCHEDULED and the before/after due dates", () => {
     const idx = service.indexOf("export async function rescheduleFollowup");

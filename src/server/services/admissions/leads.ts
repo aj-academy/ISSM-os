@@ -285,7 +285,56 @@ export async function listLeads(input: unknown) {
   }
 
   if (query.source !== "ALL") request = request.eq("source", query.source);
+  if (query.closingSource && query.closingSource !== "ALL") {
+    // Resolve closing source code → id when column is present (post-migration).
+    const { data: closingSourceRow } = await supabase
+      .from("admission_lead_sources")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .ilike("code", query.closingSource)
+      .maybeSingle();
+    if (closingSourceRow?.id) {
+      request = request.eq("closing_source_id", closingSourceRow.id);
+    }
+  }
   if (query.programmeId) request = request.eq("programme_id", query.programmeId);
+  if (query.journey === "NOT_APPLIED") {
+    request = request.is("converted_application_id", null);
+  } else if (query.journey === "HAS_APPLICATION") {
+    request = request.not("converted_application_id", "is", null);
+  }
+  if (query.campaign) {
+    const campaignTerm = sanitizeSearchTerm(query.campaign);
+    request = request.ilike("external_form_or_campaign", `%${campaignTerm}%`);
+  }
+
+  const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
+  const createdRange = resolveDateRangePreset(
+    query.createdPreset,
+    query.createdFrom,
+    query.createdTo,
+  );
+  if (createdRange.from) request = request.gte("created_at", createdRange.from);
+  if (createdRange.to) request = request.lte("created_at", createdRange.to);
+
+  const activityRange = resolveDateRangePreset(
+    query.activityPreset,
+    query.activityFrom,
+    query.activityTo,
+  );
+  if (activityRange.from) request = request.gte("updated_at", activityRange.from);
+  if (activityRange.to) request = request.lte("updated_at", activityRange.to);
+
+  const followUpRange = resolveDateRangePreset(
+    query.followUpPreset,
+    query.followUpFrom,
+    query.followUpTo,
+  );
+  if (followUpRange.from || followUpRange.to) {
+    request = request.not("next_follow_up_at", "is", null);
+    if (followUpRange.from) request = request.gte("next_follow_up_at", followUpRange.from);
+    if (followUpRange.to) request = request.lte("next_follow_up_at", followUpRange.to);
+  }
 
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const now = new Date();

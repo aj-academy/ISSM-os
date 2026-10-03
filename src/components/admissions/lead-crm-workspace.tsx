@@ -1,0 +1,2342 @@
+"use client";
+
+import {
+  useActionState,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  CalendarPlus,
+  ChevronDown,
+  Mail,
+  MessageCircle,
+  MoreHorizontal,
+  Phone,
+  StickyNote,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  AdmissionsErrorState,
+  AdmissionsField,
+  AdmissionsModal,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  AdmissionsTimeline,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+  toneForLeadStatus,
+  type TimelineItem,
+} from "@/components/admissions/ui";
+import {
+  addLeadFollowupAction,
+  changeLeadStatusAction,
+  convertLeadAction,
+  logLeadChannelInitiationAction,
+} from "@/server/actions/admissions-leads";
+import {
+  cancelCrmTaskAction,
+  cancelFollowupAction,
+  completeCrmTaskAction,
+  completeFollowupAction,
+  createCrmTaskAction,
+  createScheduledFollowupAction,
+  logCallAction,
+  rescheduleFollowupAction,
+} from "@/server/actions/admissions-crm";
+import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
+import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
+import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
+import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
+import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
+import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { leadListJourney } from "@/lib/admissions/lead-list-presentation";
+import { cn } from "@/lib/utils";
+import type {
+  AdmissionLeadSourceAttributionView,
+  AdmissionLeadSourceOption,
+} from "@/lib/admissions/lead-source-catalogue";
+import type {
+  AdmissionLeadCrmEvent,
+  AdmissionLeadIntakeReceiptSummary,
+} from "@/server/services/admissions/crm-events";
+import {
+  ADMISSION_CRM_TASK_STATUS_LABELS,
+  ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOMES,
+  ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS,
+  ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS,
+  ADMISSION_LEAD_FOLLOWUP_TYPES,
+  ADMISSION_LEAD_STATUS_LABELS,
+  ADMISSION_LEAD_TRANSITIONS,
+  admissionLeadDisplayName,
+  admissionLeadSourceLabel,
+  type AdmissionApplicant,
+  type AdmissionCommunicationJob,
+  type AdmissionCrmTask,
+  type AdmissionLeadAssignmentEvent,
+  type AdmissionLeadCall,
+  type AdmissionLeadFollowupRecord,
+  type AdmissionLeadListItem,
+  type AdmissionLeadStatus,
+} from "@/types/admissions";
+
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
+type StaffOption = { id: string; full_name: string; email: string; role_code?: string };
+type OfferingOption = { id: string; label: string };
+
+export type LeadCrmWorkspaceProps = {
+  lead: AdmissionLeadListItem;
+  followups: AdmissionLeadFollowupRecord[];
+  calls: AdmissionLeadCall[];
+  tasks: AdmissionCrmTask[];
+  matchingApplicants: AdmissionApplicant[];
+  staffOptions: StaffOption[];
+  openOfferings: OfferingOption[];
+  institutionId: string;
+  canManageLeads: boolean;
+  canManageApplications: boolean;
+  canManageLeadOps?: boolean;
+  canManageLeadSources?: boolean;
+  assignmentEvents?: AdmissionLeadAssignmentEvent[];
+  crmEvents?: AdmissionLeadCrmEvent[];
+  intakeReceipts?: AdmissionLeadIntakeReceiptSummary[];
+  sourceAttributions?: AdmissionLeadSourceAttributionView[];
+  activeSources?: AdmissionLeadSourceOption[];
+  communicationJobs?: AdmissionCommunicationJob[];
+  roleLabel: string;
+};
+
+type CrmTab = "activity" | "followups" | "calls" | "tasks" | "application";
+
+type ActivityKind = "followup" | "call" | "task" | "assignment" | "crm" | "source";
+
+type ModalState =
+  | { kind: "followup" }
+  | { kind: "note" }
+  | { kind: "call" }
+  | { kind: "task" }
+  | { kind: "status" }
+  | { kind: "assign" }
+  | { kind: "convert" }
+  | { kind: "primary-source" }
+  | { kind: "followup-action"; intent: "complete" | "reschedule" | "cancel"; item: AdmissionLeadFollowupRecord }
+  | null;
+
+type ActionOutcome = { ok: boolean; message: string; convertedApplicationId?: string };
+
+type DatePreset = "all" | "today" | "7d" | "30d" | "custom";
+
+type ActivityEntry = TimelineItem & { time: string; kind: ActivityKind };
+
+const CRM_TABS: Array<{ id: CrmTab; label: string }> = [
+  { id: "activity", label: "Activity" },
+  { id: "followups", label: "Follow-ups" },
+  { id: "calls", label: "Calls" },
+  { id: "tasks", label: "Tasks" },
+  { id: "application", label: "Application" },
+];
+
+const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
+  followup: "Follow-ups",
+  call: "Calls",
+  task: "Tasks",
+  assignment: "Assignment",
+  crm: "Intake",
+  source: "Source",
+};
+
+const ACTIVITY_KINDS = Object.keys(ACTIVITY_KIND_LABELS) as ActivityKind[];
+
+const DATE_PRESETS: Array<{ id: DatePreset; label: string }> = [
+  { id: "all", label: "All time" },
+  { id: "today", label: "Today" },
+  { id: "7d", label: "7 days" },
+  { id: "30d", label: "30 days" },
+  { id: "custom", label: "Custom" },
+];
+
+const ACTIVITY_PAGE_SIZE = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const INTAKE_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], string>> = {
+  LEAD_RECEIVED: "Lead received",
+  LEAD_IMPORTED: "Lead imported",
+  LEAD_CREATED_FROM_INTEGRATION: "Lead created from integration",
+  INTEGRATION_DUPLICATE: "Repeat enquiry from integration (duplicate)",
+};
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function formatDateTime(value: string | null) {
+  return formatAdmissionDateTime(value);
+}
+
+function isFollowupOpenDue(followup: AdmissionLeadFollowupRecord) {
+  return followup.status === "OPEN" && Boolean(followup.due_at);
+}
+
+function isFollowupHistoryLog(followup: AdmissionLeadFollowupRecord) {
+  return followup.status !== "OPEN" || !followup.due_at;
+}
+
+function whatsappHref(mobile: string) {
+  const digits = mobile.replace(/\D/g, "");
+  if (!digits) return null;
+  return `https://wa.me/${digits}`;
+}
+
+function parseLocalDate(value: string, endOfDay: boolean) {
+  if (!value) return null;
+  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00"}`);
+  return Number.isNaN(date.getTime()) ? null : date.getTime();
+}
+
+function resolveDateRange(
+  preset: DatePreset,
+  nowMs: number,
+  customFrom: string,
+  customTo: string,
+): { start: number | null; end: number | null } {
+  switch (preset) {
+    case "today": {
+      const start = new Date(nowMs);
+      start.setHours(0, 0, 0, 0);
+      return { start: start.getTime(), end: null };
+    }
+    case "7d":
+      return { start: nowMs - 7 * DAY_MS, end: null };
+    case "30d":
+      return { start: nowMs - 30 * DAY_MS, end: null };
+    case "custom":
+      return { start: parseLocalDate(customFrom, false), end: parseLocalDate(customTo, true) };
+    default:
+      return { start: null, end: null };
+  }
+}
+
+function buildActivityEntries({
+  assignmentEvents,
+  followups,
+  calls,
+  tasks,
+  crmEvents,
+  sourceAttributions,
+}: {
+  assignmentEvents: AdmissionLeadAssignmentEvent[];
+  followups: AdmissionLeadFollowupRecord[];
+  calls: AdmissionLeadCall[];
+  tasks: AdmissionCrmTask[];
+  crmEvents: AdmissionLeadCrmEvent[];
+  sourceAttributions: AdmissionLeadSourceAttributionView[];
+}): ActivityEntry[] {
+  const timelineItems: ActivityEntry[] = [
+    ...assignmentEvents.map((event) => ({
+      id: `assign-${event.id}`,
+      kind: "assignment" as const,
+      title: `${event.event_type.replaceAll("_", " ")}${
+        event.new_owner_name ? ` → ${event.new_owner_name}` : ""
+      }`,
+      detail: [
+        event.previous_owner_name ? `From: ${event.previous_owner_name}` : null,
+        event.assignment_mode
+          ? `Mode: ${ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS[event.assignment_mode]}`
+          : null,
+        event.reason,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      meta: `${formatDateTime(event.performed_at)}${
+        event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+      }`,
+      tone: "neutral" as const,
+      time: event.performed_at,
+    })),
+    ...followups.map((item) => ({
+      id: `followup-${item.id}`,
+      kind: "followup" as const,
+      title:
+        item.status === "OPEN"
+          ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} scheduled · ${item.summary}`
+          : `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ${
+              item.status === "CANCELLED" ? "cancelled" : "completed"
+            } · ${item.summary}`,
+      detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
+      meta: `${formatDateTime(item.due_at ?? item.occurred_at)}${
+        item.created_by_name ? ` · ${item.created_by_name}` : ""
+      }`,
+      tone:
+        item.status === "COMPLETED"
+          ? ("success" as const)
+          : item.status === "CANCELLED"
+            ? ("danger" as const)
+            : ("neutral" as const),
+      time: item.due_at ?? item.occurred_at,
+    })),
+    ...calls.map((call) => ({
+      id: `call-${call.id}`,
+      kind: "call" as const,
+      title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}`,
+      detail: call.remarks ?? undefined,
+      meta: `${formatDateTime(call.called_at)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
+      tone:
+        call.outcome === "CONNECTED"
+          ? ("success" as const)
+          : call.outcome === "NO_ANSWER" || call.outcome === "BUSY"
+            ? ("warning" as const)
+            : ("neutral" as const),
+      time: call.called_at,
+    })),
+    ...tasks.map((task) => ({
+      id: `task-${task.id}`,
+      kind: "task" as const,
+      title: `Task ${ADMISSION_CRM_TASK_STATUS_LABELS[task.status].toLowerCase()} · ${task.title}`,
+      detail: task.assigned_to_name ? `Owner: ${task.assigned_to_name}` : undefined,
+      meta: formatDateTime(task.due_at ?? task.created_at),
+      tone:
+        task.status === "COMPLETED"
+          ? ("success" as const)
+          : task.status === "CANCELLED"
+            ? ("danger" as const)
+            : ("neutral" as const),
+      time: task.due_at ?? task.created_at,
+    })),
+    // Reschedule is not otherwise visible on the timeline (the follow-up item
+    // above only reflects its current due date), so surface it distinctly.
+    ...crmEvents
+      .filter((event) => event.event_type === "FOLLOW_UP_RESCHEDULED")
+      .map((event) => ({
+        id: `crm-event-${event.id}`,
+        kind: "followup" as const,
+        title: "Follow-up rescheduled",
+        detail:
+          event.from_value && event.to_value
+            ? `${formatDateTime(event.from_value)} → ${formatDateTime(event.to_value)}`
+            : undefined,
+        meta: `${formatDateTime(event.performed_at)}${
+          event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+        }`,
+        tone: "warning" as const,
+        time: event.performed_at,
+      })),
+    ...crmEvents
+      .filter((event) => INTAKE_TIMELINE_TITLES[event.event_type])
+      .map((event) => ({
+        id: `crm-event-${event.id}`,
+        kind: "crm" as const,
+        title: INTAKE_TIMELINE_TITLES[event.event_type]!,
+        detail: event.remarks ?? undefined,
+        meta: formatDateTime(event.performed_at),
+        tone:
+          event.event_type === "INTEGRATION_DUPLICATE"
+            ? ("warning" as const)
+            : ("neutral" as const),
+        time: event.performed_at,
+      })),
+    ...sourceAttributions.map((attr) => ({
+      id: `source-attr-${attr.id}`,
+      kind: "source" as const,
+      title: attr.is_primary
+        ? `Lead received · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
+        : attr.origin === "APPLICATION" || attr.origin === "WEBSITE"
+          ? `Application channel · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
+          : `Existing lead received again · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`,
+      detail: attr.form_or_campaign ?? attr.origin,
+      meta: formatDateTime(attr.first_seen_at),
+      tone: "neutral" as const,
+      time: attr.first_seen_at,
+    })),
+  ];
+  return timelineItems.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small presentational pieces                                                */
+/* -------------------------------------------------------------------------- */
+
+function MetaItem({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        {label}
+      </p>
+      <p className="m-0 truncate text-sm font-semibold text-[var(--issm-ink)]">{children}</p>
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-1.5 text-sm">
+      <dt className="m-0 shrink-0 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        {label}
+      </dt>
+      <dd className="m-0 min-w-0 break-words text-right font-medium text-[var(--issm-ink)]">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function ListEmpty({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 rounded-lg border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] px-4 py-6 text-center text-sm text-[var(--issm-muted)]">
+      {children}
+    </p>
+  );
+}
+
+function RowCard({ children }: { children: ReactNode }) {
+  return (
+    <li className="list-none rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 text-sm">
+      {children}
+    </li>
+  );
+}
+
+function TabHeading({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0">
+        <h3 className="m-0 text-sm font-bold text-[var(--issm-ink)]">{title}</h3>
+        {description ? (
+          <p className="m-0 text-xs text-[var(--issm-muted)]">{description}</p>
+        ) : null}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-semibold transition-colors",
+        active
+          ? "border-[var(--issm-brand)] bg-[var(--issm-brand-soft)] text-[var(--issm-brand)]"
+          : "border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-muted)] hover:bg-[var(--issm-bg)]",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MoreMenu({
+  items,
+}: {
+  items: Array<{ key: string; label: string; onSelect?: () => void; href?: string }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: MouseEvent) {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const itemClass =
+    "block w-full cursor-pointer rounded-md px-3 py-2.5 text-left text-sm font-medium text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]";
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-10 gap-1"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <MoreHorizontal className="h-4 w-4" aria-hidden />
+        More
+        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+      </Button>
+      {open ? (
+        <div
+          id={menuId}
+          role="menu"
+          className="absolute right-0 z-50 mt-1 min-w-[13rem] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
+        >
+          {items.map((item) =>
+            item.href ? (
+              <Link
+                key={item.key}
+                role="menuitem"
+                href={item.href}
+                className={itemClass}
+                onClick={() => setOpen(false)}
+              >
+                {item.label}
+              </Link>
+            ) : (
+              <button
+                key={item.key}
+                type="button"
+                role="menuitem"
+                className={itemClass}
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect?.();
+                }}
+              >
+                {item.label}
+              </button>
+            ),
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Generic modal form shell                                                   */
+/* -------------------------------------------------------------------------- */
+
+function ActionModal({
+  title,
+  description,
+  submitLabel,
+  pendingLabel,
+  size = "md",
+  submit,
+  onClose,
+  submitDisabled = false,
+  children,
+}: {
+  title: string;
+  description?: string;
+  submitLabel: string;
+  pendingLabel: string;
+  size?: "sm" | "md" | "lg";
+  submit: (formData: FormData) => Promise<ActionOutcome>;
+  onClose: () => void;
+  submitDisabled?: boolean;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const formId = useId();
+  const [result, action, pending] = useActionState(
+    async (_prev: ActionOutcome | null, formData: FormData): Promise<ActionOutcome> => {
+      const next = await submit(formData);
+      if (next.ok) {
+        if (next.convertedApplicationId) {
+          router.push(`/admissions/applications/${next.convertedApplicationId}`);
+        } else {
+          router.refresh();
+        }
+        onClose();
+      }
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <AdmissionsModal
+      open
+      onClose={onClose}
+      title={title}
+      description={description}
+      size={size}
+      footer={
+        <>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} size="sm" disabled={pending || submitDisabled}>
+            {pending ? pendingLabel : submitLabel}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} action={action} className="space-y-3">
+        {children}
+        {result && !result.ok ? (
+          <AdmissionsErrorState title="Could not save" description={result.message} />
+        ) : null}
+      </form>
+    </AdmissionsModal>
+  );
+}
+
+function HiddenLead({ institutionId, leadId }: { institutionId: string; leadId: string }) {
+  return (
+    <>
+      <input type="hidden" name="institutionId" value={institutionId} />
+      <input type="hidden" name="leadId" value={leadId} />
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modals                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function FollowupModal({
+  institutionId,
+  leadId,
+  onClose,
+}: {
+  institutionId: string;
+  leadId: string;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState<"schedule" | "log">("schedule");
+
+  return (
+    <ActionModal
+      title="Add Follow-up"
+      description="Schedule an upcoming follow-up, or log an interaction that already happened."
+      submitLabel={mode === "schedule" ? "Schedule follow-up" : "Add follow-up"}
+      pendingLabel={mode === "schedule" ? "Scheduling…" : "Saving…"}
+      submit={(formData) =>
+        mode === "schedule"
+          ? createScheduledFollowupAction(formData)
+          : addLeadFollowupAction(formData)
+      }
+      onClose={onClose}
+    >
+      <div className="inline-flex rounded-lg border border-[var(--issm-line)] p-0.5" role="group">
+        <Chip active={mode === "schedule"} onClick={() => setMode("schedule")}>
+          Schedule
+        </Chip>
+        <Chip active={mode === "log"} onClick={() => setMode("log")}>
+          Log past interaction
+        </Chip>
+      </div>
+      <HiddenLead institutionId={institutionId} leadId={leadId} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <AdmissionsField id="crm-fu-type" label="Type" required>
+          <select
+            id="crm-fu-type"
+            name="followUpType"
+            required
+            defaultValue="CALL"
+            className={admissionsControlClassName}
+          >
+            {ADMISSION_LEAD_FOLLOWUP_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[type]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+        {mode === "schedule" ? (
+          <AdmissionsField id="crm-fu-due" label="Due" required>
+            <Input id="crm-fu-due" name="dueAt" type="datetime-local" required />
+          </AdmissionsField>
+        ) : (
+          <AdmissionsField id="crm-fu-occurred" label="Occurred at">
+            <Input id="crm-fu-occurred" name="occurredAt" type="datetime-local" />
+          </AdmissionsField>
+        )}
+        <AdmissionsField id="crm-fu-summary" label="Summary" required className="sm:col-span-2">
+          <Input id="crm-fu-summary" name="summary" required />
+        </AdmissionsField>
+        {mode === "log" ? (
+          <>
+            <AdmissionsField id="crm-fu-outcome" label="Outcome">
+              <Input id="crm-fu-outcome" name="outcome" />
+            </AdmissionsField>
+            <AdmissionsField id="crm-fu-next" label="Next follow-up">
+              <Input id="crm-fu-next" name="nextFollowUpAt" type="datetime-local" />
+            </AdmissionsField>
+          </>
+        ) : null}
+      </div>
+    </ActionModal>
+  );
+}
+
+/**
+ * Notes reuse addLeadFollowupAction. The follow-up type enum has no NOTE value,
+ * so notes are recorded as type OTHER with a "Note:" summary prefix.
+ */
+function NoteModal({
+  institutionId,
+  leadId,
+  onClose,
+}: {
+  institutionId: string;
+  leadId: string;
+  onClose: () => void;
+}) {
+  return (
+    <ActionModal
+      title="Add Note"
+      description="Record an internal note on this lead's activity timeline."
+      submitLabel="Save note"
+      pendingLabel="Saving…"
+      size="sm"
+      submit={(formData) => {
+        const text = String(formData.get("note") ?? "").trim();
+        const payload = new FormData();
+        payload.set("institutionId", institutionId);
+        payload.set("leadId", leadId);
+        payload.set("followUpType", "OTHER");
+        payload.set("summary", `Note: ${text}`);
+        return addLeadFollowupAction(payload);
+      }}
+      onClose={onClose}
+    >
+      <AdmissionsField id="crm-note" label="Note" required>
+        <textarea
+          id="crm-note"
+          name="note"
+          rows={4}
+          required
+          maxLength={980}
+          className={admissionsTextareaClassName}
+          placeholder="What should the team know?"
+        />
+      </AdmissionsField>
+    </ActionModal>
+  );
+}
+
+function CallModal({
+  institutionId,
+  leadId,
+  mobile,
+  onClose,
+}: {
+  institutionId: string;
+  leadId: string;
+  mobile: string;
+  onClose: () => void;
+}) {
+  return (
+    <ActionModal
+      title="Log Call"
+      description="Record the outcome of a call. No telephony integration."
+      submitLabel="Log call"
+      pendingLabel="Logging…"
+      submit={logCallAction}
+      onClose={onClose}
+    >
+      <HiddenLead institutionId={institutionId} leadId={leadId} />
+      <a
+        href={`tel:${mobile}`}
+        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 text-sm font-semibold text-[var(--issm-navy)] no-underline"
+      >
+        <Phone className="h-4 w-4" aria-hidden />
+        Dial {mobile}
+      </a>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <AdmissionsField id="crm-call-outcome" label="Outcome" required>
+          <select
+            id="crm-call-outcome"
+            name="outcome"
+            required
+            defaultValue="CONNECTED"
+            className={admissionsControlClassName}
+          >
+            {ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => (
+              <option key={outcome} value={outcome}>
+                {ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+        <AdmissionsField id="crm-call-duration" label="Duration (seconds)">
+          <Input id="crm-call-duration" name="durationSeconds" type="number" min={0} />
+        </AdmissionsField>
+        <AdmissionsField id="crm-call-remarks" label="Remarks" className="sm:col-span-2">
+          <Input id="crm-call-remarks" name="remarks" />
+        </AdmissionsField>
+        <label
+          htmlFor="crm-call-callback"
+          className="flex min-h-10 items-center gap-2 text-xs font-semibold uppercase text-[var(--issm-muted)]"
+        >
+          <input
+            id="crm-call-callback"
+            name="createFollowupAfterCall"
+            type="checkbox"
+            value="true"
+            className="h-4 w-4"
+          />
+          Schedule callback follow-up
+        </label>
+        <AdmissionsField id="crm-call-callback-due" label="Callback due">
+          <Input id="crm-call-callback-due" name="followupDueAt" type="datetime-local" />
+        </AdmissionsField>
+      </div>
+    </ActionModal>
+  );
+}
+
+function TaskModal({
+  institutionId,
+  leadId,
+  staffOptions,
+  canManageLeadOps,
+  onClose,
+}: {
+  institutionId: string;
+  leadId: string;
+  staffOptions: StaffOption[];
+  canManageLeadOps: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <ActionModal
+      title="Create Task"
+      description="Lightweight follow-through task tied to this lead."
+      submitLabel="Create task"
+      pendingLabel="Creating…"
+      submit={createCrmTaskAction}
+      onClose={onClose}
+    >
+      <HiddenLead institutionId={institutionId} leadId={leadId} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <AdmissionsField id="crm-task-title" label="Title" required className="sm:col-span-2">
+          <Input id="crm-task-title" name="title" required />
+        </AdmissionsField>
+        <AdmissionsField id="crm-task-desc" label="Description" className="sm:col-span-2">
+          <Input id="crm-task-desc" name="description" />
+        </AdmissionsField>
+        <AdmissionsField id="crm-task-assignee" label="Assign to">
+          <select
+            id="crm-task-assignee"
+            name="assignedToUserId"
+            defaultValue=""
+            className={admissionsControlClassName}
+          >
+            <option value="">Myself</option>
+            {canManageLeadOps
+              ? staffOptions.map((staff) => (
+                  <option key={staff.id} value={staff.id}>
+                    {staff.full_name}
+                  </option>
+                ))
+              : null}
+          </select>
+        </AdmissionsField>
+        <AdmissionsField id="crm-task-due" label="Due">
+          <Input id="crm-task-due" name="dueAt" type="datetime-local" />
+        </AdmissionsField>
+      </div>
+    </ActionModal>
+  );
+}
+
+function StatusModal({
+  institutionId,
+  leadId,
+  current,
+  allowed,
+  onClose,
+}: {
+  institutionId: string;
+  leadId: string;
+  current: AdmissionLeadStatus;
+  allowed: readonly AdmissionLeadStatus[];
+  onClose: () => void;
+}) {
+  return (
+    <ActionModal
+      title="Change Status"
+      description={`Current status: ${ADMISSION_LEAD_STATUS_LABELS[current]}`}
+      submitLabel="Update status"
+      pendingLabel="Updating…"
+      size="sm"
+      submit={changeLeadStatusAction}
+      onClose={onClose}
+    >
+      <input type="hidden" name="institutionId" value={institutionId} />
+      <input type="hidden" name="id" value={leadId} />
+      <AdmissionsField id="crm-status" label="New status" required>
+        <select
+          id="crm-status"
+          name="status"
+          required
+          defaultValue=""
+          className={admissionsControlClassName}
+        >
+          <option value="" disabled>
+            Select status
+          </option>
+          {allowed.map((status) => (
+            <option key={status} value={status}>
+              {ADMISSION_LEAD_STATUS_LABELS[status]}
+            </option>
+          ))}
+        </select>
+      </AdmissionsField>
+    </ActionModal>
+  );
+}
+
+function ConvertModal({
+  lead,
+  institutionId,
+  openOfferings,
+  matchingApplicants,
+  onClose,
+}: {
+  lead: AdmissionLeadListItem;
+  institutionId: string;
+  openOfferings: OfferingOption[];
+  matchingApplicants: AdmissionApplicant[];
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState<"EXISTING" | "NEW">(
+    matchingApplicants.length > 0 ? "EXISTING" : "NEW",
+  );
+
+  return (
+    <ActionModal
+      title="Convert to application"
+      description="Search-first applicant reuse, then create a draft application against an OPEN offering."
+      submitLabel="Convert lead"
+      pendingLabel="Converting…"
+      size="lg"
+      submit={convertLeadAction}
+      onClose={onClose}
+      submitDisabled={
+        openOfferings.length === 0 || (mode === "EXISTING" && matchingApplicants.length === 0)
+      }
+    >
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={mode === "EXISTING" ? "default" : "outline"}
+          onClick={() => setMode("EXISTING")}
+        >
+          Use existing applicant
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={mode === "NEW" ? "default" : "outline"}
+          onClick={() => setMode("NEW")}
+        >
+          Create new applicant
+        </Button>
+      </div>
+      <input type="hidden" name="institutionId" value={institutionId} />
+      <input type="hidden" name="leadId" value={lead.id} />
+      <input type="hidden" name="mode" value={mode} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <AdmissionsField
+          id="crm-convert-offering"
+          label="Programme offering"
+          required
+          className="sm:col-span-2"
+        >
+          <select
+            id="crm-convert-offering"
+            name="admissionProgramOfferingId"
+            required
+            defaultValue={lead.admission_program_offering_id ?? ""}
+            className={admissionsControlClassName}
+          >
+            <option value="" disabled>
+              Select OPEN offering
+            </option>
+            {openOfferings.map((offering) => (
+              <option key={offering.id} value={offering.id}>
+                {offering.label}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+
+        {mode === "EXISTING" ? (
+          <AdmissionsField
+            id="crm-convert-applicant"
+            label="Existing applicant"
+            required
+            className="sm:col-span-2"
+          >
+            <select
+              id="crm-convert-applicant"
+              name="applicantId"
+              required
+              defaultValue={matchingApplicants[0]?.id ?? ""}
+              className={admissionsControlClassName}
+            >
+              <option value="" disabled>
+                Select applicant
+              </option>
+              {matchingApplicants.map((applicant) => (
+                <option key={applicant.id} value={applicant.id}>
+                  {admissionLeadDisplayName(applicant)} · {applicant.mobile} · {applicant.email}
+                </option>
+              ))}
+            </select>
+            {matchingApplicants.length === 0 ? (
+              <p className="m-0 mt-1 text-sm text-[var(--issm-muted)]">
+                No matching ACTIVE applicants found for this mobile/email. Create a new applicant
+                instead.
+              </p>
+            ) : null}
+          </AdmissionsField>
+        ) : (
+          <>
+            <AdmissionsField id="crm-convert-first" label="First name" required>
+              <Input id="crm-convert-first" name="firstName" defaultValue={lead.first_name} required />
+            </AdmissionsField>
+            <AdmissionsField id="crm-convert-middle" label="Middle name">
+              <Input id="crm-convert-middle" name="middleName" defaultValue={lead.middle_name ?? ""} />
+            </AdmissionsField>
+            <AdmissionsField id="crm-convert-last" label="Last name" required>
+              <Input id="crm-convert-last" name="lastName" defaultValue={lead.last_name} required />
+            </AdmissionsField>
+            <AdmissionsField id="crm-convert-mobile" label="Mobile" required>
+              <Input id="crm-convert-mobile" name="mobile" defaultValue={lead.mobile} required />
+            </AdmissionsField>
+            <AdmissionsField id="crm-convert-email" label="Email" required>
+              <Input
+                id="crm-convert-email"
+                name="email"
+                type="email"
+                defaultValue={lead.email ?? ""}
+                required
+              />
+            </AdmissionsField>
+            <AdmissionsField id="crm-convert-alt" label="Alternate mobile">
+              <Input
+                id="crm-convert-alt"
+                name="alternateMobile"
+                defaultValue={lead.alternate_mobile ?? ""}
+              />
+            </AdmissionsField>
+            <AdmissionsField id="crm-convert-dob" label="Date of birth">
+              <Input id="crm-convert-dob" name="dateOfBirth" type="date" />
+            </AdmissionsField>
+          </>
+        )}
+      </div>
+    </ActionModal>
+  );
+}
+
+function FollowupActionModal({
+  intent,
+  item,
+  institutionId,
+  leadId,
+  onClose,
+}: {
+  intent: "complete" | "reschedule" | "cancel";
+  item: AdmissionLeadFollowupRecord;
+  institutionId: string;
+  leadId: string;
+  onClose: () => void;
+}) {
+  const title =
+    intent === "complete"
+      ? "Complete follow-up"
+      : intent === "reschedule"
+        ? "Reschedule follow-up"
+        : "Cancel follow-up";
+  return (
+    <ActionModal
+      title={title}
+      description={`${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} · ${item.summary}`}
+      submitLabel={intent === "complete" ? "Complete" : intent === "reschedule" ? "Reschedule" : "Cancel follow-up"}
+      pendingLabel="Saving…"
+      size="sm"
+      submit={(formData) =>
+        intent === "complete"
+          ? completeFollowupAction(formData)
+          : intent === "reschedule"
+            ? rescheduleFollowupAction(formData)
+            : cancelFollowupAction(formData)
+      }
+      onClose={onClose}
+    >
+      <input type="hidden" name="id" value={item.id} />
+      <input type="hidden" name="leadId" value={leadId} />
+      <input type="hidden" name="intent" value={intent} />
+      {intent !== "complete" ? (
+        <input type="hidden" name="institutionId" value={institutionId} />
+      ) : null}
+      {intent === "complete" ? (
+        <AdmissionsField id="crm-fua-outcome" label="Outcome">
+          <Input id="crm-fua-outcome" name="outcome" placeholder="Outcome" />
+        </AdmissionsField>
+      ) : null}
+      {intent === "reschedule" ? (
+        <AdmissionsField id="crm-fua-due" label="New due date" required>
+          <Input id="crm-fua-due" name="dueAt" type="datetime-local" required />
+        </AdmissionsField>
+      ) : null}
+      {intent === "cancel" ? (
+        <AdmissionsField id="crm-fua-reason" label="Cancel reason" required>
+          <Input id="crm-fua-reason" name="reason" required placeholder="Cancel reason" />
+        </AdmissionsField>
+      ) : null}
+    </ActionModal>
+  );
+}
+
+function TaskRowActions({
+  taskId,
+  leadId,
+  institutionId,
+}: {
+  taskId: string;
+  leadId: string;
+  institutionId: string;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function run(intent: "complete" | "cancel") {
+    const formData = new FormData();
+    formData.set("id", taskId);
+    formData.set("leadId", leadId);
+    formData.set("intent", intent);
+    if (intent === "cancel") formData.set("institutionId", institutionId);
+    startTransition(async () => {
+      const result =
+        intent === "complete"
+          ? await completeCrmTaskAction(formData)
+          : await cancelCrmTaskAction(formData);
+      if (result.ok) {
+        setError(null);
+        router.refresh();
+      } else {
+        setError(result.message);
+      }
+    });
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <Button type="button" size="sm" disabled={pending} onClick={() => run("complete")}>
+        Complete
+      </Button>
+      <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => run("cancel")}>
+        Cancel
+      </Button>
+      {error ? (
+        <span className="text-xs text-red-700" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function PrimarySourceModal({
+  leadId,
+  institutionId,
+  sources,
+  currentSourceId,
+  onClose,
+}: {
+  leadId: string;
+  institutionId: string;
+  sources: AdmissionLeadSourceOption[];
+  currentSourceId: string;
+  onClose: () => void;
+}) {
+  return (
+    <ActionModal
+      title="Change primary source"
+      description="First-valid source. Changing primary is audited and does not erase history."
+      submitLabel="Update primary source"
+      pendingLabel="Saving…"
+      size="sm"
+      submit={changeLeadPrimarySourceAction}
+      onClose={onClose}
+    >
+      <HiddenLead institutionId={institutionId} leadId={leadId} />
+      <AdmissionsField id="newSourceId" label="New primary source" required>
+        <select
+          id="newSourceId"
+          name="newSourceId"
+          required
+          className={admissionsControlClassName}
+          defaultValue={currentSourceId}
+        >
+          <option value="" disabled>
+            Select source
+          </option>
+          {sources.map((source) => (
+            <option key={source.id} value={source.id}>
+              {source.name}
+            </option>
+          ))}
+        </select>
+      </AdmissionsField>
+      <AdmissionsField id="reason" label="Reason" required>
+        <Input
+          id="reason"
+          name="reason"
+          required
+          minLength={3}
+          placeholder="Why is primary attribution changing?"
+        />
+      </AdmissionsField>
+    </ActionModal>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Main workspace                                                             */
+/* -------------------------------------------------------------------------- */
+
+export function LeadCrmWorkspace({
+  lead,
+  followups,
+  calls,
+  tasks,
+  matchingApplicants,
+  staffOptions,
+  openOfferings,
+  institutionId,
+  canManageLeads,
+  canManageApplications,
+  canManageLeadOps = false,
+  canManageLeadSources = false,
+  assignmentEvents = [],
+  crmEvents = [],
+  intakeReceipts = [],
+  sourceAttributions = [],
+  activeSources = [],
+  communicationJobs = [],
+  roleLabel,
+}: LeadCrmWorkspaceProps) {
+  const router = useRouter();
+  const [tab, setTab] = useState<CrmTab>("activity");
+  const [modal, setModal] = useState<ModalState>(null);
+  // Keep 0 through hydration; set real clock after mount for overdue labels only.
+  const [nowMs, setNowMs] = useState(0);
+
+  // Activity filters
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [kindFilter, setKindFilter] = useState<ActivityKind[]>([]);
+  const [visibleCount, setVisibleCount] = useState(ACTIVITY_PAGE_SIZE);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot client clock; SSR/hydration must stay 0
+    setNowMs(Date.now());
+  }, []);
+
+  const closeModal = () => setModal(null);
+
+  const allowedStatuses = ADMISSION_LEAD_TRANSITIONS[lead.status] as readonly AdmissionLeadStatus[];
+  const leadIsTerminal = ["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status);
+  const canConvertLead =
+    canManageLeads &&
+    canManageApplications &&
+    ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"].includes(lead.status);
+  const canAddFollowup = canManageLeads && !leadIsTerminal;
+  const canLogCall = canManageLeads;
+  const canCreateTask = canManageLeads;
+  const canChangeStatus =
+    canManageLeads && lead.status !== "CONVERTED" && allowedStatuses.length > 0;
+  const canAssign = canManageLeadOps && lead.status !== "CONVERTED";
+
+  const journey = leadListJourney(lead);
+  const primaryAttribution = sourceAttributions.find((row) => row.is_primary);
+  const primarySourceLabel =
+    primaryAttribution?.source_name ?? admissionLeadSourceLabel(lead.source);
+  const programmeLabel = lead.programme_code
+    ? `${lead.programme_code} — ${lead.programme_name}`
+    : "Undecided";
+  const waHref = whatsappHref(lead.mobile);
+  const hasEmail = Boolean(lead.email);
+
+  const openFollowups = useMemo(
+    () =>
+      followups
+        .filter(isFollowupOpenDue)
+        .sort((a, b) => new Date(a.due_at ?? 0).getTime() - new Date(b.due_at ?? 0).getTime()),
+    [followups],
+  );
+  const historyFollowups = useMemo(() => followups.filter(isFollowupHistoryLog), [followups]);
+  const openTasks = tasks.filter((t) => t.status === "OPEN" || t.status === "IN_PROGRESS");
+  const closedTasks = tasks.filter((t) => t.status === "COMPLETED" || t.status === "CANCELLED");
+
+  const activityEntries = useMemo(
+    () =>
+      buildActivityEntries({
+        assignmentEvents,
+        followups,
+        calls,
+        tasks,
+        crmEvents,
+        sourceAttributions,
+      }),
+    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions],
+  );
+
+  const filteredActivity = useMemo(() => {
+    const { start, end } = resolveDateRange(datePreset, nowMs, customFrom, customTo);
+    return activityEntries.filter((entry) => {
+      if (kindFilter.length > 0 && !kindFilter.includes(entry.kind)) return false;
+      const t = new Date(entry.time).getTime();
+      if (start !== null && t < start) return false;
+      if (end !== null && t > end) return false;
+      return true;
+    });
+  }, [activityEntries, datePreset, customFrom, customTo, kindFilter, nowMs]);
+
+  const visibleActivity: TimelineItem[] = filteredActivity
+    .slice(0, visibleCount)
+    .map(({ time: _time, kind: _kind, ...rest }) => rest);
+  const hasActiveFilters = datePreset !== "all" || kindFilter.length > 0;
+
+  function resetPaging() {
+    setVisibleCount(ACTIVITY_PAGE_SIZE);
+  }
+
+  function toggleKind(kind: ActivityKind) {
+    setKindFilter((current) =>
+      current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind],
+    );
+    resetPaging();
+  }
+
+  function clearFilters() {
+    setDatePreset("all");
+    setCustomFrom("");
+    setCustomTo("");
+    setKindFilter([]);
+    resetPaging();
+  }
+
+  // Deep links from the leads list (#lead-followups / #lead-calls / #lead-convert).
+  useEffect(() => {
+    const hash = window.location.hash;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot sync from URL hash after hydration
+    if (hash === "#lead-followups") setTab("followups");
+    else if (hash === "#lead-calls") setTab("calls");
+    else if (hash === "#lead-convert") setTab("application");
+  }, []);
+
+  function logChannel(channel: "WHATSAPP" | "EMAIL") {
+    if (!canManageLeads || leadIsTerminal) return;
+    const formData = new FormData();
+    formData.set("institutionId", institutionId);
+    formData.set("leadId", lead.id);
+    formData.set("channel", channel);
+    void logLeadChannelInitiationAction(formData)
+      .then((result) => {
+        if (result.ok) router.refresh();
+      })
+      .catch(() => undefined);
+  }
+
+  const nextFollowup = openFollowups[0] ?? null;
+  const nextActionAt = nextFollowup?.due_at ?? lead.next_follow_up_at;
+  const nextActionOverdue = nextActionAt ? new Date(nextActionAt).getTime() < nowMs : false;
+
+  const moreItems: Array<{ key: string; label: string; onSelect?: () => void; href?: string }> = [];
+  if (canCreateTask) {
+    moreItems.push({ key: "task", label: "Create Task", onSelect: () => setModal({ kind: "task" }) });
+  }
+  if (canAssign) {
+    moreItems.push({
+      key: "assign",
+      label: lead.assigned_to_user_id ? "Reassign owner" : "Assign owner",
+      onSelect: () => setModal({ kind: "assign" }),
+    });
+  }
+  if (canChangeStatus) {
+    moreItems.push({
+      key: "status",
+      label: "Change status",
+      onSelect: () => setModal({ kind: "status" }),
+    });
+  }
+  if (canConvertLead) {
+    moreItems.push({
+      key: "convert",
+      label: "Convert to application",
+      onSelect: () => setModal({ kind: "convert" }),
+    });
+  }
+  if (lead.converted_application_id) {
+    moreItems.push({
+      key: "open-application",
+      label: "Open Application",
+      href: `/admissions/applications/${lead.converted_application_id}`,
+    });
+  }
+  moreItems.push({ key: "work", label: "My Work", href: "/admissions/work" });
+  moreItems.push({ key: "back", label: "Back to leads", href: "/admissions/leads" });
+
+  const quickBtn =
+    "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-semibold no-underline transition-colors";
+  const quickBtnEnabled =
+    "border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]";
+  const quickBtnDisabled =
+    "cursor-not-allowed border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-muted)] opacity-60";
+
+  const sheetBtn =
+    "flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold no-underline";
+
+  return (
+    <div className="space-y-4 pb-24 lg:pb-0">
+      {/* ------------------------------------------------------------------ */}
+      {/* Compact header                                                     */}
+      {/* ------------------------------------------------------------------ */}
+      <header className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="m-0 text-xl font-bold text-[var(--issm-ink)]">
+                {admissionLeadDisplayName(lead)}
+              </h1>
+              <span className="rounded-md bg-[var(--issm-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-muted)]">
+                {lead.lead_number}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <AdmissionsStatusBadge
+                  domain="lead"
+                  value={lead.status}
+                  tone={toneForLeadStatus(lead.status)}
+                />
+                {canChangeStatus ? (
+                  <button
+                    type="button"
+                    className="min-h-8 cursor-pointer rounded-md px-2 text-xs font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
+                    onClick={() => setModal({ kind: "status" })}
+                  >
+                    Change
+                  </button>
+                ) : null}
+              </span>
+              <AdmissionsStatusBadge
+                label={journey.label}
+                tone={journey.label === "Not Applied" ? "neutral" : "success"}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 xl:grid-cols-4">
+              <MetaItem label="Owner">{lead.assigned_to_name ?? "Unassigned"}</MetaItem>
+              <MetaItem label="Programme">{programmeLabel}</MetaItem>
+              <MetaItem label="Primary source">{primarySourceLabel}</MetaItem>
+              <MetaItem label="Your role">{roleLabel}</MetaItem>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+            {/* Desktop quick actions (mobile uses the sticky bottom bar) */}
+            <div className="hidden flex-wrap items-center gap-2 lg:flex">
+              {waHref ? (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  onClick={() => logChannel("WHATSAPP")}
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  WhatsApp
+                </a>
+              ) : (
+                <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  WhatsApp
+                </span>
+              )}
+              {canLogCall ? (
+                <button
+                  type="button"
+                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
+                  onClick={() => setModal({ kind: "call" })}
+                >
+                  <Phone className="h-4 w-4" aria-hidden />
+                  Call
+                </button>
+              ) : (
+                <a href={`tel:${lead.mobile}`} className={cn(quickBtn, quickBtnEnabled)}>
+                  <Phone className="h-4 w-4" aria-hidden />
+                  Call
+                </a>
+              )}
+              {hasEmail ? (
+                <a
+                  href={`mailto:${lead.email}`}
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  onClick={() => logChannel("EMAIL")}
+                >
+                  <Mail className="h-4 w-4" aria-hidden />
+                  Email
+                </a>
+              ) : (
+                <span aria-disabled title="No email on lead" className={cn(quickBtn, quickBtnDisabled)}>
+                  <Mail className="h-4 w-4" aria-hidden />
+                  Email
+                </span>
+              )}
+              {canAddFollowup ? (
+                <button
+                  type="button"
+                  className={cn(quickBtn, "cursor-pointer border-transparent bg-[var(--issm-brand)] text-white hover:opacity-90")}
+                  onClick={() => setModal({ kind: "followup" })}
+                >
+                  <CalendarPlus className="h-4 w-4" aria-hidden />
+                  Follow-up
+                </button>
+              ) : null}
+            </div>
+            {canAddFollowup ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-10 gap-1.5"
+                onClick={() => setModal({ kind: "note" })}
+              >
+                <StickyNote className="h-4 w-4" aria-hidden />
+                Add Note
+              </Button>
+            ) : null}
+            <MoreMenu items={moreItems} />
+          </div>
+        </div>
+      </header>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Two-column layout                                                  */}
+      {/* ------------------------------------------------------------------ */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        {/* ---------------------------- CRM tabs --------------------------- */}
+        <div className="space-y-4 lg:col-span-8">
+          <section className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]">
+            <div
+              role="tablist"
+              aria-label="Lead CRM"
+              className="flex gap-1 overflow-x-auto border-b border-[var(--issm-line)] px-2 pt-2"
+            >
+              {CRM_TABS.map((item) => {
+                const selected = tab === item.id;
+                const count =
+                  item.id === "followups"
+                    ? openFollowups.length
+                    : item.id === "calls"
+                      ? calls.length
+                      : item.id === "tasks"
+                        ? openTasks.length
+                        : null;
+                return (
+                  <button
+                    key={item.id}
+                    id={`lead-tab-${item.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`lead-panel-${item.id}`}
+                    onClick={() => setTab(item.id)}
+                    className={cn(
+                      "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3 text-sm font-semibold transition-colors",
+                      selected
+                        ? "border-[var(--issm-brand)] text-[var(--issm-brand)]"
+                        : "border-transparent text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
+                    )}
+                  >
+                    {item.label}
+                    {count ? (
+                      <span className="rounded-full bg-[var(--issm-bg)] px-1.5 text-[11px] text-[var(--issm-muted)]">
+                        {count}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="tabpanel"
+              id={`lead-panel-${tab}`}
+              aria-labelledby={`lead-tab-${tab}`}
+              className="p-4"
+            >
+              {/* ------------------------- Activity ------------------------- */}
+              {tab === "activity" ? (
+                <div className="space-y-4">
+                  <TabHeading
+                    title="Activity timeline"
+                    description="Assignment, follow-up, call, task, intake and source activity, newest first."
+                  />
+                  <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {DATE_PRESETS.map((preset) => (
+                        <Chip
+                          key={preset.id}
+                          active={datePreset === preset.id}
+                          onClick={() => {
+                            setDatePreset(preset.id);
+                            resetPaging();
+                          }}
+                        >
+                          {preset.label}
+                        </Chip>
+                      ))}
+                      {datePreset === "custom" ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          <Input
+                            aria-label="From date"
+                            type="date"
+                            value={customFrom}
+                            onChange={(event) => {
+                              setCustomFrom(event.target.value);
+                              resetPaging();
+                            }}
+                            className="h-8 w-auto"
+                          />
+                          <span className="text-xs text-[var(--issm-muted)]">to</span>
+                          <Input
+                            aria-label="To date"
+                            type="date"
+                            value={customTo}
+                            onChange={(event) => {
+                              setCustomTo(event.target.value);
+                              resetPaging();
+                            }}
+                            className="h-8 w-auto"
+                          />
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ACTIVITY_KINDS.map((kind) => (
+                        <Chip
+                          key={kind}
+                          active={kindFilter.includes(kind)}
+                          onClick={() => toggleKind(kind)}
+                        >
+                          {ACTIVITY_KIND_LABELS[kind]}
+                        </Chip>
+                      ))}
+                      {hasActiveFilters ? (
+                        <button
+                          type="button"
+                          onClick={clearFilters}
+                          className="min-h-8 cursor-pointer px-2 text-xs font-semibold text-[var(--issm-brand)] underline-offset-2 hover:underline"
+                        >
+                          Clear all
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <AdmissionsTimeline
+                    items={visibleActivity}
+                    empty={
+                      hasActiveFilters
+                        ? "No activity matches these filters."
+                        : "No activity recorded yet."
+                    }
+                  />
+                  {filteredActivity.length > visibleCount ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-[var(--issm-muted)]">
+                        Showing {visibleCount} of {filteredActivity.length}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setVisibleCount((count) => count + ACTIVITY_PAGE_SIZE)}
+                      >
+                        Load more
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* ------------------------ Follow-ups ------------------------ */}
+              {tab === "followups" ? (
+                <div id="lead-followups" className="space-y-5">
+                  <TabHeading
+                    title="Follow-ups"
+                    description="Scheduled follow-ups (with due dates) and the historical interaction log."
+                    action={
+                      canAddFollowup ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="min-h-10"
+                          onClick={() => setModal({ kind: "followup" })}
+                        >
+                          Add Follow-up
+                        </Button>
+                      ) : null
+                    }
+                  />
+                  <div>
+                    <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+                      Scheduled
+                    </h4>
+                    {openFollowups.length === 0 ? (
+                      <ListEmpty>No scheduled follow-ups.</ListEmpty>
+                    ) : (
+                      <ul className="m-0 space-y-2 p-0">
+                        {openFollowups.map((item) => (
+                          <RowCard key={item.id}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="m-0 font-semibold">
+                                {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ·{" "}
+                                {item.summary}
+                              </p>
+                              <AdmissionsStatusBadge
+                                label={ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS[item.status]}
+                                tone="info"
+                              />
+                            </div>
+                            <p className="m-0 text-[var(--issm-muted)]">
+                              Due: {formatDateTime(item.due_at)}
+                            </p>
+                            {canManageLeads ? (
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() =>
+                                    setModal({ kind: "followup-action", intent: "complete", item })
+                                  }
+                                >
+                                  Complete
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setModal({ kind: "followup-action", intent: "reschedule", item })
+                                  }
+                                >
+                                  Reschedule
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setModal({ kind: "followup-action", intent: "cancel", item })
+                                  }
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : null}
+                          </RowCard>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+                      History log
+                    </h4>
+                    {historyFollowups.length === 0 ? (
+                      <ListEmpty>No follow-up history yet.</ListEmpty>
+                    ) : (
+                      <ul className="m-0 space-y-2 p-0">
+                        {historyFollowups.map((item) => (
+                          <RowCard key={item.id}>
+                            <p className="m-0 font-semibold">
+                              {formatDateTime(item.occurred_at)} ·{" "}
+                              {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]}
+                            </p>
+                            <p className="m-0">{item.summary}</p>
+                            {item.outcome ? (
+                              <p className="m-0 text-[var(--issm-muted)]">Outcome: {item.outcome}</p>
+                            ) : null}
+                            {item.next_follow_up_at ? (
+                              <p className="m-0 text-[var(--issm-muted)]">
+                                Next: {formatDateTime(item.next_follow_up_at)}
+                              </p>
+                            ) : null}
+                            {item.created_by_name ? (
+                              <p className="m-0 text-xs text-[var(--issm-muted)]">
+                                By {item.created_by_name}
+                              </p>
+                            ) : null}
+                          </RowCard>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* -------------------------- Calls --------------------------- */}
+              {tab === "calls" ? (
+                <div id="lead-calls" className="space-y-3">
+                  <TabHeading
+                    title="Calls"
+                    description="Call outcomes for this lead. No telephony integration."
+                    action={
+                      canLogCall ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="min-h-10"
+                          onClick={() => setModal({ kind: "call" })}
+                        >
+                          Log Call
+                        </Button>
+                      ) : null
+                    }
+                  />
+                  {calls.length === 0 ? (
+                    <ListEmpty>No calls logged yet.</ListEmpty>
+                  ) : (
+                    <ul className="m-0 space-y-2 p-0">
+                      {calls.map((call) => (
+                        <RowCard key={call.id}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="m-0 font-semibold">
+                              {formatDateTime(call.called_at)} ·{" "}
+                              {ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}
+                            </p>
+                            {call.duration_seconds != null ? (
+                              <span className="text-xs text-[var(--issm-muted)]">
+                                {call.duration_seconds}s
+                              </span>
+                            ) : null}
+                          </div>
+                          {call.remarks ? <p className="m-0">{call.remarks}</p> : null}
+                          {call.staff_name ? (
+                            <p className="m-0 text-xs text-[var(--issm-muted)]">
+                              By {call.staff_name}
+                            </p>
+                          ) : null}
+                        </RowCard>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+
+              {/* -------------------------- Tasks --------------------------- */}
+              {tab === "tasks" ? (
+                <div id="lead-tasks" className="space-y-3">
+                  <TabHeading
+                    title="Tasks"
+                    description="Lightweight follow-through tasks tied to this lead."
+                    action={
+                      canCreateTask ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="min-h-10"
+                          onClick={() => setModal({ kind: "task" })}
+                        >
+                          Create Task
+                        </Button>
+                      ) : null
+                    }
+                  />
+                  {openTasks.length === 0 && closedTasks.length === 0 ? (
+                    <ListEmpty>No tasks yet.</ListEmpty>
+                  ) : (
+                    <ul className="m-0 space-y-2 p-0">
+                      {[...openTasks, ...closedTasks].map((task) => (
+                        <RowCard key={task.id}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="m-0 font-semibold">{task.title}</p>
+                            <AdmissionsStatusBadge
+                              label={ADMISSION_CRM_TASK_STATUS_LABELS[task.status]}
+                              tone={
+                                task.status === "COMPLETED"
+                                  ? "success"
+                                  : task.status === "CANCELLED"
+                                    ? "danger"
+                                    : "info"
+                              }
+                            />
+                          </div>
+                          {task.description ? <p className="m-0">{task.description}</p> : null}
+                          <p className="m-0 text-[var(--issm-muted)]">
+                            Owner: {task.assigned_to_name ?? "—"} · Due: {formatDateTime(task.due_at)}
+                          </p>
+                          {(task.status === "OPEN" || task.status === "IN_PROGRESS") &&
+                          canManageLeads ? (
+                            <TaskRowActions
+                              taskId={task.id}
+                              leadId={lead.id}
+                              institutionId={institutionId}
+                            />
+                          ) : null}
+                        </RowCard>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+
+              {/* ----------------------- Application ------------------------ */}
+              {tab === "application" ? (
+                <div id="lead-convert" className="space-y-3">
+                  <TabHeading
+                    title="Application"
+                    description="Admission journey after this lead applies."
+                  />
+                  {lead.converted_application_id ? (
+                    <div className="space-y-4 rounded-lg border border-[var(--issm-line)] p-4">
+                      <ol className="m-0 flex flex-wrap gap-2 p-0">
+                        {[
+                          { label: "Lead", done: true },
+                          { label: "Applicant created", done: Boolean(lead.converted_applicant_id) },
+                          { label: "Application started", done: true },
+                          {
+                            label: "Converted",
+                            done: lead.status === "CONVERTED",
+                          },
+                        ].map((step) => (
+                          <li
+                            key={step.label}
+                            className={cn(
+                              "list-none rounded-full border px-3 py-1 text-xs font-semibold",
+                              step.done
+                                ? "border-[var(--issm-green)]/40 bg-[var(--issm-green)]/10 text-[var(--issm-green)]"
+                                : "border-[var(--issm-line)] text-[var(--issm-muted)]",
+                            )}
+                          >
+                            {step.label}
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="m-0 text-sm text-[var(--issm-muted)]">
+                        {lead.converted_at
+                          ? `Converted ${formatDateTime(lead.converted_at)}.`
+                          : "An application is linked to this lead."}{" "}
+                        Detailed stages live in the application workspace.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button asChild className="min-h-10">
+                          <Link href={`/admissions/applications/${lead.converted_application_id}`}>
+                            Open Application
+                          </Link>
+                        </Button>
+                        {lead.converted_applicant_id ? (
+                          <Button asChild variant="outline" className="min-h-10">
+                            <Link href={`/admissions/applicants/${lead.converted_applicant_id}`}>
+                              Open applicant
+                            </Link>
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 rounded-lg border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] p-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <AdmissionsStatusBadge label="Not Applied" tone="neutral" />
+                        <span className="text-sm text-[var(--issm-muted)]">
+                          No application has been created for this lead yet.
+                        </span>
+                      </div>
+                      {canConvertLead ? (
+                        <Button
+                          type="button"
+                          className="min-h-10"
+                          onClick={() => setModal({ kind: "convert" })}
+                        >
+                          Convert to application
+                        </Button>
+                      ) : (
+                        <p className="m-0 text-xs text-[var(--issm-muted)]">
+                          {leadIsTerminal
+                            ? "This lead is closed, so it can no longer be converted."
+                            : "You do not have permission to convert this lead."}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </section>
+
+          {canManageLeadOps ? <CommunicationsHistorySection jobs={communicationJobs} /> : null}
+        </div>
+
+        {/* ------------------------ Lead Intelligence ---------------------- */}
+        <aside className="space-y-4 lg:col-span-4" aria-label="Lead Intelligence">
+          <h2 className="m-0 px-1 text-xs font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+            Lead Intelligence
+          </h2>
+
+          <AdmissionsSectionCard title="Contact">
+            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+              <InfoRow
+                label="Mobile"
+                value={
+                  <a href={`tel:${lead.mobile}`} className="text-[var(--issm-navy)]">
+                    {lead.mobile}
+                  </a>
+                }
+              />
+              <InfoRow label="Alternate" value={lead.alternate_mobile ?? "—"} />
+              <InfoRow
+                label="Email"
+                value={
+                  lead.email ? (
+                    <a href={`mailto:${lead.email}`} className="text-[var(--issm-navy)]">
+                      {lead.email}
+                    </a>
+                  ) : (
+                    "—"
+                  )
+                }
+              />
+            </dl>
+          </AdmissionsSectionCard>
+
+          <AdmissionsSectionCard title="Lead details">
+            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+              <InfoRow label="Programme" value={programmeLabel} />
+              <InfoRow label="Offering" value={lead.offering_label ?? "—"} />
+              <InfoRow
+                label="Received"
+                value={formatDateTime(lead.intake_received_at ?? lead.created_at)}
+              />
+              <InfoRow label="Provider" value={lead.external_provider ?? "Not recorded"} />
+              <InfoRow
+                label="Form / Campaign"
+                value={lead.external_form_or_campaign ?? "Not recorded"}
+              />
+              <InfoRow label="Updated" value={formatDateTime(lead.updated_at)} />
+            </dl>
+            {lead.enquiry_summary ? (
+              <p className="m-0 mt-2 rounded-md bg-[var(--issm-bg)] px-3 py-2 text-sm text-[var(--issm-ink)]">
+                <span className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Enquiry / notes
+                </span>
+                {lead.enquiry_summary}
+              </p>
+            ) : null}
+            {intakeReceipts.length > 0 ? (
+              <p className="m-0 mt-2 text-xs">
+                <Link
+                  href="/admissions/integrations/history"
+                  className="underline underline-offset-2"
+                >
+                  Open Intake Monitor
+                </Link>
+              </p>
+            ) : null}
+          </AdmissionsSectionCard>
+
+          <div className="space-y-2">
+            <SourceIntelligenceCard
+              compact
+              intelligence={buildSourceIntelligenceView({
+                lead,
+                attributions: sourceAttributions,
+                intakeReceipts,
+                closingSourceLabel:
+                  sourceAttributions.find((row) => row.source_id === lead.closing_source_id)
+                    ?.source_name ??
+                  (lead.closing_source_id
+                    ? (activeSources.find((row) => row.id === lead.closing_source_id)?.name ?? null)
+                    : null),
+              })}
+              historySources={
+                sourceAttributions
+                  .map((row) => {
+                    const match = activeSources.find((source) => source.id === row.source_id);
+                    return match
+                      ? match
+                      : row.source_id && row.source_name
+                        ? {
+                            id: row.source_id,
+                            code: row.source_code ?? row.source_id,
+                            name: row.source_name,
+                            category: "OTHER",
+                            is_active: true,
+                          }
+                        : null;
+                  })
+                  .filter(Boolean) as AdmissionLeadSourceOption[]
+              }
+              canManageClosing={canManageLeadSources}
+              showLeadLink={false}
+            />
+            {canManageLeadSources && activeSources.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={() => setModal({ kind: "primary-source" })}
+              >
+                Change primary acquisition source
+              </Button>
+            ) : null}
+          </div>
+
+          <AdmissionsSectionCard title="Next Action">
+            {nextActionAt ? (
+              <div className="space-y-1">
+                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+                  {nextFollowup
+                    ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[nextFollowup.follow_up_type]} · ${nextFollowup.summary}`
+                    : "Follow-up planned"}
+                </p>
+                <p
+                  className={cn(
+                    "m-0 text-sm",
+                    nextActionOverdue ? "font-semibold text-red-700" : "text-[var(--issm-muted)]",
+                  )}
+                >
+                  {nextActionOverdue ? "Overdue · " : "Due "}
+                  {formatDateTime(nextActionAt)}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="m-0 text-sm text-[var(--issm-muted)]">No follow-up scheduled.</p>
+                {canAddFollowup ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10"
+                    onClick={() => setModal({ kind: "followup" })}
+                  >
+                    Add Follow-up
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </AdmissionsSectionCard>
+
+          <AdmissionsSectionCard title="Application">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <AdmissionsStatusBadge
+                label={journey.label}
+                tone={journey.label === "Not Applied" ? "neutral" : "success"}
+              />
+              {lead.converted_application_id ? (
+                <Link
+                  href={`/admissions/applications/${lead.converted_application_id}`}
+                  className="text-sm font-semibold text-[var(--issm-brand)]"
+                >
+                  Open Application
+                </Link>
+              ) : canConvertLead ? (
+                <button
+                  type="button"
+                  className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--issm-brand)]"
+                  onClick={() => setModal({ kind: "convert" })}
+                >
+                  Convert
+                </button>
+              ) : null}
+            </div>
+          </AdmissionsSectionCard>
+
+          <AdmissionsSectionCard title="Admission Outcome">
+            <AdmissionsStatusBadge
+              label={lead.status === "CONVERTED" ? "Confirmed" : "Not Confirmed"}
+              tone={lead.status === "CONVERTED" ? "success" : "neutral"}
+            />
+          </AdmissionsSectionCard>
+        </aside>
+      </div>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Mobile sticky action bar                                           */}
+      {/* ------------------------------------------------------------------ */}
+      <nav
+        aria-label="Quick actions"
+        className="fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-1 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] p-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] lg:hidden"
+      >
+        {waHref ? (
+          <a
+            href={waHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(sheetBtn, "text-[var(--issm-green)]")}
+            onClick={() => logChannel("WHATSAPP")}
+          >
+            <MessageCircle className="h-5 w-5" aria-hidden />
+            WhatsApp
+          </a>
+        ) : (
+          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
+            <MessageCircle className="h-5 w-5" aria-hidden />
+            WhatsApp
+          </span>
+        )}
+        {canLogCall ? (
+          <button
+            type="button"
+            className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
+            onClick={() => setModal({ kind: "call" })}
+          >
+            <Phone className="h-5 w-5" aria-hidden />
+            Call
+          </button>
+        ) : (
+          <a href={`tel:${lead.mobile}`} className={cn(sheetBtn, "text-[var(--issm-navy)]")}>
+            <Phone className="h-5 w-5" aria-hidden />
+            Call
+          </a>
+        )}
+        {hasEmail ? (
+          <a
+            href={`mailto:${lead.email}`}
+            className={cn(sheetBtn, "text-[var(--issm-navy)]")}
+            onClick={() => logChannel("EMAIL")}
+          >
+            <Mail className="h-5 w-5" aria-hidden />
+            Email
+          </a>
+        ) : (
+          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
+            <Mail className="h-5 w-5" aria-hidden />
+            Email
+          </span>
+        )}
+        {canAddFollowup ? (
+          <button
+            type="button"
+            className={cn(sheetBtn, "cursor-pointer bg-[var(--issm-brand)] text-white")}
+            onClick={() => setModal({ kind: "followup" })}
+          >
+            <CalendarPlus className="h-5 w-5" aria-hidden />
+            Follow-up
+          </button>
+        ) : null}
+      </nav>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Modals                                                             */}
+      {/* ------------------------------------------------------------------ */}
+      {modal?.kind === "followup" ? (
+        <FollowupModal institutionId={institutionId} leadId={lead.id} onClose={closeModal} />
+      ) : null}
+      {modal?.kind === "note" ? (
+        <NoteModal institutionId={institutionId} leadId={lead.id} onClose={closeModal} />
+      ) : null}
+      {modal?.kind === "call" ? (
+        <CallModal
+          institutionId={institutionId}
+          leadId={lead.id}
+          mobile={lead.mobile}
+          onClose={closeModal}
+        />
+      ) : null}
+      {modal?.kind === "task" ? (
+        <TaskModal
+          institutionId={institutionId}
+          leadId={lead.id}
+          staffOptions={staffOptions}
+          canManageLeadOps={canManageLeadOps}
+          onClose={closeModal}
+        />
+      ) : null}
+      {modal?.kind === "status" ? (
+        <StatusModal
+          institutionId={institutionId}
+          leadId={lead.id}
+          current={lead.status}
+          allowed={allowedStatuses}
+          onClose={closeModal}
+        />
+      ) : null}
+      {modal?.kind === "convert" ? (
+        <ConvertModal
+          lead={lead}
+          institutionId={institutionId}
+          openOfferings={openOfferings}
+          matchingApplicants={matchingApplicants}
+          onClose={closeModal}
+        />
+      ) : null}
+      {modal?.kind === "followup-action" ? (
+        <FollowupActionModal
+          intent={modal.intent}
+          item={modal.item}
+          institutionId={institutionId}
+          leadId={lead.id}
+          onClose={closeModal}
+        />
+      ) : null}
+      {modal?.kind === "primary-source" ? (
+        <PrimarySourceModal
+          leadId={lead.id}
+          institutionId={institutionId}
+          sources={activeSources}
+          currentSourceId={
+            sourceAttributions.find((row) => row.is_primary)?.source_id ??
+            lead.primary_source_id ??
+            ""
+          }
+          onClose={closeModal}
+        />
+      ) : null}
+      {canAssign ? (
+        <LeadAssignDialog
+          open={modal?.kind === "assign"}
+          onClose={closeModal}
+          institutionId={institutionId}
+          staffOptions={staffOptions.map((staff) => ({ ...staff, role_code: staff.role_code ?? "" }))}
+          target={{
+            mode: "single",
+            leadId: lead.id,
+            leadLabel: `${admissionLeadDisplayName(lead)} · ${lead.lead_number}`,
+            currentOwnerId: lead.assigned_to_user_id ?? null,
+            currentOwnerName: lead.assigned_to_name ?? null,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

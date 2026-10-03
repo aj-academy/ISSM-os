@@ -5,20 +5,14 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import type { SourceIntelligenceView } from "@/lib/admissions/source-intelligence";
+import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { setLeadClosingSourceAction } from "@/server/actions/admissions-lead-sources";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 
 function formatWhen(value: string | null) {
   if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const formatted = formatAdmissionDateTime(value);
+  return formatted === "—" ? null : formatted;
 }
 
 function Metric({

@@ -43,6 +43,10 @@ import {
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
+  ADMISSION_DATE_RANGE_PRESETS,
+  ADMISSION_DATE_RANGE_PRESET_LABELS,
+} from "@/lib/admissions/date-range-presets";
+import {
   formatLeadListSource,
   leadListJourney,
   type LeadListSourceExtras,
@@ -182,10 +186,22 @@ export function AdmissionsLeadsWorkspace({
     search: string;
     status: string;
     source: string;
+    closingSource: string;
     assignedToUserId: string;
     programmeId: string;
     followUpDue: string;
     queue: string;
+    journey: string;
+    campaign: string;
+    createdPreset: string;
+    createdFrom: string;
+    createdTo: string;
+    activityPreset: string;
+    activityFrom: string;
+    activityTo: string;
+    followUpPreset: string;
+    followUpFrom: string;
+    followUpTo: string;
   };
   queueCounts: LeadQueueCounts;
   staffOptions: StaffOption[];
@@ -236,12 +252,32 @@ export function AdmissionsLeadsWorkspace({
     if (merged.search) params.set("search", merged.search);
     if (merged.status && merged.status !== "ALL") params.set("status", merged.status);
     if (merged.source && merged.source !== "ALL") params.set("source", merged.source);
+    if (merged.closingSource && merged.closingSource !== "ALL") {
+      params.set("closingSource", merged.closingSource);
+    }
     if (merged.assignedToUserId) params.set("assignedToUserId", merged.assignedToUserId);
     if (merged.programmeId) params.set("programmeId", merged.programmeId);
     if (merged.followUpDue && merged.followUpDue !== "ALL") {
       params.set("followUpDue", merged.followUpDue);
     }
     if (merged.queue && merged.queue !== "ALL") params.set("queue", merged.queue);
+    if (merged.journey && merged.journey !== "ALL") params.set("journey", merged.journey);
+    if (merged.campaign) params.set("campaign", merged.campaign);
+    if (merged.createdPreset && merged.createdPreset !== "ALL") {
+      params.set("createdPreset", merged.createdPreset);
+    }
+    if (merged.createdFrom) params.set("createdFrom", merged.createdFrom);
+    if (merged.createdTo) params.set("createdTo", merged.createdTo);
+    if (merged.activityPreset && merged.activityPreset !== "ALL") {
+      params.set("activityPreset", merged.activityPreset);
+    }
+    if (merged.activityFrom) params.set("activityFrom", merged.activityFrom);
+    if (merged.activityTo) params.set("activityTo", merged.activityTo);
+    if (merged.followUpPreset && merged.followUpPreset !== "ALL") {
+      params.set("followUpPreset", merged.followUpPreset);
+    }
+    if (merged.followUpFrom) params.set("followUpFrom", merged.followUpFrom);
+    if (merged.followUpTo) params.set("followUpTo", merged.followUpTo);
     if (next.draftMobile) params.set("draftMobile", next.draftMobile);
     if (next.draftEmail) params.set("draftEmail", next.draftEmail);
     if (next.page && next.page > 1) params.set("page", String(next.page));
@@ -348,6 +384,48 @@ export function AdmissionsLeadsWorkspace({
         key: "source",
         label: `Source: ${admissionLeadSourceLabel(filters.source)}`,
         clear: { source: "ALL" },
+      });
+    }
+    if (filters.closingSource && filters.closingSource !== "ALL") {
+      chips.push({
+        key: "closingSource",
+        label: `Closing: ${admissionLeadSourceLabel(filters.closingSource)}`,
+        clear: { closingSource: "ALL" },
+      });
+    }
+    if (filters.journey && filters.journey !== "ALL") {
+      chips.push({
+        key: "journey",
+        label: `Journey: ${filters.journey === "HAS_APPLICATION" ? "Application" : "Not Applied"}`,
+        clear: { journey: "ALL" },
+      });
+    }
+    if (filters.createdPreset && filters.createdPreset !== "ALL") {
+      chips.push({
+        key: "createdPreset",
+        label: `Created: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.createdPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.createdPreset}`,
+        clear: { createdPreset: "ALL", createdFrom: "", createdTo: "" },
+      });
+    }
+    if (filters.activityPreset && filters.activityPreset !== "ALL") {
+      chips.push({
+        key: "activityPreset",
+        label: `Last activity: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.activityPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.activityPreset}`,
+        clear: { activityPreset: "ALL", activityFrom: "", activityTo: "" },
+      });
+    }
+    if (filters.followUpPreset && filters.followUpPreset !== "ALL") {
+      chips.push({
+        key: "followUpPreset",
+        label: `Next follow-up: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.followUpPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.followUpPreset}`,
+        clear: { followUpPreset: "ALL", followUpFrom: "", followUpTo: "" },
+      });
+    }
+    if (filters.campaign) {
+      chips.push({
+        key: "campaign",
+        label: `Campaign: ${filters.campaign}`,
+        clear: { campaign: "" },
       });
     }
     if (filters.programmeId) {
@@ -612,9 +690,21 @@ export function AdmissionsLeadsWorkspace({
                 hrefFor({
                   status: String(formData.get("status") ?? "ALL"),
                   source: String(formData.get("source") ?? "ALL"),
+                  closingSource: String(formData.get("closingSource") ?? "ALL"),
                   assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
                   programmeId: String(formData.get("programmeId") ?? ""),
                   followUpDue: String(formData.get("followUpDue") ?? "ALL"),
+                  journey: String(formData.get("journey") ?? "ALL"),
+                  campaign: String(formData.get("campaign") ?? ""),
+                  createdPreset: String(formData.get("createdPreset") ?? "ALL"),
+                  createdFrom: String(formData.get("createdFrom") ?? ""),
+                  createdTo: String(formData.get("createdTo") ?? ""),
+                  activityPreset: String(formData.get("activityPreset") ?? "ALL"),
+                  activityFrom: String(formData.get("activityFrom") ?? ""),
+                  activityTo: String(formData.get("activityTo") ?? ""),
+                  followUpPreset: String(formData.get("followUpPreset") ?? "ALL"),
+                  followUpFrom: String(formData.get("followUpFrom") ?? ""),
+                  followUpTo: String(formData.get("followUpTo") ?? ""),
                   page: 1,
                 }),
               );
@@ -635,7 +725,7 @@ export function AdmissionsLeadsWorkspace({
                 ))}
               </select>
             </AdmissionsField>
-            <AdmissionsField id="source" label="Source">
+            <AdmissionsField id="source" label="Primary Source">
               <select
                 id="source"
                 name="source"
@@ -658,6 +748,102 @@ export function AdmissionsLeadsWorkspace({
                   </option>
                 ))}
               </select>
+            </AdmissionsField>
+            <AdmissionsField id="closingSource" label="Closing Source">
+              <select
+                id="closingSource"
+                name="closingSource"
+                defaultValue={filters.closingSource}
+                className={admissionsControlClassName}
+              >
+                <option value="ALL">All</option>
+                {activeSources.map((source) => (
+                  <option key={source.id} value={source.code}>
+                    {source.name}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="journey" label="Journey">
+              <select
+                id="journey"
+                name="journey"
+                defaultValue={filters.journey}
+                className={admissionsControlClassName}
+              >
+                <option value="ALL">All</option>
+                <option value="NOT_APPLIED">Not Applied</option>
+                <option value="HAS_APPLICATION">Has Application</option>
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="createdPreset" label="Created Date">
+              <select
+                id="createdPreset"
+                name="createdPreset"
+                defaultValue={filters.createdPreset}
+                className={admissionsControlClassName}
+              >
+                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>
+                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="createdFrom" label="Created From">
+              <Input
+                id="createdFrom"
+                name="createdFrom"
+                type="date"
+                defaultValue={filters.createdFrom}
+                className={admissionsControlClassName}
+              />
+            </AdmissionsField>
+            <AdmissionsField id="createdTo" label="Created To">
+              <Input
+                id="createdTo"
+                name="createdTo"
+                type="date"
+                defaultValue={filters.createdTo}
+                className={admissionsControlClassName}
+              />
+            </AdmissionsField>
+            <AdmissionsField id="activityPreset" label="Last Activity Date">
+              <select
+                id="activityPreset"
+                name="activityPreset"
+                defaultValue={filters.activityPreset}
+                className={admissionsControlClassName}
+              >
+                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>
+                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="followUpPreset" label="Next Follow-up Date">
+              <select
+                id="followUpPreset"
+                name="followUpPreset"
+                defaultValue={filters.followUpPreset}
+                className={admissionsControlClassName}
+              >
+                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>
+                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="campaign" label="Campaign / Form">
+              <Input
+                id="campaign"
+                name="campaign"
+                defaultValue={filters.campaign}
+                placeholder="Campaign or form reference"
+                className={admissionsControlClassName}
+              />
             </AdmissionsField>
             <AdmissionsField id="assignedToUserId" label="Assigned Staff">
               <select

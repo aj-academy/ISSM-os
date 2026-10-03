@@ -91,7 +91,7 @@ describe("source intelligence dimensions", () => {
   });
 
   it("wires Lead Desk Source Intelligence and Duplicate Inbox surfaces", () => {
-    const detail = read("src/components/admissions/lead-detail.tsx");
+    const detail = read("src/components/admissions/lead-crm-workspace.tsx");
     const card = read("src/components/admissions/source-intelligence-card.tsx");
     const inbox = read("src/components/admissions/duplicate-inbox-workspace.tsx");
     const page = read("src/app/(protected)/admissions/duplicates/page.tsx");
