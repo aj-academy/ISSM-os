@@ -29,9 +29,11 @@ import {
 } from "@/lib/admissions/intake-policy";
 import {
   canonicalIntakeMobile,
+  isAcceptableIntakeSourceCode,
   isValidIntakeEmail,
   isValidIntakeSource,
   normalizeIntakeEmail,
+  resolveIntakeSource,
 } from "@/lib/admissions/lead-intake-helpers";
 import type {
   AdmissionIntakeErrorCategory,
@@ -150,7 +152,7 @@ export type ResolveAndCreateInput = {
   mobile: string;
   programmeId: string | null;
   offeringId: string | null;
-  source: AdmissionLeadSource;
+  source: string;
   enquirySummary: string | null;
   externalProvider: string;
   externalLeadId: string | null;
@@ -255,7 +257,8 @@ type ValidatedPayload = {
   middleName: string | null;
   mobile: string;
   email: string | null;
-  source: AdmissionLeadSource;
+  /** Seeded enum or institution catalogue code (e.g. VENDOR_ALPHA). */
+  source: string;
 };
 
 export function validateIntakePayload(
@@ -270,7 +273,10 @@ export function validateIntakePayload(
   }
   const email = normalizeIntakeEmail(payload.email);
   if (email && !isValidIntakeEmail(email)) return { ok: false, reason: "INVALID_EMAIL" };
-  if (!isValidIntakeSource(payload.source)) return { ok: false, reason: "INVALID_SOURCE" };
+  const source = resolveIntakeSource(payload.source) ?? payload.source.trim().toUpperCase();
+  if (!source || !isAcceptableIntakeSourceCode(source)) {
+    return { ok: false, reason: "INVALID_SOURCE" };
+  }
   return {
     ok: true,
     firstName,
@@ -278,7 +284,7 @@ export function validateIntakePayload(
     middleName: payload.middleName?.trim() || null,
     mobile,
     email,
-    source: payload.source,
+    source,
   };
 }
 
@@ -666,9 +672,15 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
         const { recordDuplicateSubmission } = await import(
           "@/server/services/admissions/lead-duplicate-inbox"
         );
+        const duplicateType =
+          input.origin === "IMPORT"
+            ? "IMPORT"
+            : source.category === "VENDOR" || source.category === "PARTNER"
+              ? "VENDOR"
+              : "INTEGRATION";
         await recordDuplicateSubmission({
           institutionId: input.institutionId,
-          duplicateType: input.origin === "IMPORT" ? "IMPORT" : "INTEGRATION",
+          duplicateType,
           status: "AUTO_MATCHED",
           matchReason: "Matched existing canonical lead during intake.",
           incomingFirstName: input.incoming?.firstName ?? null,
@@ -677,7 +689,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           incomingEmail: input.incoming?.email ?? null,
           sourceCode: source.code,
           sourceId: source.id,
-          vendorLabel: input.vendorLabel ?? null,
+          vendorLabel: input.vendorLabel ?? source.name,
           intakeEventId: input.intakeEventId,
           existingLeadId: input.leadId,
           attributionId: attr.attributionId,
@@ -696,7 +708,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     receipt: IntakeReceiptRecord,
     payload: AdmissionLeadIntakePayload,
     lead: CreatedLeadRef,
-    source: AdmissionLeadSource | null,
+    source: string | null,
     rawProgramme: string | null,
   ): Promise<AdmissionLeadIntakeResult> {
     const assignment = await assignCreatedLead(receipt, payload, lead);
@@ -720,7 +732,8 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       intakeEventId: receipt.id,
       formOrCampaign: payload.formOrCampaign ?? null,
       isDuplicate: false,
-      vendorLabel: payload.provider,
+      vendorLabel:
+        typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
     });
     await timeline(
       receipt.institution_id,
@@ -876,7 +889,8 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
               mobile: validated.mobile,
               email: validated.email,
             },
-            vendorLabel: payload.provider,
+            vendorLabel:
+              typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
           });
           await timeline(
             receipt.institution_id,

@@ -7,6 +7,7 @@ import "server-only";
 import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   requireAdmissionsUser,
   type AdmissionsAccessContext,
@@ -49,7 +50,8 @@ export type RecordDuplicateSubmissionInput = {
 /** Idempotent insert for inbox rows (unique on import_row_id / intake_event_id). */
 export async function recordDuplicateSubmission(input: RecordDuplicateSubmissionInput) {
   requireConfigured();
-  const supabase = await createAuthenticatedServerClient();
+  // Service role: intake/import engines write inbox rows without a browser session.
+  const supabase = createServiceRoleClient();
   const payload = {
     institution_id: input.institutionId,
     status: input.status ?? (input.existingLeadId ? "AUTO_MATCHED" : "NEEDS_REVIEW"),
