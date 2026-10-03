@@ -1,12 +1,23 @@
 import type { ReactNode } from "react";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { AdmissionsAppFrame } from "@/components/layout/admissions-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { getAdmissionsDashboardContext } from "@/server/services/admissions/memberships";
+import { listAuthorizedModules } from "@/server/authz/modules";
+import {
+  admissionsRoleLabel,
+  getAdmissionsDashboardContext,
+} from "@/server/services/admissions/memberships";
+
+export const dynamic = "force-dynamic";
 
 /**
  * Persistent Admissions chrome.
- * Route pages may override topbar subtitle/breadcrumbs via `<ShellPageChrome />`.
+ *
+ * - Sidebar / logo / nav / user stay mounted across route transitions.
+ * - Route pages override topbar metadata via `<ShellPageChrome />` (from main).
+ * - `AdmissionsAppFrame` keeps pathname-derived sidebar highlighting and
+ *   shell-less print/letter surfaces (from the command-center redesign).
  */
 export default async function AdmissionsLayout({ children }: { children: ReactNode }) {
   const fallback = await guardAdmissionsStaffRoute();
@@ -15,19 +26,30 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
     ? await getAdmissionsDashboardContext().catch(() => null)
     : null;
   const ctx = context ?? fallback;
-  const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
+  const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback);
+  const userName = ctx.session.user.full_name;
+  const institutionLabel = context?.institutionName;
+  const institutionShortName = context?.institutionShortName;
+
+  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
+  try {
+    modules = await listAuthorizedModules(ctx.session.user.id);
+  } catch {
+    modules = [];
+  }
+
+  const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
 
   return (
-    <DashboardShell
-      title="Admissions"
+    <AdmissionsAppFrame
+      userName={userName}
       roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="dashboard"
-      module="ADMISSIONS"
-      institutionLabel={context?.institutionName}
-      institutionShortName={context?.institutionShortName}
+      sidebarLinks={sidebarLinks}
+      modules={modules}
+      institutionLabel={institutionLabel}
+      institutionShortName={institutionShortName}
     >
       {children}
-    </DashboardShell>
+    </AdmissionsAppFrame>
   );
 }

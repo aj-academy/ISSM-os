@@ -44,3 +44,6 @@ Thumbs.db
 # supabase CLI local cache (may contain tokens)
 supabase/.temp
 supabase/.branches
+
+.tmp-qa-login.json
+tmp-qa-artifacts/

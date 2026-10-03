@@ -13,6 +13,7 @@ export function AdmissionsPageHeader({
   meta,
   status,
   breadcrumb,
+  leading,
   size = "default",
   className,
 }: {
@@ -24,15 +25,19 @@ export function AdmissionsPageHeader({
   status?: ReactNode;
   /** Optional back / breadcrumb context above the title. */
   breadcrumb?: ReactNode;
+  /** Inline leading control (e.g. Back) beside the title. */
+  leading?: ReactNode;
   size?: "default" | "compact";
   className?: string;
 }) {
-  if (!title && !description && !actions && !meta && !status && !breadcrumb) return null;
+  if (!title && !description && !actions && !meta && !status && !breadcrumb && !leading) {
+    return null;
+  }
 
   const titleClass =
     size === "compact"
       ? "m-0 text-[length:var(--issm-adm-title-compact)] font-bold tracking-tight text-[var(--issm-ink)]"
-      : "m-0 text-[length:var(--issm-adm-title)] font-bold tracking-tight text-[var(--issm-ink)]";
+      : "m-0 text-[length:var(--issm-adm-title)] font-bold tracking-tight text-[var(--issm-ink)] sm:text-[22px]";
 
   return (
     <div
@@ -47,13 +52,18 @@ export function AdmissionsPageHeader({
             {breadcrumb}
           </div>
         ) : null}
-        {title ? <h1 className={titleClass}>{title}</h1> : null}
-        {description ? (
-          <p className="m-0 text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)]">
-            {description}
-          </p>
-        ) : null}
-        {status ? <div className="pt-1 flex flex-wrap items-center gap-2">{status}</div> : null}
+        <div className="flex min-w-0 items-start gap-2.5">
+          {leading}
+          <div className="min-w-0 space-y-1">
+            {title ? <h1 className={titleClass}>{title}</h1> : null}
+            {description ? (
+              <p className="m-0 max-w-3xl text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)] sm:text-[13px]">
+                {description}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        {status ? <div className="flex flex-wrap items-center gap-2 pt-1">{status}</div> : null}
         {meta ? (
           <div className="pt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
             {meta}

@@ -854,6 +854,7 @@ export async function getProgrammePerformanceReport(
   if (leadError) throw new AppError("INTERNAL_ERROR");
 
   type ProgrammeBucket = {
+    programmeId: string;
     label: string;
     leads: number;
     applicationIds: string[];
@@ -867,6 +868,7 @@ export async function getProgrammePerformanceReport(
     const bucket =
       byProgramme.get(key) ??
       {
+        programmeId: key,
         label: programme ? `${programme.code} — ${programme.name}` : "Unknown",
         leads: 0,
         applicationIds: [] as string[],
@@ -941,6 +943,7 @@ export async function getProgrammePerformanceReport(
       const offers = stats.applicationIds.filter((id) => offerIds.has(id)).length;
       const confirmed = stats.applicationIds.filter((id) => confirmedIds.has(id)).length;
       return {
+        programmeId: stats.programmeId,
         programme: stats.label,
         leads: stats.leads,
         applications,

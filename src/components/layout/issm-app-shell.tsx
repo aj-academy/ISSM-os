@@ -387,7 +387,9 @@ function IssmAppShellInner({
               {userName.slice(0, 1).toUpperCase()}
             </b>
           )}
-          {academicAdminChrome ? <SignOutButton /> : null}
+          {academicAdminChrome || admissionsShell ? (
+            <SignOutButton compact={admissionsShell && effectiveCollapsed && !navOpen} />
+          ) : null}
         </div>
       </aside>
       <div className="issm-main min-w-0">
@@ -457,11 +459,15 @@ function IssmAppShellInner({
                 <ModuleSwitcher modules={modules} current={module} />
               </div>
               {headerExtras}
-              <div className="hidden text-right text-[10px] leading-tight text-[var(--issm-muted)] lg:block">
-                <div className="font-semibold text-[var(--issm-ink)]">{userName}</div>
-                <div>{roleLabel}</div>
-              </div>
-              <SignOutButton />
+              {!admissionsShell ? (
+                <>
+                  <div className="hidden text-right text-[10px] leading-tight text-[var(--issm-muted)] lg:block">
+                    <div className="font-semibold text-[var(--issm-ink)]">{userName}</div>
+                    <div>{roleLabel}</div>
+                  </div>
+                  <SignOutButton />
+                </>
+              ) : null}
             </div>
           </header>
         )}

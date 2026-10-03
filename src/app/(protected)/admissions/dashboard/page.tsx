@@ -47,6 +47,8 @@ export default async function AdmissionsDashboardPage() {
         institutionName={context?.institutionName ?? "Current institution"}
         institutionShortName={context?.institutionShortName}
         canManageTeam={ctx.canManageTeam}
+        canManageLeads={ctx.canManageLeads}
+        canManageSetup={ctx.canManageSetup}
         configured={configured}
         loadError={loadError}
       />

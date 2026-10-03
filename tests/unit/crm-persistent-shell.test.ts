@@ -29,7 +29,8 @@ describe("CRM-grade persistent shell layouts", () => {
     expect(read("src/app/(protected)/faculty/layout.tsx")).toContain("DashboardShell");
     expect(read("src/app/(protected)/coordinator/layout.tsx")).toContain("DashboardShell");
     expect(read("src/app/(protected)/student/layout.tsx")).toContain("DashboardShell");
-    expect(read("src/app/(protected)/admissions/layout.tsx")).toContain("DashboardShell");
+    // Admissions owns a dedicated persistent frame (sidebar + print/letter exclusions).
+    expect(read("src/app/(protected)/admissions/layout.tsx")).toContain("AdmissionsAppFrame");
     expect(read("src/app/(protected)/placements/layout.tsx")).toContain("DashboardShell");
   });
 

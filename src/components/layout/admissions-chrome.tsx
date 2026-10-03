@@ -1,0 +1,119 @@
+"use client";
+
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { usePathname } from "next/navigation";
+import { IssmAppShell } from "@/components/layout/issm-app-shell";
+import {
+  deriveAdmissionsChrome,
+  type AdmissionsChromeState,
+} from "@/lib/navigation/admissions-chrome";
+import type { NavLink } from "@/lib/navigation/types";
+import type { OsModule } from "@/lib/modules/catalog";
+
+type ChromeOverride = {
+  pathname: string;
+  chrome: AdmissionsChromeState;
+};
+
+type AdmissionsChromeContextValue = {
+  setChrome: (pathname: string, next: AdmissionsChromeState) => void;
+};
+
+const AdmissionsChromeContext = createContext<AdmissionsChromeContextValue | null>(null);
+
+export function useAdmissionsChromeOptional() {
+  return useContext(AdmissionsChromeContext);
+}
+
+/** Sync page-level shell chrome into the persistent Admissions layout. */
+export function AdmissionsChromeSync({
+  pageTitle,
+  pageSubtitle,
+  sidebarCurrent,
+}: {
+  pageTitle: string;
+  pageSubtitle?: string;
+  sidebarCurrent: string;
+}) {
+  const ctx = useAdmissionsChromeOptional();
+  const pathname = usePathname() || "/admissions/dashboard";
+
+  useEffect(() => {
+    if (!ctx) return;
+    ctx.setChrome(pathname, { pageTitle, pageSubtitle, sidebarCurrent });
+  }, [ctx, pathname, pageTitle, pageSubtitle, sidebarCurrent]);
+
+  return null;
+}
+
+/**
+ * Persistent Admissions application frame.
+ * Keeps sidebar / logo / user section mounted across route transitions;
+ * only `children` (main content) swap during navigation loading.
+ */
+export function AdmissionsAppFrame({
+  userName,
+  roleLabel,
+  sidebarLinks,
+  modules,
+  institutionLabel,
+  institutionShortName,
+  children,
+}: {
+  userName: string;
+  roleLabel: string;
+  sidebarLinks: NavLink[];
+  modules: OsModule[];
+  institutionLabel?: string;
+  institutionShortName?: string | null;
+  children: ReactNode;
+}) {
+  const pathname = usePathname() || "/admissions/dashboard";
+  const [override, setOverride] = useState<ChromeOverride | null>(null);
+
+  const derived = useMemo(() => deriveAdmissionsChrome(pathname), [pathname]);
+  const chrome = override?.pathname === pathname ? override.chrome : derived;
+
+  const contextValue = useMemo(
+    () => ({
+      setChrome: (nextPathname: string, next: AdmissionsChromeState) => {
+        setOverride({ pathname: nextPathname, chrome: next });
+      },
+    }),
+    [],
+  );
+
+  // Print / export surfaces previously rendered without the app shell.
+  const shellLess = /\/letter(?:\/|$)/.test(pathname) || /\/reports\/export(?:\/|$)/.test(pathname);
+
+  if (shellLess) {
+    return <>{children}</>;
+  }
+
+  return (
+    <AdmissionsChromeContext.Provider value={contextValue}>
+      <IssmAppShell
+        module="ADMISSIONS"
+        pageTitle={chrome.pageTitle}
+        pageSubtitle={chrome.pageSubtitle}
+        userName={userName}
+        roleLabel={roleLabel}
+        sidebarLinks={sidebarLinks}
+        sidebarCurrent={chrome.sidebarCurrent}
+        modules={modules}
+        suppressPageTitle
+        institutionLabel={institutionLabel}
+        institutionShortName={institutionShortName}
+      >
+        {children}
+      </IssmAppShell>
+    </AdmissionsChromeContext.Provider>
+  );
+}
