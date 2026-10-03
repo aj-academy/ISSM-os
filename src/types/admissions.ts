@@ -629,6 +629,11 @@ export type AdmissionLead = {
   source: string;
   /** FK to admission_lead_sources when master/attribution migration is applied. */
   primary_source_id?: string | null;
+  /** Authorised conversion/closing source — independent of primary acquisition. */
+  closing_source_id?: string | null;
+  closing_source_set_by?: string | null;
+  closing_source_set_at?: string | null;
+  closing_source_note?: string | null;
   status: AdmissionLeadStatus;
   assigned_to_user_id: string | null;
   enquiry_summary: string | null;

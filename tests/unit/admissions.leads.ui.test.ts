@@ -9,7 +9,7 @@ function read(file: string) {
 const workspace = read("src/components/admissions/leads-workspace.tsx");
 const newLeadModal = read("src/components/admissions/new-lead-modal.tsx");
 const assignDialog = read("src/components/admissions/lead-assign-dialog.tsx");
-const detail = read("src/components/admissions/lead-detail.tsx");
+const detail = read("src/components/admissions/lead-crm-workspace.tsx");
 const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
 const detailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
@@ -70,7 +70,7 @@ describe("admissions leads UI contracts", () => {
     expect(detail).toContain("Use existing applicant");
     expect(detail).toContain("Create new applicant");
     expect(detail).toContain("Convert lead");
-    expect(detail).toContain("Open application");
+    expect(detail).toContain("Open Application");
   });
 
   it("wires protected routes, navigation and dashboard counts", () => {

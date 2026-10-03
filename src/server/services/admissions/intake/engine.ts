@@ -622,6 +622,75 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     admission_program_offering_id: string | null;
   };
 
+  /**
+   * Persist source attribution (+ Duplicate Inbox on duplicate). Never throws —
+   * intake success must not depend on attribution tables being present.
+   */
+  async function attributeIntakeSource(input: {
+    institutionId: string;
+    leadId: string;
+    sourceCode: string | null | undefined;
+    origin: "INTEGRATION" | "IMPORT" | "WEBSITE" | "OTHER";
+    intakeEventId: string;
+    formOrCampaign?: string | null;
+    isDuplicate: boolean;
+    incoming?: {
+      firstName?: string | null;
+      lastName?: string | null;
+      mobile?: string | null;
+      email?: string | null;
+    };
+    vendorLabel?: string | null;
+  }) {
+    if (!input.sourceCode) return;
+    try {
+      const { recordLeadSourceAttribution, resolveSourceByCodeOrId } = await import(
+        "@/server/services/admissions/lead-sources"
+      );
+      const source = await resolveSourceByCodeOrId({
+        institutionId: input.institutionId,
+        sourceCode: input.sourceCode,
+        activeOnly: false,
+      });
+      if (!source) return;
+      const attr = await recordLeadSourceAttribution({
+        institutionId: input.institutionId,
+        leadId: input.leadId,
+        sourceId: source.id,
+        origin: input.origin,
+        intakeEventId: input.intakeEventId,
+        formOrCampaign: input.formOrCampaign ?? null,
+        seenAt: new Date().toISOString(),
+      });
+      if (input.isDuplicate) {
+        const { recordDuplicateSubmission } = await import(
+          "@/server/services/admissions/lead-duplicate-inbox"
+        );
+        await recordDuplicateSubmission({
+          institutionId: input.institutionId,
+          duplicateType: input.origin === "IMPORT" ? "IMPORT" : "INTEGRATION",
+          status: "AUTO_MATCHED",
+          matchReason: "Matched existing canonical lead during intake.",
+          incomingFirstName: input.incoming?.firstName ?? null,
+          incomingLastName: input.incoming?.lastName ?? null,
+          incomingMobile: input.incoming?.mobile ?? null,
+          incomingEmail: input.incoming?.email ?? null,
+          sourceCode: source.code,
+          sourceId: source.id,
+          vendorLabel: input.vendorLabel ?? null,
+          intakeEventId: input.intakeEventId,
+          existingLeadId: input.leadId,
+          attributionId: attr.attributionId,
+        });
+      }
+    } catch (error) {
+      deps.effects.warn("Intake source attribution skipped", {
+        leadId: input.leadId,
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+    }
+  }
+
   /** Assignment (exactly once) → CREATED finalize → timeline. */
   async function completeCreated(
     receipt: IntakeReceiptRecord,
@@ -642,6 +711,16 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       assignmentMode: assignment.mode,
       assignedToUserId: assignment.assignedToUserId,
       externalProgrammeValue: rawProgramme,
+    });
+    await attributeIntakeSource({
+      institutionId: receipt.institution_id,
+      leadId: lead.id,
+      sourceCode: source,
+      origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
+      intakeEventId: receipt.id,
+      formOrCampaign: payload.formOrCampaign ?? null,
+      isDuplicate: false,
+      vendorLabel: payload.provider,
     });
     await timeline(
       receipt.institution_id,
@@ -783,6 +862,22 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           externalProgrammeValue: rawProgramme,
         });
         if (duplicate.existingLeadId) {
+          await attributeIntakeSource({
+            institutionId: receipt.institution_id,
+            leadId: duplicate.existingLeadId,
+            sourceCode: validated.source,
+            origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
+            intakeEventId: finalized.id,
+            formOrCampaign: payload.formOrCampaign ?? null,
+            isDuplicate: true,
+            incoming: {
+              firstName: validated.firstName,
+              lastName: validated.lastName,
+              mobile: validated.mobile,
+              email: validated.email,
+            },
+            vendorLabel: payload.provider,
+          });
           await timeline(
             receipt.institution_id,
             duplicate.existingLeadId,

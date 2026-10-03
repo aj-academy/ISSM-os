@@ -632,6 +632,29 @@ export const admissionLeadDuplicateSearchSchema = z
     return { email, mobile, search };
   });
 
+const DATE_PRESETS = [
+  "ALL",
+  "TODAY",
+  "YESTERDAY",
+  "LAST_7_DAYS",
+  "LAST_30_DAYS",
+  "THIS_MONTH",
+  "LAST_MONTH",
+  "CUSTOM",
+] as const;
+
+function parseDatePreset(value: unknown) {
+  return typeof value === "string" && (DATE_PRESETS as readonly string[]).includes(value)
+    ? (value as (typeof DATE_PRESETS)[number])
+    : "ALL";
+}
+
+function parseIsoDateInput(value: unknown) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : "";
+}
+
 export const admissionsLeadsListQuerySchema = z
   .object({
     page: z.unknown().optional(),
@@ -639,11 +662,23 @@ export const admissionsLeadsListQuerySchema = z
     search: z.unknown().optional(),
     status: z.unknown().optional(),
     source: z.unknown().optional(),
+    closingSource: z.unknown().optional(),
     assignedToUserId: z.unknown().optional(),
     programmeId: z.unknown().optional(),
     followUpDue: z.unknown().optional(),
     mine: z.unknown().optional(),
     queue: z.unknown().optional(),
+    journey: z.unknown().optional(),
+    campaign: z.unknown().optional(),
+    createdPreset: z.unknown().optional(),
+    createdFrom: z.unknown().optional(),
+    createdTo: z.unknown().optional(),
+    activityPreset: z.unknown().optional(),
+    activityFrom: z.unknown().optional(),
+    activityTo: z.unknown().optional(),
+    followUpPreset: z.unknown().optional(),
+    followUpFrom: z.unknown().optional(),
+    followUpTo: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
@@ -654,14 +689,18 @@ export const admissionsLeadsListQuerySchema = z
       (ADMISSION_LEAD_STATUSES as readonly string[]).includes(input.status)
         ? (input.status as AdmissionLeadStatus)
         : "ALL";
-    const sourceRaw = typeof input.source === "string" ? input.source.trim() : "";
-    const source =
-      sourceRaw && sourceRaw !== "ALL"
-        ? sourceRaw
-            .toUpperCase()
-            .replace(/[^A-Z0-9]+/g, "_")
-            .replace(/^_|_$/g, "") || "ALL"
-        : "ALL";
+    const normalizeSource = (value: unknown) => {
+      const raw = typeof value === "string" ? value.trim() : "";
+      if (!raw || raw === "ALL") return "ALL";
+      return (
+        raw
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "_")
+          .replace(/^_|_$/g, "") || "ALL"
+      );
+    };
+    const source = normalizeSource(input.source);
+    const closingSource = normalizeSource(input.closingSource);
     const assignedToUserId =
       typeof input.assignedToUserId === "string" &&
       z.string().uuid().safeParse(input.assignedToUserId).success
@@ -694,17 +733,37 @@ export const admissionsLeadsListQuerySchema = z
           | "CONVERTED"
           | "UNASSIGNED")
       : "ALL";
+    const journeyRaw = typeof input.journey === "string" ? input.journey : "ALL";
+    const journey = (["ALL", "NOT_APPLIED", "HAS_APPLICATION"] as const).includes(
+      journeyRaw as "ALL",
+    )
+      ? (journeyRaw as "ALL" | "NOT_APPLIED" | "HAS_APPLICATION")
+      : "ALL";
+    const campaign =
+      typeof input.campaign === "string" ? input.campaign.trim().slice(0, MAX_SEARCH) : "";
     return {
       page,
       pageSize,
       search: rawSearch.slice(0, MAX_SEARCH),
       status: status as AdmissionLeadStatus | "ALL",
       source: source as AdmissionLeadSource | "ALL",
+      closingSource,
       assignedToUserId,
       programmeId,
       followUpDue,
       mine,
       queue,
+      journey,
+      campaign,
+      createdPreset: parseDatePreset(input.createdPreset),
+      createdFrom: parseIsoDateInput(input.createdFrom),
+      createdTo: parseIsoDateInput(input.createdTo),
+      activityPreset: parseDatePreset(input.activityPreset),
+      activityFrom: parseIsoDateInput(input.activityFrom),
+      activityTo: parseIsoDateInput(input.activityTo),
+      followUpPreset: parseDatePreset(input.followUpPreset),
+      followUpFrom: parseIsoDateInput(input.followUpFrom),
+      followUpTo: parseIsoDateInput(input.followUpTo),
     };
   });
 

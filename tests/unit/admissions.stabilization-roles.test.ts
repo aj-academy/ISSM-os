@@ -201,10 +201,11 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
-  it("lead detail hides the Assign staff form unless the user manages lead ops", async () => {
+  it("lead detail hides the assign dialog unless the user manages lead ops", async () => {
     const { readFileSync } = await import("node:fs");
-    const detail = readFileSync("src/components/admissions/lead-detail.tsx", "utf8");
-    expect(detail).toMatch(/canManageLeadOps \? \(\s*<form action=\{assignAction\}[\s\S]{0,600}Assign staff/);
+    const detail = readFileSync("src/components/admissions/lead-crm-workspace.tsx", "utf8");
+    expect(detail).toContain("const canAssign = canManageLeadOps &&");
+    expect(detail).toMatch(/canAssign \? \(\s*<LeadAssignDialog/);
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
     // Assignment mutation UI is lead-ops only; Assigned Staff filter remains a read filter.
     expect(workspace).toMatch(/canManageLeadOps \? \(\s*<LeadAssignDialog/);

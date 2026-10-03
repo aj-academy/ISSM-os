@@ -193,7 +193,7 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
 
 const LEAD_LIST_SELECT = `
   id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
-  alternate_mobile, programme_id, admission_program_offering_id, source, status,
+  alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
   assigned_to_user_id, enquiry_summary, next_follow_up_at, converted_applicant_id,
   converted_application_id, converted_at, external_provider, external_lead_id,
   external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by,
@@ -201,6 +201,9 @@ const LEAD_LIST_SELECT = `
   users!admission_leads_assigned_to_user_id_fkey ( full_name, email ),
   admission_program_offerings ( id, programmes ( code, name ) )
 `;
+
+const LEAD_CLOSING_SELECT =
+  "closing_source_id, closing_source_set_by, closing_source_set_at, closing_source_note";
 
 export async function listAssignableLeadStaff() {
   requireConfigured();
@@ -239,9 +242,17 @@ export async function listAssignableLeadStaff() {
   }>;
 }
 
+function assertNotVendorCrmReader(role: string | null | undefined) {
+  // Vendors must not browse the Lead CRM / probe existing lead details.
+  if (role === "VENDOR_USER") {
+    throw new AppError("FORBIDDEN", "Vendor users cannot access the Lead CRM.");
+  }
+}
+
 export async function listLeads(input: unknown) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
+  assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
@@ -274,7 +285,56 @@ export async function listLeads(input: unknown) {
   }
 
   if (query.source !== "ALL") request = request.eq("source", query.source);
+  if (query.closingSource && query.closingSource !== "ALL") {
+    // Resolve closing source code → id when column is present (post-migration).
+    const { data: closingSourceRow } = await supabase
+      .from("admission_lead_sources")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .ilike("code", query.closingSource)
+      .maybeSingle();
+    if (closingSourceRow?.id) {
+      request = request.eq("closing_source_id", closingSourceRow.id);
+    }
+  }
   if (query.programmeId) request = request.eq("programme_id", query.programmeId);
+  if (query.journey === "NOT_APPLIED") {
+    request = request.is("converted_application_id", null);
+  } else if (query.journey === "HAS_APPLICATION") {
+    request = request.not("converted_application_id", "is", null);
+  }
+  if (query.campaign) {
+    const campaignTerm = sanitizeSearchTerm(query.campaign);
+    request = request.ilike("external_form_or_campaign", `%${campaignTerm}%`);
+  }
+
+  const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
+  const createdRange = resolveDateRangePreset(
+    query.createdPreset,
+    query.createdFrom,
+    query.createdTo,
+  );
+  if (createdRange.from) request = request.gte("created_at", createdRange.from);
+  if (createdRange.to) request = request.lte("created_at", createdRange.to);
+
+  const activityRange = resolveDateRangePreset(
+    query.activityPreset,
+    query.activityFrom,
+    query.activityTo,
+  );
+  if (activityRange.from) request = request.gte("updated_at", activityRange.from);
+  if (activityRange.to) request = request.lte("updated_at", activityRange.to);
+
+  const followUpRange = resolveDateRangePreset(
+    query.followUpPreset,
+    query.followUpFrom,
+    query.followUpTo,
+  );
+  if (followUpRange.from || followUpRange.to) {
+    request = request.not("next_follow_up_at", "is", null);
+    if (followUpRange.from) request = request.gte("next_follow_up_at", followUpRange.from);
+    if (followUpRange.to) request = request.lte("next_follow_up_at", followUpRange.to);
+  }
 
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const now = new Date();
@@ -342,6 +402,7 @@ export async function countLeadQueues() {
 export async function getLead(leadId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
+  assertNotVendorCrmReader(ctx.admissionsRole);
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(leadId)
   ) {
@@ -356,7 +417,24 @@ export async function getLead(leadId: string) {
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
-  return mapLeadRow(data as Record<string, unknown>);
+  const mapped = mapLeadRow(data as Record<string, unknown>);
+  // Closing-source columns exist after 20261003210000; ignore if not migrated yet.
+  const { data: closing, error: closingError } = await supabase
+    .from("admission_leads")
+    .select(LEAD_CLOSING_SELECT)
+    .eq("id", leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (!closingError && closing) {
+    return {
+      ...mapped,
+      closing_source_id: (closing.closing_source_id as string | null) ?? null,
+      closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
+      closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
+      closing_source_note: (closing.closing_source_note as string | null) ?? null,
+    };
+  }
+  return mapped;
 }
 
 /**

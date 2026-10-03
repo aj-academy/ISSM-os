@@ -10,7 +10,7 @@ function read(file: string) {
 const detail = read("src/components/admissions/application-detail.tsx");
 const detailPage = read("src/app/(protected)/admissions/applications/[applicationId]/page.tsx");
 const panel = read("src/components/admissions/source-attribution-panel.tsx");
-const leadDetail = read("src/components/admissions/lead-detail.tsx");
+const leadDetail = read("src/components/admissions/lead-crm-workspace.tsx");
 
 describe("admissions source attribution parity", () => {
   it("surfaces Source Attribution in Application Workspace before the journey", () => {
@@ -26,9 +26,9 @@ describe("admissions source attribution parity", () => {
     expect(panel).not.toMatch(/Add source touchpoint|Add Touchpoint/);
   });
 
-  it("keeps Lead Workspace on the same attribution panel", () => {
-    expect(leadDetail).toContain("SourceAttributionPanel");
-    expect(leadDetail).toContain("buildSourceAttributionView");
+  it("keeps Lead Workspace on Source Intelligence with independent dimensions", () => {
+    expect(leadDetail).toContain("SourceIntelligenceCard");
+    expect(leadDetail).toContain("buildSourceIntelligenceView");
   });
 
   it("maps primary / enrollment / latest from existing lead + receipts", () => {

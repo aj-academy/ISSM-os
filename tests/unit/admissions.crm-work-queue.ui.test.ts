@@ -10,7 +10,7 @@ const workspace = read("src/components/admissions/crm-work-queue-workspace.tsx")
 const page = read("src/app/(protected)/admissions/work/page.tsx");
 const activitiesPage = read("src/app/(protected)/admissions/activities/page.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
-const leadDetail = read("src/components/admissions/lead-detail.tsx");
+const leadDetail = read("src/components/admissions/lead-crm-workspace.tsx");
 const commandCenter = read("src/components/admissions/command-center.tsx");
 const commandCenterService = read("src/server/services/admissions/reporting/index.ts");
 

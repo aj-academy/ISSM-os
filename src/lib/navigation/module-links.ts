@@ -105,7 +105,12 @@ export function getAdmissionsNavLinks(
   const showTeam = canManageTeam;
   const showSettings = canManageSetup || profile === "admin" || profile === "manager";
   const showAdminHub = canManageTeam;
-  const showLeads = isOps || profile === "limited" || profile === "auditor";
+  // Vendor User must not browse Lead CRM (privacy). Marketing User keeps limited Leads access.
+  const showLeads =
+    isOps ||
+    profile === "auditor" ||
+    (profile === "limited" && roleLabel !== "Vendor User");
+  const showDuplicateInbox = profile === "admin" || profile === "manager";
   const showMyWork = isOps;
   const showApplications = isProcess;
   const showInterviews =
@@ -177,6 +182,17 @@ export function getAdmissionsNavLinks(
       group: "CRM",
     },
     showLeads,
+  );
+  push(
+    links,
+    {
+      href: "/admissions/duplicates",
+      label: "Duplicate Leads",
+      key: "duplicates",
+      icon: "Copy",
+      group: "CRM",
+    },
+    showDuplicateInbox,
   );
   push(
     links,
