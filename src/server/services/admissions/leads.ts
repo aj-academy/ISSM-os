@@ -319,6 +319,26 @@ export async function listLeads(input: unknown) {
   };
 }
 
+/** Compact queue totals for Lead Command Desk summary cards. */
+export async function countLeadQueues() {
+  const queues = [
+    "ALL",
+    "MY",
+    "UNASSIGNED",
+    "NEEDS_FOLLOW_UP",
+    "OVERDUE",
+    "QUALIFIED",
+    "CONVERTED",
+  ] as const;
+  const results = await Promise.all(
+    queues.map(async (queue) => {
+      const listed = await listLeads({ page: 1, pageSize: 1, queue });
+      return [queue, listed.total] as const;
+    }),
+  );
+  return Object.fromEntries(results) as Record<(typeof queues)[number], number>;
+}
+
 export async function getLead(leadId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();

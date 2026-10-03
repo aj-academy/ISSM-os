@@ -200,15 +200,69 @@ export function AdmissionsLeadImportBatchDetail({
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <AdmissionsStatCard label="Total rows" value={String(batch.total_rows)} />
-        <AdmissionsStatCard label="Valid" value={String(batch.valid_rows)} />
-        <AdmissionsStatCard label="Duplicates" value={String(batch.duplicate_rows)} />
-        <AdmissionsStatCard label="Invalid" value={String(batch.invalid_rows)} />
+        <AdmissionsStatCard
+          label="Ready"
+          value={String(batch.valid_rows)}
+          hint={`${batch.total_rows} rows uploaded`}
+          tone="success"
+        />
+        <AdmissionsStatCard
+          label="Duplicates"
+          value={String(batch.duplicate_rows)}
+          hint="Skipped by default"
+          tone="warning"
+        />
+        <AdmissionsStatCard
+          label="Errors"
+          value={String(batch.invalid_rows)}
+          hint="Excluded from import"
+          tone="danger"
+        />
+        <AdmissionsStatCard
+          label="Created"
+          value={String(batch.accepted_rows)}
+          hint={batch.status === "COMPLETED" || batch.status === "PARTIAL" ? "Import result" : "After confirm"}
+          tone="brand"
+        />
       </div>
 
+      {batch.status === "COMPLETED" || batch.status === "PARTIAL" ? (
+        <AdmissionsSectionCard
+          title="Import completed"
+          description={`${batch.accepted_rows} created · ${batch.duplicate_rows} skipped duplicates · ${batch.invalid_rows + batch.failed_rows} failed/invalid`}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm">
+                <Link href="/admissions/leads">View Imported Leads</Link>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleExportInvalid}
+                disabled={exportPending || invalidRows.length === 0}
+              >
+                Download Error Rows
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href={BASE}>Import Another File</Link>
+              </Button>
+            </div>
+          }
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            Duplicates were not overwritten. Owners, status, and history on existing leads were left unchanged.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+
       <AdmissionsSectionCard
-        title="Confirm import"
-        description="Only VALID rows are imported. Duplicate and invalid rows are skipped and can be exported below."
+        title={batch.status === "PREVIEWED" ? "Confirm import" : "Import progress"}
+        description={
+          batch.status === "PREVIEWED"
+            ? `Ready to import ${batch.valid_rows} leads. Duplicates (${batch.duplicate_rows}) and errors (${batch.invalid_rows}) are excluded.`
+            : "Only VALID rows are imported. Duplicate and invalid rows are skipped and can be exported below."
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -233,7 +287,7 @@ export function AdmissionsLeadImportBatchDetail({
               <form action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending}>
-                  {confirmPending ? "Importing…" : `Confirm import (${batch.valid_rows} valid)`}
+                  {confirmPending ? "Importing…" : `Import ${batch.valid_rows} Leads`}
                 </Button>
               </form>
             ) : null}

@@ -7,21 +7,27 @@ function read(file: string) {
 }
 
 const workspace = read("src/components/admissions/leads-workspace.tsx");
+const newLeadModal = read("src/components/admissions/new-lead-modal.tsx");
+const assignDialog = read("src/components/admissions/lead-assign-dialog.tsx");
 const detail = read("src/components/admissions/lead-detail.tsx");
 const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
 const detailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
 const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
 const commandCenter = read("src/components/admissions/command-center.tsx");
+const leadsService = read("src/server/services/admissions/leads.ts");
+const assignmentService = read("src/server/services/admissions/lead-assignment.ts");
 
 describe("admissions leads UI contracts", () => {
   it("supports create flow with duplicate awareness and operational queues", () => {
-    expect(workspace).toContain("Check duplicates");
-    expect(workspace).toContain("Open existing lead");
+    expect(newLeadModal).toContain("Check duplicates");
+    expect(newLeadModal).toContain("Open Existing Lead");
+    expect(newLeadModal).toContain("Create Lead");
+    expect(newLeadModal).toContain("Possible existing lead");
     expect(workspace).toContain("My Leads");
     expect(workspace).toContain("Overdue");
-    expect(workspace).toContain("Create lead");
-    expect(workspace).toContain("AdmissionsSectionCard");
+    expect(workspace).toContain("Unassigned");
+    expect(workspace).toContain("NewLeadModal");
     expect(workspace).toContain("AdmissionsField");
     expect(workspace).toContain("AdmissionsErrorState");
     expect(workspace).not.toMatch(/from \"@\/components\/ui\/card\"/);
@@ -30,10 +36,24 @@ describe("admissions leads UI contracts", () => {
 
   it("keeps command desk table actions hierarchical", () => {
     expect(workspace).toContain("Desk");
-    expect(workspace).toContain("Call");
     expect(workspace).toContain("LeadRowMoreMenu");
     expect(workspace).toContain("stickyHeader");
     expect(workspace).toContain("No leads match these filters");
+    expect(workspace).toContain("md:hidden");
+    expect(workspace).toContain("WhatsApp");
+  });
+
+  it("supports permission-safe single and bulk assignment UI", () => {
+    expect(workspace).toContain("LeadAssignDialog");
+    expect(workspace).toContain("canManageLeadOps");
+    expect(assignDialog).toContain("assignLeadAction");
+    expect(assignDialog).toContain("reassignLeadAction");
+    expect(assignDialog).toContain("bulkAssignLeadsAction");
+    expect(assignDialog).toContain("Assign Lead");
+    expect(assignDialog).toContain("Reassign Lead");
+    expect(leadsService).toContain("assertCanSetLeadOwner");
+    expect(assignmentService).toContain("bulkAssignLeads");
+    expect(listPage).toContain("countLeadQueues");
   });
 
   it("supports follow-up logging and conversion with applicant reuse", () => {

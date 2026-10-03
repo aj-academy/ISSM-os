@@ -174,11 +174,11 @@ export function AdmissionsCallsWorkspace({
       >
         {calls.length === 0 ? (
           <AdmissionsEmptyState
-            title="No calls logged"
-            description="Log calls from a lead workspace or lead detail page."
+            title="No calls logged yet"
+            description="Calls recorded from Lead Desk will appear here."
             action={
               <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/leads">Open leads</Link>
+                <Link href="/admissions/leads">Open Lead Desk</Link>
               </Button>
             }
           />

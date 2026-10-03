@@ -9,6 +9,7 @@ function read(file: string) {
 const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
 const panel = read("src/components/admissions/lead-assignment-setup-panel.tsx");
 const leadsWorkspace = read("src/components/admissions/leads-workspace.tsx");
+const assignDialog = read("src/components/admissions/lead-assign-dialog.tsx");
 const leadsPage = read("src/app/(protected)/admissions/leads/page.tsx");
 const detail = read("src/components/admissions/lead-detail.tsx");
 const detailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
@@ -43,9 +44,10 @@ describe("admissions lead assignment UI contracts", () => {
 
   it("adds an UNASSIGNED queue chip and bulk assignment for lead-ops managers", () => {
     expect(leadsWorkspace).toContain("UNASSIGNED");
-    expect(leadsWorkspace).toContain("bulkAssignLeadsAction");
-    expect(leadsWorkspace).toContain("useEngine");
+    expect(leadsWorkspace).toContain("LeadAssignDialog");
     expect(leadsWorkspace).toContain("Unassigned");
+    expect(assignDialog).toContain("bulkAssignLeadsAction");
+    expect(assignDialog).toContain("useEngine");
   });
 
   it("passes canManageLeadOps from the leads page context", () => {

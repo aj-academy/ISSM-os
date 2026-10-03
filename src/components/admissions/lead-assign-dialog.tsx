@@ -1,0 +1,318 @@
+"use client";
+
+import { useActionState, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { AdmissionsModal } from "@/components/admissions/ui/modal";
+import { AdmissionsErrorState, AdmissionsField, admissionsControlClassName } from "@/components/admissions/ui";
+import { assignLeadAction } from "@/server/actions/admissions-leads";
+import { bulkAssignLeadsAction, reassignLeadAction } from "@/server/actions/admissions-lead-assignment";
+import { ADMISSIONS_STAFF_ROLE_LABELS, type AdmissionsStaffRole } from "@/types/admissions";
+
+type StaffOption = { id: string; full_name: string; email: string; role_code: string };
+
+type SingleTarget = {
+  mode: "single";
+  leadId: string;
+  leadLabel: string;
+  currentOwnerId: string | null;
+  currentOwnerName: string | null;
+};
+
+type BulkTarget = {
+  mode: "bulk";
+  leadIds: string[];
+};
+
+export type LeadAssignTarget = SingleTarget | BulkTarget;
+
+function roleLabel(code: string) {
+  if (code in ADMISSIONS_STAFF_ROLE_LABELS) {
+    return ADMISSIONS_STAFF_ROLE_LABELS[code as AdmissionsStaffRole];
+  }
+  return code.replaceAll("_", " ");
+}
+
+function assignDialogKey(target: LeadAssignTarget) {
+  return target.mode === "bulk"
+    ? `bulk:${target.leadIds.join(",")}`
+    : `single:${target.leadId}:${target.currentOwnerId ?? "none"}`;
+}
+
+export function LeadAssignDialog({
+  open,
+  onClose,
+  target,
+  staffOptions,
+  institutionId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  target: LeadAssignTarget | null;
+  staffOptions: StaffOption[];
+  institutionId: string;
+}) {
+  if (!target || !open) return null;
+
+  return (
+    <LeadAssignDialogBody
+      key={assignDialogKey(target)}
+      onClose={onClose}
+      target={target}
+      staffOptions={staffOptions}
+      institutionId={institutionId}
+    />
+  );
+}
+
+function LeadAssignDialogBody({
+  onClose,
+  target,
+  staffOptions,
+  institutionId,
+}: {
+  onClose: () => void;
+  target: LeadAssignTarget;
+  staffOptions: StaffOption[];
+  institutionId: string;
+}) {
+  const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [useEngine, setUseEngine] = useState(false);
+  const isReassign = target.mode === "single" && Boolean(target.currentOwnerId);
+  const title =
+    target.mode === "bulk"
+      ? `Assign ${target.leadIds.length} leads`
+      : isReassign
+        ? "Reassign Lead"
+        : "Assign Lead";
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return staffOptions;
+    return staffOptions.filter(
+      (s) =>
+        s.full_name.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        s.role_code.toLowerCase().includes(q),
+    );
+  }, [staffOptions, search]);
+
+  type Result =
+    | { ok: true; message: string; skipped?: Array<{ leadId: string; reason: string }> }
+    | { ok: false; message: string };
+
+  const [result, action, pending] = useActionState(
+    async (_prev: Result | null, formData: FormData): Promise<Result> => {
+      const assignee = String(formData.get("assigneeUserId") ?? "").trim();
+
+      if (target.mode === "bulk") {
+        formData.set("leadIds", target.leadIds.join(","));
+        if (useEngine) {
+          formData.set("useEngine", "true");
+          formData.delete("assigneeUserId");
+        } else {
+          if (!assignee) return { ok: false, message: "Select a team member." };
+          formData.set("assigneeUserId", assignee);
+        }
+        const bulk = await bulkAssignLeadsAction(formData);
+        if (bulk.ok) {
+          router.refresh();
+          onClose();
+          return {
+            ok: true,
+            message: bulk.message,
+            skipped: bulk.skipped,
+          };
+        }
+        return { ok: false, message: bulk.message };
+      }
+
+      if (!assignee) return { ok: false, message: "Select a team member." };
+
+      if (target.currentOwnerId) {
+        formData.set("leadId", target.leadId);
+        formData.set("newAssigneeUserId", assignee);
+        formData.set(
+          "reason",
+          String(formData.get("reason") ?? "").trim() ||
+            "Manual reassignment from Lead Command Desk",
+        );
+        const reassign = await reassignLeadAction(formData);
+        if (reassign.ok) {
+          router.refresh();
+          onClose();
+          return { ok: true, message: reassign.message };
+        }
+        return { ok: false, message: reassign.message };
+      }
+
+      formData.set("id", target.leadId);
+      formData.set("assignedToUserId", assignee);
+      formData.set("institutionId", institutionId);
+      const assign = await assignLeadAction(formData);
+      if (assign.ok) {
+        router.refresh();
+        onClose();
+        return { ok: true, message: assign.message };
+      }
+      return { ok: false, message: assign.message };
+    },
+    null,
+  );
+
+  const selectedStaff = staffOptions.find((s) => s.id === selectedId);
+
+  return (
+    <AdmissionsModal
+      open
+      onClose={onClose}
+      title={title}
+      description={
+        target.mode === "bulk"
+          ? `Assign ${target.leadIds.length} selected lead${target.leadIds.length === 1 ? "" : "s"} to one counsellor.`
+          : target.leadLabel
+      }
+      size="md"
+      footer={
+        <>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="lead-assign-form"
+            size="sm"
+            disabled={pending || (!selectedId && !(target.mode === "bulk" && useEngine))}
+          >
+            {pending
+              ? "Assigning…"
+              : target.mode === "bulk"
+                ? `Assign ${target.leadIds.length} leads`
+                : isReassign
+                  ? "Reassign Lead"
+                  : "Assign Lead"}
+          </Button>
+        </>
+      }
+    >
+      <form id="lead-assign-form" action={action} className="space-y-4">
+        {target.mode === "single" && isReassign ? (
+          <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-sm">
+            <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Current owner
+            </p>
+            <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
+              {target.currentOwnerName ?? "Assigned"}
+            </p>
+            {selectedStaff ? (
+              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
+                → New owner: <span className="font-semibold text-[var(--issm-ink)]">{selectedStaff.full_name}</span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <AdmissionsField id="assign-search" label="Search team member">
+          <Input
+            id="assign-search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Name, email, or role…"
+            autoComplete="off"
+          />
+        </AdmissionsField>
+
+        <input type="hidden" name="assigneeUserId" value={selectedId} />
+
+        <fieldset className="m-0 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-[var(--issm-line)] p-1">
+          <legend className="sr-only">Team members</legend>
+          {filtered.length === 0 ? (
+            <p className="m-0 px-3 py-4 text-sm text-[var(--issm-muted)]">No matching staff.</p>
+          ) : (
+            filtered.map((staff) => {
+              const selected = selectedId === staff.id;
+              return (
+                <label
+                  key={staff.id}
+                  className={
+                    selected
+                      ? "flex cursor-pointer items-center gap-3 rounded-md bg-[var(--issm-brand-soft)] px-3 py-2.5"
+                      : "flex cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 hover:bg-[var(--issm-bg)]"
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="assigneeChoice"
+                    value={staff.id}
+                    checked={selected}
+                    onChange={() => setSelectedId(staff.id)}
+                    className="sr-only"
+                  />
+                  <span
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--issm-navy)] text-xs font-bold text-white"
+                    aria-hidden
+                  >
+                    {staff.full_name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[var(--issm-ink)]">
+                      {staff.full_name}
+                    </span>
+                    <span className="block truncate text-[11px] text-[var(--issm-muted)]">
+                      {roleLabel(staff.role_code)} · {staff.email}
+                    </span>
+                  </span>
+                </label>
+              );
+            })
+          )}
+        </fieldset>
+
+        {target.mode === "bulk" ? (
+          <label className="flex items-center gap-2 text-sm text-[var(--issm-ink)]">
+            <input
+              type="checkbox"
+              name="useEngine"
+              value="true"
+              checked={useEngine}
+              onChange={(event) => setUseEngine(event.target.checked)}
+            />
+            Use assignment engine
+          </label>
+        ) : null}
+
+        {isReassign ? (
+          <AdmissionsField id="reason" label="Reason" help="Required when reassigning.">
+            <textarea
+              id="reason"
+              name="reason"
+              rows={2}
+              required
+              defaultValue="Manual reassignment from Lead Command Desk"
+              className={admissionsControlClassName}
+            />
+          </AdmissionsField>
+        ) : null}
+
+        {result && !result.ok ? (
+          <AdmissionsErrorState title="Assignment failed" description={result.message} />
+        ) : null}
+        {result?.ok && result.skipped && result.skipped.length > 0 ? (
+          <div className="rounded-lg border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-xs">
+            <p className="m-0 font-semibold text-[var(--issm-ink)]">{result.message}</p>
+            <ul className="mt-1 list-disc pl-4 text-[var(--issm-muted)]">
+              {result.skipped.map((skip) => (
+                <li key={skip.leadId}>
+                  {skip.leadId.slice(0, 8)}…: {skip.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </form>
+    </AdmissionsModal>
+  );
+}

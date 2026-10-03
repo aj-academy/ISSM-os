@@ -29,4 +29,5 @@ export {
   admissionsTextareaClassName,
 } from "./field";
 export { AdmissionsDialogHeader, AdmissionsDialogActions } from "./dialog-chrome";
+export { AdmissionsModal } from "./modal";
 export { ADMISSIONS_BUTTON_HIERARCHY } from "./button-hierarchy";
