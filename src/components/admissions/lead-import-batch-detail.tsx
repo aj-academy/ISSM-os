@@ -23,7 +23,13 @@ import {
   resumeStaleImportBatchAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
-import type { AdmissionLeadImportBatch, AdmissionLeadImportRow } from "@/types/admissions";
+import {
+  ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS,
+  ADMISSION_LEAD_SOURCE_LABELS,
+  type AdmissionLeadImportAssignmentStrategy,
+  type AdmissionLeadImportBatch,
+  type AdmissionLeadImportRow,
+} from "@/types/admissions";
 
 const BASE = "/admissions/imports";
 
@@ -178,6 +184,25 @@ export function AdmissionsLeadImportBatchDetail({
   const validRows = rows.filter((row) => row.status === "VALID" || row.status === "ACCEPTED");
   const duplicateRows = rows.filter((row) => row.status === "DUPLICATE");
   const invalidRows = rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED");
+  const acceptedRows = rows.filter((row) => row.status === "ACCEPTED");
+  const assignedCreatedCount = acceptedRows.filter((row) => Boolean(row.assigned_to_user_id)).length;
+  const mappingMeta =
+    batch.column_mapping && typeof batch.column_mapping === "object"
+      ? (batch.column_mapping.__importAssignment as
+          | { assignmentStrategy?: string; fixedAssigneeUserId?: string | null }
+          | undefined)
+      : undefined;
+  const strategy = (batch.assignment_strategy ??
+    mappingMeta?.assignmentStrategy ??
+    "COUNSELLOR_COLUMN") as AdmissionLeadImportAssignmentStrategy;
+  const fixedAssigneeId = batch.fixed_assignee_user_id ?? mappingMeta?.fixedAssigneeUserId ?? null;
+  const assignmentLabel =
+    strategy === "FIXED_STAFF"
+      ? staffNamesById[fixedAssigneeId ?? ""] ?? "Selected staff member"
+      : ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy];
+  const sourceLabel = batch.fixed_source
+    ? ADMISSION_LEAD_SOURCE_LABELS[batch.fixed_source]
+    : "From spreadsheet";
 
   return (
     <div className="space-y-5">
@@ -229,7 +254,7 @@ export function AdmissionsLeadImportBatchDetail({
       {batch.status === "COMPLETED" || batch.status === "PARTIAL" ? (
         <AdmissionsSectionCard
           title="Import completed"
-          description={`${batch.accepted_rows} created · ${batch.duplicate_rows} skipped duplicates · ${batch.invalid_rows + batch.failed_rows} failed/invalid`}
+          description={`${batch.accepted_rows} created · ${assignedCreatedCount} assigned · ${batch.duplicate_rows} skipped duplicates · ${batch.invalid_rows + batch.failed_rows} failed/invalid`}
           actions={
             <div className="flex flex-wrap gap-2">
               <Button asChild size="sm">
@@ -250,9 +275,70 @@ export function AdmissionsLeadImportBatchDetail({
             </div>
           }
         >
-          <p className="m-0 text-sm text-[var(--issm-muted)]">
+          <dl className="m-0 grid gap-2 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
+              <dd className="m-0 font-semibold">{batch.accepted_rows}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Assigned</dt>
+              <dd className="m-0 font-semibold">
+                {strategy === "UNASSIGNED"
+                  ? "0 (left unassigned)"
+                  : strategy === "FIXED_STAFF"
+                    ? `${assignedCreatedCount} to ${assignmentLabel}`
+                    : `${assignedCreatedCount} from counsellor column`}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Duplicates skipped
+              </dt>
+              <dd className="m-0">{batch.duplicate_rows}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Failed</dt>
+              <dd className="m-0">{batch.invalid_rows + batch.failed_rows}</dd>
+            </div>
+          </dl>
+          <p className="m-0 mt-3 text-sm text-[var(--issm-muted)]">
             Duplicates were not overwritten. Owners, status, and history on existing leads were left unchanged.
           </p>
+        </AdmissionsSectionCard>
+      ) : null}
+
+      {batch.status === "PREVIEWED" ? (
+        <AdmissionsSectionCard title="Ready to import" description={`Ready to import ${batch.valid_rows} leads`}>
+          <dl className="m-0 grid gap-2 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Valid</dt>
+              <dd className="m-0 font-semibold">{batch.valid_rows}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Duplicates skipped
+              </dt>
+              <dd className="m-0">{batch.duplicate_rows}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Invalid excluded
+              </dt>
+              <dd className="m-0">{batch.invalid_rows}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Source</dt>
+              <dd className="m-0 font-semibold">{sourceLabel}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
+              <dd className="m-0 font-semibold">From spreadsheet</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Assignment</dt>
+              <dd className="m-0 font-semibold">{assignmentLabel}</dd>
+            </div>
+          </dl>
         </AdmissionsSectionCard>
       ) : null}
 
@@ -260,7 +346,7 @@ export function AdmissionsLeadImportBatchDetail({
         title={batch.status === "PREVIEWED" ? "Confirm import" : "Import progress"}
         description={
           batch.status === "PREVIEWED"
-            ? `Ready to import ${batch.valid_rows} leads. Duplicates (${batch.duplicate_rows}) and errors (${batch.invalid_rows}) are excluded.`
+            ? `Ready to import ${batch.valid_rows} leads. Assignment: ${assignmentLabel}. Duplicates (${batch.duplicate_rows}) and errors (${batch.invalid_rows}) are excluded.`
             : "Only VALID rows are imported. Duplicate and invalid rows are skipped and can be exported below."
         }
         actions={

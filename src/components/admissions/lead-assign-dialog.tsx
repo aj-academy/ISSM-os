@@ -107,17 +107,19 @@ function LeadAssignDialogBody({
   const [result, action, pending] = useActionState(
     async (_prev: Result | null, formData: FormData): Promise<Result> => {
       const assignee = String(formData.get("assigneeUserId") ?? "").trim();
+      // Schemas are .strict() — only send the fields each action validates.
+      formData.delete("assigneeChoice");
 
       if (target.mode === "bulk") {
-        formData.set("leadIds", target.leadIds.join(","));
+        const bulkData = new FormData();
+        bulkData.set("leadIds", target.leadIds.join(","));
         if (useEngine) {
-          formData.set("useEngine", "true");
-          formData.delete("assigneeUserId");
+          bulkData.set("useEngine", "true");
         } else {
           if (!assignee) return { ok: false, message: "Select a team member." };
-          formData.set("assigneeUserId", assignee);
+          bulkData.set("assigneeUserId", assignee);
         }
-        const bulk = await bulkAssignLeadsAction(formData);
+        const bulk = await bulkAssignLeadsAction(bulkData);
         if (bulk.ok) {
           router.refresh();
           onClose();
@@ -133,14 +135,15 @@ function LeadAssignDialogBody({
       if (!assignee) return { ok: false, message: "Select a team member." };
 
       if (target.currentOwnerId) {
-        formData.set("leadId", target.leadId);
-        formData.set("newAssigneeUserId", assignee);
-        formData.set(
+        const reassignData = new FormData();
+        reassignData.set("leadId", target.leadId);
+        reassignData.set("newAssigneeUserId", assignee);
+        reassignData.set(
           "reason",
           String(formData.get("reason") ?? "").trim() ||
             "Manual reassignment from Lead Command Desk",
         );
-        const reassign = await reassignLeadAction(formData);
+        const reassign = await reassignLeadAction(reassignData);
         if (reassign.ok) {
           router.refresh();
           onClose();
@@ -149,10 +152,11 @@ function LeadAssignDialogBody({
         return { ok: false, message: reassign.message };
       }
 
-      formData.set("id", target.leadId);
-      formData.set("assignedToUserId", assignee);
-      formData.set("institutionId", institutionId);
-      const assign = await assignLeadAction(formData);
+      const assignData = new FormData();
+      assignData.set("id", target.leadId);
+      assignData.set("assignedToUserId", assignee);
+      assignData.set("institutionId", institutionId);
+      const assign = await assignLeadAction(assignData);
       if (assign.ok) {
         router.refresh();
         onClose();

@@ -384,16 +384,27 @@ body {
   gap: 10px;
 }
 
+/* Prevent wide sticky table headers from creating page-level horizontal scroll. */
+html:has(.issm-shell-admissions),
+body:has(.issm-shell-admissions) {
+  overflow-x: hidden;
+}
+
 .issm-shell-admissions {
-  grid-template-columns: 232px 1fr;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  grid-template-columns: 232px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-shell-admissions .issm-content {
+  min-width: 0;
+  max-width: 100%;
   padding: 12px 14px;
   font-size: var(--issm-adm-body);
   line-height: 1.45;

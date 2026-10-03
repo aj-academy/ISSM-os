@@ -340,8 +340,30 @@ export function AdmissionsLeadsWorkspace({
     info: "border-l-[var(--issm-blue)]",
   };
 
+  function closeCreateModal() {
+    setCreateOpen(false);
+    // Only strip create/draft params when present. Defer + re-read the live URL so a
+    // later queue Link navigation is not overwritten by a stale replace.
+    if (typeof window === "undefined") return;
+    window.setTimeout(() => {
+      const url = new URL(window.location.href);
+      if (
+        !url.searchParams.has("create") &&
+        !url.searchParams.has("draftMobile") &&
+        !url.searchParams.has("draftEmail")
+      ) {
+        return;
+      }
+      url.searchParams.delete("create");
+      url.searchParams.delete("draftMobile");
+      url.searchParams.delete("draftEmail");
+      const qs = url.searchParams.toString();
+      router.replace(qs ? `${url.pathname}?${qs}` : url.pathname);
+    }, 0);
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
       <AdmissionsPageHeader
         title="Lead Command Desk"
         description="Manage enquiries, ownership, follow-ups and conversions."
@@ -361,8 +383,8 @@ export function AdmissionsLeadsWorkspace({
                 type="button"
                 size="sm"
                 onClick={() => {
+                  // Local state only — avoid router.replace(?create=1) racing Escape / filter clicks.
                   setCreateOpen(true);
-                  router.replace(hrefFor({ create: true }));
                 }}
               >
                 + New Lead
@@ -1027,21 +1049,7 @@ export function AdmissionsLeadsWorkspace({
       {canManageLeads ? (
         <NewLeadModal
           open={createOpen}
-          onClose={() => {
-            setCreateOpen(false);
-            const params = new URLSearchParams();
-            if (filters.search) params.set("search", filters.search);
-            if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
-            if (filters.source && filters.source !== "ALL") params.set("source", filters.source);
-            if (filters.assignedToUserId) params.set("assignedToUserId", filters.assignedToUserId);
-            if (filters.programmeId) params.set("programmeId", filters.programmeId);
-            if (filters.followUpDue && filters.followUpDue !== "ALL") {
-              params.set("followUpDue", filters.followUpDue);
-            }
-            if (filters.queue && filters.queue !== "ALL") params.set("queue", filters.queue);
-            const qs = params.toString();
-            router.replace(qs ? `${BASE}?${qs}` : BASE);
-          }}
+          onClose={closeCreateModal}
           institutionId={institutionId}
           canManageLeadOps={canManageLeadOps}
           staffOptions={staffOptions}

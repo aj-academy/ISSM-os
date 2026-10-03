@@ -46,7 +46,8 @@ describe("admissions lead management UX upgrade contracts", () => {
     expect(imports).toContain("Validate & Preview");
     expect(imports).toContain("Column mapping");
     expect(imports).toContain("Import history");
-    expect(imports).toContain("Leave unassigned");
+    expect(imports).toContain("ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES");
+    expect(imports).toContain("UNASSIGNED");
     expect(importDetail).toContain("Import completed");
     expect(importDetail).toContain("Import");
     expect(importDetail).toContain("Download Error Rows");

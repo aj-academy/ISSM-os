@@ -23,8 +23,11 @@ import {
 import {
   ADMISSION_IMPORT_TARGET_FIELD_LABELS,
   ADMISSION_IMPORT_TARGET_FIELDS,
+  ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES,
+  ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS,
   ADMISSION_LEAD_SOURCE_LABELS,
   type AdmissionImportTargetField,
+  type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadSource,
 } from "@/types/admissions";
@@ -87,6 +90,7 @@ function batchStatusLabel(status: AdmissionLeadImportBatch["status"]) {
 export function AdmissionsLeadImportsWorkspace({
   batches,
   staffNamesById,
+  staffOptions = [],
   sources,
   canManageLeadOps,
   configured,
@@ -95,6 +99,7 @@ export function AdmissionsLeadImportsWorkspace({
 }: {
   batches: AdmissionLeadImportBatch[];
   staffNamesById: Record<string, string>;
+  staffOptions?: Array<{ id: string; full_name: string; email: string }>;
   sources: readonly AdmissionLeadSource[];
   canManageLeadOps: boolean;
   configured: boolean;
@@ -111,6 +116,11 @@ export function AdmissionsLeadImportsWorkspace({
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [inspectPending, startInspect] = useTransition();
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  // Explicit strategies: UNASSIGNED | FIXED_STAFF | COUNSELLOR_COLUMN
+  const [assignmentStrategy, setAssignmentStrategy] =
+    useState<AdmissionLeadImportAssignmentStrategy>("UNASSIGNED");
+  const [fixedAssigneeUserId, setFixedAssigneeUserId] = useState("");
+  const [staffSearch, setStaffSearch] = useState("");
 
   const [previewResult, previewAction, previewPending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
@@ -136,10 +146,23 @@ export function AdmissionsLeadImportsWorkspace({
     );
   }, [mapping]);
 
+  const filteredStaff = useMemo(() => {
+    const q = staffSearch.trim().toLowerCase();
+    if (!q) return staffOptions;
+    return staffOptions.filter(
+      (staff) =>
+        staff.full_name.toLowerCase().includes(q) || staff.email.toLowerCase().includes(q),
+    );
+  }, [staffOptions, staffSearch]);
+
   const requiredMapped =
     usedTargets.has("student_name") ||
     (usedTargets.has("first_name") && usedTargets.has("last_name"));
   const mobileMapped = usedTargets.has("mobile");
+  const assignmentReady =
+    assignmentStrategy !== "FIXED_STAFF" || Boolean(fixedAssigneeUserId);
+  const selectedAssigneeName =
+    staffOptions.find((staff) => staff.id === fixedAssigneeUserId)?.full_name ?? null;
 
   function acceptFile(next: File | null) {
     if (!next) return;
@@ -363,6 +386,12 @@ export function AdmissionsLeadImportsWorkspace({
                 Preview validates the full batch, skips duplicates by default, and opens Confirm / Result on the
                 next screen. Duplicates are not overwritten.
               </p>
+              <input type="hidden" name="assignmentStrategy" value={assignmentStrategy} />
+              <input
+                type="hidden"
+                name="fixedAssigneeUserId"
+                value={assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : ""}
+              />
               <div className="grid gap-3 sm:grid-cols-2">
                 <AdmissionsField
                   id="fixedSource"
@@ -384,20 +413,100 @@ export function AdmissionsLeadImportsWorkspace({
                   </select>
                 </AdmissionsField>
                 <AdmissionsField
-                  id="assignmentNote"
-                  label="Lead assignment"
-                  help="Map counsellor_email in the file when present. Unknown counsellors become validation errors. Leave unassigned when no counsellor column is mapped."
+                  id="assignmentStrategy"
+                  label="Assign imported leads"
+                  help="Only one strategy applies. Affects newly created leads only — never existing owners."
                 >
-                  <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
-                    Leave unassigned / use counsellor column from file
-                  </div>
+                  <fieldset className="m-0 space-y-2 rounded-lg border border-[var(--issm-line)] p-3">
+                    <legend className="sr-only">Assignment strategy</legend>
+                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES.map((strategy) => (
+                      <label
+                        key={strategy}
+                        className="flex cursor-pointer items-start gap-2 text-sm text-[var(--issm-ink)]"
+                      >
+                        <input
+                          type="radio"
+                          name="assignmentStrategyChoice"
+                          className="mt-1"
+                          checked={assignmentStrategy === strategy}
+                          onChange={() => {
+                            setAssignmentStrategy(strategy);
+                            if (strategy !== "FIXED_STAFF") setFixedAssigneeUserId("");
+                          }}
+                        />
+                        <span>{ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy]}</span>
+                      </label>
+                    ))}
+                  </fieldset>
                 </AdmissionsField>
               </div>
+
+              {assignmentStrategy === "FIXED_STAFF" ? (
+                <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+                  <AdmissionsField id="staffSearch" label="Assign all valid leads to">
+                    <input
+                      id="staffSearch"
+                      value={staffSearch}
+                      onChange={(event) => setStaffSearch(event.target.value)}
+                      placeholder="Search team member…"
+                      className={admissionsControlClassName}
+                      autoComplete="off"
+                    />
+                  </AdmissionsField>
+                  <div className="max-h-48 space-y-1 overflow-y-auto">
+                    {filteredStaff.length === 0 ? (
+                      <p className="m-0 px-1 py-2 text-xs text-[var(--issm-muted)]">No matching staff.</p>
+                    ) : (
+                      filteredStaff.map((staff) => (
+                        <label
+                          key={staff.id}
+                          className={
+                            fixedAssigneeUserId === staff.id
+                              ? "flex cursor-pointer items-center gap-2 rounded-md bg-[var(--issm-brand-soft)] px-2 py-2 text-sm"
+                              : "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-white"
+                          }
+                        >
+                          <input
+                            type="radio"
+                            name="fixedAssigneeChoice"
+                            checked={fixedAssigneeUserId === staff.id}
+                            onChange={() => setFixedAssigneeUserId(staff.id)}
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold">{staff.full_name}</span>
+                            <span className="block truncate text-[11px] text-[var(--issm-muted)]">
+                              {staff.email}
+                            </span>
+                          </span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                  {selectedAssigneeName ? (
+                    <p className="m-0 text-xs text-[var(--issm-muted)]">
+                      Assignment preview: <strong className="text-[var(--issm-ink)]">{selectedAssigneeName}</strong>
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="m-0 text-xs text-[var(--issm-muted)]">
+                  Assignment:{" "}
+                  <strong className="text-[var(--issm-ink)]">
+                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[assignmentStrategy]}
+                  </strong>
+                </p>
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => setStep(2)}>
                   Back
                 </Button>
-                <Button type="submit" disabled={previewPending || !file || headers.length === 0}>
+                <Button
+                  type="submit"
+                  disabled={
+                    previewPending || !file || headers.length === 0 || !assignmentReady
+                  }
+                >
                   {previewPending ? "Validating…" : "Validate & Preview Import"}
                 </Button>
               </div>

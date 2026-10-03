@@ -782,8 +782,29 @@ export const admissionLeadImportPreviewMetaSchema = z
       .union([z.enum(ADMISSION_LEAD_SOURCES), z.literal(""), z.null()])
       .optional()
       .transform((value) => (value ? value : null)),
+    assignmentStrategy: z
+      .enum(["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"])
+      .optional()
+      .default("COUNSELLOR_COLUMN"),
+    fixedAssigneeUserId: optionalUuid,
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.assignmentStrategy === "FIXED_STAFF" && !value.fixedAssigneeUserId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fixedAssigneeUserId"],
+        message: "Select a team member to assign imported leads to.",
+      });
+    }
+    if (value.assignmentStrategy !== "FIXED_STAFF" && value.fixedAssigneeUserId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fixedAssigneeUserId"],
+        message: "Fixed assignee is only valid for Assign all to one team member.",
+      });
+    }
+  });
 
 export const admissionLeadImportConfirmSchema = z
   .object({
