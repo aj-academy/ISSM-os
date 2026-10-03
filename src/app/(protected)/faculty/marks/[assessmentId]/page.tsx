@@ -1,5 +1,4 @@
 import { MarksWorkspaceView } from "@/components/academic-marks/marks-workspace-view";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { FACULTY_MARKS_PATH } from "@/lib/academic/marks-ui";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -17,12 +16,8 @@ export default async function FacultyMarksDetailPage({
   const data = await loadMarksDetailPage(session, "FACULTY", assessmentId);
 
   return (
-    <DashboardShell
-      title="Marks entry"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="marks"
-    >
+    <>
+
       {data.loadError || !data.assessment ? (
         <div className="space-y-3">
           <AcademicBackLink href={FACULTY_MARKS_PATH} label="Back to Marks" />
@@ -39,6 +34,7 @@ export default async function FacultyMarksDetailPage({
           corrections={data.corrections}
         />
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

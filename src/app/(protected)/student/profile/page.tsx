@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -10,7 +9,7 @@ import { STUDENT_STATUS_LABELS } from "@/types/people";
 export const dynamic = "force-dynamic";
 
 export default async function StudentOwnProfilePage() {
-  const session = await guardRoleRoute(["STUDENT"]);
+  await guardRoleRoute(["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let profile = null;
@@ -29,12 +28,8 @@ export default async function StudentOwnProfilePage() {
   const history = enrolments.filter((row) => row.status === "CLOSED");
 
   return (
-    <DashboardShell
-      title="My profile"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="profile"
-    >
+    <>
+
       <div className="space-y-4">
         <Card>
           <CardHeader className="space-y-1 p-4 pb-2">
@@ -119,7 +114,8 @@ export default async function StudentOwnProfilePage() {
           </div>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }
 

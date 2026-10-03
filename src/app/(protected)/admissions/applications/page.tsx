@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -132,14 +132,13 @@ export default async function AdmissionsApplicationsPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Applications"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="applications"
-      module="ADMISSIONS"
-      pageSubtitle="Admissions CRM"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Applications"
+        pageSubtitle="Admissions CRM"
+      />
+
+
       <AdmissionsApplicationsWorkspace
         applications={applications.rows}
         total={applications.total}
@@ -164,6 +163,7 @@ export default async function AdmissionsApplicationsPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

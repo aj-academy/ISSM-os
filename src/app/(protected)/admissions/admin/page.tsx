@@ -1,5 +1,5 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsPageHeader, AdmissionsSectionCard } from "@/components/admissions/ui";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 
@@ -68,21 +68,20 @@ const ADMIN_LINKS: Array<{
 ];
 
 export default async function AdmissionsAdminPage() {
-  const session = await guardModuleRoleRoute("ADMISSIONS", [
+  await guardModuleRoleRoute("ADMISSIONS", [
     "MODULE_ADMIN",
     "SUPER_ADMIN",
     "GLOBAL_SUPER_ADMIN",
   ]);
 
   return (
-    <DashboardShell
-      title="Admissions Admin"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="admin"
-      module="ADMISSIONS"
-      pageSubtitle="Admissions module administration"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Admissions Admin"
+        pageSubtitle="Admissions module administration"
+      />
+
+
       <div className="space-y-6">
         <AdmissionsPageHeader
           title="Admissions Admin"
@@ -104,6 +103,7 @@ export default async function AdmissionsAdminPage() {
           </div>
         </AdmissionsSectionCard>
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

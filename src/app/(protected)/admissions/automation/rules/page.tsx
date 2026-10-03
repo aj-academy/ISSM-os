@@ -1,10 +1,9 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
 import { AutomationRulesWorkspace } from "@/components/admissions/automation/rules-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAutomationRules } from "@/server/services/admissions/communications/rules";
 import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
@@ -29,22 +28,14 @@ export default async function AdmissionsAutomationRulesPage() {
     loadError = "Only Admissions Admin / Manager can manage automation rules.";
   }
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title="Automation"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="automation"
-      module="ADMISSIONS"
-      pageSubtitle="Rules"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Automation"
+        pageSubtitle="Rules"
+      />
+
+
       <div className="space-y-6">
         <AdmissionsPageHeader title="Automation Rules" description="Event → channel → template mappings." />
         <AutomationNav current="rules" />
@@ -55,6 +46,7 @@ export default async function AdmissionsAutomationRulesPage() {
           canManage={ctx.canManageLeadOps}
         />
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -1,7 +1,7 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,10 +13,7 @@ import {
 } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import {
-  ADMISSION_CONFIRMATION_STATUS_LABELS,
-  ADMISSIONS_STAFF_ROLE_LABELS,
-} from "@/types/admissions";
+import { ADMISSION_CONFIRMATION_STATUS_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import {
   getAdmissionCancellationContext,
@@ -81,22 +78,13 @@ export default async function AdmissionsConfirmationDetailPage({
     canExecute: readiness.canExecute,
   };
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title="Admission confirmation"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="confirmed"
-      module="ADMISSIONS"
-      pageSubtitle={confirmation.admission_number}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Admission confirmation"
+      />
+
+
       <div className="space-y-6">
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
@@ -247,6 +235,7 @@ export default async function AdmissionsConfirmationDetailPage({
           </CardContent>
         </Card>
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

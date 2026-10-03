@@ -127,7 +127,11 @@ describe("admissions UI foundation — navigation", () => {
     expect(offerDetail).toContain('{ label: "Offers", href: "/admissions/offers" }');
     expect(interviewDetail).toContain("breadcrumbs={[");
     expect(interviewDetail).toContain('{ label: "Interviews", href: "/admissions/interviews" }');
-    expect(confirmed).toContain('sidebarCurrent="confirmed"');
+    expect(confirmed).toContain("ShellPageChrome");
+    expect(confirmed).not.toContain("DashboardShell");
+    expect(getAdmissionsNavLinks(false, false, "Counsellor").some((l) => l.key === "confirmed")).toBe(
+      true,
+    );
     expect(automationNav).toContain("var(--issm-primary)");
     expect(automationNav).toContain("var(--issm-surface-muted)");
   });

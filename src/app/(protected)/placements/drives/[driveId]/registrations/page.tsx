@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveStudentsPanel } from "@/components/placement/drive-students-panel";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -12,7 +11,6 @@ import {
   type StudentRoundContext,
 } from "@/lib/placement/drive-student-journey";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
@@ -147,13 +145,8 @@ export default async function PlacementsRegistrationsPage({
   }
 
   return (
-    <DashboardShell
-      title="Students"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-      module="PLACEMENTS"
-    >
+    <>
+
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
@@ -185,6 +178,7 @@ export default async function PlacementsRegistrationsPage({
           {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

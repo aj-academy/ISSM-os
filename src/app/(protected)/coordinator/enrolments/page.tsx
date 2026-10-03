@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -9,7 +8,7 @@ import { listScopedEnrolments } from "@/server/services/academic-mapping/enrolme
 export const dynamic = "force-dynamic";
 
 export default async function CoordinatorEnrolmentsPage() {
-  const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
+  await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let rows: Record<string, unknown>[] = [];
@@ -23,12 +22,8 @@ export default async function CoordinatorEnrolmentsPage() {
   }
 
   return (
-    <DashboardShell
-      title="Students"
-      roleLabel="Faculty Coordinator"
-      userName={session.user.full_name}
-      sidebarCurrent="enrolments"
-    >
+    <>
+
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
@@ -75,7 +70,8 @@ export default async function CoordinatorEnrolmentsPage() {
           </div>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }
 

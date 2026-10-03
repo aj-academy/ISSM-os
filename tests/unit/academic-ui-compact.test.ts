@@ -104,12 +104,14 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-13 Faculty consistent", () => {
-    expect(facultyClasses).toContain("DashboardShell");
+    expect(read("src/app/(protected)/faculty/layout.tsx")).toContain("DashboardShell");
+    expect(facultyClasses).not.toContain("DashboardShell");
     expect(css).toContain("issm-shell-academics");
   });
 
   it("ACADEMIC-COMPACT-14 Student consistent", () => {
-    expect(studentProfile).toContain("DashboardShell");
+    expect(read("src/app/(protected)/student/layout.tsx")).toContain("DashboardShell");
+    expect(studentProfile).not.toContain("DashboardShell");
     expect(css).toMatch(/--academic-body-size:\s*13px/);
   });
 

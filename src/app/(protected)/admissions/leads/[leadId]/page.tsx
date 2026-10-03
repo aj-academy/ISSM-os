@@ -1,5 +1,5 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsLeadDetail } from "@/components/admissions/lead-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -103,18 +103,17 @@ export default async function AdmissionsLeadDetailPage({
   const leadName = admissionLeadDisplayName(lead);
 
   return (
-    <DashboardShell
-      title={leadName || lead.lead_number}
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="leads"
-      module="ADMISSIONS"
-      pageSubtitle={`${lead.lead_number}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`}
-      breadcrumbs={[
-        { label: "Lead Management", href: "/admissions/leads" },
-        { label: lead.lead_number },
-      ]}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle={leadName || lead.lead_number}
+        pageSubtitle={`${lead.lead_number}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`}
+        breadcrumbs={[
+          { label: "Lead Management", href: "/admissions/leads" },
+          { label: lead.lead_number },
+        ]}
+      />
+
+
       <AdmissionsLeadDetail
         lead={lead}
         followups={followups}
@@ -133,6 +132,7 @@ export default async function AdmissionsLeadDetailPage({
         communicationJobs={communicationJobs}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

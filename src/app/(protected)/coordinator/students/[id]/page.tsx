@@ -1,6 +1,5 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,7 @@ export default async function CoordinatorStudentAcademicPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
+  await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const { id } = await params;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -36,12 +35,8 @@ export default async function CoordinatorStudentAcademicPage({
   const current = enrolments.find((row) => row.status === "ACTIVE");
 
   return (
-    <DashboardShell
-      title="Scoped student academic record"
-      roleLabel="Faculty Coordinator"
-      userName={session.user.full_name}
-      sidebarCurrent="enrolments"
-    >
+    <>
+
       <div className="mb-4">
         <AcademicBackLink href="/academics/coordinator/enrolments" />
       </div>
@@ -77,6 +72,7 @@ export default async function CoordinatorStudentAcademicPage({
           ) : null}
         </div>
       ) : null}
-    </DashboardShell>
+    
+    </>
   );
 }

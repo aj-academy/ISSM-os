@@ -1,5 +1,4 @@
 import { AssessmentDetailView } from "@/components/academic-assessments/assessment-views";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { facultyAccessNotice, facultyAssignmentsOf } from "@/lib/academic/assessment-faculty";
 import {
   FACULTY_ASSESSMENTS_PATH,
@@ -27,12 +26,8 @@ export default async function FacultyAssessmentDetailPage({
   const { access, ...data } = await loadFacultyAssessmentDetailPage(session, id);
 
   return (
-    <DashboardShell
-      title="Assessment"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="assessments"
-    >
+    <>
+
       <AssessmentDetailView
         role="FACULTY"
         basePath={FACULTY_ASSESSMENTS_PATH}
@@ -45,6 +40,7 @@ export default async function FacultyAssessmentDetailPage({
         handlers={facultyAssessmentActionHandlers}
         {...data}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

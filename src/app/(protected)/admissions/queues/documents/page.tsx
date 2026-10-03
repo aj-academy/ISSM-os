@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { OperationalQueueWorkspace } from "@/components/admissions/operational-queue-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -61,14 +61,13 @@ export default async function AdmissionsDocumentsQueuePage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Documents queue"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="documents-queue"
-      module="ADMISSIONS"
-      pageSubtitle="Operational review queues"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Documents queue"
+        pageSubtitle="Operational review queues"
+      />
+
+
       <OperationalQueueWorkspace
         title="Documents queue"
         description="Applications waiting on document review, resubmission, or missing required uploads."
@@ -82,6 +81,7 @@ export default async function AdmissionsDocumentsQueuePage({
         emptyTitle="No applications in this document queue"
         emptyDescription="Try another filter or open All Applications to find work."
       />
-    </DashboardShell>
+    
+    </>
   );
 }

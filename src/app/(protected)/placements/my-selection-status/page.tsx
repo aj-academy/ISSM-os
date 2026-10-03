@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { StudentMySelectionStatusWorkspace } from "@/components/placement/student-my-selection-status-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,7 @@ import type {
 export const dynamic = "force-dynamic";
 
 export default async function PlacementsMySelectionStatusPage() {
-  const session = await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
+  await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let rows: PlacementStudentSelectionItem[] = [];
   let interviews: PlacementStudentInterviewScheduleItem[] = [];
@@ -59,13 +58,8 @@ export default async function PlacementsMySelectionStatusPage() {
   }
 
   return (
-    <DashboardShell
-      title="My Placement Journey"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="my-selection-status"
-      module="PLACEMENTS"
-    >
+    <>
+
       <StudentMySelectionStatusWorkspace
         history={history}
         rows={rows}
@@ -76,6 +70,7 @@ export default async function PlacementsMySelectionStatusPage() {
         interviewLoadError={interviewLoadError}
         finalSelectionLoadError={finalSelectionLoadError}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

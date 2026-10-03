@@ -10,9 +10,12 @@ describe("admissions calls / command desk UI contracts", () => {
   it("exposes a dedicated calls route over existing listCalls service", () => {
     const page = read("src/app/(protected)/admissions/calls/page.tsx");
     const workspace = read("src/components/admissions/calls-workspace.tsx");
+    const nav = read("src/lib/navigation/module-links.ts");
     expect(page).toContain("guardAdmissionsStaffRoute");
     expect(page).toContain("listCalls");
-    expect(page).toContain('sidebarCurrent="calls"');
+    expect(page).not.toContain("DashboardShell");
+    expect(nav).toContain('key: "calls"');
+    expect(nav).toContain('href: "/admissions/calls"');
     expect(workspace).toContain("Calls / Activities");
     expect(workspace).toContain("ADMISSION_LEAD_CALL_OUTCOME_LABELS");
     expect(workspace).not.toMatch(/localStorage|mock call/i);

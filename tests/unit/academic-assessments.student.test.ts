@@ -261,6 +261,10 @@ describe("Student navigation and routes", () => {
   });
 
   it("SROUTE-01 list and detail routes use the Student guard and loaders", () => {
+    const layout = read("src/app/(protected)/student/layout.tsx");
+    expect(layout).toContain("DashboardShell");
+    expect(layout).toContain('roleLabel="Student"');
+
     const base = "src/app/(protected)/student/assessments";
     const pages = {
       [`${base}/page.tsx`]: "loadStudentAssessmentListPage",
@@ -269,9 +273,10 @@ describe("Student navigation and routes", () => {
     for (const [file, loader] of Object.entries(pages)) {
       const src = read(file);
       expect(src).toContain('guardRoleRoute(["STUDENT"])');
-      expect(src).toContain('roleLabel="Student"');
-      expect(src).toContain('sidebarCurrent="assessments"');
       expect(src).toContain(loader);
+      expect(src).not.toContain("DashboardShell");
+      expect(src).not.toContain('roleLabel="Student"');
+      expect(src).not.toContain('sidebarCurrent="assessments"');
       expect(src).not.toMatch(/searchParams\.(institution|programme|batch|semester|section|student)/i);
     }
     expect(read(`${base}/error.tsx`)).toContain("AssessmentRouteError");

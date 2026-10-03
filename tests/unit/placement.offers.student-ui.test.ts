@@ -56,7 +56,8 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(page).not.toContain("MODULE_ADMIN");
     expect(page).not.toContain("PLACEMENT_COORDINATOR");
     expect(page).toContain("listStudentOwnPlacementOffers");
-    expect(page).toContain('sidebarCurrent="my-offers"');
+    expect(page).not.toContain('sidebarCurrent="my-offers"');
+    expect(page).not.toContain("DashboardShell");
     expect(page).toContain("StudentMyOffersWorkspace");
     expect(service).toContain("listStudentOwnPlacementOffers");
     expect(service).toContain('requireRole(["STUDENT"])');
