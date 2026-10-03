@@ -33,7 +33,9 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import { listLeadSources } from "@/server/services/admissions/lead-sources";
 import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 
 export const dynamic = "force-dynamic";
 
@@ -163,26 +165,29 @@ export default async function AdmissionsLeadsPage({
     QUALIFIED: 0,
     CONVERTED: 0,
   };
+  let activeSources: AdmissionLeadSourceOption[] = [];
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
-      const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts] = await Promise.all([
-        listLeads(query),
-        listAssignableLeadStaff(),
-        listOpenOfferingsForApplications(),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", ctx.session.user.institution_id)
-          .eq("status", "ACTIVE")
-          .order("code"),
-        draftMobile || draftEmail
-          ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-          : Promise.resolve({ leads: [], applicants: [] }),
-        deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
-        countLeadQueues().catch(() => queueCounts),
-      ]);
+      const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts, sources] =
+        await Promise.all([
+          listLeads(query),
+          listAssignableLeadStaff(),
+          listOpenOfferingsForApplications(),
+          supabase
+            .from("programmes")
+            .select("id, code, name")
+            .eq("institution_id", ctx.session.user.institution_id)
+            .eq("status", "ACTIVE")
+            .order("code"),
+          draftMobile || draftEmail
+            ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
+            : Promise.resolve({ leads: [], applicants: [] }),
+          deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
+          countLeadQueues().catch(() => queueCounts),
+          listLeadSources({ activeOnly: true }).catch(() => [] as Awaited<ReturnType<typeof listLeadSources>>),
+        ]);
       leads = leadRows;
       staffOptions = staff;
       openOfferings = offerings;
@@ -192,6 +197,7 @@ export default async function AdmissionsLeadsPage({
       deskData = desk;
       deskLoadFailed = Boolean(deskId) && desk === null;
       queueCounts = counts;
+      activeSources = sources;
       if (programmeRows.error) loadError = "Some filter options could not be loaded.";
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Leads could not be loaded.";
@@ -235,6 +241,7 @@ export default async function AdmissionsLeadsPage({
         institutionId={ctx.session.user.institution_id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
+        activeSources={activeSources}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}

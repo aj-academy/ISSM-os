@@ -353,6 +353,32 @@ export function assertCanManageAdmissionsConfirmations(canManageConfirmations: b
 }
 
 /**
+ * Lead Source catalogue management (create / edit / deactivate).
+ * Business: Super Admin + Admissions Head only.
+ * Mapped to: Global Super Admin / ADMISSIONS MODULE_ADMIN / ADMISSIONS_ADMIN.
+ * Managers and counsellors may select active sources but cannot manage the master.
+ */
+export function canManageAdmissionsLeadSources(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (!hasAdmissionsModule) return false;
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) return true;
+  return staffRole === "ADMISSIONS_ADMIN";
+}
+
+export function assertCanManageAdmissionsLeadSources(canManage: boolean) {
+  if (!canManage) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Global Super Admin or Admissions Admin can manage the Lead Source catalogue.",
+    );
+  }
+}
+
+/**
  * Bulk lead import + assignment configuration is a manager/admin capability.
  * Counsellors can work leads assigned to them but cannot import batches,
  * configure assignment routing, or reassign other counsellors' leads.

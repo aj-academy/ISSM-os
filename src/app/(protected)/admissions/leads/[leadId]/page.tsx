@@ -20,6 +20,10 @@ import {
   listIntakeReceiptsForLead,
 } from "@/server/services/admissions/crm-events";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import {
+  listLeadSourceAttributions,
+  listLeadSources,
+} from "@/server/services/admissions/lead-sources";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +47,8 @@ export default async function AdmissionsLeadDetailPage({
   let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
   let intakeReceipts: Awaited<ReturnType<typeof listIntakeReceiptsForLead>> = [];
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
+  let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
 
   try {
     lead = await getLead(leadId);
@@ -56,6 +62,8 @@ export default async function AdmissionsLeadDetailPage({
       taskRows,
       crmEventRows,
       receiptRows,
+      attributionRows,
+      catalogueSources,
     ] = await Promise.all([
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
@@ -69,6 +77,8 @@ export default async function AdmissionsLeadDetailPage({
         listTasksForLead(leadId),
         listCrmEvents(leadId),
         listIntakeReceiptsForLead(leadId),
+        listLeadSourceAttributions(leadId).catch(() => []),
+        listLeadSources({ activeOnly: false }).catch(() => []),
       ]);
     followups = followupRows;
     staffOptions = staff;
@@ -79,6 +89,8 @@ export default async function AdmissionsLeadDetailPage({
     tasks = taskRows;
     crmEvents = crmEventRows;
     intakeReceipts = receiptRows;
+    sourceAttributions = attributionRows;
+    activeSources = catalogueSources;
     if (ctx.canManageLeadOps) {
       try {
         communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
@@ -126,9 +138,12 @@ export default async function AdmissionsLeadDetailPage({
         canManageLeads={ctx.canManageLeads}
         canManageApplications={ctx.canManageApplications}
         canManageLeadOps={ctx.canManageLeadOps}
+        canManageLeadSources={ctx.canManageLeadSources}
         assignmentEvents={assignmentEvents}
         crmEvents={crmEvents}
         intakeReceipts={intakeReceipts}
+        sourceAttributions={sourceAttributions}
+        activeSources={activeSources}
         communicationJobs={communicationJobs}
         roleLabel={roleLabel}
       />

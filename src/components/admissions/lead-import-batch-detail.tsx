@@ -25,7 +25,7 @@ import {
 } from "@/server/actions/admissions-communications";
 import {
   ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS,
-  ADMISSION_LEAD_SOURCE_LABELS,
+  admissionLeadSourceLabel,
   type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportRow,
@@ -201,7 +201,7 @@ export function AdmissionsLeadImportBatchDetail({
       ? staffNamesById[fixedAssigneeId ?? ""] ?? "Selected staff member"
       : ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy];
   const sourceLabel = batch.fixed_source
-    ? ADMISSION_LEAD_SOURCE_LABELS[batch.fixed_source]
+    ? admissionLeadSourceLabel(batch.fixed_source)
     : "From spreadsheet";
 
   return (

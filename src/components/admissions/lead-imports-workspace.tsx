@@ -26,11 +26,13 @@ import {
   ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES,
   ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS,
   ADMISSION_LEAD_SOURCE_LABELS,
+  admissionLeadSourceLabel,
   type AdmissionImportTargetField,
   type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadSource,
 } from "@/types/admissions";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
 
 const BASE = "/admissions/imports";
@@ -100,12 +102,17 @@ export function AdmissionsLeadImportsWorkspace({
   batches: AdmissionLeadImportBatch[];
   staffNamesById: Record<string, string>;
   staffOptions?: Array<{ id: string; full_name: string; email: string }>;
-  sources: readonly AdmissionLeadSource[];
+  sources: readonly AdmissionLeadSource[] | readonly AdmissionLeadSourceOption[];
   canManageLeadOps: boolean;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
 }) {
+  const sourceOptions = sources.map((source) =>
+    typeof source === "string"
+      ? { code: source, name: ADMISSION_LEAD_SOURCE_LABELS[source] ?? admissionLeadSourceLabel(source) }
+      : { code: source.code, name: source.name },
+  );
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -395,8 +402,8 @@ export function AdmissionsLeadImportsWorkspace({
               <div className="grid gap-3 sm:grid-cols-2">
                 <AdmissionsField
                   id="fixedSource"
-                  label="Source"
-                  help="Optional fixed source for the whole import when the file has no source column."
+                  label="Lead Source"
+                  help="Apply one approved source to all rows, or leave blank to use the mapped source column."
                 >
                   <select
                     id="fixedSource"
@@ -405,9 +412,9 @@ export function AdmissionsLeadImportsWorkspace({
                     defaultValue=""
                   >
                     <option value="">Use source column from file</option>
-                    {sources.map((source) => (
-                      <option key={source} value={source}>
-                        {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                    {sourceOptions.map((source) => (
+                      <option key={source.code} value={source.code}>
+                        {source.name}
                       </option>
                     ))}
                   </select>

@@ -520,7 +520,19 @@ export const admissionLeadInputSchema = z
     ),
     programmeId: optionalUuid,
     admissionProgramOfferingId: optionalUuid,
-    source: z.enum(ADMISSION_LEAD_SOURCES),
+    /** Catalogue source code (seeded enum codes or institution vendor codes). */
+    source: z
+      .string()
+      .trim()
+      .min(1, "Source is required.")
+      .max(64, "Source code is too long.")
+      .transform((value) =>
+        value
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "_")
+          .replace(/^_|_$/g, ""),
+      )
+      .refine((value) => value.length > 0, "Source is required."),
     enquirySummary: optionalTrimmed(1000),
     assignedToUserId: optionalUuid,
     nextFollowUpAt: optionalDateTime,
@@ -642,10 +654,13 @@ export const admissionsLeadsListQuerySchema = z
       (ADMISSION_LEAD_STATUSES as readonly string[]).includes(input.status)
         ? (input.status as AdmissionLeadStatus)
         : "ALL";
+    const sourceRaw = typeof input.source === "string" ? input.source.trim() : "";
     const source =
-      typeof input.source === "string" &&
-      (ADMISSION_LEAD_SOURCES as readonly string[]).includes(input.source)
-        ? (input.source as AdmissionLeadSource)
+      sourceRaw && sourceRaw !== "ALL"
+        ? sourceRaw
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .replace(/^_|_$/g, "") || "ALL"
         : "ALL";
     const assignedToUserId =
       typeof input.assignedToUserId === "string" &&

@@ -13,10 +13,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  AdmissionsErrorState,
+  AdmissionsField,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   AdmissionsTimeline,
+  admissionsControlClassName,
   toneForLeadStatus,
   type TimelineItem,
 } from "@/components/admissions/ui";
@@ -46,9 +49,14 @@ import { CommunicationsHistorySection } from "@/components/admissions/automation
 import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 import type {
+  AdmissionLeadSourceAttributionView,
+  AdmissionLeadSourceOption,
+} from "@/lib/admissions/lead-source-catalogue";
+import type {
   AdmissionLeadCrmEvent,
   AdmissionLeadIntakeReceiptSummary,
 } from "@/server/services/admissions/crm-events";
+import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
 import {
   ADMISSION_CRM_TASK_STATUS_LABELS,
   ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
@@ -57,10 +65,10 @@ import {
   ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS,
   ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS,
   ADMISSION_LEAD_FOLLOWUP_TYPES,
-  ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_STATUS_LABELS,
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadDisplayName,
+  admissionLeadSourceLabel,
   type AdmissionApplicant,
   type AdmissionCommunicationJob,
   type AdmissionCrmTask,
@@ -70,6 +78,7 @@ import {
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
 } from "@/types/admissions";
+import type { AdmissionsLeadSourcesActionResult } from "@/server/actions/admissions-lead-sources";
 
 type StaffOption = { id: string; full_name: string; email: string };
 type OfferingOption = { id: string; label: string };
@@ -114,9 +123,12 @@ export function AdmissionsLeadDetail({
   canManageLeads,
   canManageApplications,
   canManageLeadOps = false,
+  canManageLeadSources = false,
   assignmentEvents = [],
   crmEvents = [],
   intakeReceipts = [],
+  sourceAttributions = [],
+  activeSources = [],
   communicationJobs = [],
   roleLabel,
 }: {
@@ -131,9 +143,12 @@ export function AdmissionsLeadDetail({
   canManageLeads: boolean;
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
+  canManageLeadSources?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
   intakeReceipts?: AdmissionLeadIntakeReceiptSummary[];
+  sourceAttributions?: AdmissionLeadSourceAttributionView[];
+  activeSources?: AdmissionLeadSourceOption[];
   communicationJobs?: AdmissionCommunicationJob[];
   roleLabel: string;
 }) {
@@ -358,6 +373,18 @@ export function AdmissionsLeadDetail({
         tone: event.event_type === "INTEGRATION_DUPLICATE" ? ("warning" as const) : ("neutral" as const),
         time: event.performed_at,
       })),
+    ...sourceAttributions.map((attr) => ({
+      id: `source-attr-${attr.id}`,
+      title: attr.is_primary
+        ? `Lead received · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
+        : attr.origin === "APPLICATION" || attr.origin === "WEBSITE"
+          ? `Application channel · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
+          : `Existing lead received again · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`,
+      detail: attr.form_or_campaign ?? attr.origin,
+      meta: formatDateTime(attr.first_seen_at),
+      tone: "neutral" as const,
+      time: attr.first_seen_at,
+    })),
   ]
     .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     .map(({ time: _time, ...rest }) => rest);
@@ -366,7 +393,7 @@ export function AdmissionsLeadDetail({
     <div className="space-y-5">
       <AdmissionsPageHeader
         title={admissionLeadDisplayName(lead)}
-        description={`${lead.lead_number} · ${ADMISSION_LEAD_SOURCE_LABELS[lead.source]}`}
+        description={`${lead.lead_number} · ${admissionLeadSourceLabel(lead.source)}`}
         meta={
           <div className="flex flex-wrap items-center gap-2">
             <AdmissionsStatusBadge
@@ -448,9 +475,25 @@ export function AdmissionsLeadDetail({
         <SourceAttributionPanel
           attribution={buildSourceAttributionView({
             lead,
+            attributions: sourceAttributions,
             intakeReceipts,
           })}
           showLeadLink={false}
+          canChangePrimary={canManageLeadSources && activeSources.length > 0}
+          changePrimarySlot={
+            canManageLeadSources && activeSources.length > 0 ? (
+              <PrimarySourceChangeForm
+                leadId={lead.id}
+                institutionId={institutionId}
+                sources={activeSources}
+                currentSourceId={
+                  sourceAttributions.find((row) => row.is_primary)?.source_id ??
+                  lead.primary_source_id ??
+                  ""
+                }
+              />
+            ) : null
+          }
         />
 
         <AdmissionsSectionCard inset title="Intake metadata">
@@ -1286,5 +1329,67 @@ export function AdmissionsLeadDetail({
         </Card>
       ) : null}
     </div>
+  );
+}
+
+function PrimarySourceChangeForm({
+  leadId,
+  institutionId,
+  sources,
+  currentSourceId,
+}: {
+  leadId: string;
+  institutionId: string;
+  sources: AdmissionLeadSourceOption[];
+  currentSourceId: string;
+}) {
+  const router = useRouter();
+  const [result, action, pending] = useActionState(
+    async (_prev: AdmissionsLeadSourcesActionResult | null, formData: FormData) => {
+      const next = await changeLeadPrimarySourceAction(formData);
+      if (next.ok) router.refresh();
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <form action={action} className="space-y-2 rounded-md border border-[var(--issm-line)] p-3">
+      <p className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        Change primary source
+      </p>
+      <input type="hidden" name="institutionId" value={institutionId} />
+      <input type="hidden" name="leadId" value={leadId} />
+      <AdmissionsField id="newSourceId" label="New primary source" required>
+        <select
+          id="newSourceId"
+          name="newSourceId"
+          required
+          className={admissionsControlClassName}
+          defaultValue={currentSourceId}
+        >
+          <option value="" disabled>
+            Select source
+          </option>
+          {sources.map((source) => (
+            <option key={source.id} value={source.id}>
+              {source.name}
+            </option>
+          ))}
+        </select>
+      </AdmissionsField>
+      <AdmissionsField id="reason" label="Reason" required>
+        <Input id="reason" name="reason" required minLength={3} placeholder="Why is primary attribution changing?" />
+      </AdmissionsField>
+      {result && !result.ok ? <AdmissionsErrorState description={result.message} /> : null}
+      {result?.ok ? (
+        <p className="m-0 text-xs text-[var(--issm-green)]" role="status">
+          {result.message}
+        </p>
+      ) : null}
+      <Button type="submit" size="sm" disabled={pending}>
+        {pending ? "Saving…" : "Update primary source"}
+      </Button>
+    </form>
   );
 }

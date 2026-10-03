@@ -1,14 +1,15 @@
+import type { AdmissionLeadSourceAttributionView } from "@/lib/admissions/lead-source-catalogue";
 import {
-  ADMISSION_LEAD_SOURCE_LABELS,
+  admissionLeadSourceLabel,
   type AdmissionLeadListItem,
-  type AdmissionLeadSource,
 } from "@/types/admissions";
 
 export type SourceAttributionTouchpoint = {
   label: string;
   detail: string | null;
-  relation: "CREATED" | "DUPLICATE" | "PRIMARY";
+  relation: "CREATED" | "DUPLICATE" | "PRIMARY" | "ADDITIONAL" | "CHANNEL";
   receivedAt: string | null;
+  origin?: string | null;
 };
 
 export type SourceAttributionReceiptInput = {
@@ -22,17 +23,14 @@ export type SourceAttributionView = {
   leadId: string | null;
   leadNumber: string | null;
   primarySourceLabel: string | null;
+  primaryFirstSeenAt: string | null;
   enrollmentAttributionLabel: string | null;
   latestTouchpointLabel: string | null;
   latestTouchpointDetail: string | null;
+  additionalSourceLabels: string[];
   subsequentTouchpoints: SourceAttributionTouchpoint[];
   hasLinkedLead: boolean;
 };
-
-function sourceLabel(source: AdmissionLeadSource | null | undefined): string | null {
-  if (!source) return null;
-  return ADMISSION_LEAD_SOURCE_LABELS[source] ?? source;
-}
 
 function providerLabel(provider: string | null | undefined): string | null {
   if (!provider) return null;
@@ -40,9 +38,8 @@ function providerLabel(provider: string | null | undefined): string | null {
 }
 
 /**
- * Maps existing lead + intake-receipt data into the Source Attribution view.
- * Does not invent attribution rules — Primary Source is admission_leads.source;
- * subsequent touchpoints are provider intake receipts already stored for the lead.
+ * Maps lead + catalogue attributions (+ optional intake receipts) into Source Attribution view.
+ * Primary acquisition stays first-valid; application channel / later vendors are history only.
  */
 export function buildSourceAttributionView(input: {
   lead: Pick<
@@ -54,9 +51,11 @@ export function buildSourceAttributionView(input: {
     | "external_form_or_campaign"
     | "converted_application_id"
   > | null;
+  attributions?: AdmissionLeadSourceAttributionView[];
   intakeReceipts?: SourceAttributionReceiptInput[];
 }): SourceAttributionView {
   const lead = input.lead;
+  const attributions = input.attributions ?? [];
   const receipts = input.intakeReceipts ?? [];
 
   if (!lead) {
@@ -64,46 +63,64 @@ export function buildSourceAttributionView(input: {
       leadId: null,
       leadNumber: null,
       primarySourceLabel: null,
+      primaryFirstSeenAt: null,
       enrollmentAttributionLabel: null,
       latestTouchpointLabel: null,
       latestTouchpointDetail: null,
+      additionalSourceLabels: [],
       subsequentTouchpoints: [],
       hasLinkedLead: false,
     };
   }
 
-  const primary = sourceLabel(lead.source);
-  const subsequentTouchpoints: SourceAttributionTouchpoint[] = receipts.map((receipt) => ({
-    label: providerLabel(receipt.provider) ?? "Provider touchpoint",
-    detail: receipt.form_or_campaign,
-    relation: receipt.relation,
-    receivedAt: receipt.received_at,
-  }));
+  const primaryAttr = attributions.find((row) => row.is_primary) ?? attributions[0] ?? null;
+  const primary =
+    primaryAttr?.source_name ??
+    (primaryAttr?.source_code ? admissionLeadSourceLabel(primaryAttr.source_code) : null) ??
+    admissionLeadSourceLabel(lead.source);
 
-  const latestReceipt = subsequentTouchpoints[0] ?? null;
-  const external = providerLabel(lead.external_provider ?? null);
+  const additionalSourceLabels = attributions
+    .filter((row) => !row.is_primary)
+    .map((row) => row.source_name ?? admissionLeadSourceLabel(row.source_code ?? ""))
+    .filter(Boolean);
 
-  let latestTouchpointLabel: string | null = null;
-  let latestTouchpointDetail: string | null = null;
-  if (latestReceipt) {
-    latestTouchpointLabel = latestReceipt.label;
-    latestTouchpointDetail = latestReceipt.detail;
-  } else if (external && external.toLowerCase() !== (primary ?? "").toLowerCase()) {
-    latestTouchpointLabel = external;
-    latestTouchpointDetail = lead.external_form_or_campaign ?? null;
-  } else if (primary) {
-    latestTouchpointLabel = primary;
-    latestTouchpointDetail = lead.external_form_or_campaign ?? null;
-  }
+  const subsequentTouchpoints: SourceAttributionTouchpoint[] = [
+    ...attributions.map((row) => ({
+      label: row.source_name ?? admissionLeadSourceLabel(row.source_code ?? "Source"),
+      detail: row.form_or_campaign,
+      relation: row.is_primary
+        ? ("PRIMARY" as const)
+        : row.origin === "APPLICATION" || row.origin === "WEBSITE"
+          ? ("CHANNEL" as const)
+          : ("ADDITIONAL" as const),
+      receivedAt: row.first_seen_at,
+      origin: row.origin,
+    })),
+    ...receipts.map((receipt) => ({
+      label: providerLabel(receipt.provider) ?? "Provider touchpoint",
+      detail: receipt.form_or_campaign,
+      relation: receipt.relation,
+      receivedAt: receipt.received_at,
+      origin: "INTEGRATION",
+    })),
+  ].sort((a, b) => {
+    const aTime = a.receivedAt ? new Date(a.receivedAt).getTime() : 0;
+    const bTime = b.receivedAt ? new Date(b.receivedAt).getTime() : 0;
+    return aTime - bTime;
+  });
+
+  const latestNonPrimary =
+    [...subsequentTouchpoints].reverse().find((item) => item.relation !== "PRIMARY") ?? null;
 
   return {
     leadId: lead.id,
     leadNumber: lead.lead_number,
     primarySourceLabel: primary,
-    // Enrollment attribution in this product is the lead's primary source carried through conversion.
+    primaryFirstSeenAt: primaryAttr?.first_seen_at ?? null,
     enrollmentAttributionLabel: primary,
-    latestTouchpointLabel,
-    latestTouchpointDetail,
+    latestTouchpointLabel: latestNonPrimary?.label ?? primary,
+    latestTouchpointDetail: latestNonPrimary?.detail ?? lead.external_form_or_campaign ?? null,
+    additionalSourceLabels,
     subsequentTouchpoints,
     hasLinkedLead: true,
   };

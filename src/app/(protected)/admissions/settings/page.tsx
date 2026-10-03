@@ -5,6 +5,7 @@ import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibi
 import { InterviewSetupPanel } from "@/components/admissions/interview-setup-panel";
 import { AcademicHandoverMappingPanel } from "@/components/admissions/academic-handover-mapping-panel";
 import { AdmissionsLeadAssignmentSetupPanel } from "@/components/admissions/lead-assignment-setup-panel";
+import { AdmissionsLeadSourcesSetupPanel } from "@/components/admissions/lead-sources-setup-panel";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
@@ -37,6 +38,7 @@ import {
   listEligibleCounsellors,
   listProgrammeAssignmentRules,
 } from "@/server/services/admissions/lead-assignment";
+import { listLeadSources } from "@/server/services/admissions/lead-sources";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +75,7 @@ export default async function AdmissionsSettingsPage({
   let assignmentSettings: Awaited<ReturnType<typeof getAssignmentSettings>> | null = null;
   let assignmentRules: Awaited<ReturnType<typeof listProgrammeAssignmentRules>> = [];
   let eligibleCounsellors: Awaited<ReturnType<typeof listEligibleCounsellors>> = [];
+  let leadSources: Awaited<ReturnType<typeof listLeadSources>> = [];
 
   if (configured) {
     try {
@@ -113,10 +116,11 @@ export default async function AdmissionsSettingsPage({
       assessmentDefinitions = (
         await listAssessmentDefinitions({ page: 1, pageSize: 100, status: "ALL" })
       ).rows;
-      [assignmentSettings, assignmentRules, eligibleCounsellors] = await Promise.all([
+      [assignmentSettings, assignmentRules, eligibleCounsellors, leadSources] = await Promise.all([
         getAssignmentSettings(),
         listProgrammeAssignmentRules(),
         listEligibleCounsellors(),
+        listLeadSources().catch(() => [] as Awaited<ReturnType<typeof listLeadSources>>),
       ]);
       const effectiveOfferingId =
         offeringId && offerings.some((offering) => offering.id === offeringId)
@@ -208,6 +212,13 @@ export default async function AdmissionsSettingsPage({
           loadError={loadError}
           roleLabel={roleLabel}
         />
+        {configured && !loadError ? (
+          <AdmissionsLeadSourcesSetupPanel
+            sources={leadSources}
+            canManageLeadSources={ctx.canManageLeadSources}
+            institutionId={ctx.session.user.institution_id}
+          />
+        ) : null}
         {configured && !loadError && assignmentSettings ? (
           <AdmissionsLeadAssignmentSetupPanel
             settings={assignmentSettings}

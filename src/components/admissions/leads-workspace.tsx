@@ -38,15 +38,18 @@ import {
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
+import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
+  ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
   ADMISSION_LEAD_STATUSES,
   admissionLeadDisplayName,
+  admissionLeadSourceLabel,
   type AdmissionApplicant,
   type AdmissionLead,
   type AdmissionLeadListItem,
-  type AdmissionLeadSource,
 } from "@/types/admissions";
 
 const BASE = "/admissions/leads";
@@ -121,6 +124,7 @@ export function AdmissionsLeadsWorkspace({
   institutionId,
   canManageLeads,
   canManageLeadOps = false,
+  activeSources = [],
   configured,
   loadError,
   roleLabel,
@@ -146,6 +150,7 @@ export function AdmissionsLeadsWorkspace({
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
+  activeSources?: AdmissionLeadSourceOption[];
   duplicateLeads: Array<
     Pick<
       AdmissionLead,
@@ -299,7 +304,7 @@ export function AdmissionsLeadsWorkspace({
     if (filters.source && filters.source !== "ALL") {
       chips.push({
         key: "source",
-        label: `Source: ${ADMISSION_LEAD_SOURCE_LABELS[filters.source as AdmissionLeadSource] ?? filters.source}`,
+        label: `Source: ${admissionLeadSourceLabel(filters.source)}`,
         clear: { source: "ALL" },
       });
     }
@@ -596,13 +601,20 @@ export function AdmissionsLeadsWorkspace({
                 className={admissionsControlClassName}
               >
                 <option value="ALL">All</option>
-                {(Object.keys(ADMISSION_LEAD_SOURCE_LABELS) as AdmissionLeadSource[]).map(
-                  (source) => (
-                    <option key={source} value={source}>
-                      {ADMISSION_LEAD_SOURCE_LABELS[source]}
-                    </option>
-                  ),
-                )}
+                {(activeSources.length > 0
+                  ? activeSources.map((source) => ({
+                      code: source.code,
+                      name: source.name,
+                    }))
+                  : ADMISSION_LEAD_SOURCES.map((code) => ({
+                      code,
+                      name: ADMISSION_LEAD_SOURCE_LABELS[code],
+                    }))
+                ).map((source) => (
+                  <option key={source.code} value={source.code}>
+                    {source.name}
+                  </option>
+                ))}
               </select>
             </AdmissionsField>
             <AdmissionsField id="assignedToUserId" label="Assigned Staff">
@@ -795,6 +807,13 @@ export function AdmissionsLeadsWorkspace({
                                   rel="noreferrer"
                                   className="text-[10px] font-semibold text-[var(--issm-muted)] no-underline hover:text-[var(--issm-ink)]"
                                   title="WhatsApp"
+                                  onClick={() => {
+                                    const formData = new FormData();
+                                    formData.set("institutionId", institutionId);
+                                    formData.set("leadId", lead.id);
+                                    formData.set("channel", "WHATSAPP");
+                                    void logLeadChannelInitiationAction(formData);
+                                  }}
                                 >
                                   WhatsApp
                                 </a>
@@ -805,8 +824,11 @@ export function AdmissionsLeadsWorkspace({
                         <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
                           {lead.programme_code ?? "—"}
                         </td>
-                        <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
-                          {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
+                        <td
+                          className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell"
+                          title={admissionLeadSourceLabel(lead.source)}
+                        >
+                          {admissionLeadSourceLabel(lead.source)}
                         </td>
                         <td>
                           {canManageLeadOps && lead.status !== "CONVERTED" ? (
@@ -997,7 +1019,18 @@ export function AdmissionsLeadsWorkspace({
                       </Button>
                       {wa ? (
                         <Button asChild size="sm" variant="outline">
-                          <a href={wa} target="_blank" rel="noreferrer">
+                          <a
+                            href={wa}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={() => {
+                              const formData = new FormData();
+                              formData.set("institutionId", institutionId);
+                              formData.set("leadId", lead.id);
+                              formData.set("channel", "WHATSAPP");
+                              void logLeadChannelInitiationAction(formData);
+                            }}
+                          >
                             WhatsApp
                           </a>
                         </Button>
@@ -1055,6 +1088,7 @@ export function AdmissionsLeadsWorkspace({
           staffOptions={staffOptions}
           programmes={programmes}
           openOfferings={openOfferings}
+          activeSources={activeSources}
           duplicateLeads={duplicateLeads}
           duplicateApplicants={duplicateApplicants}
           checkingDuplicates={dupPending}

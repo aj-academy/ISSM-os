@@ -132,10 +132,46 @@ async function processRow(
       receivedAt: new Date().toISOString(),
     });
 
+    async function attributeImportSource(leadId: string) {
+      if (!normalized.source) return { attributionCreated: false };
+      try {
+        const { recordLeadSourceAttribution, resolveSourceByCodeOrId } = await import(
+          "@/server/services/admissions/lead-sources"
+        );
+        const source = await resolveSourceByCodeOrId({
+          institutionId,
+          sourceCode: normalized.source,
+          activeOnly: false,
+        });
+        if (!source) return { attributionCreated: false };
+        const result = await recordLeadSourceAttribution({
+          institutionId,
+          leadId,
+          sourceId: source.id,
+          origin: "IMPORT",
+          importBatchId: batch.id,
+          formOrCampaign: batch.source_filename,
+          seenAt: new Date().toISOString(),
+        });
+        return { attributionCreated: result.created };
+      } catch {
+        // Attribution tables may be absent until migration is applied; never fail the import.
+        return { attributionCreated: false };
+      }
+    }
+
     if (intake.result === "DUPLICATE") {
+      // Keep skip safety (no second lead) but preserve vendor/source attribution.
+      let attributionNote = "";
+      if (intake.existingLeadId) {
+        const attr = await attributeImportSource(intake.existingLeadId);
+        if (attr.attributionCreated) {
+          attributionNote = " · source attribution added";
+        }
+      }
       await markRow(service, institutionId, row.id, {
         status: "SKIPPED",
-        validation_reason: intake.reason ?? "DUPLICATE",
+        validation_reason: `${intake.reason ?? "DUPLICATE"}${attributionNote}`,
         created_lead_id: intake.existingLeadId,
       });
       return;
@@ -151,6 +187,8 @@ async function processRow(
       });
       return;
     }
+
+    await attributeImportSource(intake.leadId);
 
     const accepted = await markRow(service, institutionId, row.id, {
       status: "ACCEPTED",
