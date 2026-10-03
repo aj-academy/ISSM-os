@@ -456,6 +456,102 @@ export async function changeLeadPrimarySource(input: {
 }
 
 /**
+ * Sets closing / conversion source for a lead.
+ * Does NOT rewrite primary acquisition. Options should come from known history
+ * unless an authorised source manager explicitly selects another catalogue source.
+ */
+export async function setLeadClosingSource(input: {
+  leadId: string;
+  sourceId: string;
+  note?: string;
+  allowOutsideHistory?: boolean;
+}) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  assertCanManageAdmissionsLeadSources(ctx.canManageLeadSources);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("id, closing_source_id")
+    .eq("id", input.leadId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+
+  const source = await resolveSourceByCodeOrId({
+    institutionId,
+    sourceId: input.sourceId,
+  });
+  if (!source) throw new AppError("VALIDATION_ERROR", "Select a valid closing source.");
+
+  if (!input.allowOutsideHistory) {
+    const { data: history, error: historyError } = await supabase
+      .from("admission_lead_source_attributions")
+      .select("source_id")
+      .eq("institution_id", institutionId)
+      .eq("lead_id", input.leadId)
+      .eq("source_id", source.id)
+      .maybeSingle();
+    if (historyError) throw new AppError("INTERNAL_ERROR");
+    if (!history) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Closing source must be selected from this lead's known source history.",
+      );
+    }
+  }
+
+  const previousSourceId = (lead.closing_source_id as string | null) ?? null;
+  if (previousSourceId === source.id) {
+    return { leadId: input.leadId, sourceId: source.id };
+  }
+
+  const setAt = new Date().toISOString();
+  const { error: updateError } = await supabase
+    .from("admission_leads")
+    .update({
+      closing_source_id: source.id,
+      closing_source_set_by: ctx.session.user.id,
+      closing_source_set_at: setAt,
+      closing_source_note: input.note?.trim() || null,
+      updated_by: ctx.session.user.id,
+    })
+    .eq("id", input.leadId)
+    .eq("institution_id", institutionId);
+  if (updateError) throw new AppError("INTERNAL_ERROR");
+
+  await supabase.from("admission_lead_closing_source_changes").insert({
+    institution_id: institutionId,
+    lead_id: input.leadId,
+    previous_source_id: previousSourceId,
+    new_source_id: source.id,
+    note: input.note?.trim() || null,
+    set_by: ctx.session.user.id,
+    set_at: setAt,
+  });
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "LEAD_CLOSING_SOURCE_SET",
+    entityType: "ADMISSION_LEAD",
+    entityId: input.leadId,
+    after: {
+      previous_source_id: previousSourceId,
+      new_source_id: source.id,
+      new_source_code: source.code,
+      note: input.note?.trim() || null,
+    },
+  });
+
+  return { leadId: input.leadId, sourceId: source.id };
+}
+
+/**
  * Compact extras for Leads list Source column (+N and tooltip labels).
  * Primary remains `admission_leads.source` / catalogue label on the row.
  */

@@ -26,9 +26,9 @@ describe("admissions source attribution parity", () => {
     expect(panel).not.toMatch(/Add source touchpoint|Add Touchpoint/);
   });
 
-  it("keeps Lead Workspace on the same attribution panel", () => {
-    expect(leadDetail).toContain("SourceAttributionPanel");
-    expect(leadDetail).toContain("buildSourceAttributionView");
+  it("keeps Lead Workspace on Source Intelligence with independent dimensions", () => {
+    expect(leadDetail).toContain("SourceIntelligenceCard");
+    expect(leadDetail).toContain("buildSourceIntelligenceView");
   });
 
   it("maps primary / enrollment / latest from existing lead + receipts", () => {

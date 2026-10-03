@@ -46,8 +46,8 @@ import {
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-crm";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
-import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
-import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
+import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
+import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
 import type {
   AdmissionLeadSourceAttributionView,
   AdmissionLeadSourceOption,
@@ -472,29 +472,51 @@ export function AdmissionsLeadDetail({
           </div>
         </AdmissionsSectionCard>
 
-        <SourceAttributionPanel
-          attribution={buildSourceAttributionView({
+        <SourceIntelligenceCard
+          intelligence={buildSourceIntelligenceView({
             lead,
             attributions: sourceAttributions,
             intakeReceipts,
+            closingSourceLabel:
+              sourceAttributions.find((row) => row.source_id === lead.closing_source_id)
+                ?.source_name ??
+              (lead.closing_source_id
+                ? activeSources.find((row) => row.id === lead.closing_source_id)?.name ?? null
+                : null),
           })}
+          historySources={sourceAttributions
+            .map((row) => {
+              const match = activeSources.find((source) => source.id === row.source_id);
+              return match
+                ? match
+                : row.source_id && row.source_name
+                  ? {
+                      id: row.source_id,
+                      code: row.source_code ?? row.source_id,
+                      name: row.source_name,
+                      category: "OTHER",
+                      is_active: true,
+                    }
+                  : null;
+            })
+            .filter(Boolean) as AdmissionLeadSourceOption[]}
+          canManageClosing={canManageLeadSources}
           showLeadLink={false}
-          canChangePrimary={canManageLeadSources && activeSources.length > 0}
-          changePrimarySlot={
-            canManageLeadSources && activeSources.length > 0 ? (
-              <PrimarySourceChangeForm
-                leadId={lead.id}
-                institutionId={institutionId}
-                sources={activeSources}
-                currentSourceId={
-                  sourceAttributions.find((row) => row.is_primary)?.source_id ??
-                  lead.primary_source_id ??
-                  ""
-                }
-              />
-            ) : null
-          }
         />
+        {canManageLeadSources && activeSources.length > 0 ? (
+          <AdmissionsSectionCard title="Primary acquisition" description="First-valid source. Changing primary is audited and does not erase history.">
+            <PrimarySourceChangeForm
+              leadId={lead.id}
+              institutionId={institutionId}
+              sources={activeSources}
+              currentSourceId={
+                sourceAttributions.find((row) => row.is_primary)?.source_id ??
+                lead.primary_source_id ??
+                ""
+              }
+            />
+          </AdmissionsSectionCard>
+        ) : null}
 
         <AdmissionsSectionCard inset title="Intake metadata">
           <dl className="grid gap-2 text-sm md:grid-cols-2">

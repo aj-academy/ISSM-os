@@ -7,6 +7,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   changeLeadPrimarySource,
   createLeadSource,
+  setLeadClosingSource,
   setLeadSourceActive,
   updateLeadSource,
 } from "@/server/services/admissions/lead-sources";
@@ -90,5 +91,16 @@ export async function changeLeadPrimarySourceAction(formData: FormData) {
     "Primary acquisition source updated.",
     () => changeLeadPrimarySource({ leadId, newSourceId, reason }),
     [LEADS_PATH, `${LEADS_PATH}/${leadId}`, SETTINGS_PATH],
+  );
+}
+
+export async function setLeadClosingSourceAction(formData: FormData) {
+  const leadId = String(formData.get("leadId") ?? "");
+  const sourceId = String(formData.get("sourceId") ?? "");
+  const note = String(formData.get("note") ?? "");
+  return run(
+    "Closing source confirmed.",
+    () => setLeadClosingSource({ leadId, sourceId, note }),
+    [LEADS_PATH, `${LEADS_PATH}/${leadId}`],
   );
 }
