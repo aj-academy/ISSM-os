@@ -304,7 +304,7 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(workspace).toContain("AdmissionsStatusBadge");
     expect(workspace).toContain("Lead");
     expect(workspace).toContain("Owner");
-    expect(workspace).toContain("Next FU");
+    expect(workspace).toContain("Next Follow-up");
     expect(workspace).toContain("Programme");
     expect(workspace).toContain("Source");
     expect(workspace).not.toMatch(/\bPriority\b/);
