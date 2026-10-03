@@ -23,8 +23,10 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
     expect(shell).toContain('roleLabel === "Faculty Coordinator"');
     expect(shell).toContain('chrome={opsChrome ? "academic-admin" : "default"}');
     expect(appShell).toContain("issm-shell-academics");
-    expect(coordDash).toContain('roleLabel="Faculty Coordinator"');
-    expect(coordDash).toContain("DashboardShell");
+    const coordLayout = read("src/app/(protected)/coordinator/layout.tsx");
+    expect(coordLayout).toContain('roleLabel="Faculty Coordinator"');
+    expect(coordLayout).toContain("DashboardShell");
+    expect(coordDash).not.toContain("DashboardShell");
     const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
     expect(adminLayout).toContain("DashboardShell");
     expect(adminStudents).not.toContain("DashboardShell");
@@ -58,7 +60,7 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   it("COORD-UI-06 Page-title typography matches Admin", () => {
     expect(css).toMatch(/--academic-title-size:\s*20px/);
     expect(css).toMatch(/\.issm-shell-academics \.issm-page-head h1\s*\{[\s\S]*var\(--academic-title-size\)/);
-    expect(coordDash).toContain("suppressPageTitle");
+    expect(read("src/app/(protected)/coordinator/layout.tsx")).toContain("suppressPageTitle");
   });
 
   it("COORD-UI-07 Coordinator table body = 13px", () => {
@@ -87,7 +89,7 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   it("COORD-UI-11 No duplicate Coordinator page headings", () => {
     expect(enrolments).not.toContain("academic-section-title");
     expect(mappings).not.toContain("Assignments in your scope");
-    expect(coordDash).toContain("suppressPageTitle");
+    expect(read("src/app/(protected)/coordinator/layout.tsx")).toContain("suppressPageTitle");
   });
 
   it("COORD-UI-12 Admin UI unchanged", () => {
@@ -104,6 +106,8 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
     expect(mappings).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
     expect(coordDash).not.toContain("MODULE_ADMIN");
     expect(coordDash).not.toContain("GLOBAL_SUPER_ADMIN");
-    expect(coordDash).toContain('roleLabel="Faculty Coordinator"');
+    expect(read("src/app/(protected)/coordinator/layout.tsx")).toContain(
+      'roleLabel="Faculty Coordinator"',
+    );
   });
 });

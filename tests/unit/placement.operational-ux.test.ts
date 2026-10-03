@@ -11,7 +11,11 @@ describe("placement UI-2 operational workflow UX contracts", () => {
     const workspace = read("src/components/placement/eligibility-workspace.tsx");
     const form = read("src/components/placement/eligibility-form.tsx");
     const page = read("src/app/(protected)/placements/drives/[driveId]/eligibility/page.tsx");
-    expect(page).toContain('title="Candidate Pool"');
+    const driveNav = read("src/lib/placement/drive-workspace-nav.ts");
+    expect(page).not.toContain('title="Candidate Pool"');
+    expect(page).toContain("DriveWorkspaceChrome");
+    expect(page).toContain("EligibilityWorkspace");
+    expect(driveNav).toContain("Candidate Pool");
     expect(workspace).toMatch(/Snapshot/i);
     expect(workspace).toContain("eligible_count");
     expect(workspace).toContain("not_eligible_count");

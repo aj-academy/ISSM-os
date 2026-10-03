@@ -1,5 +1,4 @@
 import { FacultyAttendanceLanding } from "@/components/attendance/faculty-attendance-landing";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -31,7 +30,7 @@ export default async function FacultyAttendancePage({
 }: {
   searchParams: Promise<{ date?: string; mode?: string }>;
 }) {
-  const session = await guardRoleRoute(["FACULTY"]);
+  await guardRoleRoute(["FACULTY"]);
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
 
@@ -77,12 +76,8 @@ export default async function FacultyAttendancePage({
   }
 
   return (
-    <DashboardShell
-      title="My Attendance"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="attendance"
-    >
+    <>
+
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {configured ? (
@@ -97,6 +92,7 @@ export default async function FacultyAttendancePage({
           />
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

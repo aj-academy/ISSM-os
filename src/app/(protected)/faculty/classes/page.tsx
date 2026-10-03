@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -9,7 +8,7 @@ import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-map
 export const dynamic = "force-dynamic";
 
 export default async function FacultyClassesPage() {
-  const session = await guardRoleRoute(["FACULTY"]);
+  await guardRoleRoute(["FACULTY"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let rows: Record<string, unknown>[] = [];
@@ -23,12 +22,8 @@ export default async function FacultyClassesPage() {
   }
 
   return (
-    <DashboardShell
-      title="My classes"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="classes"
-    >
+    <>
+
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
@@ -65,7 +60,8 @@ export default async function FacultyClassesPage() {
           </div>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }
 

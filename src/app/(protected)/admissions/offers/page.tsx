@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { OffersWorkspace } from "@/components/admissions/offers-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -47,14 +47,13 @@ export default async function AdmissionsOffersPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Offers"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="offers"
-      module="ADMISSIONS"
-      pageSubtitle="Issue, accept, and manage admission offers"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Offers"
+        pageSubtitle="Issue, accept, and manage admission offers"
+      />
+
+
       <OffersWorkspace
         offers={offers}
         status={status}
@@ -64,6 +63,7 @@ export default async function AdmissionsOffersPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -5,7 +5,6 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -15,7 +14,7 @@ import { getStudentDashboard } from "@/server/services/dashboard/student-dashboa
 export const dynamic = "force-dynamic";
 
 export default async function StudentDashboardPage() {
-  const session = await guardRoleRoute(["STUDENT"]);
+  await guardRoleRoute(["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   const data = configured
@@ -26,13 +25,8 @@ export default async function StudentDashboardPage() {
     : null;
 
   return (
-    <DashboardShell
-      title="Home"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="dashboard"
-      suppressPageTitle
-    >
+    <>
+
       <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
@@ -113,6 +107,7 @@ export default async function StudentDashboardPage() {
           </>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -1,10 +1,8 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveWorkspace } from "@/components/placement/drive-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseDriveListQuery } from "@/lib/placement/drive-query";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
   listActivePlacementCompanyOptions,
@@ -61,13 +59,8 @@ export default async function PlacementsDrivesPage({
   }
 
   return (
-    <DashboardShell
-      title="Drives"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-      module="PLACEMENTS"
-    >
+    <>
+
       <DriveWorkspace
         rows={rows}
         total={total}
@@ -82,6 +75,7 @@ export default async function PlacementsDrivesPage({
         timeZone={timeZone}
         basePath={PLACEMENTS_DRIVES}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

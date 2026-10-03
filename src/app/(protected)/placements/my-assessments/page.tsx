@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { StudentMyAssessmentsWorkspace } from "@/components/placement/student-my-assessments-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -8,7 +7,7 @@ import { listStudentOwnPlacementAssessments } from "@/server/services/placement/
 export const dynamic = "force-dynamic";
 
 export default async function PlacementsMyAssessmentsPage() {
-  const session = await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
+  await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let rows: Awaited<ReturnType<typeof listStudentOwnPlacementAssessments>> = [];
   let loadError: string | undefined;
@@ -22,14 +21,10 @@ export default async function PlacementsMyAssessmentsPage() {
   }
 
   return (
-    <DashboardShell
-      title="My assessments"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="my-assessments"
-      module="PLACEMENTS"
-    >
+    <>
+
       <StudentMyAssessmentsWorkspace rows={rows} configured={configured} loadError={loadError} />
-    </DashboardShell>
+    
+    </>
   );
 }

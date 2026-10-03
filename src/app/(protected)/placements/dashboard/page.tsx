@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { PlacementStaffSummaryCards } from "@/components/placement/placement-role-summaries";
 import { StudentPlacementDashboard } from "@/components/placement/student-placement-dashboard";
 import { guardModuleRoute } from "@/server/authz/guard-route";
@@ -24,25 +23,13 @@ export default async function PlacementsDashboardPage() {
     );
   const isStudent = session.roles.includes("STUDENT");
   const canManageOps = isPlacementHead || isCoordinator;
-  const roleLabel = isPlacementHead
-    ? "Placement Head"
-    : isCoordinator
-      ? "Placement Coordinator"
-      : isStudent
-        ? "Student"
-        : "Placements";
 
   const staffSummary = canManageOps ? await getPlacementStaffSummary() : null;
   const studentSummary = isStudent ? await getPlacementStudentSummary() : null;
 
   return (
-    <DashboardShell
-      title={isStudent && !canManageOps ? "Student Placement" : "Dashboard"}
-      roleLabel={roleLabel}
-      userName={session.user.full_name}
-      sidebarCurrent="dashboard"
-      module="PLACEMENTS"
-    >
+    <>
+
       <div className="space-y-8">
         {staffSummary ? (
           <PlacementStaffSummaryCards
@@ -60,6 +47,7 @@ export default async function PlacementsDashboardPage() {
           </p>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

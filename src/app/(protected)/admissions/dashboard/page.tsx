@@ -1,5 +1,5 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsCommandCenter } from "@/components/admissions/command-center";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -34,16 +34,13 @@ export default async function AdmissionsDashboardPage() {
   const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
 
   return (
-    <DashboardShell
-      title="Admissions"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="dashboard"
-      module="ADMISSIONS"
-      pageSubtitle="Admission Command Center"
-      institutionLabel={context?.institutionName}
-      institutionShortName={context?.institutionShortName}
-    >
+    <>
+      <ShellPageChrome
+        pageSubtitle="Admission Command Center"
+        institutionLabel={context?.institutionName}
+      />
+
+
       <AdmissionsCommandCenter
         metrics={metrics}
         roleLabel={roleLabel}
@@ -53,6 +50,7 @@ export default async function AdmissionsDashboardPage() {
         configured={configured}
         loadError={loadError}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

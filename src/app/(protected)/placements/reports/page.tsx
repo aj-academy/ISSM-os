@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ReportsWorkspace } from "@/components/placement/reports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -13,7 +12,6 @@ import type {
   PlacementReportFilterOptions,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
   listPlacementCompanyReport,
@@ -31,7 +29,7 @@ export default async function PlacementsReportsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardModuleRoleRoute("PLACEMENTS", [
+  await guardModuleRoleRoute("PLACEMENTS", [
     "SUPER_ADMIN",
     "MODULE_ADMIN",
     "GLOBAL_SUPER_ADMIN",
@@ -77,13 +75,8 @@ export default async function PlacementsReportsPage({
   }
 
   return (
-    <DashboardShell
-      title="Placement Reports"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-reports"
-      module="PLACEMENTS"
-    >
+    <>
+
       <ReportsWorkspace
         query={query}
         total={total}
@@ -95,6 +88,7 @@ export default async function PlacementsReportsPage({
         loadError={loadError}
         basePath={PLACEMENTS_REPORTS}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

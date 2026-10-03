@@ -6,7 +6,6 @@ import { QuickAction } from "@/components/dashboard/quick-action";
 import { ScopeSummary } from "@/components/dashboard/scope-summary";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,7 @@ import { getCoordinatorDashboard } from "@/server/services/dashboard/coordinator
 export const dynamic = "force-dynamic";
 
 export default async function CoordinatorDashboardPage() {
-  const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
+  await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   const data = configured
@@ -27,13 +26,8 @@ export default async function CoordinatorDashboardPage() {
     : null;
 
   return (
-    <DashboardShell
-      title="Coordinator Dashboard"
-      roleLabel="Faculty Coordinator"
-      userName={session.user.full_name}
-      sidebarCurrent="dashboard"
-      suppressPageTitle
-    >
+    <>
+
       <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
@@ -114,6 +108,7 @@ export default async function CoordinatorDashboardPage() {
           </>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

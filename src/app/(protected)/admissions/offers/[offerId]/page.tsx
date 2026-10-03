@@ -1,6 +1,6 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,10 +11,7 @@ import {
 } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import {
-  ADMISSION_OFFER_STATUS_LABELS,
-  ADMISSIONS_STAFF_ROLE_LABELS,
-} from "@/types/admissions";
+import { ADMISSION_OFFER_STATUS_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getOffer } from "@/server/services/admissions/offers";
 
@@ -38,7 +35,7 @@ export default async function AdmissionsOfferDetailPage({
 }: {
   params: Promise<{ offerId: string }>;
 }) {
-  const ctx = await guardAdmissionsStaffRoute();
+  await guardAdmissionsStaffRoute();
   const { offerId } = await params;
   const configured = isPublicSupabaseConfigured();
 
@@ -58,26 +55,18 @@ export default async function AdmissionsOfferDetailPage({
 
   const { offer, events, letterHtml } = detail;
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title={offer.offer_number}
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="offers"
-      module="ADMISSIONS"
-      pageSubtitle={`${ADMISSION_OFFER_STATUS_LABELS[offer.status]} · Version ${offer.version}`}
-      breadcrumbs={[
-        { label: "Offers", href: "/admissions/offers" },
-        { label: offer.offer_number },
-      ]}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle={offer.offer_number}
+        pageSubtitle={`${ADMISSION_OFFER_STATUS_LABELS[offer.status]} · Version ${offer.version}`}
+        breadcrumbs={[
+          { label: "Offers", href: "/admissions/offers" },
+          { label: offer.offer_number },
+        ]}
+      />
+
+
       <div className="space-y-6">
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
@@ -187,6 +176,7 @@ export default async function AdmissionsOfferDetailPage({
           </CardContent>
         </Card>
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

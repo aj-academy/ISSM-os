@@ -1,6 +1,5 @@
 import { AttendanceReportsWorkspace } from "@/components/attendance/attendance-reports-workspace";
 import { CoordinatorAttendanceWorkspace } from "@/components/attendance/coordinator-attendance-workspace";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -78,12 +77,8 @@ export default async function CoordinatorAttendancePage({
   }
 
   return (
-    <DashboardShell
-      title="Attendance"
-      roleLabel="Faculty Coordinator"
-      userName={session.user.full_name}
-      sidebarCurrent="attendance"
-    >
+    <>
+
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
@@ -192,6 +187,7 @@ export default async function CoordinatorAttendancePage({
           )
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

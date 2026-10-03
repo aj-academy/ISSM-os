@@ -1,5 +1,4 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -12,7 +11,7 @@ export default async function FacultyClassStudentsPage({
 }: {
   params: Promise<{ assignmentId: string }>;
 }) {
-  const session = await guardRoleRoute(["FACULTY"]);
+  await guardRoleRoute(["FACULTY"]);
   const { assignmentId } = await params;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -29,12 +28,8 @@ export default async function FacultyClassStudentsPage({
   }
 
   return (
-    <DashboardShell
-      title="Class students"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="classes"
-    >
+    <>
+
       <div className="space-y-3">
         <AcademicBackLink href="/academics/faculty/classes" />
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
@@ -63,6 +58,7 @@ export default async function FacultyClassStudentsPage({
           </div>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

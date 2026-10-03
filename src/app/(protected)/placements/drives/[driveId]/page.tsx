@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveOverview, type DriveOverviewCounts, type DriveOverviewRound } from "@/components/placement/drive-overview";
 import {
   EMPTY_DRIVE_OVERVIEW_SIGNALS,
@@ -8,7 +7,6 @@ import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chr
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { listPlacementAssessmentsForDrive } from "@/server/services/placement/assessments";
 import { getPlacementDrive } from "@/server/services/placement/drives";
@@ -103,13 +101,8 @@ export default async function PlacementsDriveOverviewPage({
   }
 
   return (
-    <DashboardShell
-      title="Drive"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-      module="PLACEMENTS"
-    >
+    <>
+
       {!configured ? (
         <p className="text-sm text-[var(--issm-muted)]">Database is not configured.</p>
       ) : drive ? (
@@ -136,6 +129,7 @@ export default async function PlacementsDriveOverviewPage({
           {loadError ?? "Drive was not found."}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

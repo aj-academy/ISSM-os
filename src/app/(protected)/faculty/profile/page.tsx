@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -8,7 +7,7 @@ import { getOwnFacultyProfile } from "@/server/services/faculty-management/facul
 export const dynamic = "force-dynamic";
 
 export default async function FacultyOwnProfilePage() {
-  const session = await guardRoleRoute(["FACULTY"]);
+  await guardRoleRoute(["FACULTY"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let profile = null;
@@ -22,12 +21,8 @@ export default async function FacultyOwnProfilePage() {
   }
 
   return (
-    <DashboardShell
-      title="My profile"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="profile"
-    >
+    <>
+
       <Card>
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base">Faculty identity</CardTitle>
@@ -80,6 +75,7 @@ export default async function FacultyOwnProfilePage() {
           ) : null}
         </CardContent>
       </Card>
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -1,9 +1,8 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsReportsWorkspace } from "@/components/admissions/reports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseReportingFilters } from "@/lib/admissions/reporting-filters";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsReportsRoute } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
@@ -64,22 +63,14 @@ export default async function AdmissionsReportsPage({
     }
   }
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title="Reports"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="reports"
-      module="ADMISSIONS"
-      pageSubtitle="MIS + Performance"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Reports"
+        pageSubtitle="MIS + Performance"
+      />
+
+
       <AdmissionsReportsWorkspace
         reportId={reportId}
         reportIds={[...ADMISSIONS_REPORT_IDS]}
@@ -91,6 +82,7 @@ export default async function AdmissionsReportsPage({
         configured={configured}
         loadError={loadError}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

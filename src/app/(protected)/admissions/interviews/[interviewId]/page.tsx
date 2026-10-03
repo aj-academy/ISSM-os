@@ -1,9 +1,8 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { InterviewDetailWorkspace } from "@/components/admissions/interview-detail-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getOrCreateMyEvaluation } from "@/server/services/admissions/interview-evaluations";
 import { getInterview } from "@/server/services/admissions/interviews";
@@ -58,26 +57,18 @@ export default async function AdmissionsInterviewDetailPage({
       ) ?? null;
   }
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title={detail.interview.round_name ?? "Interview"}
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="interviews"
-      module="ADMISSIONS"
-      pageSubtitle={detail.interview.application_number ?? detail.interview.id}
-      breadcrumbs={[
-        { label: "Interviews", href: "/admissions/interviews" },
-        { label: detail.interview.round_name ?? "Interview" },
-      ]}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle={detail.interview.round_name ?? "Interview"}
+        pageSubtitle={detail.interview.application_number ?? detail.interview.id}
+        breadcrumbs={[
+          { label: "Interviews", href: "/admissions/interviews" },
+          { label: detail.interview.round_name ?? "Interview" },
+        ]}
+      />
+
+
       <InterviewDetailWorkspace
         detail={detail}
         institutionId={ctx.session.user.institution_id}
@@ -88,6 +79,7 @@ export default async function AdmissionsInterviewDetailPage({
         isAssigned={isAssigned}
         canSchedule={ctx.canScheduleInterviews}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

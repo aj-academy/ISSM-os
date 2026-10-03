@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsCallsWorkspace } from "@/components/admissions/calls-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -62,14 +62,13 @@ export default async function AdmissionsCallsPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Calls / Activities"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="calls"
-      module="ADMISSIONS"
-      pageSubtitle="Logged call outcomes"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Calls / Activities"
+        pageSubtitle="Logged call outcomes"
+      />
+
+
       <AdmissionsCallsWorkspace
         calls={calls}
         filters={{
@@ -83,6 +82,7 @@ export default async function AdmissionsCallsPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }
