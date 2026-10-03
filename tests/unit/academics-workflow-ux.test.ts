@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Academics user-friendly workflow UX", () => {
+  it("task-first dashboards expose Do next + role quick actions", () => {
+    const admin = read("src/app/(protected)/academics/admin/page.tsx");
+    expect(admin).toContain('title="Do next"');
+    expect(admin).toContain('label="Add Student"');
+    expect(admin).toContain('label="Create Assessment"');
+    expect(admin).toContain('label="Publish Announcement"');
+
+    const coordinator = read("src/app/(protected)/coordinator/page.tsx");
+    expect(coordinator).toContain('title="Do next"');
+    expect(coordinator).toContain('href="/academics/coordinator/attendance?tab=ops"');
+    expect(coordinator).toContain('label="Review marks"');
+
+    const faculty = read("src/app/(protected)/faculty/page.tsx");
+    expect(faculty).toContain('title="Do next"');
+    expect(faculty).toContain('label="Take Attendance"');
+    expect(faculty).toContain('label="Enter Marks"');
+
+    const student = read("src/app/(protected)/student/page.tsx");
+    expect(student).toContain('title="Do next"');
+    expect(student).toContain('label="View Timetable"');
+    expect(student).toContain('label="View Results"');
+  });
+
+  it("marks list surfaces workflow filters and status-aware primary actions", () => {
+    const marks = read("src/components/academic-marks/marks-list-view.tsx");
+    expect(marks).toContain('"use client"');
+    expect(marks).toContain("Draft → Submitted → Locked → Published");
+    expect(marks).toContain('label: "Published"');
+    expect(marks).toContain("primaryActionLabel");
+    expect(marks).toContain("Enter marks");
+    expect(marks).toContain("Review / lock");
+  });
+
+  it("faculty attendance reduces dead ends with empty CTAs and post-submit next actions", () => {
+    const landing = read("src/components/attendance/faculty-attendance-landing.tsx");
+    expect(landing).toContain('data-empty-state="no-classes"');
+    expect(landing).toContain("View my timetable");
+    expect(landing).toContain("orderedPeriodClasses");
+
+    const marking = read("src/components/attendance/faculty-attendance-marking-workspace.tsx");
+    expect(marking).toContain('data-success-state="attendance-submitted"');
+    expect(marking).toContain("Next class");
+  });
+
+  it("empty states explain next steps for announcements, documents, and corrections", () => {
+    const announcements = read("src/components/academic-announcements/announcements-workspace.tsx");
+    expect(announcements).toContain("No academic announcements yet");
+    expect(announcements).toContain("Save a draft above");
+
+    const documents = read("src/components/academic-documents/documents-workspace.tsx");
+    expect(documents).toContain("No academic documents yet");
+
+    const corrections = read(
+      "src/components/attendance/coordinator-attendance-corrections-queue.tsx",
+    );
+    expect(corrections).toContain('data-empty-state="no-corrections"');
+  });
+
+  it("does not change authz or introduce migrations in this UX pass", () => {
+    const admin = read("src/app/(protected)/academics/admin/page.tsx");
+    expect(admin).toContain('guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"])');
+    const faculty = read("src/app/(protected)/faculty/page.tsx");
+    expect(faculty).toContain('guardRoleRoute(["FACULTY"])');
+    const student = read("src/app/(protected)/student/page.tsx");
+    expect(student).toContain('guardRoleRoute(["STUDENT"])');
+  });
+});

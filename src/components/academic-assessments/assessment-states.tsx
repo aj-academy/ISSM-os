@@ -39,10 +39,21 @@ export function AssessmentEmptyState({
           Adjust or clear the filters to see more assessments.
         </p>
       ) : canCreate && createHref ? (
-        <Button asChild size="compact">
-          <Link href={createHref}>Create Assessment</Link>
-        </Button>
-      ) : null}
+        <>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Create an assessment to schedule work for your classes.
+          </p>
+          <Button asChild size="compact">
+            <Link href={createHref}>Create Assessment</Link>
+          </Button>
+        </>
+      ) : (
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          {role === "FACULTY"
+            ? "Assessments appear after they are created for your assigned subjects."
+            : "Check back later, or clear filters if you narrowed the list."}
+        </p>
+      )}
     </div>
   );
 }

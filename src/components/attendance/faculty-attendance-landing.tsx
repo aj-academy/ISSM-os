@@ -113,6 +113,19 @@ export function FacultyAttendanceLanding({
 
   const [notConductedTarget, setNotConductedTarget] = useState<FacultyPeriodClassOption | null>(null);
 
+  // Actionable sessions (not yet submitted) first, then by start time.
+  const orderedPeriodClasses = [...periodClasses].sort((a, b) => {
+    const rank = (row: FacultyPeriodClassOption) => {
+      if (row.collegeLeave) return 3;
+      if (!row.sessionId || row.sessionStatus === "DRAFT") return 0;
+      if (row.sessionStatus === "SUBMITTED" || row.sessionStatus === "LOCKED") return 2;
+      return 1;
+    };
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
+    return a.startTime.localeCompare(b.startTime);
+  });
+
 
 
   function onDateChange(value: string) {
@@ -397,17 +410,26 @@ export function FacultyAttendanceLanding({
 
         periodClasses.length === 0 ? (
 
-          <p className="py-6 text-[13px] text-[var(--issm-muted)]">
-
-            No classes are scheduled for this date.
-
-          </p>
+          <div
+            data-empty-state="no-classes"
+            className="flex flex-col items-start gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8"
+          >
+            <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+              No classes are scheduled for this date
+            </p>
+            <p className="text-[13px] text-[var(--issm-muted)]">
+              Pick another date above, or switch to Morning / Afternoon if your institution uses twice-daily attendance.
+            </p>
+            <Button asChild size="compact" variant="outline">
+              <Link href="/academics/faculty/timetable">View my timetable</Link>
+            </Button>
+          </div>
 
         ) : (
 
           <div className="space-y-2">
 
-            {periodClasses.map((row) => {
+            {orderedPeriodClasses.map((row) => {
 
               const displayStatus = displayConductOrLifecycle({
 
@@ -531,11 +553,20 @@ export function FacultyAttendanceLanding({
 
       ) : twiceDaily.length === 0 ? (
 
-        <p className="py-6 text-[13px] text-[var(--issm-muted)]">
-
-          No assigned sections are available for attendance.
-
-        </p>
+        <div
+          data-empty-state="no-sections"
+          className="flex flex-col items-start gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8"
+        >
+          <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+            No assigned sections for this slot
+          </p>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            You need a faculty mapping for the selected date and mode before attendance can start.
+          </p>
+          <Button asChild size="compact" variant="outline">
+            <Link href="/academics/faculty">Back to dashboard</Link>
+          </Button>
+        </div>
 
       ) : (
 
