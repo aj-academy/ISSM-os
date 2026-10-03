@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import {
   ATTENDANCE_CONDUCT_LABELS,
   ATTENDANCE_STATUS_LABELS,
@@ -17,7 +16,7 @@ import { getOwnStudentProfile } from "@/server/services/student-management/stude
 export const dynamic = "force-dynamic";
 
 export default async function StudentAttendancePage() {
-  const session = await guardRoleRoute(["STUDENT"]);
+  await guardRoleRoute(["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let summary: Awaited<ReturnType<typeof calculateStudentAcademicAttendance>> | null = null;
@@ -45,12 +44,8 @@ export default async function StudentAttendancePage() {
   }
 
   return (
-    <DashboardShell
-      title="My Attendance"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="attendance"
-    >
+    <>
+
       <div className="space-y-4">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
@@ -179,6 +174,7 @@ export default async function StudentAttendancePage() {
           )}
         </div>
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

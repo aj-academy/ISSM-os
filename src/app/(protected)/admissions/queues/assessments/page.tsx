@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { OperationalQueueWorkspace } from "@/components/admissions/operational-queue-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -67,14 +67,13 @@ export default async function AdmissionsAssessmentsQueuePage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Assessment queue"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="assessment-queue"
-      module="ADMISSIONS"
-      pageSubtitle="Operational review queues"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Assessment queue"
+        pageSubtitle="Operational review queues"
+      />
+
+
       <OperationalQueueWorkspace
         title="Assessment queue"
         description="Eligible applications that need scheduling, upcoming attempts, results, or completed assessments."
@@ -88,6 +87,7 @@ export default async function AdmissionsAssessmentsQueuePage({
         emptyTitle="No applications in this assessment queue"
         emptyDescription="Try another filter or schedule assessments from an eligible application."
       />
-    </DashboardShell>
+    
+    </>
   );
 }

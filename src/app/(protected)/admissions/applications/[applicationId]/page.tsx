@@ -1,5 +1,5 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsApplicationDetail } from "@/components/admissions/application-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -250,18 +250,17 @@ export default async function AdmissionsApplicationDetailPage({
   });
 
   return (
-    <DashboardShell
-      title={applicantName || application.application_number}
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="applications"
-      module="ADMISSIONS"
-      pageSubtitle={`${application.application_number} · ${application.programme_name}`}
-      breadcrumbs={[
-        { label: "Applications", href: "/admissions/applications" },
-        { label: application.application_number },
-      ]}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle={applicantName || application.application_number}
+        pageSubtitle={`${application.application_number} · ${application.programme_name}`}
+        breadcrumbs={[
+          { label: "Applications", href: "/admissions/applications" },
+          { label: application.application_number },
+        ]}
+      />
+
+
       <AdmissionsApplicationDetail
         application={application}
         openOfferings={openOfferings}
@@ -291,6 +290,7 @@ export default async function AdmissionsApplicationDetailPage({
         sourceAttribution={sourceAttribution}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

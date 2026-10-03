@@ -12,6 +12,7 @@ const phase2 = read("supabase/migrations/20260912100000_phase02_foundation.sql")
 const gateway = read("supabase/migrations/20260915160000_phase08c_module_gateway.sql");
 const roles = read("src/types/roles.ts");
 const placementsDashboard = read("src/app/(protected)/placements/dashboard/page.tsx");
+const placementsLayout = read("src/app/(protected)/placements/layout.tsx");
 const placementsLogin = read("src/app/(auth)/placements/login/page.tsx");
 
 describe("placement company migration", () => {
@@ -67,12 +68,14 @@ describe("placement company migration", () => {
   });
 
   it("leaves the /placements gateway files intact", () => {
+    expect(placementsLayout).toContain('guardModuleRoute("PLACEMENTS")');
+    expect(placementsLayout).toContain('module="PLACEMENTS"');
     expect(placementsDashboard).toContain('guardModuleRoute("PLACEMENTS")');
-    expect(placementsDashboard).toContain('module="PLACEMENTS"');
+    expect(placementsDashboard).not.toContain('module="PLACEMENTS"');
     expect(placementsDashboard).not.toContain("Placements module is being developed.");
     expect(placementsDashboard).toContain("PlacementStaffSummaryCards");
     expect(placementsDashboard).toContain("StudentPlacementDashboard");
-    expect(placementsDashboard).toContain('"Dashboard"');
+    expect(placementsDashboard).not.toContain("DashboardShell");
     expect(placementsLogin).toContain('module="PLACEMENTS"');
   });
 });

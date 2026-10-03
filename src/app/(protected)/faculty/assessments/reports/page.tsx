@@ -1,5 +1,4 @@
 import { AssessmentReportsWorkspace } from "@/components/academic-assessments/assessment-reports-workspace";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadFacultyAssessmentReportsPage } from "@/server/services/academic-assessments/reports-workspace";
 
@@ -17,13 +16,10 @@ export default async function FacultyAssessmentReportsPage({
   );
 
   return (
-    <DashboardShell
-      title="My Assessment Reports"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="assessments"
-    >
+    <>
+
       <AssessmentReportsWorkspace role="FACULTY" {...data} />
-    </DashboardShell>
+    
+    </>
   );
 }

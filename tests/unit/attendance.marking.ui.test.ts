@@ -37,11 +37,11 @@ describe("ATT-MARK Faculty Attendance marking", () => {
   });
 
   it("ATT-MARK-02 Faculty Attendance page uses approved Academics shell", () => {
-    expect(page).toContain("DashboardShell");
-    expect(page).toContain('roleLabel="Faculty"');
-    expect(page).toContain('title="My Attendance"');
-    expect(page).toContain('sidebarCurrent="attendance"');
-    expect(sessionPage).toContain("DashboardShell");
+    const facultyLayout = read("src/app/(protected)/faculty/layout.tsx");
+    expect(facultyLayout).toContain("DashboardShell");
+    expect(facultyLayout).toContain('roleLabel="Faculty"');
+    expect(page).not.toContain("DashboardShell");
+    expect(sessionPage).not.toContain("DashboardShell");
     expect(sessionPage).toContain("AcademicBackLink");
   });
 

@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { StudentMyOffersWorkspace } from "@/components/placement/student-my-offers-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -13,7 +12,7 @@ import type {
 export const dynamic = "force-dynamic";
 
 export default async function PlacementsMyOffersPage() {
-  const session = await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
+  await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let rows: PlacementStudentOfferItem[] = [];
   let joinings: PlacementStudentJoiningItem[] = [];
@@ -37,13 +36,8 @@ export default async function PlacementsMyOffersPage() {
   }
 
   return (
-    <DashboardShell
-      title="Offers"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="my-offers"
-      module="PLACEMENTS"
-    >
+    <>
+
       <StudentMyOffersWorkspace
         rows={rows}
         joinings={joinings}
@@ -51,6 +45,7 @@ export default async function PlacementsMyOffersPage() {
         loadError={loadError}
         joiningLoadError={joiningLoadError}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

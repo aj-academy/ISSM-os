@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsTeamWorkspace } from "@/components/admissions/team-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -15,7 +15,7 @@ export default async function AdmissionsTeamPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const ctx = await guardAdmissionsSuperAdminRoute();
+  await guardAdmissionsSuperAdminRoute();
   const params = await searchParams;
   const query = admissionsListQuerySchema.parse({
     page: params.page,
@@ -44,14 +44,13 @@ export default async function AdmissionsTeamPage({
   }
 
   return (
-    <DashboardShell
-      title="Team Access"
-      roleLabel="Super Admin"
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="team"
-      module="ADMISSIONS"
-      pageSubtitle="Staff memberships"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Team Access"
+        pageSubtitle="Staff memberships"
+      />
+
+
       <AdmissionsTeamWorkspace
         rows={rows}
         total={total}
@@ -63,6 +62,7 @@ export default async function AdmissionsTeamPage({
         configured={configured}
         loadError={loadError}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

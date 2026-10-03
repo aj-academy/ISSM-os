@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { InterviewsWorkspace } from "@/components/admissions/interviews-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -47,23 +47,13 @@ export default async function AdmissionsInterviewsPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
-  const sidebarCurrent = "interviews";
-
   return (
-    <DashboardShell
-      title="Interviews"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent={sidebarCurrent}
-      module="ADMISSIONS"
-      pageSubtitle={
-        filter === "mine"
-          ? "My assigned interviews"
-          : filter === "upcoming"
-            ? "Upcoming interviews"
-            : "Interview schedule"
-      }
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Interviews"
+      />
+
+
       <InterviewsWorkspace
         interviews={interviews}
         filter={filter}
@@ -71,6 +61,7 @@ export default async function AdmissionsInterviewsPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

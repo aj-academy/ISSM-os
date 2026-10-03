@@ -1,6 +1,5 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { FacultyAttendanceMarkingWorkspace } from "@/components/attendance/faculty-attendance-marking-workspace";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { displayConductOrLifecycle, TWICE_DAILY_SLOT_DEFAULTS } from "@/lib/attendance/policy";
@@ -17,7 +16,7 @@ export default async function FacultyAttendanceSessionPage({
 }: {
   params: Promise<{ sessionId: string }>;
 }) {
-  const userSession = await guardRoleRoute(["FACULTY"]);
+  await guardRoleRoute(["FACULTY"]);
   const { sessionId } = await params;
   const configured = isPublicSupabaseConfigured();
 
@@ -65,12 +64,8 @@ export default async function FacultyAttendanceSessionPage({
     : "Attendance";
 
   return (
-    <DashboardShell
-      title="My Attendance"
-      roleLabel="Faculty"
-      userName={userSession.user.full_name}
-      sidebarCurrent="attendance"
-    >
+    <>
+
       <div className="space-y-3">
         <AcademicBackLink href="/academics/faculty/attendance" label="Back to My Attendance" />
         {subtitle ? <p className="text-[13px] text-[var(--issm-muted)]">{subtitle}</p> : null}
@@ -88,6 +83,7 @@ export default async function FacultyAttendanceSessionPage({
           />
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

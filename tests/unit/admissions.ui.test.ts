@@ -13,6 +13,7 @@ const commandCenter = read("src/components/admissions/command-center.tsx");
 const team = read("src/app/(protected)/admissions/team/page.tsx");
 const workspace = read("src/components/admissions/team-workspace.tsx");
 const placementsDash = read("src/app/(protected)/placements/dashboard/page.tsx");
+const placementsLayout = read("src/app/(protected)/placements/layout.tsx");
 const placementsLogin = read("src/app/(auth)/placements/login/page.tsx");
 const academicDash = read("src/server/services/dashboard/super-admin-dashboard.ts");
 
@@ -52,9 +53,12 @@ describe("admissions UI and routing", () => {
   });
 
   it("does not regress Academics or Placements shells", () => {
+    expect(placementsLayout).toContain('guardModuleRoute("PLACEMENTS")');
+    expect(placementsLayout).toContain('module="PLACEMENTS"');
+    expect(placementsLayout).toContain("DashboardShell");
     expect(placementsDash).toContain('guardModuleRoute("PLACEMENTS")');
-    expect(placementsDash).toContain('module="PLACEMENTS"');
-    expect(placementsDash).toContain('"Dashboard"');
+    expect(placementsDash).not.toContain('module="PLACEMENTS"');
+    expect(placementsDash).not.toContain("DashboardShell");
     expect(placementsDash).toContain("StudentPlacementDashboard");
     expect(placementsLogin).toContain('module="PLACEMENTS"');
     expect(academicDash).toContain("requireAcademicAdmin");

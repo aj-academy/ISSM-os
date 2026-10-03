@@ -1,5 +1,4 @@
 import { AssessmentListView } from "@/components/academic-assessments/assessment-views";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { facultyAccessNotice } from "@/lib/academic/assessment-faculty";
 import { FACULTY_ASSESSMENTS_PATH } from "@/lib/academic/assessment-ui";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -16,12 +15,8 @@ export default async function FacultyAssessmentsPage({
   const { access, ...data } = await loadFacultyAssessmentListPage(session, await searchParams);
 
   return (
-    <DashboardShell
-      title="My Assessments"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="assessments"
-    >
+    <>
+
       <AssessmentListView
         role="FACULTY"
         basePath={FACULTY_ASSESSMENTS_PATH}
@@ -29,6 +24,7 @@ export default async function FacultyAssessmentsPage({
         accessNotice={facultyAccessNotice(access)}
         {...data}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { ConfirmedAdmissionsWorkspace } from "@/components/admissions/confirmed-admissions-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -58,14 +58,13 @@ export default async function AdmissionsConfirmedPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Confirmed Admissions"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="confirmed"
-      module="ADMISSIONS"
-      pageSubtitle="Confirm admissions and hand over students to Academics"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Confirmed Admissions"
+        pageSubtitle="Confirm admissions and hand over students to Academics"
+      />
+
+
       <ConfirmedAdmissionsWorkspace
         items={items}
         status={status}
@@ -75,6 +74,7 @@ export default async function AdmissionsConfirmedPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

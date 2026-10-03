@@ -1,10 +1,8 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { SelectionStageWorkspace } from "@/components/placement/selection-stage-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { canPublishPlacementSelectionResults } from "@/server/authz/placement";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
@@ -110,13 +108,8 @@ export default async function PlacementsSelectionStagesPage({
       : null;
 
   return (
-    <DashboardShell
-      title="Hiring Journey"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-      module="PLACEMENTS"
-    >
+    <>
+
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
@@ -147,6 +140,7 @@ export default async function PlacementsSelectionStagesPage({
           {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

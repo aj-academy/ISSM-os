@@ -1,11 +1,10 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
 import { AutomationOperationsWorkspace } from "@/components/admissions/automation/operations-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
-  ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionCommunicationChannel,
   type AdmissionCommunicationJobStatus,
 } from "@/types/admissions";
@@ -42,22 +41,14 @@ export default async function AdmissionsAutomationOperationsPage({
     loadError = "Only Admissions Admin / Manager can view operations.";
   }
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title="Automation"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="automation"
-      module="ADMISSIONS"
-      pageSubtitle="Operations"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Automation"
+        pageSubtitle="Operations"
+      />
+
+
       <div className="space-y-6">
         <AdmissionsPageHeader title="Communication Operations" description="Outbound job history and retries." />
         <AutomationNav current="operations" />
@@ -69,6 +60,7 @@ export default async function AdmissionsAutomationOperationsPage({
           channelFilter={channelFilter}
         />
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

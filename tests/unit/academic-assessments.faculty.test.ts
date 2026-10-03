@@ -194,12 +194,13 @@ describe("Faculty navigation and routes", () => {
       [`${base}/new/page.tsx`]: "loadFacultyAssessmentCreatePage",
       [`${base}/[id]/page.tsx`]: "loadFacultyAssessmentDetailPage",
     };
+    const facultyLayout = read("src/app/(protected)/faculty/layout.tsx");
+    expect(facultyLayout).toContain("DashboardShell");
+    expect(facultyLayout).toContain('roleLabel="Faculty"');
     for (const [file, loader] of Object.entries(pages)) {
       const src = read(file);
       expect(src).toContain('guardRoleRoute(["FACULTY"])');
-      expect(src).toContain('roleLabel="Faculty"');
-      expect(src).toContain('sidebarCurrent="assessments"');
-      expect(src).toContain("DashboardShell");
+      expect(src).not.toContain("DashboardShell");
       expect(src).toContain(loader);
       expect(src).not.toContain("loadAssessmentListPage");
     }

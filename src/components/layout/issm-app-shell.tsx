@@ -9,6 +9,10 @@ import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
 import { AcademicsSidebarScrollRegion } from "@/components/layout/academics-sidebar-scroll";
 import { ModuleSwitcher } from "@/components/layout/module-switcher";
+import {
+  ShellPageChromeProvider,
+  useShellPageChrome,
+} from "@/components/layout/shell-page-chrome";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import type { OsModule } from "@/lib/modules/catalog";
 import { MODULE_LABEL } from "@/lib/modules/catalog";
@@ -165,6 +169,76 @@ export function IssmAppShell({
   breadcrumbs?: IssmBreadcrumb[];
   children: ReactNode;
 }) {
+  return (
+    <ShellPageChromeProvider>
+      <IssmAppShellInner
+        module={module}
+        productLabel={productLabel}
+        pageTitle={pageTitle}
+        pageSubtitle={pageSubtitle}
+        userName={userName}
+        roleLabel={roleLabel}
+        sidebarLinks={sidebarLinks}
+        sidebarCurrent={sidebarCurrent}
+        modules={modules}
+        headerExtras={headerExtras}
+        chrome={chrome}
+        suppressPageTitle={suppressPageTitle}
+        institutionLabel={institutionLabel}
+        institutionShortName={institutionShortName}
+        breadcrumbs={breadcrumbs}
+      >
+        {children}
+      </IssmAppShellInner>
+    </ShellPageChromeProvider>
+  );
+}
+
+function IssmAppShellInner({
+  module,
+  productLabel,
+  pageTitle,
+  pageSubtitle,
+  userName,
+  roleLabel,
+  sidebarLinks,
+  sidebarCurrent,
+  modules,
+  headerExtras,
+  chrome = "default",
+  suppressPageTitle = false,
+  institutionLabel,
+  institutionShortName,
+  breadcrumbs,
+  children,
+}: {
+  module: OsModule;
+  productLabel?: string;
+  pageTitle: string;
+  pageSubtitle?: string;
+  userName: string;
+  roleLabel: string;
+  sidebarLinks: NavLink[];
+  sidebarCurrent: string;
+  modules: OsModule[];
+  headerExtras?: ReactNode;
+  chrome?: "default" | "academic-admin";
+  suppressPageTitle?: boolean;
+  institutionLabel?: string;
+  institutionShortName?: string | null;
+  breadcrumbs?: IssmBreadcrumb[];
+  children: ReactNode;
+}) {
+  const pageChrome = useShellPageChrome()?.chrome;
+  const resolvedTitle = pageChrome?.pageTitle ?? pageTitle;
+  const resolvedSubtitle = pageChrome?.pageSubtitle ?? pageSubtitle;
+  const resolvedBreadcrumbs = pageChrome?.breadcrumbs ?? breadcrumbs;
+  const resolvedInstitutionLabel = pageChrome?.institutionLabel ?? institutionLabel;
+  const resolvedInstitutionShortName =
+    pageChrome?.institutionShortName !== undefined
+      ? pageChrome.institutionShortName
+      : institutionShortName;
+
   const moduleName = productLabel ?? MODULE_LABEL[module];
   const academicAdminChrome = chrome === "academic-admin";
   const showTitleBlock = !suppressPageTitle;
@@ -203,10 +277,10 @@ export function IssmAppShell({
     setSidebarCollapsed(!sidebarCollapsed);
   }
 
-  const institutionText = institutionLabel
-    ? institutionShortName
-      ? `${institutionLabel} (${institutionShortName})`
-      : institutionLabel
+  const institutionText = resolvedInstitutionLabel
+    ? resolvedInstitutionShortName
+      ? `${resolvedInstitutionLabel} (${resolvedInstitutionShortName})`
+      : resolvedInstitutionLabel
     : null;
 
   const shellClass = academicsShell
@@ -335,11 +409,11 @@ export function IssmAppShell({
                 </button>
               ) : null}
               <div className="min-w-0 flex-1">
-                {breadcrumbs && breadcrumbs.length > 0 ? (
+                {resolvedBreadcrumbs && resolvedBreadcrumbs.length > 0 ? (
                   <nav aria-label="Breadcrumb" className="issm-breadcrumb mb-0.5">
                     <ol className="m-0 flex list-none flex-wrap items-center gap-1 p-0 text-[10px] text-[var(--issm-muted)]">
-                      {breadcrumbs.map((crumb, index) => {
-                        const last = index === breadcrumbs.length - 1;
+                      {resolvedBreadcrumbs.map((crumb, index) => {
+                        const last = index === resolvedBreadcrumbs.length - 1;
                         return (
                           <li key={`${crumb.label}-${index}`} className="flex items-center gap-1">
                             {index > 0 ? <span aria-hidden>/</span> : null}
@@ -363,9 +437,9 @@ export function IssmAppShell({
                     </ol>
                   </nav>
                 ) : null}
-                <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">{pageTitle}</p>
-                {pageSubtitle ? (
-                  <small className="text-[10px] text-[var(--issm-muted)]">{pageSubtitle}</small>
+                <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">{resolvedTitle}</p>
+                {resolvedSubtitle ? (
+                  <small className="text-[10px] text-[var(--issm-muted)]">{resolvedSubtitle}</small>
                 ) : null}
               </div>
             </div>
@@ -406,8 +480,8 @@ export function IssmAppShell({
             >
               {showTitleBlock ? (
                 <div>
-                  <h1>{pageTitle}</h1>
-                  {pageSubtitle ? <p>{pageSubtitle}</p> : null}
+                  <h1>{resolvedTitle}</h1>
+                  {resolvedSubtitle ? <p>{resolvedSubtitle}</p> : null}
                 </div>
               ) : (
                 <div />

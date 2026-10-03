@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadImportsWorkspace } from "@/components/admissions/lead-imports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -38,14 +38,13 @@ export default async function AdmissionsLeadImportsPage() {
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Lead Imports"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="imports"
-      module="ADMISSIONS"
-      pageSubtitle="CSV / Excel intake"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Lead Imports"
+        pageSubtitle="CSV / Excel intake"
+      />
+
+
       <AdmissionsLeadImportsWorkspace
         batches={batches}
         staffNamesById={Object.fromEntries(staffById)}
@@ -55,6 +54,7 @@ export default async function AdmissionsLeadImportsPage() {
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

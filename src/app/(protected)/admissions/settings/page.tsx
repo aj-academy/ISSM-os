@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsSetupWorkspace } from "@/components/admissions/setup-workspace";
 import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-panel";
 import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibility-assessment-setup-panel";
@@ -184,14 +184,13 @@ export default async function AdmissionsSettingsPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Admissions Setup"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="settings"
-      module="ADMISSIONS"
-      pageSubtitle="Masters & programme setup"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Admissions Setup"
+        pageSubtitle="Masters & programme setup"
+      />
+
+
       <div className="space-y-8">
         <AdmissionsSetupWorkspace
           cycles={cycles}
@@ -282,6 +281,7 @@ export default async function AdmissionsSettingsPage({
           </>
         ) : null}
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

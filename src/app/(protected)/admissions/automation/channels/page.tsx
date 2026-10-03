@@ -1,10 +1,9 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
 import { AutomationChannelsWorkspace } from "@/components/admissions/automation/channels-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { ensureDefaultCommunicationChannels } from "@/server/services/admissions/communications/channels";
 
@@ -27,22 +26,14 @@ export default async function AdmissionsAutomationChannelsPage() {
     loadError = "Only Admissions Admin / Manager can manage channels.";
   }
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title="Automation"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="automation"
-      module="ADMISSIONS"
-      pageSubtitle="Channels"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Automation"
+        pageSubtitle="Channels"
+      />
+
+
       <div className="space-y-6">
         <AdmissionsPageHeader
           title="Communication Channels"
@@ -52,6 +43,7 @@ export default async function AdmissionsAutomationChannelsPage() {
         {loadError ? <p className="text-sm text-red-700">{loadError}</p> : null}
         <AutomationChannelsWorkspace channels={channels} canManage={ctx.canManageLeadOps} />
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

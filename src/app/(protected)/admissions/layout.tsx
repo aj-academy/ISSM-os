@@ -12,31 +12,28 @@ import {
 export const dynamic = "force-dynamic";
 
 /**
- * Persistent Admissions shell. Sidebar / logo / user stay mounted while
- * route `loading.tsx` and page content swap in the main content region.
+ * Persistent Admissions chrome.
+ *
+ * - Sidebar / logo / nav / user stay mounted across route transitions.
+ * - Route pages override topbar metadata via `<ShellPageChrome />` (from main).
+ * - `AdmissionsAppFrame` keeps pathname-derived sidebar highlighting and
+ *   shell-less print/letter surfaces (from the command-center redesign).
  */
 export default async function AdmissionsLayout({ children }: { children: ReactNode }) {
   const fallback = await guardAdmissionsStaffRoute();
-  let roleLabel = admissionsRoleLabel(fallback);
-  let userName = fallback.session.user.full_name;
-  let institutionLabel: string | undefined;
-  let institutionShortName: string | null | undefined;
-
-  if (isPublicSupabaseConfigured()) {
-    try {
-      const context = await getAdmissionsDashboardContext();
-      roleLabel = context.roleLabel;
-      userName = context.session.user.full_name;
-      institutionLabel = context.institutionName;
-      institutionShortName = context.institutionShortName;
-    } catch {
-      // Page-level guards / error states remain authoritative for data failures.
-    }
-  }
+  const configured = isPublicSupabaseConfigured();
+  const context = configured
+    ? await getAdmissionsDashboardContext().catch(() => null)
+    : null;
+  const ctx = context ?? fallback;
+  const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback);
+  const userName = ctx.session.user.full_name;
+  const institutionLabel = context?.institutionName;
+  const institutionShortName = context?.institutionShortName;
 
   let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
   try {
-    modules = await listAuthorizedModules(fallback.session.user.id);
+    modules = await listAuthorizedModules(ctx.session.user.id);
   } catch {
     modules = [];
   }

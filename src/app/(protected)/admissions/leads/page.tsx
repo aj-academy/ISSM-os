@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
@@ -196,20 +196,12 @@ export default async function AdmissionsLeadsPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Leads"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="leads"
-      module="ADMISSIONS"
-      pageSubtitle={
-        query.queue === "NEEDS_FOLLOW_UP"
-          ? "Follow-ups due today"
-          : query.queue === "UNASSIGNED"
-            ? "Unassigned enquiries"
-            : "Counsellor CRM"
-      }
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Leads"
+      />
+
+
       <AdmissionsLeadsWorkspace
         leads={leads.rows}
         total={leads.total}
@@ -240,6 +232,7 @@ export default async function AdmissionsLeadsPage({
         deskId={deskId}
         deskLoadFailed={deskLoadFailed}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

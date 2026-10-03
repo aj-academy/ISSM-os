@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsIntegrationsWorkspace } from "@/components/admissions/integrations-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -34,14 +34,13 @@ export default async function AdmissionsIntegrationsPage() {
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Integrations"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="integrations"
-      module="ADMISSIONS"
-      pageSubtitle="Lead source integrations"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Integrations"
+        pageSubtitle="Lead source integrations"
+      />
+
+
       <div className="space-y-6">
         <AdmissionsPageHeader
           title="Lead Source Integrations"
@@ -55,6 +54,7 @@ export default async function AdmissionsIntegrationsPage() {
           roleLabel={roleLabel}
         />
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }
