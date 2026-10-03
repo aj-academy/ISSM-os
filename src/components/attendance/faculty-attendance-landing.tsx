@@ -262,6 +262,8 @@ export function FacultyAttendanceLanding({
 
     <div className="space-y-3">
 
+      <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Attendance</h1>
+
       {summary ? (
         <div className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
           <p className="text-[12px] font-semibold text-[var(--issm-muted)]">My classes attendance</p>
@@ -564,7 +566,7 @@ export function FacultyAttendanceLanding({
             You need a faculty mapping for the selected date and mode before attendance can start.
           </p>
           <Button asChild size="compact" variant="outline">
-            <Link href="/academics/faculty">Back to dashboard</Link>
+            <Link href="/academics/faculty/timetable">View my timetable</Link>
           </Button>
         </div>
 

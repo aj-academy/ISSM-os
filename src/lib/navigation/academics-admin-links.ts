@@ -38,18 +38,8 @@ export const academicsAdminNavLinks: NavLink[] = [
     icon: "Send",
   },
   { href: academicsPath("/academics/admin/email"), label: "Email Status", key: "email", icon: "Mail" },
-  {
-    href: academicsPath("/academics/admin/placement/companies"),
-    label: "Companies",
-    key: "placement-companies",
-    icon: "Building2",
-  },
-  {
-    href: academicsPath("/academics/admin/placement/drives"),
-    label: "Drives",
-    key: "placement-drives",
-    icon: "BriefcaseBusiness",
-  },
+  // Companies/Drives live in the Placements module. Keeping them here redirected
+  // Academics-only admins into PLACEMENTS guards (module denied).
 ];
 
 /** @deprecated Use academicsAdminNavLinks */

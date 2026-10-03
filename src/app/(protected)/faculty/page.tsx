@@ -59,7 +59,7 @@ export default async function FacultyDashboardPage() {
               <SectionHeader title="Do next" />
               <div className="flex flex-wrap gap-2">
                 <QuickAction href="/academics/faculty/attendance" label="Take Attendance" />
-                <QuickAction href="/academics/faculty/assessments" label="Create Assessment" variant="outline" />
+                <QuickAction href="/academics/faculty/assessments/new" label="Create Assessment" variant="outline" />
                 <QuickAction href="/academics/faculty/marks" label="Enter Marks" variant="outline" />
                 <QuickAction href="/academics/faculty/timetable" label="My Timetable" variant="outline" />
                 <QuickAction href="/academics/faculty/classes" label="My Classes" variant="outline" />

@@ -50,7 +50,7 @@ export default async function AcademicAdminDashboardPage() {
               <QuickAction href="/academics/admin/students" label="Add Student" />
               <QuickAction href="/academics/admin/faculty" label="Add Faculty" variant="outline" />
               <QuickAction href="/academics/admin/timetable" label="Create Timetable" variant="outline" />
-              <QuickAction href="/academics/admin/assessments" label="Create Assessment" variant="outline" />
+              <QuickAction href="/academics/admin/assessments/new" label="Create Assessment" variant="outline" />
               <QuickAction href="/academics/admin/marks" label="Marks" variant="outline" />
               <QuickAction href="/academics/admin/attendance" label="Attendance" variant="outline" />
               <QuickAction

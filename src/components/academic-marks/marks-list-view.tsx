@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  ADMIN_ASSESSMENTS_PATH,
+  COORDINATOR_ASSESSMENTS_PATH,
+  FACULTY_ASSESSMENTS_PATH,
+} from "@/lib/academic/assessment-ui";
+import {
   marksBasePathForRole,
   marksListDisplayLabel,
   marksListDisplayStatus,
@@ -65,6 +70,12 @@ function primaryActionLabel(role: MarksWorkspaceRole, status: MarksListDisplaySt
   return "Open";
 }
 
+function assessmentsHrefForRole(role: MarksWorkspaceRole) {
+  if (role === "ACADEMIC_ADMIN") return ADMIN_ASSESSMENTS_PATH;
+  if (role === "FACULTY_COORDINATOR") return COORDINATOR_ASSESSMENTS_PATH;
+  return FACULTY_ASSESSMENTS_PATH;
+}
+
 export function MarksListView({
   role,
   items,
@@ -109,14 +120,20 @@ export function MarksListView({
 
   if (items.length === 0) {
     return (
-      <div
-        data-empty-state="none"
-        className="flex flex-col items-center gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-10 text-center"
-      >
-        <p className="text-[14px] font-semibold text-[var(--issm-ink)]">{EMPTY[role]}</p>
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Complete an assessment first, then open Marks to enter results.
-        </p>
+      <div className="space-y-3">
+        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Marks</h1>
+        <div
+          data-empty-state="none"
+          className="flex flex-col items-center gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-10 text-center"
+        >
+          <p className="text-[14px] font-semibold text-[var(--issm-ink)]">{EMPTY[role]}</p>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Complete an assessment first, then open Marks to enter results.
+          </p>
+          <Button asChild size="compact" variant="outline">
+            <Link href={assessmentsHrefForRole(role)}>Open assessments</Link>
+          </Button>
+        </div>
       </div>
     );
   }
@@ -124,9 +141,12 @@ export function MarksListView({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Workflow: Draft → Submitted → Locked → Published. Filter by status to find the next action.
-        </p>
+        <div className="space-y-1">
+          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Marks</h1>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Workflow: Draft → Submitted → Locked → Published. Filter by status to find the next action.
+          </p>
+        </div>
         <Button asChild size="compact" variant="outline">
           <Link href={marksReportsPath(role)}>Reports</Link>
         </Button>

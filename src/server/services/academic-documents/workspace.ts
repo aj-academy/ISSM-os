@@ -9,6 +9,13 @@ import {
   canUploadAcademicDocuments,
 } from "@/lib/academic/documents-service-contract";
 import { ACADEMIC_DOCUMENT_CATEGORY_LABELS, ACADEMIC_DOCUMENT_CATEGORIES } from "@/types/academic-documents";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+
+export type DocumentsSelfOwner = {
+  ownerType: "STUDENT" | "FACULTY";
+  ownerProfileId: string;
+  label: string;
+};
 
 export type DocumentsPageData = {
   role: AcademicDocumentAccessRole;
@@ -19,16 +26,51 @@ export type DocumentsPageData = {
   canArchive: boolean;
   uploadEnabled: boolean;
   categories: Array<{ value: string; label: string }>;
+  /** When set, upload form binds to the signed-in profile (no raw UUID field). */
+  selfOwner: DocumentsSelfOwner | null;
 };
 
+async function resolveSelfDocumentOwner(
+  session: SessionUser,
+  role: AcademicDocumentAccessRole,
+): Promise<DocumentsSelfOwner | null> {
+  if (role !== "STUDENT" && role !== "FACULTY") return null;
+  const supabase = await createAuthenticatedServerClient();
+  if (role === "STUDENT") {
+    const { data } = await supabase
+      .from("student_profiles")
+      .select("id, full_name")
+      .eq("user_id", session.user.id)
+      .maybeSingle();
+    if (!data?.id) return null;
+    return {
+      ownerType: "STUDENT",
+      ownerProfileId: String(data.id),
+      label: String(data.full_name ?? "My student profile"),
+    };
+  }
+  const { data } = await supabase
+    .from("faculty_profiles")
+    .select("id, full_name")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  if (!data?.id) return null;
+  return {
+    ownerType: "FACULTY",
+    ownerProfileId: String(data.id),
+    label: String(data.full_name ?? "My faculty profile"),
+  };
+}
+
 export async function loadDocumentsListPage(
-  _session: SessionUser,
+  session: SessionUser,
   role: AcademicDocumentAccessRole,
 ): Promise<DocumentsPageData> {
   const service = getAcademicDocumentsService();
   const listed = await service.listDocuments(role);
   const canUpload = canUploadAcademicDocuments(role);
   const canArchive = canArchiveAcademicDocuments(role);
+  const selfOwner = await resolveSelfDocumentOwner(session, role);
   return {
     role,
     persistence: listed.persistence,
@@ -41,5 +83,6 @@ export async function loadDocumentsListPage(
       value,
       label: ACADEMIC_DOCUMENT_CATEGORY_LABELS[value],
     })),
+    selfOwner,
   };
 }

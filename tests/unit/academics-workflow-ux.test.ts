@@ -11,6 +11,7 @@ describe("Academics user-friendly workflow UX", () => {
     const admin = read("src/app/(protected)/academics/admin/page.tsx");
     expect(admin).toContain('title="Do next"');
     expect(admin).toContain('label="Add Student"');
+    expect(admin).toContain('href="/academics/admin/assessments/new"');
     expect(admin).toContain('label="Create Assessment"');
     expect(admin).toContain('label="Publish Announcement"');
 
@@ -22,6 +23,7 @@ describe("Academics user-friendly workflow UX", () => {
     const faculty = read("src/app/(protected)/faculty/page.tsx");
     expect(faculty).toContain('title="Do next"');
     expect(faculty).toContain('label="Take Attendance"');
+    expect(faculty).toContain('href="/academics/faculty/assessments/new"');
     expect(faculty).toContain('label="Enter Marks"');
 
     const student = read("src/app/(protected)/student/page.tsx");
@@ -38,6 +40,7 @@ describe("Academics user-friendly workflow UX", () => {
     expect(marks).toContain("primaryActionLabel");
     expect(marks).toContain("Enter marks");
     expect(marks).toContain("Review / lock");
+    expect(marks).toContain("Open assessments");
   });
 
   it("faculty attendance reduces dead ends with empty CTAs and post-submit next actions", () => {

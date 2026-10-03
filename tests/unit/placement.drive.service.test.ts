@@ -11,7 +11,8 @@ const actions = read("src/server/actions/placement.ts");
 const workspace = read("src/components/placement/drive-workspace.tsx");
 const form = read("src/components/placement/drive-form.tsx");
 const page = read("src/app/(protected)/academics/admin/placement/drives/page.tsx");
-const nav = read("src/lib/navigation/academics-admin-links.ts");
+const nav = read("src/lib/navigation/module-links.ts");
+const academicsNav = read("src/lib/navigation/academics-admin-links.ts");
 
 describe("placement drive service contracts", () => {
   it("authenticates Super Admin and uses the session-scoped client", () => {
@@ -99,7 +100,8 @@ describe("placement drive service contracts", () => {
     expect(workspace).toContain("Confirm cancel");
     expect(form).not.toContain('name="status"');
     expect(nav).toContain('label: "Drives"');
-    expect(nav).toContain("/academics/admin/placement/drives");
+    expect(nav).toContain("PLACEMENTS_DRIVES");
+    expect(academicsNav).not.toContain('label: "Drives"');
     expect(workspace).toContain("ACADEMICS_PLACEMENT_DRIVES");
     expect(workspace).toContain("basePath");
   });
