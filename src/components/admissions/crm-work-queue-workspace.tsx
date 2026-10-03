@@ -163,8 +163,8 @@ export function AdmissionsCrmWorkQueueWorkspace({
 
   const bucketEmptyCopy: Record<typeof filters.bucket, { title: string; description: string }> = {
     TODAY: {
-      title: "No work due today",
-      description: "Nothing scheduled for today. Check Overdue or Upcoming, or open Awaiting first contact.",
+      title: "You're clear for today",
+      description: "No follow-ups are currently due. Open Leads to pick up new enquiries.",
     },
     OVERDUE: {
       title: "No overdue items",
@@ -354,7 +354,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
           description={emptyCopy.description}
           action={
             <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/leads">Open Lead Management</Link>
+              <Link href="/admissions/leads">Open Leads</Link>
             </Button>
           }
         />

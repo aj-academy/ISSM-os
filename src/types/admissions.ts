@@ -2079,11 +2079,32 @@ export const ACTIVE_WORKLOAD_STATUSES: AdmissionLeadStatus[] = [
   "QUALIFIED",
 ];
 
+export const ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES = [
+  "UNASSIGNED",
+  "FIXED_STAFF",
+  "COUNSELLOR_COLUMN",
+] as const;
+export type AdmissionLeadImportAssignmentStrategy =
+  (typeof ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES)[number];
+
+export const ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS: Record<
+  AdmissionLeadImportAssignmentStrategy,
+  string
+> = {
+  UNASSIGNED: "Leave unassigned",
+  FIXED_STAFF: "Assign all to one team member",
+  COUNSELLOR_COLUMN: "Use counsellor column from file",
+};
+
 export type AdmissionLeadImportBatch = {
   id: string;
   institution_id: string;
   source_filename: string;
   fixed_source: AdmissionLeadSource | null;
+  /** Present after migration; may be absent until applied — see column_mapping.__importAssignment. */
+  assignment_strategy?: AdmissionLeadImportAssignmentStrategy | null;
+  fixed_assignee_user_id?: string | null;
+  column_mapping?: Record<string, unknown> | null;
   status: AdmissionLeadImportBatchStatus;
   total_rows: number;
   valid_rows: number;
@@ -2474,6 +2495,11 @@ export type AdmissionLeadIntakePayload = {
   offeringCode?: string | null;
   enquirySummary?: string | null;
   preferredAssigneeId?: string | null;
+  /**
+   * When true, skip auto-assignment and leave the newly created lead unassigned
+   * even if institution routing mode would otherwise assign.
+   */
+  forceUnassigned?: boolean;
   receivedAt?: string | null;
   /** Safe non-PII metadata only (form id, campaign id). Never tokens. */
   metadata?: Record<string, string | number | boolean | null> | null;

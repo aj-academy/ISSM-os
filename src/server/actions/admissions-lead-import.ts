@@ -12,7 +12,11 @@ import {
   inspectLeadImportFile,
   previewLeadImport,
 } from "@/server/services/admissions/lead-import";
-import type { AdmissionLeadImportBatch, AdmissionLeadSource } from "@/types/admissions";
+import type {
+  AdmissionLeadImportAssignmentStrategy,
+  AdmissionLeadImportBatch,
+  AdmissionLeadSource,
+} from "@/types/admissions";
 
 export type AdmissionsLeadImportActionResult =
   | { ok: true; message: string; batchId?: string }
@@ -71,13 +75,25 @@ export async function previewLeadImportAction(
       typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
         ? (fixedSourceRaw as AdmissionLeadSource)
         : null;
+    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "COUNSELLOR_COLUMN");
+    const assignmentStrategy = (
+      ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
+        ? assignmentStrategyRaw
+        : "COUNSELLOR_COLUMN"
+    ) as AdmissionLeadImportAssignmentStrategy;
+    const fixedAssigneeUserId = String(formData.get("fixedAssigneeUserId") ?? "").trim() || null;
     const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();
     let columnMapping: ImportColumnMapping | null = null;
     if (mappingRaw) {
       columnMapping = JSON.parse(mappingRaw) as ImportColumnMapping;
     }
 
-    const summary = await previewLeadImport(file, { fixedSource, columnMapping });
+    const summary = await previewLeadImport(file, {
+      fixedSource,
+      columnMapping,
+      assignmentStrategy,
+      fixedAssigneeUserId,
+    });
     revalidateImportPaths(summary.batchId);
     return {
       ok: true,
@@ -87,8 +103,11 @@ export async function previewLeadImportAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import preview action failed");
+      logger.error("Admissions lead import preview action failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
+    // Surface validation/conflict messages; keep internal opaque.
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }

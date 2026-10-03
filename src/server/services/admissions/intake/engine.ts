@@ -298,6 +298,7 @@ export function buildSafeRetryPayload(payload: AdmissionLeadIntakePayload): Reco
     enquirySummary: payload.enquirySummary ?? null,
     formOrCampaign: payload.formOrCampaign ?? null,
     preferredAssigneeId: payload.preferredAssigneeId ?? null,
+    forceUnassigned: payload.forceUnassigned === true,
     externalLeadId: payload.externalLeadId ?? null,
     integrationId: payload.integrationId ?? null,
     provider: payload.provider,
@@ -330,6 +331,7 @@ export function payloadFromSafeRetry(
     offeringCode: text(stored.offeringCode),
     enquirySummary: text(stored.enquirySummary),
     preferredAssigneeId: text(stored.preferredAssigneeId),
+    forceUnassigned: stored.forceUnassigned === true,
     receivedAt: text(stored.receivedAt) ?? receipt.received_at,
   };
 }
@@ -582,6 +584,9 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     lead: { id: string; programme_id: string | null; admission_program_offering_id: string | null },
   ) {
     try {
+      if (payload.forceUnassigned) {
+        return { mode: "MANUAL", assignedToUserId: null as string | null };
+      }
       const decision = await deps.assignment.resolveAssignee({
         institutionId: receipt.institution_id,
         programmeId: lead.programme_id,

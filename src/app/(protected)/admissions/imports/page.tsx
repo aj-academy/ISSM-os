@@ -16,6 +16,7 @@ export default async function AdmissionsLeadImportsPage() {
   let loadError: string | undefined;
   let batches: Awaited<ReturnType<typeof listLeadImportBatches>> = [];
   let staffById = new Map<string, string>();
+  let staffOptions: Array<{ id: string; full_name: string; email: string }> = [];
 
   if (configured) {
     try {
@@ -24,6 +25,11 @@ export default async function AdmissionsLeadImportsPage() {
         listEligibleCounsellors(),
       ]);
       batches = batchRows;
+      staffOptions = staff.map((person) => ({
+        id: person.id,
+        full_name: person.full_name,
+        email: person.email,
+      }));
       staffById = new Map(staff.map((person) => [person.id, person.full_name]));
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Import batches could not be loaded.";
@@ -48,6 +54,7 @@ export default async function AdmissionsLeadImportsPage() {
       <AdmissionsLeadImportsWorkspace
         batches={batches}
         staffNamesById={Object.fromEntries(staffById)}
+        staffOptions={staffOptions}
         sources={ADMISSION_LEAD_SOURCES}
         canManageLeadOps={ctx.canManageLeadOps}
         configured={configured}

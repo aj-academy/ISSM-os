@@ -16,6 +16,9 @@ out
 .env.*.local
 env.download
 *.download.env
+env.identities.download
+*.identities.download
+env.*.download
 
 # debug / logs
 npm-debug.log*

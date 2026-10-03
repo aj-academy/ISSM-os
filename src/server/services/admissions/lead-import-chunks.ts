@@ -92,6 +92,26 @@ async function processRow(
     // Same common intake engine + deterministic idempotency key as before, so
     // replaying a row after a crash returns the stored receipt (no new lead).
     const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
+    const mappingMeta = (batch as { column_mapping?: Record<string, unknown> }).column_mapping;
+    const importAssignment =
+      mappingMeta && typeof mappingMeta === "object" && mappingMeta.__importAssignment
+        ? (mappingMeta.__importAssignment as {
+            assignmentStrategy?: string;
+            fixedAssigneeUserId?: string | null;
+          })
+        : null;
+    const strategy =
+      batch.assignment_strategy ??
+      importAssignment?.assignmentStrategy ??
+      "COUNSELLOR_COLUMN";
+    const fixedAssignee =
+      batch.fixed_assignee_user_id ?? importAssignment?.fixedAssigneeUserId ?? null;
+    const preferredAssigneeId =
+      strategy === "FIXED_STAFF"
+        ? fixedAssignee
+        : strategy === "COUNSELLOR_COLUMN"
+          ? normalized.counsellorUserId ?? null
+          : null;
     const intake = await processAdmissionLeadIntake({
       institutionId,
       provider: "MANUAL_IMPORT",
@@ -107,7 +127,8 @@ async function processRow(
       programmeId: normalized.programmeId ?? null,
       admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
       enquirySummary: normalized.enquirySummary ?? null,
-      preferredAssigneeId: normalized.counsellorUserId ?? null,
+      preferredAssigneeId,
+      forceUnassigned: strategy === "UNASSIGNED",
       receivedAt: new Date().toISOString(),
     });
 

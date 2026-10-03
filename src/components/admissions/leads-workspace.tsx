@@ -1,18 +1,45 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock3,
+  Filter,
+  Inbox,
+  Phone,
+  Search,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  createLeadAction,
-  type AdmissionsLeadsActionResult,
-} from "@/server/actions/admissions-leads";
-import { bulkAssignLeadsAction } from "@/server/actions/admissions-lead-assignment";
+  AdmissionsBackButton,
+  AdmissionsDataTable,
+  AdmissionsEmptyState,
+  AdmissionsErrorState,
+  AdmissionsField,
+  AdmissionsPageHeader,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+  admissionsControlClassName,
+  toneForLeadStatus,
+} from "@/components/admissions/ui";
+import {
+  AdmissionsLeadWorkspaceDrawer,
+  type LeadWorkspaceDeskData,
+} from "@/components/admissions/lead-workspace-drawer";
+import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
+import {
+  LeadAssignDialog,
+  type LeadAssignTarget,
+} from "@/components/admissions/lead-assign-dialog";
+import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
-  ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
   ADMISSION_LEAD_STATUSES,
   admissionLeadDisplayName,
@@ -21,24 +48,6 @@ import {
   type AdmissionLeadListItem,
   type AdmissionLeadSource,
 } from "@/types/admissions";
-import {
-  AdmissionsDataTable,
-  AdmissionsEmptyState,
-  AdmissionsErrorState,
-  AdmissionsField,
-  AdmissionsFilterBar,
-  AdmissionsPageHeader,
-  AdmissionsSectionCard,
-  AdmissionsStatusBadge,
-  admissionsControlClassName,
-  admissionsTextareaClassName,
-  toneForLeadStatus,
-} from "@/components/admissions/ui";
-import {
-  AdmissionsLeadWorkspaceDrawer,
-  type LeadWorkspaceDeskData,
-} from "@/components/admissions/lead-workspace-drawer";
-import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 
 const BASE = "/admissions/leads";
 
@@ -46,16 +55,55 @@ type StaffOption = { id: string; full_name: string; email: string; role_code: st
 type ProgrammeOption = { id: string; code: string; name: string };
 type OfferingOption = { id: string; label: string; programme_id?: string };
 
+export type LeadQueueCounts = {
+  ALL: number;
+  MY: number;
+  UNASSIGNED: number;
+  NEEDS_FOLLOW_UP: number;
+  OVERDUE: number;
+  QUALIFIED: number;
+  CONVERTED: number;
+};
+
 function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
   const hh = String(date.getHours()).padStart(2, "0");
   const min = String(date.getMinutes()).padStart(2, "0");
-  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+  return `${day}/${mm}/${yyyy} ${hh}:${min}`;
+}
+
+function followUpLabel(value: string | null): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
+  if (!value) return { label: "—", tone: "neutral" };
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
+  const now = new Date();
+  const startToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const startTomorrow = new Date(startToday);
+  startTomorrow.setUTCDate(startTomorrow.getUTCDate() + 1);
+  const startDayAfter = new Date(startTomorrow);
+  startDayAfter.setUTCDate(startDayAfter.getUTCDate() + 1);
+  if (date < startToday) return { label: `Overdue · ${formatDateTime(value)}`, tone: "danger" };
+  if (date < startTomorrow) return { label: `Today · ${formatDateTime(value)}`, tone: "warning" };
+  if (date < startDayAfter) return { label: `Tomorrow · ${formatDateTime(value)}`, tone: "info" };
+  return { label: formatDateTime(value), tone: "neutral" };
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
+}
+
+function whatsappHref(mobile: string) {
+  const digits = mobile.replace(/\D/g, "");
+  if (!digits) return null;
+  return `https://wa.me/${digits}`;
 }
 
 export function AdmissionsLeadsWorkspace({
@@ -64,6 +112,7 @@ export function AdmissionsLeadsWorkspace({
   page,
   pageSize,
   filters,
+  queueCounts,
   staffOptions,
   programmes,
   openOfferings,
@@ -93,6 +142,7 @@ export function AdmissionsLeadsWorkspace({
     followUpDue: string;
     queue: string;
   };
+  queueCounts: LeadQueueCounts;
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
@@ -122,27 +172,42 @@ export function AdmissionsLeadsWorkspace({
   deskLoadFailed?: boolean;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"list" | "create">(initialMode);
-  const [showDuplicates, setShowDuplicates] = useState(
-    duplicateLeads.length > 0 || duplicateApplicants.length > 0,
-  );
-
-  const [createResult, createAction, createPending] = useActionState(
-    async (_prev: AdmissionsLeadsActionResult | null, formData: FormData) => {
-      const result = await createLeadAction(formData);
-      if (result.ok && result.id) {
-        router.push(`${BASE}/${result.id}`);
-      }
-      return result;
-    },
-    null,
-  );
-
+  const [createOpen, setCreateOpen] = useState(initialMode === "create");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [assignTarget, setAssignTarget] = useState<LeadAssignTarget | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
+  const [dupPending, startDup] = useTransition();
+
   const bulkAssignableLeads = useMemo(
     () => leads.filter((lead) => lead.status !== "CONVERTED"),
     [leads],
   );
+
+  function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
+    const params = new URLSearchParams();
+    const merged = { ...filters, ...next };
+    if (merged.search) params.set("search", merged.search);
+    if (merged.status && merged.status !== "ALL") params.set("status", merged.status);
+    if (merged.source && merged.source !== "ALL") params.set("source", merged.source);
+    if (merged.assignedToUserId) params.set("assignedToUserId", merged.assignedToUserId);
+    if (merged.programmeId) params.set("programmeId", merged.programmeId);
+    if (merged.followUpDue && merged.followUpDue !== "ALL") {
+      params.set("followUpDue", merged.followUpDue);
+    }
+    if (merged.queue && merged.queue !== "ALL") params.set("queue", merged.queue);
+    if (next.draftMobile) params.set("draftMobile", next.draftMobile);
+    if (next.draftEmail) params.set("draftEmail", next.draftEmail);
+    if (next.page && next.page > 1) params.set("page", String(next.page));
+    if (next.create || createOpen) params.set("create", "1");
+    const qs = params.toString();
+    return qs ? `${BASE}?${qs}` : BASE;
+  }
+
+  function openDesk(leadId: string) {
+    const base = hrefFor({});
+    const joiner = base.includes("?") ? "&" : "?";
+    router.push(`${base}${joiner}desk=${leadId}`);
+  }
 
   function toggleLead(leadId: string) {
     setSelectedLeadIds((prev) => {
@@ -161,82 +226,182 @@ export function AdmissionsLeadsWorkspace({
     );
   }
 
-  type BulkAssignResult =
-    | { ok: true; message: string; assigned: number; skipped: Array<{ leadId: string; reason: string }> }
-    | { ok: false; message: string; fieldErrors?: Record<string, string> };
-
-  const [bulkResult, bulkAction, bulkPending] = useActionState(
-    async (_prev: BulkAssignResult | null, formData: FormData) => {
-      formData.set("leadIds", Array.from(selectedLeadIds).join(","));
-      const result = (await bulkAssignLeadsAction(formData)) as BulkAssignResult;
-      if (result.ok) {
-        setSelectedLeadIds(new Set());
-        router.refresh();
-      }
-      return result;
-    },
-    null,
-  );
-
-  function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string }) {
-    const params = new URLSearchParams();
-    const merged = { ...filters, ...next };
-    if (merged.search) params.set("search", merged.search);
-    if (merged.status && merged.status !== "ALL") params.set("status", merged.status);
-    if (merged.source && merged.source !== "ALL") params.set("source", merged.source);
-    if (merged.assignedToUserId) params.set("assignedToUserId", merged.assignedToUserId);
-    if (merged.programmeId) params.set("programmeId", merged.programmeId);
-    if (merged.followUpDue && merged.followUpDue !== "ALL") {
-      params.set("followUpDue", merged.followUpDue);
-    }
-    if (merged.queue && merged.queue !== "ALL") params.set("queue", merged.queue);
-    if (next.draftMobile) params.set("draftMobile", next.draftMobile);
-    if (next.draftEmail) params.set("draftEmail", next.draftEmail);
-    if (next.page && next.page > 1) params.set("page", String(next.page));
-    if (mode === "create" || next.draftMobile || next.draftEmail) params.set("create", "1");
-    const qs = params.toString();
-    return qs ? `${BASE}?${qs}` : BASE;
-  }
-
-  const queues = [
+  const quickQueues = [
     { key: "ALL", label: "All" },
     { key: "MY", label: "My Leads" },
     { key: "UNASSIGNED", label: "Unassigned" },
-    { key: "NEEDS_FOLLOW_UP", label: "Needs Follow-up" },
+    { key: "NEEDS_FOLLOW_UP", label: "Follow-up" },
     { key: "OVERDUE", label: "Overdue" },
     { key: "QUALIFIED", label: "Qualified" },
     { key: "CONVERTED", label: "Converted" },
   ] as const;
 
+  const summaryCards = [
+    {
+      key: "ALL",
+      label: "Total Leads",
+      count: queueCounts.ALL,
+      hint: "All enquiries",
+      icon: Inbox,
+      tone: "default" as const,
+    },
+    {
+      key: "MY",
+      label: "My Leads",
+      count: queueCounts.MY,
+      hint: "Assigned to you",
+      icon: UserRound,
+      tone: "brand" as const,
+    },
+    {
+      key: "UNASSIGNED",
+      label: "Unassigned",
+      count: queueCounts.UNASSIGNED,
+      hint: "Needs assignment",
+      icon: Users,
+      tone: "warning" as const,
+    },
+    {
+      key: "NEEDS_FOLLOW_UP",
+      label: "Needs Follow-up",
+      count: queueCounts.NEEDS_FOLLOW_UP,
+      hint: "Due today",
+      icon: Clock3,
+      tone: "info" as const,
+    },
+    {
+      key: "OVERDUE",
+      label: "Overdue",
+      count: queueCounts.OVERDUE,
+      hint: "Follow-up required",
+      icon: AlertTriangle,
+      tone: "danger" as const,
+    },
+    {
+      key: "CONVERTED",
+      label: "Converted",
+      count: queueCounts.CONVERTED,
+      hint: "Applications created",
+      icon: CheckCircle2,
+      tone: "success" as const,
+    },
+  ];
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
+    if (filters.status && filters.status !== "ALL") {
+      chips.push({
+        key: "status",
+        label: `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
+        clear: { status: "ALL" },
+      });
+    }
+    if (filters.source && filters.source !== "ALL") {
+      chips.push({
+        key: "source",
+        label: `Source: ${ADMISSION_LEAD_SOURCE_LABELS[filters.source as AdmissionLeadSource] ?? filters.source}`,
+        clear: { source: "ALL" },
+      });
+    }
+    if (filters.programmeId) {
+      const programme = programmes.find((p) => p.id === filters.programmeId);
+      chips.push({
+        key: "programmeId",
+        label: `Programme: ${programme?.code ?? "Selected"}`,
+        clear: { programmeId: "" },
+      });
+    }
+    if (filters.assignedToUserId) {
+      const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
+      chips.push({
+        key: "assignedToUserId",
+        label: `Owner: ${staff?.full_name ?? "Selected"}`,
+        clear: { assignedToUserId: "" },
+      });
+    }
+    if (filters.followUpDue && filters.followUpDue !== "ALL") {
+      chips.push({
+        key: "followUpDue",
+        label: `Follow-up: ${filters.followUpDue}`,
+        clear: { followUpDue: "ALL" },
+      });
+    }
+    return chips;
+  }, [filters, programmes, staffOptions]);
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const creating = mode === "create";
+
+  const toneBorder: Record<string, string> = {
+    default: "border-l-[var(--issm-navy)]",
+    brand: "border-l-[var(--issm-brand)]",
+    success: "border-l-[var(--issm-green)]",
+    warning: "border-l-[var(--issm-amber)]",
+    danger: "border-l-[var(--issm-danger)]",
+    info: "border-l-[var(--issm-blue)]",
+  };
+
+  function closeCreateModal() {
+    setCreateOpen(false);
+    // Only strip create/draft params when present. Defer + re-read the live URL so a
+    // later queue Link navigation is not overwritten by a stale replace.
+    if (typeof window === "undefined") return;
+    window.setTimeout(() => {
+      const url = new URL(window.location.href);
+      if (
+        !url.searchParams.has("create") &&
+        !url.searchParams.has("draftMobile") &&
+        !url.searchParams.has("draftEmail")
+      ) {
+        return;
+      }
+      url.searchParams.delete("create");
+      url.searchParams.delete("draftMobile");
+      url.searchParams.delete("draftEmail");
+      const qs = url.searchParams.toString();
+      router.replace(qs ? `${url.pathname}?${qs}` : url.pathname);
+    }, 0);
+  }
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
       <AdmissionsPageHeader
         title="Lead Command Desk"
-        description={`Counsellor CRM · ${roleLabel}`}
+        description="Manage enquiries, ownership, follow-ups and conversions."
+        leading={<AdmissionsBackButton />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="sm" variant="ghost">
-              <Link href="/admissions/work">My Work</Link>
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/calls">Calls</Link>
-            </Button>
             {canManageLeadOps ? (
               <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/imports">Imports</Link>
+                <Link href="/admissions/imports">Import</Link>
               </Button>
             ) : null}
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/work">My Work</Link>
+            </Button>
             {canManageLeads ? (
-              <Button type="button" size="sm" onClick={() => setMode("create")}>
-                New lead
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  // Local state only — avoid router.replace(?create=1) racing Escape / filter clicks.
+                  setCreateOpen(true);
+                }}
+              >
+                + New Lead
               </Button>
             ) : null}
           </div>
         }
+        meta={
+          <Link
+            href="/admissions/calls"
+            className="text-[11px] font-semibold text-[var(--issm-brand-dark)] no-underline hover:underline"
+          >
+            Calls / Activities
+          </Link>
+        }
       />
+
       {deskId && deskLoadFailed ? (
         <AdmissionsErrorState
           title="Lead workspace could not be opened"
@@ -249,9 +414,7 @@ export function AdmissionsLeadsWorkspace({
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  const base = hrefFor({});
-                  const joiner = base.includes("?") ? "&" : "?";
-                  router.push(`${base}${joiner}desk=${deskId}`);
+                  openDesk(deskId);
                   router.refresh();
                 }}
               >
@@ -284,448 +447,266 @@ export function AdmissionsLeadsWorkspace({
         />
       ) : null}
 
-      <AdmissionsFilterBar>
-        {queues.map((queue) => (
-          <Button
-            key={queue.key}
-            asChild
-            size="sm"
-            variant={filters.queue === queue.key ? "default" : "outline"}
-          >
-            <Link href={hrefFor({ queue: queue.key, page: 1 })}>{queue.label}</Link>
-          </Button>
-        ))}
-      </AdmissionsFilterBar>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+        {summaryCards.map((card) => {
+          const Icon = card.icon;
+          const active = filters.queue === card.key;
+          return (
+            <Link
+              key={card.key}
+              href={hrefFor({ queue: card.key, page: 1 })}
+              className={
+                active
+                  ? `block rounded-lg border border-[var(--issm-brand)]/40 border-l-4 bg-[var(--issm-brand-soft)] px-3 py-3 no-underline ${toneBorder[card.tone]}`
+                  : `block rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 no-underline transition hover:border-[var(--issm-brand)]/35 ${toneBorder[card.tone]}`
+              }
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  {card.label}
+                </p>
+                <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
+              </div>
+              <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
+                {card.count}
+              </p>
+              <p className="m-0 mt-1 flex items-center justify-between text-[11px] text-[var(--issm-muted)]">
+                <span>{card.hint}</span>
+                <span aria-hidden>→</span>
+              </p>
+            </Link>
+          );
+        })}
+      </div>
 
-      {creating && canManageLeads ? (
-        <AdmissionsSectionCard
-          title="Create lead"
-          description="Check for matching leads or applicants before creating a new enquiry record."
-          actions={
+      <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
+        <form
+          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                search: String(formData.get("search") ?? ""),
+                page: 1,
+              }),
+            );
+          }}
+        >
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
+              aria-hidden
+            />
+            <Input
+              id="search"
+              name="search"
+              defaultValue={filters.search}
+              placeholder="Search name, mobile, lead ID…"
+              className="pl-9"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm">
+              Search
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={filtersOpen ? "default" : "outline"}
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Filters
+              {activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
+            </Button>
+          </div>
+        </form>
+
+        <div className="flex flex-wrap gap-1.5">
+          {quickQueues.map((queue) => (
+            <Button
+              key={queue.key}
+              asChild
+              size="sm"
+              variant={filters.queue === queue.key ? "default" : "outline"}
+            >
+              <Link href={hrefFor({ queue: queue.key, page: 1 })}>{queue.label}</Link>
+            </Button>
+          ))}
+        </div>
+
+        {activeFilterChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeFilterChips.map((chip) => (
+              <Link
+                key={chip.key}
+                href={hrefFor({ ...chip.clear, page: 1 })}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 text-[11px] font-semibold text-[var(--issm-ink)] no-underline"
+              >
+                {chip.label}
+                <span aria-hidden>×</span>
+              </Link>
+            ))}
+            <Button asChild size="sm" variant="ghost">
+              <Link href={BASE}>Clear all</Link>
+            </Button>
+          </div>
+        ) : null}
+
+        {filtersOpen ? (
+          <form
+            className="grid gap-3 border-t border-[var(--issm-line)] pt-3 md:grid-cols-2 lg:grid-cols-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const formData = new FormData(event.currentTarget);
+              setFiltersOpen(false);
+              router.push(
+                hrefFor({
+                  status: String(formData.get("status") ?? "ALL"),
+                  source: String(formData.get("source") ?? "ALL"),
+                  assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
+                  programmeId: String(formData.get("programmeId") ?? ""),
+                  followUpDue: String(formData.get("followUpDue") ?? "ALL"),
+                  page: 1,
+                }),
+              );
+            }}
+          >
+            <AdmissionsField id="status" label="Status">
+              <select
+                id="status"
+                name="status"
+                defaultValue={filters.status}
+                className={admissionsControlClassName}
+              >
+                <option value="ALL">All</option>
+                {ADMISSION_LEAD_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {ADMISSION_LEAD_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="source" label="Source">
+              <select
+                id="source"
+                name="source"
+                defaultValue={filters.source}
+                className={admissionsControlClassName}
+              >
+                <option value="ALL">All</option>
+                {(Object.keys(ADMISSION_LEAD_SOURCE_LABELS) as AdmissionLeadSource[]).map(
+                  (source) => (
+                    <option key={source} value={source}>
+                      {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="assignedToUserId" label="Assigned Staff">
+              <select
+                id="assignedToUserId"
+                name="assignedToUserId"
+                defaultValue={filters.assignedToUserId}
+                className={admissionsControlClassName}
+              >
+                <option value="">All</option>
+                {staffOptions.map((staff) => (
+                  <option key={staff.id} value={staff.id}>
+                    {staff.full_name}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="programmeId" label="Programme">
+              <select
+                id="programmeId"
+                name="programmeId"
+                defaultValue={filters.programmeId}
+                className={admissionsControlClassName}
+              >
+                <option value="">All</option>
+                {programmes.map((programme) => (
+                  <option key={programme.id} value={programme.id}>
+                    {programme.code} — {programme.name}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="followUpDue" label="Follow-up Due">
+              <select
+                id="followUpDue"
+                name="followUpDue"
+                defaultValue={filters.followUpDue}
+                className={admissionsControlClassName}
+              >
+                <option value="ALL">All</option>
+                <option value="OVERDUE">Overdue</option>
+                <option value="TODAY">Today</option>
+                <option value="UPCOMING">Upcoming</option>
+              </select>
+            </AdmissionsField>
+            <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
+              <Button type="submit" size="sm">
+                Apply filters
+              </Button>
+              <Button asChild type="button" size="sm" variant="outline">
+                <Link href={BASE}>Reset</Link>
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+
+      {canManageLeadOps && selectedLeadIds.size > 0 ? (
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
+          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+            {selectedLeadIds.size} lead{selectedLeadIds.size === 1 ? "" : "s"} selected
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() =>
+                setAssignTarget({ mode: "bulk", leadIds: Array.from(selectedLeadIds) })
+              }
+            >
+              Assign
+            </Button>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => {
-                setMode("list");
-                setShowDuplicates(false);
-              }}
+              onClick={() => setSelectedLeadIds(new Set())}
             >
-              Back to list
+              Clear Selection
             </Button>
-          }
-        >
-          <div className="space-y-5">
-            <form
-              className="flex flex-wrap items-end gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const formData = new FormData(event.currentTarget);
-                const mobile = String(formData.get("draftMobile") ?? "");
-                const email = String(formData.get("draftEmail") ?? "");
-                setShowDuplicates(true);
-                router.push(hrefFor({ draftMobile: mobile, draftEmail: email }));
-                setMode("create");
-              }}
-            >
-              <AdmissionsField id="draftMobile" label="Mobile">
-                <Input id="draftMobile" name="draftMobile" placeholder="Search duplicates" />
-              </AdmissionsField>
-              <AdmissionsField id="draftEmail" label="Email">
-                <Input id="draftEmail" name="draftEmail" type="email" placeholder="Optional" />
-              </AdmissionsField>
-              <Button type="submit" variant="outline" size="sm">
-                Check duplicates
-              </Button>
-            </form>
-
-            {showDuplicates && (duplicateLeads.length > 0 || duplicateApplicants.length > 0) ? (
-              <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-3">
-                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">Possible matches</p>
-                {duplicateLeads.map((lead) => (
-                  <div key={lead.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <div>
-                      Lead {lead.lead_number} · {admissionLeadDisplayName(lead)} · {lead.mobile}
-                    </div>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`${BASE}/${lead.id}`}>Open existing lead</Link>
-                    </Button>
-                  </div>
-                ))}
-                {duplicateApplicants.map((applicant) => (
-                  <div
-                    key={applicant.id}
-                    className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                  >
-                    <div>
-                      Applicant · {admissionLeadDisplayName(applicant)} · {applicant.mobile}
-                    </div>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`/admissions/applicants/${applicant.id}`}>Open applicant</Link>
-                    </Button>
-                  </div>
-                ))}
-                <p className="m-0 text-xs text-[var(--issm-muted)]">
-                  You may continue creating a new lead if this is a legitimate repeat enquiry.
-                </p>
-              </div>
-            ) : null}
-
-            <form action={createAction} className="space-y-5">
-              <input type="hidden" name="institutionId" value={institutionId} />
-
-              <fieldset className="m-0 space-y-3 border-0 p-0">
-                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Basic information
-                </legend>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <AdmissionsField id="firstName" label="First name" required>
-                    <Input id="firstName" name="firstName" required />
-                  </AdmissionsField>
-                  <AdmissionsField id="middleName" label="Middle name">
-                    <Input id="middleName" name="middleName" />
-                  </AdmissionsField>
-                  <AdmissionsField id="lastName" label="Last name" required>
-                    <Input id="lastName" name="lastName" required />
-                  </AdmissionsField>
-                </div>
-              </fieldset>
-
-              <fieldset className="m-0 space-y-3 border-0 p-0">
-                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Contact
-                </legend>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <AdmissionsField id="mobile" label="Mobile" required>
-                    <Input id="mobile" name="mobile" required />
-                  </AdmissionsField>
-                  <AdmissionsField id="email" label="Email">
-                    <Input id="email" name="email" type="email" />
-                  </AdmissionsField>
-                  <AdmissionsField id="alternateMobile" label="Alternate mobile">
-                    <Input id="alternateMobile" name="alternateMobile" />
-                  </AdmissionsField>
-                </div>
-              </fieldset>
-
-              <fieldset className="m-0 space-y-3 border-0 p-0">
-                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Programme interest
-                </legend>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <AdmissionsField id="programmeId" label="Programme interest">
-                    <select
-                      id="programmeId"
-                      name="programmeId"
-                      className={admissionsControlClassName}
-                      defaultValue=""
-                    >
-                      <option value="">Undecided</option>
-                      {programmes.map((programme) => (
-                        <option key={programme.id} value={programme.id}>
-                          {programme.code} — {programme.name}
-                        </option>
-                      ))}
-                    </select>
-                  </AdmissionsField>
-                  <AdmissionsField
-                    id="admissionProgramOfferingId"
-                    label="Programme offering"
-                    help="Optional — select when the intake is known."
-                  >
-                    <select
-                      id="admissionProgramOfferingId"
-                      name="admissionProgramOfferingId"
-                      className={admissionsControlClassName}
-                      defaultValue=""
-                    >
-                      <option value="">Not selected yet</option>
-                      {openOfferings.map((offering) => (
-                        <option key={offering.id} value={offering.id}>
-                          {offering.label}
-                        </option>
-                      ))}
-                    </select>
-                  </AdmissionsField>
-                </div>
-              </fieldset>
-
-              <fieldset className="m-0 space-y-3 border-0 p-0">
-                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Source &amp; assignment
-                </legend>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <AdmissionsField id="source" label="Source" required>
-                    <select
-                      id="source"
-                      name="source"
-                      required
-                      className={admissionsControlClassName}
-                      defaultValue="OTHER"
-                    >
-                      {ADMISSION_LEAD_SOURCES.map((source) => (
-                        <option key={source} value={source}>
-                          {ADMISSION_LEAD_SOURCE_LABELS[source]}
-                        </option>
-                      ))}
-                    </select>
-                  </AdmissionsField>
-                  {canManageLeadOps ? (
-                    <AdmissionsField id="assignedToUserId" label="Assigned staff">
-                      <select
-                        id="assignedToUserId"
-                        name="assignedToUserId"
-                        className={admissionsControlClassName}
-                        defaultValue=""
-                      >
-                        <option value="">Unassigned</option>
-                        {staffOptions.map((staff) => (
-                          <option key={staff.id} value={staff.id}>
-                            {staff.full_name}
-                          </option>
-                        ))}
-                      </select>
-                    </AdmissionsField>
-                  ) : null}
-                  <AdmissionsField id="nextFollowUpAt" label="Next follow-up">
-                    <Input id="nextFollowUpAt" name="nextFollowUpAt" type="datetime-local" />
-                  </AdmissionsField>
-                </div>
-              </fieldset>
-
-              <fieldset className="m-0 space-y-3 border-0 p-0">
-                <legend className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Notes
-                </legend>
-                <AdmissionsField id="enquirySummary" label="Enquiry summary">
-                  <textarea
-                    id="enquirySummary"
-                    name="enquirySummary"
-                    rows={3}
-                    className={admissionsTextareaClassName}
-                  />
-                </AdmissionsField>
-              </fieldset>
-
-              {createResult && !createResult.ok ? (
-                <AdmissionsErrorState
-                  title="Could not create lead"
-                  description={createResult.message}
-                />
-              ) : null}
-
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] pt-3">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setMode("list");
-                    setShowDuplicates(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" size="sm" disabled={createPending}>
-                  {createPending ? "Saving…" : "Create lead"}
-                </Button>
-              </div>
-            </form>
           </div>
-        </AdmissionsSectionCard>
-      ) : (
-        <>
-          <AdmissionsSectionCard inset>
-            <form
-              className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const formData = new FormData(event.currentTarget);
-                router.push(
-                  hrefFor({
-                    search: String(formData.get("search") ?? ""),
-                    status: String(formData.get("status") ?? "ALL"),
-                    source: String(formData.get("source") ?? "ALL"),
-                    assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
-                    programmeId: String(formData.get("programmeId") ?? ""),
-                    followUpDue: String(formData.get("followUpDue") ?? "ALL"),
-                    page: 1,
-                  }),
-                );
-              }}
-            >
-              <AdmissionsField id="search" label="Search" className="md:col-span-2 lg:col-span-3">
-                <Input
-                  id="search"
-                  name="search"
-                  defaultValue={filters.search}
-                  placeholder="Name, mobile, lead ID…"
-                />
-              </AdmissionsField>
-              <AdmissionsField id="status" label="Status">
-                <select
-                  id="status"
-                  name="status"
-                  defaultValue={filters.status}
-                  className={admissionsControlClassName}
-                >
-                  <option value="ALL">All</option>
-                  {ADMISSION_LEAD_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {ADMISSION_LEAD_STATUS_LABELS[status]}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="source" label="Source">
-                <select
-                  id="source"
-                  name="source"
-                  defaultValue={filters.source}
-                  className={admissionsControlClassName}
-                >
-                  <option value="ALL">All</option>
-                  {(Object.keys(ADMISSION_LEAD_SOURCE_LABELS) as AdmissionLeadSource[]).map(
-                    (source) => (
-                      <option key={source} value={source}>
-                        {ADMISSION_LEAD_SOURCE_LABELS[source]}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="assignedToUserId" label="Assigned staff">
-                <select
-                  id="assignedToUserId"
-                  name="assignedToUserId"
-                  defaultValue={filters.assignedToUserId}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All</option>
-                  {staffOptions.map((staff) => (
-                    <option key={staff.id} value={staff.id}>
-                      {staff.full_name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="programmeId" label="Programme">
-                <select
-                  id="programmeId"
-                  name="programmeId"
-                  defaultValue={filters.programmeId}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All</option>
-                  {programmes.map((programme) => (
-                    <option key={programme.id} value={programme.id}>
-                      {programme.code} — {programme.name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="followUpDue" label="Follow-up due">
-                <select
-                  id="followUpDue"
-                  name="followUpDue"
-                  defaultValue={filters.followUpDue}
-                  className={admissionsControlClassName}
-                >
-                  <option value="ALL">All</option>
-                  <option value="OVERDUE">Overdue</option>
-                  <option value="TODAY">Today</option>
-                  <option value="UPCOMING">Upcoming</option>
-                </select>
-              </AdmissionsField>
-              <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-                <Button type="submit" size="sm">
-                  Apply filters
-                </Button>
-                <Button asChild type="button" size="sm" variant="outline">
-                  <Link href={BASE}>Reset</Link>
-                </Button>
-              </div>
-            </form>
-          </AdmissionsSectionCard>
+        </div>
+      ) : null}
 
-          {canManageLeadOps && selectedLeadIds.size > 0 ? (
-            <AdmissionsSectionCard title={`Bulk assign ${selectedLeadIds.size} lead(s)`}>
-              <form action={bulkAction} className="flex flex-wrap items-end gap-3">
-                <AdmissionsField id="bulkAssigneeUserId" label="Assign to counsellor">
-                  <select
-                    id="bulkAssigneeUserId"
-                    name="assigneeUserId"
-                    className={admissionsControlClassName}
-                    defaultValue=""
-                  >
-                    <option value="">— Select counsellor —</option>
-                    {staffOptions.map((staff) => (
-                      <option key={staff.id} value={staff.id}>
-                        {staff.full_name}
-                      </option>
-                    ))}
-                  </select>
-                </AdmissionsField>
-                <div className="flex items-center gap-2 pb-2">
-                  <span className="text-sm text-[var(--issm-muted)]">or</span>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="useEngine" value="true" />
-                    Use assignment engine
-                  </label>
-                </div>
-                <Button type="submit" size="sm" disabled={bulkPending}>
-                  {bulkPending ? "Assigning…" : "Bulk assign"}
+      <AdmissionsSectionCard
+        title="Leads"
+        description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages} · ${roleLabel}`}
+      >
+        {leads.length === 0 ? (
+          <AdmissionsEmptyState
+            title="No leads match these filters"
+            description="Adjust filters or create a new lead to get started."
+            action={
+              canManageLeads ? (
+                <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                  New lead
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSelectedLeadIds(new Set())}
-                >
-                  Clear selection
-                </Button>
-              </form>
-              {bulkResult && !bulkResult.ok ? (
-                <AdmissionsErrorState
-                  title="Bulk assign failed"
-                  description={bulkResult.message}
-                  className="mt-3"
-                />
-              ) : null}
-              {bulkResult && bulkResult.ok ? (
-                <div className="mt-2 text-sm">
-                  <p className="text-[var(--issm-green)]">{bulkResult.message}</p>
-                  {bulkResult.skipped.length > 0 ? (
-                    <ul className="mt-1 list-disc pl-5 text-xs text-[var(--issm-muted)]">
-                      {bulkResult.skipped.map((skip) => (
-                        <li key={skip.leadId}>
-                          {skip.leadId.slice(0, 8)}: {skip.reason}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
-            </AdmissionsSectionCard>
-          ) : null}
-
-          <AdmissionsSectionCard
-            title="Leads"
-            description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
-          >
-            {leads.length === 0 ? (
-              <AdmissionsEmptyState
-                title="No leads match these filters"
-                description="Adjust filters or create a new lead to get started."
-                action={
-                  canManageLeads ? (
-                    <Button type="button" size="sm" onClick={() => setMode("create")}>
-                      New lead
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {/* Desktop / tablet table */}
+            <div className="hidden md:block">
               <AdmissionsDataTable stickyHeader>
                 <thead>
                   <tr>
@@ -743,12 +724,12 @@ export function AdmissionsLeadsWorkspace({
                       </th>
                     ) : null}
                     <th>Lead</th>
-                    <th className="hidden lg:table-cell">Mobile</th>
-                    <th>Programme</th>
-                    <th className="hidden md:table-cell">Source</th>
+                    <th>Contact</th>
+                    <th className="hidden lg:table-cell">Programme</th>
+                    <th className="hidden lg:table-cell">Source</th>
                     <th>Owner</th>
                     <th>Status</th>
-                    <th>Next FU</th>
+                    <th>Next Follow-up</th>
                     <th className="hidden xl:table-cell">Updated</th>
                     <th>Actions</th>
                   </tr>
@@ -756,11 +737,11 @@ export function AdmissionsLeadsWorkspace({
                 <tbody>
                   {leads.map((lead) => {
                     const deskOpen = deskId === lead.id;
+                    const fu = followUpLabel(lead.next_follow_up_at);
+                    const wa = whatsappHref(lead.mobile);
+                    const name = admissionLeadDisplayName(lead);
                     return (
-                      <tr
-                        key={lead.id}
-                        data-selected={deskOpen ? "true" : undefined}
-                      >
+                      <tr key={lead.id} data-selected={deskOpen ? "true" : undefined}>
                         {canManageLeadOps ? (
                           <td>
                             {lead.status !== "CONVERTED" ? (
@@ -774,40 +755,99 @@ export function AdmissionsLeadsWorkspace({
                           </td>
                         ) : null}
                         <td>
-                          <button
-                            type="button"
-                            className="text-left"
-                            onClick={() => {
-                              const base = hrefFor({});
-                              const joiner = base.includes("?") ? "&" : "?";
-                              router.push(`${base}${joiner}desk=${lead.id}`);
-                            }}
-                          >
-                            <span className="block max-w-[11rem] truncate font-semibold text-[var(--issm-ink)]">
-                              {admissionLeadDisplayName(lead)}
+                          <button type="button" className="flex items-start gap-2 text-left" onClick={() => openDesk(lead.id)}>
+                            <span
+                              className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--issm-navy)] text-[10px] font-bold text-white"
+                              aria-hidden
+                            >
+                              {initials(name)}
                             </span>
-                            <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
-                              {lead.lead_number}
+                            <span>
+                              <span className="block max-w-[12rem] truncate font-semibold text-[var(--issm-ink)]">
+                                {name}
+                              </span>
+                              <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
+                                {lead.lead_number}
+                              </span>
                             </span>
                           </button>
                         </td>
-                        <td className="hidden lg:table-cell">
-                          <a
-                            href={`tel:${lead.mobile}`}
-                            className="text-[var(--issm-navy)] no-underline hover:underline"
-                          >
-                            {lead.mobile}
-                          </a>
+                        <td>
+                          <div className="space-y-1">
+                            <a
+                              href={`tel:${lead.mobile}`}
+                              className="block text-[11px] text-[var(--issm-navy)] no-underline hover:underline"
+                            >
+                              {lead.mobile}
+                            </a>
+                            <div className="flex gap-1">
+                              <a
+                                href={`tel:${lead.mobile}`}
+                                className="text-[10px] font-semibold text-[var(--issm-muted)] no-underline hover:text-[var(--issm-ink)]"
+                                title="Call"
+                              >
+                                Call
+                              </a>
+                              {wa ? (
+                                <a
+                                  href={wa}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-[10px] font-semibold text-[var(--issm-muted)] no-underline hover:text-[var(--issm-ink)]"
+                                  title="WhatsApp"
+                                >
+                                  WhatsApp
+                                </a>
+                              ) : null}
+                            </div>
+                          </div>
                         </td>
-                        <td className="max-w-[7rem] truncate text-[11px]">
+                        <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
                           {lead.programme_code ?? "—"}
                         </td>
-                        <td className="hidden max-w-[7rem] truncate text-[11px] md:table-cell">
+                        <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
                           {ADMISSION_LEAD_SOURCE_LABELS[lead.source]}
                         </td>
-                        <td className="max-w-[8rem] truncate text-[11px]">
-                          {lead.assigned_to_name ?? (
-                            <span className="text-[var(--issm-amber)]">Unassigned</span>
+                        <td>
+                          {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                            <button
+                              type="button"
+                              className="flex max-w-[9rem] items-center gap-1.5 text-left"
+                              onClick={() =>
+                                setAssignTarget({
+                                  mode: "single",
+                                  leadId: lead.id,
+                                  leadLabel: `${name} · ${lead.lead_number}`,
+                                  currentOwnerId: lead.assigned_to_user_id,
+                                  currentOwnerName: lead.assigned_to_name,
+                                })
+                              }
+                              title={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
+                            >
+                              {lead.assigned_to_name ? (
+                                <>
+                                  <span
+                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--issm-bg)] text-[9px] font-bold text-[var(--issm-ink)]"
+                                    aria-hidden
+                                  >
+                                    {initials(lead.assigned_to_name)}
+                                  </span>
+                                  <span className="truncate text-[11px] font-semibold text-[var(--issm-ink)]">
+                                    {lead.assigned_to_name}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--issm-amber)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--issm-amber)]">
+                                  Unassigned
+                                </span>
+                              )}
+                            </button>
+                          ) : lead.assigned_to_name ? (
+                            <span className="text-[11px]">{lead.assigned_to_name}</span>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-[var(--issm-amber)]">
+                              Unassigned
+                            </span>
                           )}
                         </td>
                         <td>
@@ -817,8 +857,18 @@ export function AdmissionsLeadsWorkspace({
                             tone={toneForLeadStatus(lead.status)}
                           />
                         </td>
-                        <td className="whitespace-nowrap text-[11px]">
-                          {formatDateTime(lead.next_follow_up_at)}
+                        <td>
+                          <span
+                            className={
+                              fu.tone === "danger"
+                                ? "text-[11px] font-semibold text-[var(--issm-danger)]"
+                                : fu.tone === "warning"
+                                  ? "text-[11px] font-semibold text-[var(--issm-amber)]"
+                                  : "text-[11px] text-[var(--issm-ink)]"
+                            }
+                          >
+                            {fu.label}
+                          </span>
                         </td>
                         <td className="hidden whitespace-nowrap text-[11px] xl:table-cell">
                           {formatDateTime(lead.updated_at)}
@@ -829,11 +879,7 @@ export function AdmissionsLeadsWorkspace({
                               type="button"
                               size="sm"
                               variant={deskOpen ? "default" : "outline"}
-                              onClick={() => {
-                                const base = hrefFor({});
-                                const joiner = base.includes("?") ? "&" : "?";
-                                router.push(`${base}${joiner}desk=${lead.id}`);
-                              }}
+                              onClick={() => openDesk(lead.id)}
                             >
                               Desk
                             </Button>
@@ -842,9 +888,28 @@ export function AdmissionsLeadsWorkspace({
                                 href={`/admissions/leads/${lead.id}#lead-calls`}
                                 title="Log call"
                               >
-                                Call
+                                <Phone className="h-3.5 w-3.5" aria-hidden />
+                                <span className="sr-only">Call</span>
                               </Link>
                             </Button>
+                            {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setAssignTarget({
+                                    mode: "single",
+                                    leadId: lead.id,
+                                    leadLabel: `${name} · ${lead.lead_number}`,
+                                    currentOwnerId: lead.assigned_to_user_id,
+                                    currentOwnerName: lead.assigned_to_name,
+                                  })
+                                }
+                              >
+                                Assign
+                              </Button>
+                            ) : null}
                             <LeadRowMoreMenu
                               leadId={lead.id}
                               convertedApplicationId={lead.converted_application_id}
@@ -856,24 +921,160 @@ export function AdmissionsLeadsWorkspace({
                   })}
                 </tbody>
               </AdmissionsDataTable>
-            )}
-            {totalPages > 1 ? (
-              <div className="mt-4 flex gap-2">
-                {page > 1 ? (
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
-                  </Button>
-                ) : null}
-                {page < totalPages ? (
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-                  </Button>
-                ) : null}
-              </div>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="space-y-3 md:hidden">
+              {leads.map((lead) => {
+                const name = admissionLeadDisplayName(lead);
+                const fu = followUpLabel(lead.next_follow_up_at);
+                const wa = whatsappHref(lead.mobile);
+                return (
+                  <article
+                    key={lead.id}
+                    className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-start gap-2">
+                        {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            aria-label={`Select lead ${lead.lead_number}`}
+                            checked={selectedLeadIds.has(lead.id)}
+                            onChange={() => toggleLead(lead.id)}
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <p className="m-0 truncate font-semibold text-[var(--issm-ink)]">{name}</p>
+                          <p className="m-0 font-mono text-[10px] text-[var(--issm-muted)]">
+                            {lead.lead_number}
+                            {lead.programme_code ? ` · ${lead.programme_code}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <AdmissionsStatusBadge
+                        domain="lead"
+                        value={lead.status}
+                        tone={toneForLeadStatus(lead.status)}
+                      />
+                    </div>
+                    <dl className="mt-3 grid gap-2 text-sm">
+                      <div>
+                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                          Phone
+                        </dt>
+                        <dd className="m-0">{lead.mobile}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                          Owner
+                        </dt>
+                        <dd className="m-0">
+                          {lead.assigned_to_name ?? (
+                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                          Next follow-up
+                        </dt>
+                        <dd
+                          className={
+                            fu.tone === "danger"
+                              ? "m-0 font-semibold text-[var(--issm-danger)]"
+                              : "m-0"
+                          }
+                        >
+                          {fu.label}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button asChild size="sm" variant="outline">
+                        <a href={`tel:${lead.mobile}`}>Call</a>
+                      </Button>
+                      {wa ? (
+                        <Button asChild size="sm" variant="outline">
+                          <a href={wa} target="_blank" rel="noreferrer">
+                            WhatsApp
+                          </a>
+                        </Button>
+                      ) : null}
+                      <Button type="button" size="sm" onClick={() => openDesk(lead.id)}>
+                        Open
+                      </Button>
+                      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setAssignTarget({
+                              mode: "single",
+                              leadId: lead.id,
+                              leadLabel: `${name} · ${lead.lead_number}`,
+                              currentOwnerId: lead.assigned_to_user_id,
+                              currentOwnerName: lead.assigned_to_name,
+                            })
+                          }
+                        >
+                          Assign
+                        </Button>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+        {totalPages > 1 ? (
+          <div className="mt-4 flex gap-2">
+            {page > 1 ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
+              </Button>
             ) : null}
-          </AdmissionsSectionCard>
-        </>
-      )}
+            {page < totalPages ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </AdmissionsSectionCard>
+
+      {canManageLeads ? (
+        <NewLeadModal
+          open={createOpen}
+          onClose={closeCreateModal}
+          institutionId={institutionId}
+          canManageLeadOps={canManageLeadOps}
+          staffOptions={staffOptions}
+          programmes={programmes}
+          openOfferings={openOfferings}
+          duplicateLeads={duplicateLeads}
+          duplicateApplicants={duplicateApplicants}
+          checkingDuplicates={dupPending}
+          onCheckDuplicates={(mobile, email) => {
+            startDup(() => {
+              router.push(hrefFor({ draftMobile: mobile, draftEmail: email, create: true }));
+            });
+          }}
+        />
+      ) : null}
+
+      {canManageLeadOps ? (
+        <LeadAssignDialog
+          open={Boolean(assignTarget)}
+          onClose={() => setAssignTarget(null)}
+          target={assignTarget}
+          staffOptions={staffOptions}
+          institutionId={institutionId}
+        />
+      ) : null}
     </div>
   );
 }

@@ -26,12 +26,14 @@ import {
   listCrmEvents,
 } from "@/server/services/admissions/crm-events";
 import {
+  countLeadQueues,
   getLead,
   listAssignableLeadStaff,
   listLeadFollowups,
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -152,11 +154,20 @@ export default async function AdmissionsLeadsPage({
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
+  let queueCounts: LeadQueueCounts = {
+    ALL: 0,
+    MY: 0,
+    UNASSIGNED: 0,
+    NEEDS_FOLLOW_UP: 0,
+    OVERDUE: 0,
+    QUALIFIED: 0,
+    CONVERTED: 0,
+  };
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
-      const [leadRows, staff, offerings, programmeRows, duplicates, desk] = await Promise.all([
+      const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts] = await Promise.all([
         listLeads(query),
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
@@ -170,6 +181,7 @@ export default async function AdmissionsLeadsPage({
           ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
           : Promise.resolve({ leads: [], applicants: [] }),
         deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
+        countLeadQueues().catch(() => queueCounts),
       ]);
       leads = leadRows;
       staffOptions = staff;
@@ -179,6 +191,7 @@ export default async function AdmissionsLeadsPage({
       duplicateApplicants = duplicates.applicants;
       deskData = desk;
       deskLoadFailed = Boolean(deskId) && desk === null;
+      queueCounts = counts;
       if (programmeRows.error) loadError = "Some filter options could not be loaded.";
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Leads could not be loaded.";
@@ -197,10 +210,7 @@ export default async function AdmissionsLeadsPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Leads"
-      />
-
+      <ShellPageChrome pageTitle="Leads" />
 
       <AdmissionsLeadsWorkspace
         leads={leads.rows}
@@ -216,6 +226,7 @@ export default async function AdmissionsLeadsPage({
           followUpDue: query.followUpDue,
           queue: query.queue,
         }}
+        queueCounts={queueCounts}
         staffOptions={staffOptions}
         programmes={programmes}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}

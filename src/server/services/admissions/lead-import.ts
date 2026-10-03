@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   admissionLeadImportConfirmSchema,
+  admissionLeadImportPreviewMetaSchema,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -25,12 +26,14 @@ import {
   resolveIntakeSource,
 } from "@/lib/admissions/lead-intake-helpers";
 import {
+  type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
   type AdmissionLeadImportRowNormalizedPayload,
   type AdmissionLeadSource,
 } from "@/types/admissions";
+import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import type { RoleCode } from "@/types/roles";
 
 const FRIENDLY_TEMPLATE_HEADERS = [
@@ -156,17 +159,26 @@ async function loadLookupMaps(institutionId: string): Promise<LookupMaps> {
     supabase.from("programmes").select("id, code").eq("institution_id", institutionId),
     supabase
       .from("admission_program_offerings")
-      .select("id, programme_id, programmes ( code ), admission_intakes ( code )")
+      .select(
+        "id, programme_id, programmes!admission_program_offerings_programme_id_fkey ( code ), admission_intakes!admission_program_offerings_admission_intake_id_fkey ( code )",
+      )
       .eq("institution_id", institutionId),
     supabase
       .from("admissions_staff_memberships")
-      .select("user_id, role_code, status, users!inner ( id, email, status )")
+      .select(
+        "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, email, status )",
+      )
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
       .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]),
   ]);
 
   if (programmesResult.error || offeringsResult.error || staffResult.error) {
+    logger.error("Lead import lookup maps failed", {
+      programmes: programmesResult.error?.message ?? null,
+      offerings: offeringsResult.error?.message ?? null,
+      staff: staffResult.error?.message ?? null,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -204,7 +216,12 @@ function splitStudentName(value: string): { firstName: string; lastName: string 
   };
 }
 
-function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSource: AdmissionLeadSource | null): RowValidation {
+function validateRow(
+  row: Record<string, string>,
+  lookups: LookupMaps,
+  fixedSource: AdmissionLeadSource | null,
+  options: { validateCounsellorColumn: boolean } = { validateCounsellorColumn: true },
+): RowValidation {
   const reasons: string[] = [];
 
   let firstName = (row.first_name ?? "").trim();
@@ -271,7 +288,7 @@ function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSour
 
   let counsellorUserId: string | null = null;
   const counsellorEmail = (row.counsellor_email ?? "").trim();
-  if (counsellorEmail) {
+  if (options.validateCounsellorColumn && counsellorEmail) {
     const match = lookups.counsellorsByEmail.get(counsellorEmail.toLowerCase());
     if (!match) {
       reasons.push(`Counsellor "${counsellorEmail}" is not an active Admissions staff member.`);
@@ -312,15 +329,25 @@ export async function previewLeadImport(
   options: {
     fixedSource?: AdmissionLeadSource | null;
     columnMapping?: ImportColumnMapping | null;
+    assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
+    fixedAssigneeUserId?: string | null;
   } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
+  const meta = admissionLeadImportPreviewMetaSchema.parse({
+    fixedSource: options.fixedSource ?? null,
+    assignmentStrategy: options.assignmentStrategy ?? "COUNSELLOR_COLUMN",
+    fixedAssigneeUserId: options.fixedAssigneeUserId ?? "",
+  });
+  const assignmentStrategy = meta.assignmentStrategy;
+  const fixedAssigneeUserId =
+    assignmentStrategy === "FIXED_STAFF" ? (meta.fixedAssigneeUserId ?? null) : null;
 
   if (options.columnMapping && Object.keys(options.columnMapping).length > 0) {
     const mappingError = validateImportColumnMapping(options.columnMapping, {
-      requireSource: !options.fixedSource,
+      requireSource: !meta.fixedSource,
     });
     if (mappingError) {
       throw new AppError("VALIDATION_ERROR", mappingError);
@@ -338,12 +365,19 @@ export async function previewLeadImport(
   const lookups = await loadLookupMaps(institutionId);
   const supabase = await createAuthenticatedServerClient();
 
+  if (fixedAssigneeUserId) {
+    await assertAssigneeEligible(supabase, institutionId, fixedAssigneeUserId);
+  }
+
   const seenMobiles = new Map<string, number>();
   const seenEmails = new Map<string, number>();
+  const validateCounsellorColumn = assignmentStrategy === "COUNSELLOR_COLUMN";
 
   const validatedRows = rows.map((row, index) => {
     const rowNumber = index + 2;
-    const validation = validateRow(row, lookups, options.fixedSource ?? null);
+    const validation = validateRow(row, lookups, meta.fixedSource ?? null, {
+      validateCounsellorColumn,
+    });
     return { rowNumber, raw: row, validation };
   });
 
@@ -368,7 +402,13 @@ export async function previewLeadImport(
       .eq("institution_id", institutionId)
       .in("mobile_canonical", [...validMobiles])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
-    if (error) throw new AppError("INTERNAL_ERROR");
+    if (error) {
+      logger.error("Lead import mobile duplicate lookup failed", {
+        code: error.code,
+        message: error.message,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
     for (const lead of data ?? []) {
       const key = (lead.mobile_canonical as string | null) ?? "";
       if (key && !existingLeadsByMobile.has(key)) {
@@ -383,7 +423,13 @@ export async function previewLeadImport(
       .eq("institution_id", institutionId)
       .in("email_normalized", [...validEmails])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
-    if (error) throw new AppError("INTERNAL_ERROR");
+    if (error) {
+      logger.error("Lead import email duplicate lookup failed", {
+        code: error.code,
+        message: error.message,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
     for (const lead of data ?? []) {
       const key = (lead.email_normalized as string | null) ?? "";
       if (key && !existingLeadsByEmail.has(key)) {
@@ -456,25 +502,60 @@ export async function previewLeadImport(
 
   const totalRows = rowsToInsert.length;
 
-  const { data: batch, error: batchError } = await supabase
-    .from("admission_lead_import_batches")
-    .insert({
-      institution_id: institutionId,
-      source_filename: file.name,
-      fixed_source: options.fixedSource ?? null,
-      column_mapping: options.columnMapping ?? {},
-      status: "PREVIEWED",
-      total_rows: totalRows,
-      valid_rows: validCount,
-      duplicate_rows: duplicateCount,
-      invalid_rows: invalidCount,
-      accepted_rows: 0,
-      uploaded_by: ctx.session.user.id,
-    })
-    .select("id")
-    .single();
+  // Persist strategy in column_mapping meta so preview works before/without the
+  // dedicated columns migration. Also write first-class columns when present.
+  const columnMappingWithMeta = {
+    ...(options.columnMapping ?? {}),
+    __importAssignment: {
+      assignmentStrategy,
+      fixedAssigneeUserId,
+    },
+  };
+
+  const baseInsert = {
+    institution_id: institutionId,
+    source_filename: file.name,
+    fixed_source: meta.fixedSource ?? null,
+    column_mapping: columnMappingWithMeta,
+    status: "PREVIEWED" as const,
+    total_rows: totalRows,
+    valid_rows: validCount,
+    duplicate_rows: duplicateCount,
+    invalid_rows: invalidCount,
+    accepted_rows: 0,
+    uploaded_by: ctx.session.user.id,
+  };
+
+  let batch: { id: string } | null = null;
+  let batchError: { code?: string; message?: string; details?: string } | null = null;
+  {
+    const first = await supabase
+      .from("admission_lead_import_batches")
+      .insert({
+        ...baseInsert,
+        assignment_strategy: assignmentStrategy,
+        fixed_assignee_user_id: fixedAssigneeUserId,
+      })
+      .select("id")
+      .single();
+    batch = first.data as { id: string } | null;
+    batchError = first.error;
+    // Fallback when migration columns are not applied yet (or schema cache is stale).
+    if (batchError) {
+      const fallback = await supabase
+        .from("admission_lead_import_batches")
+        .insert(baseInsert)
+        .select("id")
+        .single();
+      batch = fallback.data as { id: string } | null;
+      batchError = fallback.error;
+    }
+  }
   if (batchError || !batch) {
-    logger.error("Lead import batch create failed", { code: batchError?.code ?? "UNKNOWN" });
+    logger.error("Lead import batch create failed", {
+      code: batchError?.code ?? "UNKNOWN",
+      message: batchError?.message ?? null,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -482,7 +563,10 @@ export async function previewLeadImport(
     rowsToInsert.map((row) => ({ ...row, batch_id: batch.id })),
   );
   if (rowsError) {
-    logger.error("Lead import rows create failed", { code: rowsError.code });
+    logger.error("Lead import rows create failed", {
+      code: rowsError.code,
+      message: rowsError.message,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -491,6 +575,8 @@ export async function previewLeadImport(
     valid_rows: validCount,
     duplicate_rows: duplicateCount,
     invalid_rows: invalidCount,
+    assignment_strategy: assignmentStrategy,
+    fixed_assignee_user_id: fixedAssigneeUserId,
   });
 
   return {

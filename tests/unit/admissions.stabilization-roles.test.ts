@@ -206,9 +206,9 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     const detail = readFileSync("src/components/admissions/lead-detail.tsx", "utf8");
     expect(detail).toMatch(/canManageLeadOps \? \(\s*<form action=\{assignAction\}[\s\S]{0,600}Assign staff/);
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
-    expect(workspace).toMatch(
-      /canManageLeadOps \? \(\s*<AdmissionsField id="assignedToUserId" label="Assigned staff">/,
-    );
+    // Assignment mutation UI is lead-ops only; Assigned Staff filter remains a read filter.
+    expect(workspace).toMatch(/canManageLeadOps \? \(\s*<LeadAssignDialog/);
+    expect(workspace).toContain('canManageLeadOps && lead.status !== "CONVERTED"');
   });
 });
 

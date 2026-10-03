@@ -5,12 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
+  AdmissionsBackButton,
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
+  AdmissionsField,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
 } from "@/components/admissions/ui";
 import {
   inspectLeadImportFileAction,
@@ -20,14 +23,23 @@ import {
 import {
   ADMISSION_IMPORT_TARGET_FIELD_LABELS,
   ADMISSION_IMPORT_TARGET_FIELDS,
+  ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES,
+  ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS,
   ADMISSION_LEAD_SOURCE_LABELS,
   type AdmissionImportTargetField,
+  type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadSource,
 } from "@/types/admissions";
 import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
 
 const BASE = "/admissions/imports";
+
+const STEPS = [
+  { key: 1, label: "Upload" },
+  { key: 2, label: "Map Columns" },
+  { key: 3, label: "Validate & Preview" },
+] as const;
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -48,6 +60,8 @@ function toneForBatchStatus(status: AdmissionLeadImportBatch["status"]) {
       return "success" as const;
     case "PREVIEWED":
       return "info" as const;
+    case "PARTIAL":
+      return "warning" as const;
     case "FAILED":
     case "CANCELLED":
       return "danger" as const;
@@ -56,9 +70,27 @@ function toneForBatchStatus(status: AdmissionLeadImportBatch["status"]) {
   }
 }
 
+function batchStatusLabel(status: AdmissionLeadImportBatch["status"]) {
+  switch (status) {
+    case "IMPORTING":
+      return "Processing";
+    case "COMPLETED":
+      return "Completed";
+    case "PARTIAL":
+      return "Completed with errors";
+    case "FAILED":
+      return "Failed";
+    case "PREVIEWED":
+      return "Preview ready";
+    default:
+      return status;
+  }
+}
+
 export function AdmissionsLeadImportsWorkspace({
   batches,
   staffNamesById,
+  staffOptions = [],
   sources,
   canManageLeadOps,
   configured,
@@ -67,6 +99,7 @@ export function AdmissionsLeadImportsWorkspace({
 }: {
   batches: AdmissionLeadImportBatch[];
   staffNamesById: Record<string, string>;
+  staffOptions?: Array<{ id: string; full_name: string; email: string }>;
   sources: readonly AdmissionLeadSource[];
   canManageLeadOps: boolean;
   configured: boolean;
@@ -82,6 +115,12 @@ export function AdmissionsLeadImportsWorkspace({
   const [dragActive, setDragActive] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [inspectPending, startInspect] = useTransition();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  // Explicit strategies: UNASSIGNED | FIXED_STAFF | COUNSELLOR_COLUMN
+  const [assignmentStrategy, setAssignmentStrategy] =
+    useState<AdmissionLeadImportAssignmentStrategy>("UNASSIGNED");
+  const [fixedAssigneeUserId, setFixedAssigneeUserId] = useState("");
+  const [staffSearch, setStaffSearch] = useState("");
 
   const [previewResult, previewAction, previewPending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
@@ -93,6 +132,7 @@ export function AdmissionsLeadImportsWorkspace({
         setFile(null);
         setHeaders([]);
         setMapping({});
+        setStep(1);
         router.push(`${BASE}/${result.batchId}`);
       }
       return result;
@@ -106,6 +146,24 @@ export function AdmissionsLeadImportsWorkspace({
     );
   }, [mapping]);
 
+  const filteredStaff = useMemo(() => {
+    const q = staffSearch.trim().toLowerCase();
+    if (!q) return staffOptions;
+    return staffOptions.filter(
+      (staff) =>
+        staff.full_name.toLowerCase().includes(q) || staff.email.toLowerCase().includes(q),
+    );
+  }, [staffOptions, staffSearch]);
+
+  const requiredMapped =
+    usedTargets.has("student_name") ||
+    (usedTargets.has("first_name") && usedTargets.has("last_name"));
+  const mobileMapped = usedTargets.has("mobile");
+  const assignmentReady =
+    assignmentStrategy !== "FIXED_STAFF" || Boolean(fixedAssigneeUserId);
+  const selectedAssigneeName =
+    staffOptions.find((staff) => staff.id === fixedAssigneeUserId)?.full_name ?? null;
+
   function acceptFile(next: File | null) {
     if (!next) return;
     setFile(next);
@@ -118,26 +176,29 @@ export function AdmissionsLeadImportsWorkspace({
         setInspectError(result.message);
         setHeaders([]);
         setMapping({});
+        setStep(1);
         return;
       }
       setHeaders(result.headers);
       setMapping(result.suggestedMapping);
+      setStep(2);
     });
   }
 
   return (
     <div className="space-y-5">
       <AdmissionsPageHeader
-        title="Lead Imports"
+        title="Import Leads"
         description={`Bulk CSV / Excel intake · ${roleLabel}`}
+        leading={<AdmissionsBackButton fallbackHref="/admissions/leads" />}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="outline">
+            <Button asChild size="sm" variant="ghost">
               <a href={`${BASE}/template?format=csv`} download>
                 Download Sample CSV
               </a>
             </Button>
-            <Button asChild size="sm" variant="outline">
+            <Button asChild size="sm" variant="ghost">
               <a href={`${BASE}/template?format=xlsx`} download>
                 Download Sample Excel
               </a>
@@ -158,9 +219,32 @@ export function AdmissionsLeadImportsWorkspace({
 
       {canManageLeadOps ? (
         <AdmissionsSectionCard
-          title="Upload a lead file"
-          description="Upload CSV, XLS, or XLSX. Map columns, preview, then confirm. Vendor headers are auto-suggested."
+          title="Import wizard"
+          description="Upload → map columns → validate & preview. Confirm and results open on the batch page."
         >
+          <ol className="mb-4 flex flex-wrap gap-2" aria-label="Import steps">
+            {STEPS.map((item) => {
+              const active = step === item.key;
+              const done = step > item.key;
+              return (
+                <li
+                  key={item.key}
+                  className={
+                    active
+                      ? "inline-flex items-center gap-2 rounded-full bg-[var(--issm-brand)] px-3 py-1.5 text-xs font-bold text-white"
+                      : done
+                        ? "inline-flex items-center gap-2 rounded-full bg-[var(--issm-green)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--issm-green)]"
+                        : "inline-flex items-center gap-2 rounded-full border border-[var(--issm-line)] px-3 py-1.5 text-xs font-semibold text-[var(--issm-muted)]"
+                  }
+                >
+                  <span aria-hidden>{item.key}</span>
+                  {item.label}
+                </li>
+              );
+            })}
+          </ol>
+
+          {/* STEP 1 — Upload */}
           <div
             className={`mb-4 rounded-lg border border-dashed px-4 py-8 text-center text-sm ${
               dragActive
@@ -183,15 +267,17 @@ export function AdmissionsLeadImportsWorkspace({
             <p className="m-0 font-semibold text-[var(--issm-ink)]">
               Drag & drop CSV / XLS / XLSX here
             </p>
-            <p className="m-0 mt-1 text-[var(--issm-muted)]">or choose a file</p>
-            <div className="mt-3">
+            <p className="m-0 mt-1 text-[var(--issm-muted)]">
+              Or choose a file. Headers are inspected automatically.
+            </p>
+            <div className="mt-3 flex justify-center">
               <input
                 ref={fileInputRef}
                 id="file"
                 name="file"
                 type="file"
                 accept=".csv,.xlsx,.xls"
-                className="block w-full text-sm"
+                className="block w-full max-w-sm text-sm"
                 onChange={(event) => acceptFile(event.target.files?.[0] ?? null)}
               />
             </div>
@@ -208,76 +294,232 @@ export function AdmissionsLeadImportsWorkspace({
             ) : null}
           </div>
 
+          {/* STEP 2 — Column mapping */}
           {headers.length > 0 ? (
-            <div className="mb-4 space-y-2">
+            <div className="mb-4 space-y-3">
               <h4 className="m-0 text-xs font-semibold uppercase text-[var(--issm-muted)]">
                 Column mapping
               </h4>
+              <p className="m-0 text-xs text-[var(--issm-muted)]">
+                Required: Lead Name (or First + Last) and Mobile. Auto-suggestions can be corrected.
+              </p>
               <div className="grid gap-2">
-                {headers.map((header) => (
-                  <div
-                    key={header}
-                    className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-sm"
-                  >
-                    <span className="truncate font-medium">{header}</span>
-                    <span className="text-[var(--issm-muted)]">→</span>
-                    <select
-                      className="h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                      value={mapping[header] ?? "ignore"}
-                      onChange={(event) => {
-                        const next = event.target.value as AdmissionImportTargetField;
-                        setMapping((prev) => ({ ...prev, [header]: next }));
-                      }}
+                <div className="hidden grid-cols-[1fr_auto_1fr] gap-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:grid">
+                  <span>File column</span>
+                  <span />
+                  <span>ISSM field</span>
+                </div>
+                {headers.map((header) => {
+                  const mapped = mapping[header] ?? "ignore";
+                  const requiredHint =
+                    mapped === "student_name" ||
+                    mapped === "first_name" ||
+                    mapped === "last_name" ||
+                    mapped === "mobile";
+                  return (
+                    <div
+                      key={header}
+                      className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-[1fr_auto_1fr]"
                     >
-                      {ADMISSION_IMPORT_TARGET_FIELDS.map((target) => {
-                        const taken =
-                          target !== "ignore" &&
-                          usedTargets.has(target) &&
-                          mapping[header] !== target;
-                        return (
-                          <option key={target} value={target} disabled={taken}>
-                            {ADMISSION_IMPORT_TARGET_FIELD_LABELS[target]}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                ))}
+                      <span className="truncate font-medium">
+                        {header}
+                        {requiredHint ? (
+                          <span className="ml-1 text-[10px] text-[var(--issm-brand)]">*</span>
+                        ) : null}
+                      </span>
+                      <span className="hidden text-[var(--issm-muted)] sm:inline">→</span>
+                      <select
+                        className={admissionsControlClassName}
+                        value={mapped}
+                        onChange={(event) => {
+                          const next = event.target.value as AdmissionImportTargetField;
+                          setMapping((prev) => ({ ...prev, [header]: next }));
+                        }}
+                      >
+                        {ADMISSION_IMPORT_TARGET_FIELDS.map((target) => {
+                          const taken =
+                            target !== "ignore" &&
+                            usedTargets.has(target) &&
+                            mapping[header] !== target;
+                          return (
+                            <option key={target} value={target} disabled={taken}>
+                              {ADMISSION_IMPORT_TARGET_FIELD_LABELS[target]}
+                              {target === "student_name" ||
+                              target === "first_name" ||
+                              target === "last_name" ||
+                              target === "mobile"
+                                ? " *"
+                                : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  );
+                })}
               </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => setStep(1)}>
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!requiredMapped || !mobileMapped}
+                  onClick={() => setStep(3)}
+                >
+                  Continue to validate
+                </Button>
+              </div>
+              {!requiredMapped || !mobileMapped ? (
+                <p className="m-0 text-xs text-[var(--issm-amber)]" role="status">
+                  Map Lead Name (or First + Last) and Mobile before continuing.
+                </p>
+              ) : null}
             </div>
           ) : null}
 
-          <form ref={formRef} action={previewAction} className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <label htmlFor="fixedSource" className="text-xs font-semibold uppercase">
-                Fix source (optional)
-              </label>
-              <select
-                id="fixedSource"
-                name="fixedSource"
-                className="h-10 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                defaultValue=""
-              >
-                <option value="">Use source column from file</option>
-                {sources.map((source) => (
-                  <option key={source} value={source}>
-                    {ADMISSION_LEAD_SOURCE_LABELS[source]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Button type="submit" disabled={previewPending || !file || headers.length === 0}>
-              {previewPending ? "Uploading…" : "Preview import"}
-            </Button>
-            {previewResult && !previewResult.ok ? (
-              <p className="w-full text-sm text-red-700" role="alert">
-                {previewResult.message}
+          {/* STEP 3 — Validate & preview (creates batch + opens detail) */}
+          {step >= 3 && headers.length > 0 ? (
+            <form ref={formRef} action={previewAction} className="space-y-4 border-t border-[var(--issm-line)] pt-4">
+              <p className="m-0 text-sm text-[var(--issm-muted)]">
+                Preview validates the full batch, skips duplicates by default, and opens Confirm / Result on the
+                next screen. Duplicates are not overwritten.
               </p>
-            ) : null}
-            {previewResult?.ok ? (
-              <p className="w-full text-sm text-[var(--issm-green)]">{previewResult.message}</p>
-            ) : null}
-          </form>
+              <input type="hidden" name="assignmentStrategy" value={assignmentStrategy} />
+              <input
+                type="hidden"
+                name="fixedAssigneeUserId"
+                value={assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : ""}
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <AdmissionsField
+                  id="fixedSource"
+                  label="Source"
+                  help="Optional fixed source for the whole import when the file has no source column."
+                >
+                  <select
+                    id="fixedSource"
+                    name="fixedSource"
+                    className={admissionsControlClassName}
+                    defaultValue=""
+                  >
+                    <option value="">Use source column from file</option>
+                    {sources.map((source) => (
+                      <option key={source} value={source}>
+                        {ADMISSION_LEAD_SOURCE_LABELS[source]}
+                      </option>
+                    ))}
+                  </select>
+                </AdmissionsField>
+                <AdmissionsField
+                  id="assignmentStrategy"
+                  label="Assign imported leads"
+                  help="Only one strategy applies. Affects newly created leads only — never existing owners."
+                >
+                  <fieldset className="m-0 space-y-2 rounded-lg border border-[var(--issm-line)] p-3">
+                    <legend className="sr-only">Assignment strategy</legend>
+                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES.map((strategy) => (
+                      <label
+                        key={strategy}
+                        className="flex cursor-pointer items-start gap-2 text-sm text-[var(--issm-ink)]"
+                      >
+                        <input
+                          type="radio"
+                          name="assignmentStrategyChoice"
+                          className="mt-1"
+                          checked={assignmentStrategy === strategy}
+                          onChange={() => {
+                            setAssignmentStrategy(strategy);
+                            if (strategy !== "FIXED_STAFF") setFixedAssigneeUserId("");
+                          }}
+                        />
+                        <span>{ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy]}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </AdmissionsField>
+              </div>
+
+              {assignmentStrategy === "FIXED_STAFF" ? (
+                <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+                  <AdmissionsField id="staffSearch" label="Assign all valid leads to">
+                    <input
+                      id="staffSearch"
+                      value={staffSearch}
+                      onChange={(event) => setStaffSearch(event.target.value)}
+                      placeholder="Search team member…"
+                      className={admissionsControlClassName}
+                      autoComplete="off"
+                    />
+                  </AdmissionsField>
+                  <div className="max-h-48 space-y-1 overflow-y-auto">
+                    {filteredStaff.length === 0 ? (
+                      <p className="m-0 px-1 py-2 text-xs text-[var(--issm-muted)]">No matching staff.</p>
+                    ) : (
+                      filteredStaff.map((staff) => (
+                        <label
+                          key={staff.id}
+                          className={
+                            fixedAssigneeUserId === staff.id
+                              ? "flex cursor-pointer items-center gap-2 rounded-md bg-[var(--issm-brand-soft)] px-2 py-2 text-sm"
+                              : "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-white"
+                          }
+                        >
+                          <input
+                            type="radio"
+                            name="fixedAssigneeChoice"
+                            checked={fixedAssigneeUserId === staff.id}
+                            onChange={() => setFixedAssigneeUserId(staff.id)}
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold">{staff.full_name}</span>
+                            <span className="block truncate text-[11px] text-[var(--issm-muted)]">
+                              {staff.email}
+                            </span>
+                          </span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                  {selectedAssigneeName ? (
+                    <p className="m-0 text-xs text-[var(--issm-muted)]">
+                      Assignment preview: <strong className="text-[var(--issm-ink)]">{selectedAssigneeName}</strong>
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="m-0 text-xs text-[var(--issm-muted)]">
+                  Assignment:{" "}
+                  <strong className="text-[var(--issm-ink)]">
+                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[assignmentStrategy]}
+                  </strong>
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => setStep(2)}>
+                  Back
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    previewPending || !file || headers.length === 0 || !assignmentReady
+                  }
+                >
+                  {previewPending ? "Validating…" : "Validate & Preview Import"}
+                </Button>
+              </div>
+              {previewResult && !previewResult.ok ? (
+                <p className="m-0 text-sm text-red-700" role="alert">
+                  {previewResult.message}
+                </p>
+              ) : null}
+              {previewResult?.ok ? (
+                <p className="m-0 text-sm text-[var(--issm-green)]">{previewResult.message}</p>
+              ) : null}
+            </form>
+          ) : null}
         </AdmissionsSectionCard>
       ) : (
         <AdmissionsEmptyState
@@ -300,6 +542,9 @@ export function AdmissionsLeadImportsWorkspace({
                 <th className="px-2 py-2 font-semibold">Uploaded</th>
                 <th className="px-2 py-2 font-semibold">By</th>
                 <th className="px-2 py-2 font-semibold">Rows</th>
+                <th className="hidden px-2 py-2 font-semibold md:table-cell">Created</th>
+                <th className="hidden px-2 py-2 font-semibold md:table-cell">Skipped</th>
+                <th className="hidden px-2 py-2 font-semibold lg:table-cell">Failed</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
                 <th className="px-2 py-2 font-semibold" />
               </tr>
@@ -312,13 +557,15 @@ export function AdmissionsLeadImportsWorkspace({
                   <td className="px-2 py-3">
                     {staffNamesById[batch.uploaded_by ?? ""] ?? batch.uploaded_by?.slice(0, 8) ?? "—"}
                   </td>
-                  <td className="px-2 py-3">
-                    {batch.accepted_rows}/{batch.valid_rows} · dup {batch.duplicate_rows} · inv{" "}
-                    {batch.invalid_rows}
+                  <td className="px-2 py-3">{batch.total_rows}</td>
+                  <td className="hidden px-2 py-3 md:table-cell">{batch.accepted_rows}</td>
+                  <td className="hidden px-2 py-3 md:table-cell">{batch.duplicate_rows}</td>
+                  <td className="hidden px-2 py-3 lg:table-cell">
+                    {batch.invalid_rows + batch.failed_rows}
                   </td>
                   <td className="px-2 py-3">
                     <AdmissionsStatusBadge
-                      label={batch.status}
+                      label={batchStatusLabel(batch.status)}
                       tone={toneForBatchStatus(batch.status)}
                     />
                   </td>
