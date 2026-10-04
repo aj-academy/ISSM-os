@@ -78,12 +78,12 @@ function toWriteRow(
   mode: "insert" | "update",
 ) {
   const row: Record<string, unknown> = {
-    company_code: data.companyCode,
     company_name: data.companyName,
     industry: data.industry,
     website: data.website,
     status: data.status,
     contact_person_name: data.contactPersonName,
+    contact_person_role: data.contactPersonRole,
     contact_person_email: data.contactPersonEmail,
     contact_person_mobile: data.contactPersonMobile,
     internal_notes: data.internalNotes,

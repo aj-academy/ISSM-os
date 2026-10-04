@@ -124,6 +124,20 @@ export type PlacementReportPaginated<T> = {
   pageSize: number;
 };
 
+/** Funnel totals for the selected reporting period. Counts follow existing P12 drive rows. */
+export type PlacementReportPeriodSummary = {
+  drives: number;
+  eligible: number;
+  registered: number;
+  present: number;
+  finalSelected: number;
+  offersIssued: number;
+  accepted: number;
+  awaitingJoining: number;
+  joined: number;
+  notJoined: number;
+};
+
 export type PlacementReportFilterOptions = {
   companies: { id: string; name: string }[];
   drives: { id: string; code: string; title: string; company_id: string }[];

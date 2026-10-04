@@ -14,6 +14,7 @@ import {
   formatStudentDateTime,
   studentAssessmentOutcomeLabel,
 } from "@/components/placement/student-journey";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import {
   PLACEMENT_ASSESSMENT_TYPE_LABELS,
   type PlacementStudentAssessmentItem,
@@ -64,12 +65,12 @@ export function StudentMyAssessmentsWorkspace({
               <div className="min-w-0">
                 {row.company_name ? (
                   <p className="text-xs font-medium text-[var(--issm-muted)]">
-                    {row.company_name}
+                    {placementReadableLabel(row.company_name)}
                   </p>
                 ) : null}
                 <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">{row.name}</h2>
                 <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
-                  {[row.drive_title, row.drive_code].filter(Boolean).join(" · ")}
+                  {placementReadableLabel(row.drive_title)}
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">

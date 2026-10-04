@@ -3,6 +3,8 @@
 import { Field, SelectField, TextField } from "@/components/academic/fields";
 import type { PlacementActionResult } from "@/server/actions/placement";
 import {
+  PLACEMENT_APPLICATION_AUDIENCE_LABELS,
+  PLACEMENT_APPLICATION_AUDIENCES,
   PLACEMENT_EMPLOYMENT_TYPE_LABELS,
   PLACEMENT_EMPLOYMENT_TYPES,
   PLACEMENT_WORK_MODE_LABELS,
@@ -73,6 +75,20 @@ export function DriveForm({
           ))}
         </select>
       </Field>
+      <Field name="applicationAudience" label="Application audience" error={errors?.applicationAudience}>
+        <select
+          id="applicationAudience"
+          name="applicationAudience"
+          defaultValue={defaults?.applicationAudience ?? "RESTRICTED"}
+          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+        >
+          {PLACEMENT_APPLICATION_AUDIENCES.map((item) => (
+            <option key={item} value={item}>
+              {PLACEMENT_APPLICATION_AUDIENCE_LABELS[item]}
+            </option>
+          ))}
+        </select>
+      </Field>
       <Field name="workMode" label="Work mode" error={errors?.workMode}>
         <select
           id="workMode"
@@ -128,6 +144,7 @@ export function DriveForm({
           <input type="hidden" name="jobDescription" value={defaults?.jobDescription ?? ""} />
           <input type="hidden" name="employmentType" value={defaults?.employmentType ?? "FULL_TIME"} />
           <input type="hidden" name="workMode" value={defaults?.workMode ?? "ONSITE"} />
+          <input type="hidden" name="applicationAudience" value={defaults?.applicationAudience ?? "RESTRICTED"} />
           <input type="hidden" name="ctcMin" value={defaults?.ctcMin ?? ""} />
           <input type="hidden" name="ctcMax" value={defaults?.ctcMax ?? ""} />
           <input type="hidden" name="ctcCurrency" value={defaults?.ctcCurrency ?? "INR"} />

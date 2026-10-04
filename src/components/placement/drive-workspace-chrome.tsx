@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, Briefcase, CalendarClock, Clock3, LayoutDashboard, Users, Workflow } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarClock, Clock3, LayoutDashboard, MapPin, Users, Workflow } from "lucide-react";
+import { loadPlacementDriveOptions } from "@/components/placement/load-placement-drive-options";
+import { PlacementDriveContextBar } from "@/components/placement/placement-drive-context-bar";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import { formatDriveHeaderInstant } from "@/lib/placement/institution-datetime";
 import {
@@ -10,8 +12,11 @@ import {
   driveWorkspaceModes,
   type DriveWorkspaceTabKey,
 } from "@/lib/placement/drive-workspace-nav";
+import { placementReadableLabel } from "@/lib/placement/display-label";
+import { placementSectionForTab } from "@/lib/placement/operational-nav";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import { cn } from "@/lib/utils";
+import { PLACEMENT_WORK_MODE_LABELS, type PlacementWorkMode } from "@/types/placement";
 
 type DriveLike = Record<string, unknown>;
 
@@ -27,7 +32,35 @@ function DriveWorkspaceIcon({ workspaceKey }: { workspaceKey: string }) {
   return <LayoutDashboard className={className} aria-hidden />;
 }
 
-export function DriveWorkspaceChrome({
+function MetaItem({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="inline-flex min-w-0 items-center gap-1.5 text-sm">
+      {icon}
+      <span className="text-[var(--issm-muted)]">{label}</span>
+      <span className="truncate font-medium text-[var(--issm-navy)]">{value}</span>
+    </div>
+  );
+}
+
+function companyFromDrive(drive: DriveLike) {
+  const nested = drive.placement_companies;
+  const rec = (Array.isArray(nested) ? nested[0] : nested) as Record<string, unknown> | undefined;
+  return {
+    id: typeof drive.company_id === "string" ? drive.company_id : "",
+    name:
+      rec && typeof rec.company_name === "string" ? placementReadableLabel(rec.company_name) : "",
+  };
+}
+
+export async function DriveWorkspaceChrome({
   drive,
   driveId,
   activeTab,
@@ -44,87 +77,125 @@ export function DriveWorkspaceChrome({
 }) {
   const activeWorkspace = drivePrimaryWorkspaceForTab(activeTab);
   const modes = driveWorkspaceModes(activeWorkspace.key);
-  const title = String(drive.title ?? "Drive");
-  const code = String(drive.drive_code ?? "");
+  const title = placementReadableLabel(String(drive.title ?? "Drive"));
   const status = String(drive.status ?? "");
-
-  const deadline = formatDriveHeaderInstant(asOptionalString(drive.registration_deadline), timeZone);
-  const driveStart = formatDriveHeaderInstant(asOptionalString(drive.drive_start_at), timeZone);
+  const placementsShell = basePath === PLACEMENTS_DRIVES;
+  const company = companyFromDrive(drive);
+  const section = placementSectionForTab(activeTab);
+  const segment = activeTab === "overview" ? "" : activeTab;
+  const options = placementsShell
+    ? await loadPlacementDriveOptions(company.id || null)
+    : { companies: [], drives: [] };
+  const companies =
+    company.id && !options.companies.some((item) => item.id === company.id)
+      ? [{ id: company.id, label: company.name || "Company" }, ...options.companies]
+      : options.companies;
+  const deadlineIso = asOptionalString(drive.registration_deadline);
+  const driveStartIso = asOptionalString(drive.drive_start_at);
+  const deadline = deadlineIso ? formatDriveHeaderInstant(deadlineIso, timeZone) : null;
+  const driveStart = driveStartIso ? formatDriveHeaderInstant(driveStartIso, timeZone) : null;
+  const location = asOptionalString(drive.job_location);
+  const workMode =
+    PLACEMENT_WORK_MODE_LABELS[String(drive.work_mode) as PlacementWorkMode] ?? null;
+  const role = placementReadableLabel(typeof drive.job_role === "string" ? drive.job_role : "");
+  const driveLabel = role && role !== title ? `${title} · ${role}` : title;
+  const drives = options.drives.some((item) => item.id === driveId)
+    ? options.drives
+    : [{ id: driveId, label: driveLabel }, ...options.drives];
+  const showRecordBack = !placementsShell || activeTab === "overview";
+  const iconClass = "h-3.5 w-3.5 shrink-0 text-[var(--issm-muted)]";
 
   return (
-    <div className="space-y-4">
-      <header className="border-b border-[var(--issm-line)] bg-white pb-3">
-        <Link
-          href={basePath}
-          className="inline-flex min-h-11 items-center gap-1.5 text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)]"
-        >
-          <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
-          Back to drives
-        </Link>
+    <div className="space-y-3">
+      <header className="space-y-2">
+        {showRecordBack ? (
+          <Link
+            href={basePath}
+            className="inline-flex items-center gap-1.5 text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)]"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
+            Back to drives
+          </Link>
+        ) : null}
 
-        <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            {code ? (
-              <p className="text-xs font-medium tracking-wide text-[var(--issm-muted)]">{code}</p>
-            ) : null}
-            <h2 className="break-words text-xl font-semibold leading-tight text-[var(--issm-navy)] sm:text-2xl">
-              {title}
+        {placementsShell ? (
+          <PlacementDriveContextBar
+            companies={companies}
+            drives={drives.map((item) => (item.id === driveId ? { ...item, label: driveLabel } : item))}
+            companyId={company.id}
+            driveId={driveId}
+            section={section}
+            segment={segment}
+            trailing={
+              status ? (
+                <PlacementDriveStatusBadge status={status} className="px-2.5 py-1 text-xs font-semibold" />
+              ) : null
+            }
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="min-w-0 break-words text-lg font-semibold leading-tight text-[var(--issm-navy)]">
+              {company.name ? `${company.name} · ${title}` : title}
             </h2>
+            {status ? (
+              <PlacementDriveStatusBadge status={status} className="px-2.5 py-1 text-xs font-semibold" />
+            ) : null}
           </div>
-          {status ? (
-            <div className="shrink-0">
-              <PlacementDriveStatusBadge
-                status={status}
-                className="px-2.5 py-1 text-xs font-semibold"
-              />
-            </div>
-          ) : null}
-        </div>
+        )}
 
-        <dl className="mt-3 flex flex-col gap-3 min-[768px]:flex-row min-[768px]:flex-wrap min-[768px]:gap-x-8 min-[768px]:gap-y-2">
-          <div className="flex min-w-0 items-start gap-2">
-            <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--issm-muted)]" aria-hidden />
-            <div className="min-w-0">
-              <dt className="text-xs text-[var(--issm-muted)]">Registration Deadline</dt>
-              <dd className="text-sm font-semibold text-[var(--issm-navy)]">{deadline}</dd>
-            </div>
-          </div>
-          <div className="flex min-w-0 items-start gap-2">
-            <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--issm-muted)]" aria-hidden />
-            <div className="min-w-0">
-              <dt className="text-xs text-[var(--issm-muted)]">Drive Start</dt>
-              <dd className="text-sm font-semibold text-[var(--issm-navy)]">{driveStart}</dd>
-            </div>
-          </div>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1">
+          {deadline && deadline !== "—" ? (
+            <MetaItem
+              icon={<CalendarClock className={iconClass} aria-hidden />}
+              label="Registration deadline"
+              value={deadline}
+            />
+          ) : null}
+          {driveStart && driveStart !== "—" ? (
+            <MetaItem
+              icon={<Clock3 className={iconClass} aria-hidden />}
+              label="Drive start"
+              value={driveStart}
+            />
+          ) : null}
+          {location ? (
+            <MetaItem icon={<MapPin className={iconClass} aria-hidden />} label="Location" value={location} />
+          ) : null}
+          {workMode ? (
+            <MetaItem icon={<Briefcase className={iconClass} aria-hidden />} label="Work mode" value={workMode} />
+          ) : null}
         </dl>
       </header>
 
+      {!placementsShell || modes.length > 0 ? (
       <nav aria-label="Drive workspace" className="space-y-2">
-        <ul className="flex flex-wrap gap-1 border-b border-[var(--issm-line)]">
-          {DRIVE_PRIMARY_WORKSPACES.map((workspace) => {
-            const active = workspace.key === activeWorkspace.key;
-            return (
-              <li key={workspace.key}>
-                <Link
-                  href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
-                    active
-                      ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
-                      : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
-                  )}
-                >
-                  <DriveWorkspaceIcon workspaceKey={workspace.key} />
-                  {workspace.label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        {placementsShell ? null : (
+          <ul className="flex flex-wrap gap-1 border-b border-[var(--issm-line)]">
+            {DRIVE_PRIMARY_WORKSPACES.map((workspace) => {
+              const active = workspace.key === activeWorkspace.key;
+              return (
+                <li key={workspace.key}>
+                  <Link
+                    href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
+                      active
+                        ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
+                        : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
+                    )}
+                  >
+                    <DriveWorkspaceIcon workspaceKey={workspace.key} />
+                    {workspace.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {modes.length > 0 ? (
-          <ul className="flex flex-wrap gap-1" aria-label="Workspace sections">
+          <ul className="-mb-px flex flex-wrap gap-1 border-b border-[var(--issm-line)]" aria-label="Workspace sections">
             {modes.map((mode) => {
               const active = mode.tab === activeTab;
               return (
@@ -133,11 +204,11 @@ export function DriveWorkspaceChrome({
                     href={driveWorkspaceHref(driveId, mode.tab, basePath)}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "inline-flex min-h-10 items-center rounded-md px-3 py-1.5 text-sm",
+                      "inline-flex min-h-9 items-center border-b-2 px-3 py-1.5 text-sm",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                       active
-                        ? "bg-[var(--issm-bg)] font-medium text-[var(--issm-navy)]"
-                        : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
+                        ? "border-[var(--issm-brand)] font-semibold text-[var(--issm-navy)]"
+                        : "border-transparent text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
                     )}
                   >
                     {mode.label}
@@ -148,6 +219,7 @@ export function DriveWorkspaceChrome({
           </ul>
         ) : null}
       </nav>
+      ) : null}
 
       <div>{children}</div>
     </div>

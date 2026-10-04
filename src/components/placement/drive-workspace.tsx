@@ -36,6 +36,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 import {
@@ -228,7 +229,6 @@ export function DriveWorkspace({
             <PlacementTable minWidth={960}>
               <thead>
                 <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Drive code</th>
                   <th className={PLACEMENT_TH}>Company</th>
                   <th className={PLACEMENT_TH}>Drive title</th>
                   <th className={PLACEMENT_TH}>Job role</th>
@@ -243,9 +243,8 @@ export function DriveWorkspace({
                   const driveStatus = String(row.status) as PlacementDriveStatus;
                   return (
                     <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
-                      <td className={PLACEMENT_TD}>{String(row.drive_code)}</td>
                       <td className={PLACEMENT_TD}>{companyLabel(row)}</td>
-                      <td className={PLACEMENT_TD}>{String(row.title)}</td>
+                      <td className={PLACEMENT_TD}>{placementReadableLabel(String(row.title))}</td>
                       <td className={PLACEMENT_TD}>{String(row.job_role)}</td>
                       <td className={PLACEMENT_TD}>
                         {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
@@ -513,8 +512,8 @@ function companyLabel(row: Row) {
   const nested = row.placement_companies;
   const rec = (Array.isArray(nested) ? nested[0] : nested) as Record<string, unknown> | undefined;
   if (rec && typeof rec === "object") {
-    if (rec.company_code && rec.company_name) {
-      return `${String(rec.company_code)} — ${String(rec.company_name)}`;
+    if (rec.company_name) {
+      return placementReadableLabel(String(rec.company_name));
     }
   }
   return "—";
@@ -538,6 +537,7 @@ function driveDefaults(row: Row | null, timeZone: string | null) {
     ctcCurrency: String(row.ctc_currency ?? "INR"),
     jobLocation: String(row.job_location ?? ""),
     workMode: String(row.work_mode ?? "ONSITE"),
+    applicationAudience: String(row.application_audience ?? "RESTRICTED"),
     registrationOpensAt: timeZone
       ? toDateTimeLocalValue(asOptionalString(row.registration_opens_at), timeZone)
       : "",

@@ -3,6 +3,7 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import {
   assertCanTransitionDrive,
   assertDraftEditable,
@@ -35,7 +36,7 @@ const DRIVE_COMPANY_EMBED =
   "placement_companies!placement_drives_company_id_fkey(company_code, company_name)";
 
 const DRIVE_SELECT =
-  `id, institution_id, company_id, drive_code, title, job_role, job_description, employment_type, ctc_min, ctc_max, ctc_currency, job_location, work_mode, registration_opens_at, registration_deadline, drive_start_at, drive_end_at, status, internal_notes, cancellation_reason, cancelled_at, created_at, updated_at, ${DRIVE_COMPANY_EMBED}`;
+  `id, institution_id, company_id, drive_code, title, job_role, job_description, employment_type, ctc_min, ctc_max, ctc_currency, job_location, work_mode, application_audience, registration_opens_at, registration_deadline, drive_start_at, drive_end_at, status, internal_notes, cancellation_reason, cancelled_at, created_at, updated_at, ${DRIVE_COMPANY_EMBED}`;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -140,6 +141,7 @@ function toWriteRow(data: ReturnType<typeof parseDriveInput>, actorUserId: strin
     ctc_currency: data.ctcCurrency,
     job_location: data.jobLocation,
     work_mode: data.workMode,
+    application_audience: data.applicationAudience,
     registration_opens_at: data.registrationOpensAt,
     registration_deadline: data.registrationDeadline,
     drive_start_at: data.driveStartAt,
@@ -213,7 +215,7 @@ export async function listActivePlacementCompanyOptions() {
   }
   return (data ?? []).map((row) => ({
     id: row.id as string,
-    label: `${row.company_code} — ${row.company_name}`,
+    label: placementReadableLabel(String(row.company_name)),
   }));
 }
 
@@ -296,6 +298,40 @@ export async function updateDraftPlacementDrive(id: string, input: unknown) {
   if (error) mapDriveWriteError(error);
   if (!row) {
     throw new AppError("CONFLICT", "This drive is no longer a draft. Refresh and try again.");
+  }
+  await audit(
+    session,
+    "PLACEMENT_DRIVE_UPDATED",
+    id,
+    driveAuditSnapshot(before),
+    driveAuditSnapshot(row),
+  );
+  return row;
+}
+
+export async function updatePlacementDriveAudience(id: string, audience: string) {
+  const session = await requireManager();
+  if (audience !== "RESTRICTED" && audience !== "OPEN") {
+    throw new AppError("VALIDATION_ERROR", "Choose Restricted or Open to Students.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const before = await loadDrive(supabase, session.user.institution_id, id);
+  if (before.status === "COMPLETED" || before.status === "CANCELLED") {
+    throw new AppError("CONFLICT", "This drive can no longer change who may apply.");
+  }
+  const { data: row, error } = await supabase
+    .from("placement_drives")
+    .update({
+      application_audience: audience,
+      updated_by: session.user.id,
+    })
+    .eq("id", id)
+    .eq("institution_id", session.user.institution_id)
+    .select("id, drive_code, title, company_id, status, job_role, application_audience")
+    .maybeSingle();
+  if (error) mapDriveWriteError(error);
+  if (!row) {
+    throw new AppError("CONFLICT", "This drive was changed by another action. Refresh and try again.");
   }
   await audit(
     session,

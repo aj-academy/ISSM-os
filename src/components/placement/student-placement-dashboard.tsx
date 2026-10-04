@@ -10,6 +10,7 @@ import {
   formatStudentDateTime,
   studentAssessmentOutcomeLabel,
 } from "@/components/placement/student-journey";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import {
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
@@ -203,11 +204,15 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
                 className="rounded-[16px] border border-[var(--student-border)] bg-[var(--student-page)] px-4 py-4"
               >
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--student-blue-soft)] text-sm font-semibold text-[var(--student-blue)]">
-                  {(row.company_name || row.title).slice(0, 1).toUpperCase()}
+                  {placementReadableLabel(row.company_name || row.title).slice(0, 1).toUpperCase()}
                 </span>
-                <p className="mt-3 text-sm font-semibold text-[var(--student-navy)]">{row.title}</p>
+                <p className="mt-3 text-sm font-semibold text-[var(--student-navy)]">
+                  {placementReadableLabel(row.title)}
+                </p>
                 <p className="mt-1 text-xs text-[var(--student-muted)]">
-                  {[row.company_name, row.drive_code].filter(Boolean).join(" · ")}
+                  {[placementReadableLabel(row.company_name), placementReadableLabel(row.job_role)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
                 <p className="mt-1 text-xs text-[var(--student-muted)]">
                   Deadline {formatStudentDateTime(row.registration_deadline)}

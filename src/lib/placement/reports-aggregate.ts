@@ -7,6 +7,7 @@ import {
 import type {
   PlacementCompanyReportRow,
   PlacementDriveReportRow,
+  PlacementReportPeriodSummary,
   PlacementJourneyOfferSummary,
   PlacementReportDashboardSummary,
   PlacementReportFilters,
@@ -410,6 +411,25 @@ export function buildCompanyReportRows(
     return a.company_id.localeCompare(b.company_id);
   });
   return rows;
+}
+
+export function summarizePlacementDriveReport(
+  rows: PlacementDriveReportRow[],
+): PlacementReportPeriodSummary {
+  const sum = (pick: (row: PlacementDriveReportRow) => number) =>
+    rows.reduce((total, row) => total + pick(row), 0);
+  return {
+    drives: rows.length,
+    eligible: sum((row) => row.eligible_students),
+    registered: sum((row) => row.registered_students),
+    present: sum((row) => row.present_students),
+    finalSelected: sum((row) => row.final_selected_students),
+    offersIssued: sum((row) => row.offers_issued),
+    accepted: sum((row) => row.offers_accepted),
+    awaitingJoining: sum((row) => row.awaiting_joining),
+    joined: sum((row) => row.joined),
+    notJoined: sum((row) => row.not_joined),
+  };
 }
 
 export function buildDriveReportRows(

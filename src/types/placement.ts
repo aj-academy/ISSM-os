@@ -22,6 +22,7 @@ export type PlacementCompany = {
   website: string | null;
   status: PlacementCompanyStatus;
   contact_person_name: string | null;
+  contact_person_role: string | null;
   contact_person_email: string | null;
   contact_person_mobile: string | null;
   internal_notes: string | null;
@@ -101,6 +102,14 @@ export const PLACEMENT_WORK_MODE_LABELS: Record<PlacementWorkMode, string> = {
   ONSITE: "On-site",
   HYBRID: "Hybrid",
   REMOTE: "Remote",
+};
+
+export const PLACEMENT_APPLICATION_AUDIENCES = ["RESTRICTED", "OPEN"] as const;
+export type PlacementApplicationAudience = (typeof PLACEMENT_APPLICATION_AUDIENCES)[number];
+
+export const PLACEMENT_APPLICATION_AUDIENCE_LABELS: Record<PlacementApplicationAudience, string> = {
+  RESTRICTED: "Restricted",
+  OPEN: "Open to Students",
 };
 
 export const PLACEMENT_DRIVE_AUDIT_ACTIONS = [

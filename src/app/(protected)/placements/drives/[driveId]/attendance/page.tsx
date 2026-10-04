@@ -74,7 +74,7 @@ export default async function PlacementsAttendancePage({
       title="Attendance"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
+      sidebarCurrent="placement-students"
       module="PLACEMENTS"
     >
       {drive ? (

@@ -182,7 +182,8 @@ describe("report page query parsing", () => {
       driveId: DRIVE_1,
     });
     expect(students.driveStatus).toBe("ALL");
-    expect(students.dateFrom).toBeNull();
+    expect(students.dateFrom).toBe("2026-03-01");
+    expect(students.period).toBe("custom");
     expect(students.offerStatus).toBe("PUBLISHED");
     expect(students.joiningStatus).toBe("NOT_JOINED");
     expect(students.driveId).toBe(DRIVE_1);
@@ -305,7 +306,9 @@ describe("report URL state", () => {
       pageSize: 20,
       basePath: BASE,
     });
-    expect(toStudents).toBe(`/placements/reports?report=students&companyId=${COMPANY_X}&page=1&pageSize=20`);
+    expect(toStudents).toBe(
+      `/placements/reports?report=students&companyId=${COMPANY_X}&dateFrom=2026-03-01&dateTo=2026-03-31&page=1&pageSize=20`,
+    );
     expect(toStudents).not.toContain("driveStatus");
     expect(toStudents).not.toContain("search");
 

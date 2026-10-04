@@ -22,6 +22,7 @@ import {
   studentRoundsFromRoster,
 } from "@/server/services/placement/drive-round-roster";
 import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
+import { listPlacementStudentDataset } from "@/server/services/placement/student-dataset";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +63,7 @@ export default async function PlacementsRegistrationsPage({
   let studentError: string | undefined;
   let studentRounds: StudentRoundContext[] = [];
   let studentMetrics = { candidates: 0, participating: 0, present: 0, selected: 0 };
+  let dataset: Awaited<ReturnType<typeof listPlacementStudentDataset>> = [];
 
   if (configured) {
     try {
@@ -73,6 +75,12 @@ export default async function PlacementsRegistrationsPage({
       timeZone = tz;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Registrations could not be loaded.";
+    }
+
+    try {
+      dataset = await listPlacementStudentDataset();
+    } catch {
+      dataset = [];
     }
 
     if (drive) {
@@ -122,13 +130,14 @@ export default async function PlacementsRegistrationsPage({
           // Pool read is unavailable until the candidate migration is applied.
         }
         const roster = journey.filter((row) => visibleDriveRosterRow(row, poolIds));
+        const participants = roster.filter((row) => row.registration !== "NONE");
         studentMetrics = {
-          candidates: roster.filter((row) => row.eligibility === "ELIGIBLE").length,
+          candidates: poolIds.size,
           participating: roster.filter((row) => row.registration === "REGISTERED").length,
           present: roster.filter((row) => row.attendance === "PRESENT").length,
           selected: roster.filter((row) => row.final_selection === "SELECTED").length,
         };
-        const filtered = roster.filter((row) => matchesDriveStudentFilter(row, studentFilter));
+        const filtered = participants.filter((row) => matchesDriveStudentFilter(row, studentFilter));
         const paged = paginateDriveStudents(filtered, studentPage);
         studentRows = paged.items;
         studentTotal = paged.total;
@@ -151,7 +160,7 @@ export default async function PlacementsRegistrationsPage({
       title="Students"
       roleLabel={placementStaffRoleLabel(session)}
       userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
+      sidebarCurrent="placement-students"
       module="PLACEMENTS"
     >
       {drive ? (
@@ -176,6 +185,7 @@ export default async function PlacementsRegistrationsPage({
               search={studentSearch}
               metrics={studentMetrics}
               loadError={studentError}
+              dataset={dataset}
               basePath={PLACEMENTS_DRIVES}
             />
           </div>

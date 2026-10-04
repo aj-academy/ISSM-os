@@ -16,6 +16,7 @@ import {
   StudentSurface,
   formatStudentDateTime,
 } from "@/components/placement/student-journey";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import { Button } from "@/components/ui/button";
 import {
   respondToPlacementDriveAction,
@@ -40,6 +41,7 @@ export type StudentDriveCard = {
   registration_deadline: string | null;
   drive_start_at?: string | null;
   rule_version: number;
+  is_eligible: boolean;
   existing_response: PlacementRegistrationStatus | null;
 };
 
@@ -63,7 +65,7 @@ function DriveActions({ driveId }: { driveId: string }) {
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" disabled={pending} onClick={() => setConfirm("REGISTERED")}>
-          Register
+          Apply
         </Button>
         <Button
           type="button"
@@ -82,9 +84,9 @@ function DriveActions({ driveId }: { driveId: string }) {
       ) : null}
       <StudentConfirmDialog
         open={confirm === "REGISTERED"}
-        title="Register for this drive?"
-        description="Register."
-        confirmLabel="Register"
+        title="Apply for this drive?"
+        description="Apply."
+        confirmLabel="Apply"
         pending={pending}
         onClose={() => setConfirm(null)}
         onConfirm={() => submit("REGISTERED")}
@@ -145,21 +147,31 @@ export function StudentMyDrivesWorkspace({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 {row.company_name ? (
-                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">{row.company_name}</h2>
+                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">
+                    {placementReadableLabel(row.company_name)}
+                  </h2>
                 ) : (
-                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">{row.title}</h2>
+                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">
+                    {placementReadableLabel(row.title)}
+                  </h2>
                 )}
                 {row.job_role ? (
-                  <p className="mt-0.5 text-sm text-[var(--issm-navy)]">{row.job_role}</p>
+                  <p className="mt-0.5 text-sm text-[var(--issm-navy)]">
+                    {placementReadableLabel(row.job_role)}
+                  </p>
                 ) : null}
                 {row.company_name && row.title && row.title !== row.job_role ? (
-                  <p className="mt-0.5 text-xs text-[var(--issm-muted)]">{row.title}</p>
+                  <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
+                    {placementReadableLabel(row.title)}
+                  </p>
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <PlacementStatusBadge label="Eligible" tone="success" />
+                {row.is_eligible ? <PlacementStatusBadge label="Eligible" tone="success" /> : null}
                 <PlacementDriveStatusBadge status={row.status ?? "OPEN"} />
-                {row.existing_response ? (
+                {row.existing_response === "REGISTERED" ? (
+                  <PlacementStatusBadge label="Applied" tone="success" />
+                ) : row.existing_response ? (
                   <PlacementRegistrationStatusBadge status={row.existing_response} />
                 ) : (
                   <PlacementStatusBadge label="Response pending" tone="info" />

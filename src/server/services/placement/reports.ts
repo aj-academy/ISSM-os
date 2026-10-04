@@ -6,6 +6,7 @@ import {
   buildDriveReportRows,
   buildStudentJourneyRows,
   paginateRows,
+  summarizePlacementDriveReport,
   type PlacementReportFacts,
   type ReportAssessmentResultFact,
   type ReportAttendanceFact,
@@ -39,6 +40,7 @@ import type {
   PlacementReportFilterOptions,
   PlacementReportFilters,
   PlacementReportPaginated,
+  PlacementReportPeriodSummary,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -600,6 +602,28 @@ export async function getPlacementReportDashboardSummary(): Promise<PlacementRep
     includeJourneyDetails: false,
   });
   return buildDashboardSummary(facts);
+}
+
+/** Period funnel from drive rows. Search and status filters are ignored. */
+export async function summarizePlacementReportPeriod(
+  input: unknown = {},
+): Promise<PlacementReportPeriodSummary> {
+  const session = await requireReporter();
+  const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
+  const periodFilters: PlacementReportFilters = {
+    ...filters,
+    search: "",
+    companyId: null,
+    driveId: null,
+    companyStatus: "ALL",
+    driveStatus: "ALL",
+    offerStatus: "ALL",
+    joiningStatus: "ALL",
+  };
+  const facts = await loadInstitutionFacts(session.user.institution_id, periodFilters, {
+    includeJourneyDetails: false,
+  });
+  return summarizePlacementDriveReport(buildDriveReportRows(facts, periodFilters));
 }
 
 export async function listPlacementCompanyReport(

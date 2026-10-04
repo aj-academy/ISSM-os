@@ -16,9 +16,11 @@ type Hit = { student_id: string; register_number: string; full_name: string };
 export function CandidatePicker({
   driveId,
   mode,
+  restrictTo = null,
 }: {
   driveId: string;
   mode: "pool" | "participant";
+  restrictTo?: string[] | null;
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -42,7 +44,8 @@ export function CandidatePicker({
       setError(result.message);
       return;
     }
-    setHits(result.students);
+    const allowed = restrictTo ? new Set(restrictTo) : null;
+    setHits(allowed ? result.students.filter((student) => allowed.has(student.student_id)) : result.students);
     setSelected([]);
     if (result.students.length === 0) {
       setNotice("No students found.");

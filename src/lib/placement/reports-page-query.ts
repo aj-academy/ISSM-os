@@ -14,6 +14,9 @@ import {
 export const PLACEMENT_REPORT_TYPES = ["companies", "drives", "students"] as const;
 export type PlacementReportType = (typeof PLACEMENT_REPORT_TYPES)[number];
 
+export const PLACEMENT_REPORT_PERIODS = ["all", "week", "month", "custom"] as const;
+export type PlacementReportPeriod = (typeof PLACEMENT_REPORT_PERIODS)[number];
+
 export const PLACEMENT_REPORT_TYPE_LABELS: Record<PlacementReportType, string> = {
   companies: "Company-wise",
   drives: "Drive-wise",
@@ -44,13 +47,18 @@ export type PlacementReportsPageQuery = PlacementReportsPageFilters & {
   page: number;
   pageSize: number;
   dateError: string | null;
+  period: PlacementReportPeriod;
+  /** Monday of the selected week, YYYY-MM-DD. */
+  week: string | null;
+  /** Selected month, YYYY-MM. */
+  month: string | null;
 };
 
 /** URL/query key order is stable so hrefs are deterministic. */
 export const PLACEMENT_REPORT_FILTER_KEYS: Record<PlacementReportType, readonly PlacementReportFilterKey[]> = {
   companies: ["search", "companyStatus", "dateFrom", "dateTo"],
   drives: ["search", "companyId", "driveStatus", "dateFrom", "dateTo"],
-  students: ["search", "companyId", "driveId", "offerStatus", "joiningStatus"],
+  students: ["search", "companyId", "driveId", "offerStatus", "joiningStatus", "dateFrom", "dateTo"],
 };
 
 export const EMPTY_PLACEMENT_REPORT_FILTERS: PlacementReportsPageFilters = {
@@ -93,6 +101,21 @@ function parseUuid(value: unknown): string | null {
 function parseCivilDate(value: unknown): string | null {
   const raw = typeof value === "string" ? value.trim() : "";
   return isCivilDate(raw) ? raw : null;
+}
+
+function parsePeriod(value: unknown): PlacementReportPeriod | null {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (PLACEMENT_REPORT_PERIODS as readonly string[]).includes(raw)
+    ? (raw as PlacementReportPeriod)
+    : null;
+}
+
+function parseYearMonth(value: unknown): string | null {
+  const raw = typeof value === "string" ? value.trim() : "";
+  const match = /^(\d{4})-(\d{2})$/.exec(raw);
+  if (!match) return null;
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12 ? raw : null;
 }
 
 function parseSearch(value: unknown): string {
@@ -147,19 +170,29 @@ export function parsePlacementReportsPageQuery(
     dateTo: parseCivilDate(first(input.dateTo)),
   });
 
+  const explicitPeriod = parsePeriod(first(input.period));
+  const period: PlacementReportPeriod =
+    explicitPeriod ?? (filters.dateFrom || filters.dateTo ? "custom" : "all");
+  const week = parseCivilDate(first(input.week));
+  const month = parseYearMonth(first(input.month));
+
   const dateError =
-    filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo
+    period === "custom" && filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo
       ? PLACEMENT_REPORT_DATE_RANGE_ERROR
       : null;
 
-  return { report, page, pageSize, dateError, ...filters };
+  return { report, page, pageSize, dateError, period, week, month, ...filters };
 }
 
 export function hasActivePlacementReportFilters(
   report: PlacementReportType,
   filters: PlacementReportsPageFilters,
+  period: PlacementReportPeriod = "custom",
 ) {
-  return PLACEMENT_REPORT_FILTER_KEYS[report].some((key) => isFilterActive(filters, key));
+  return PLACEMENT_REPORT_FILTER_KEYS[report].some((key) => {
+    if (period !== "custom" && (key === "dateFrom" || key === "dateTo")) return false;
+    return isFilterActive(filters, key);
+  });
 }
 
 /** Service input: only the active filters for this report, never institution scope. */
@@ -173,21 +206,56 @@ export function placementReportServiceInput(query: PlacementReportsPageQuery) {
   return input;
 }
 
+/**
+ * Period-wide input for the management summary and Download All.
+ * Keeps the resolved drive-date range and drops search, status, and entity filters.
+ */
+export function placementReportPeriodOnlyInput(
+  query: PlacementReportsPageQuery,
+  report: PlacementReportType,
+) {
+  const input = placementReportServiceInput({
+    ...query,
+    report,
+    search: "",
+    companyStatus: "ALL",
+    companyId: null,
+    driveId: null,
+    driveStatus: "ALL",
+    offerStatus: "ALL",
+    joiningStatus: "ALL",
+    page: 1,
+    pageSize: DEFAULT_PAGE_SIZE,
+  });
+  delete input.page;
+  delete input.pageSize;
+  return input;
+}
+
 export function placementReportsHref(next: {
   report: PlacementReportType;
   page?: number;
   pageSize?: number;
   filters?: Partial<PlacementReportsPageFilters>;
   basePath: string;
+  period?: PlacementReportPeriod;
+  week?: string | null;
+  month?: string | null;
 }) {
   const params = new URLSearchParams();
   params.set("report", next.report);
+  const period = next.period;
+  const suppressDates = period === "all" || period === "week" || period === "month";
   const filters = pickPlacementReportFilters(next.report, next.filters ?? {});
   for (const key of PLACEMENT_REPORT_FILTER_KEYS[next.report]) {
+    if (suppressDates && (key === "dateFrom" || key === "dateTo")) continue;
     if (isFilterActive(filters, key)) {
       params.set(key, String(filters[key]));
     }
   }
+  if (period && period !== "all") params.set("period", period);
+  if (period === "week" && next.week) params.set("week", next.week);
+  if (period === "month" && next.month) params.set("month", next.month);
   params.set("page", String(next.page ?? DEFAULT_PAGE));
   params.set("pageSize", String(next.pageSize ?? DEFAULT_PAGE_SIZE));
   return `${next.basePath}?${params.toString()}`;
@@ -203,6 +271,9 @@ export function placementReportSwitchHref(next: {
   filters: PlacementReportsPageFilters;
   pageSize: number;
   basePath: string;
+  period?: PlacementReportPeriod;
+  week?: string | null;
+  month?: string | null;
 }) {
   const shared = PLACEMENT_REPORT_FILTER_KEYS[next.to].filter(
     (key) => key !== "search" && PLACEMENT_REPORT_FILTER_KEYS[next.from].includes(key),
@@ -217,6 +288,9 @@ export function placementReportSwitchHref(next: {
     page: DEFAULT_PAGE,
     pageSize: next.pageSize,
     filters: carried,
+    period: next.period,
+    week: next.week,
+    month: next.month,
   });
 }
 
@@ -224,12 +298,18 @@ export function placementReportClearHref(next: {
   report: PlacementReportType;
   pageSize: number;
   basePath: string;
+  period?: PlacementReportPeriod;
+  week?: string | null;
+  month?: string | null;
 }) {
   return placementReportsHref({
     basePath: next.basePath,
     report: next.report,
     page: DEFAULT_PAGE,
     pageSize: next.pageSize,
+    period: next.period,
+    week: next.week,
+    month: next.month,
   });
 }
 
@@ -239,12 +319,18 @@ export function placementCompanyDrivesHref(next: {
   dateTo?: string | null;
   pageSize?: number;
   basePath: string;
+  period?: PlacementReportPeriod;
+  week?: string | null;
+  month?: string | null;
 }) {
   return placementReportsHref({
     basePath: next.basePath,
     report: "drives",
     page: DEFAULT_PAGE,
     pageSize: next.pageSize,
+    period: next.period,
+    week: next.week,
+    month: next.month,
     filters: { companyId: next.companyId, dateFrom: next.dateFrom ?? null, dateTo: next.dateTo ?? null },
   });
 }
@@ -254,12 +340,25 @@ export function placementDriveStudentsHref(next: {
   companyId: string;
   pageSize?: number;
   basePath: string;
+  period?: PlacementReportPeriod;
+  week?: string | null;
+  month?: string | null;
+  dateFrom?: string | null;
+  dateTo?: string | null;
 }) {
   return placementReportsHref({
     basePath: next.basePath,
     report: "students",
     page: DEFAULT_PAGE,
     pageSize: next.pageSize,
-    filters: { driveId: next.driveId, companyId: next.companyId },
+    period: next.period,
+    week: next.week,
+    month: next.month,
+    filters: {
+      driveId: next.driveId,
+      companyId: next.companyId,
+      dateFrom: next.dateFrom ?? null,
+      dateTo: next.dateTo ?? null,
+    },
   });
 }

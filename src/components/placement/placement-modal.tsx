@@ -33,6 +33,8 @@ const MODAL_SIZE = {
   md: "sm:max-w-[600px]",
   /** Large two-column forms (~760px). */
   lg: "sm:max-w-[760px]",
+  /** Wide selection workspaces (~1080px). */
+  xl: "sm:max-w-[1080px]",
 } as const;
 
 export type PlacementModalSize = keyof typeof MODAL_SIZE;
@@ -41,18 +43,27 @@ export function PlacementModal({
   title,
   description,
   size = "md",
+  contained = false,
   onClose,
+  beforeClose,
   children,
 }: {
   title: string;
   description?: string;
   size?: PlacementModalSize;
+  contained?: boolean;
   onClose: () => void;
+  beforeClose?: () => boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+
+  function requestClose() {
+    if (beforeClose && !beforeClose()) return;
+    ref.current?.close();
+  }
 
   useEffect(() => {
     const el = ref.current;
@@ -71,14 +82,18 @@ export function PlacementModal({
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onClose={onClose}
+      onCancel={(event) => {
+        if (beforeClose && !beforeClose()) event.preventDefault();
+      }}
       className={cn(
         "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] rounded-lg border border-[var(--issm-line)] bg-white p-0 text-[var(--issm-navy)] shadow-xl",
+        contained ? "overflow-hidden" : "overflow-y-auto",
         "backdrop:bg-[rgba(23,35,58,0.35)]",
         MODAL_SIZE[size],
       )}
     >
-      <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-        <div className="flex items-start justify-between gap-3 px-5 pb-1 pt-5">
+      <div className={contained ? "flex max-h-[calc(100dvh-2rem)] flex-col" : "flex flex-col"}>
+        <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-1 pt-5">
           <div className="min-w-0 space-y-1">
             <h2 id={titleId} className="text-lg font-semibold leading-snug">
               {title}
@@ -92,13 +107,13 @@ export function PlacementModal({
           <button
             type="button"
             aria-label="Close"
-            onClick={() => ref.current?.close()}
+            onClick={requestClose}
             className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[var(--issm-muted)] transition-colors hover:bg-accent hover:text-[var(--issm-navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 pb-5 pt-3">{children}</div>
+        <div className={contained ? "flex min-h-0 flex-1 flex-col px-5 pb-5 pt-3" : "px-5 pb-5 pt-3"}>{children}</div>
       </div>
     </dialog>
   );

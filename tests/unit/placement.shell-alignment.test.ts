@@ -50,7 +50,7 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(appShell).toContain("issm-side-user");
     expect(appShell).toContain("{userName}");
     expect(appShell).toContain("{roleLabel}");
-    expect(appShell).toContain("{academicAdminChrome ? <SignOutButton /> : null}");
+    expect(appShell).toContain("{academicAdminChrome ? <SignOutButton compact={placementsCollapsed} /> : null}");
     // Topbar Sign out only renders when academicAdminChrome is false.
     expect(appShell).toMatch(
       /academicAdminChrome \? null : \(\s*<header className="issm-topbar">[\s\S]*<SignOutButton \/>/,
@@ -62,12 +62,20 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "Dashboard",
       "Companies",
       "Drives",
+      "Student Data",
+      "Students",
+      "Hiring Journey",
+      "Offers & Joining",
       "Reports",
     ]);
     expect(resolveSidebarLinks("Placement Coordinator", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",
       "Companies",
       "Drives",
+      "Student Data",
+      "Students",
+      "Hiring Journey",
+      "Offers & Joining",
       "Reports",
     ]);
     expect(resolveSidebarLinks("Student", "PLACEMENTS").map((l) => l.label)).toEqual([
@@ -105,16 +113,12 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(studentSelection).toContain("DriveFinalSelectionSection");
   });
 
-  it("16. staff sidebar has no Offers/Joining item; student has My offers only", () => {
-    const placementStaffNavSource = [
-      ...placementsNavLinks,
-      ...placementsAdminNavLinks,
-      ...placementsCoordinatorNavLinks,
-    ]
-      .map((l) => `${l.href} ${l.label} ${l.key}`)
-      .join("\n");
-    expect(placementStaffNavSource).not.toMatch(/\bOffers?\b/i);
-    expect(placementStaffNavSource).not.toMatch(/\bJoining\b/i);
+  it("16. staff Offers & Joining is operational; student Offers stay separate", () => {
+    expect(placementsAdminNavLinks.some((l) => l.key === "placement-offers" && l.label === "Offers & Joining")).toBe(
+      true,
+    );
+    expect(placementsCoordinatorNavLinks.some((l) => l.href === "/placements/offers")).toBe(true);
+    expect(placementsNavLinks.some((l) => /offer|joining/i.test(l.label))).toBe(false);
     expect(placementsStudentNavLinks.some((l) => l.key === "my-offers")).toBe(true);
     expect(placementsStudentNavLinks.some((l) => l.label === "Offers")).toBe(true);
     expect(placementsStudentNavLinks.some((l) => /joining/i.test(l.key))).toBe(false);

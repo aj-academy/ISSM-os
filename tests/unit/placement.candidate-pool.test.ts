@@ -39,6 +39,25 @@ describe("placement candidate pool", () => {
     expect(cards).toContain("r.student_id = v_student");
   });
 
+  it("shows the three entry methods without merging pool and participation", () => {
+    const workspace = read("src/components/placement/eligibility-workspace.tsx");
+    const table = read("src/components/placement/candidate-pool-table.tsx");
+    const attendance = read("src/components/placement/attendance-workspace.tsx");
+    expect(workspace).toContain("Student Entry");
+    expect(workspace).toContain("Qualification Based");
+    expect(workspace).toContain("Set Criteria");
+    expect(workspace).toContain("Manual Selection");
+    expect(workspace).toContain("Select Students");
+    expect(workspace).toContain("Open to Students");
+    expect(workspace).toContain("updatePlacementDriveAudienceAction");
+    expect(workspace).toContain('mode="pool"');
+    expect(table).toContain("Eligible");
+    expect(table).toContain("Manual");
+    expect(table).toContain("No students added yet.");
+    expect(table).not.toContain("placement_registrations");
+    expect(attendance).toContain("Attendance available when the drive reaches the required stage.");
+  });
+
   it("uses the same registration truth for staff and students", () => {
     expect(sql).toContain("add_placement_drive_participant");
     expect(sql).toContain("'REGISTERED'");

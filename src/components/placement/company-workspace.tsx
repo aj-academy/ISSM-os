@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, Pencil, Plus, Search } from "lucide-react";
+import { Globe, Mail, Pencil, Plus, Search } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
@@ -45,6 +45,8 @@ import {
   PLACEMENT_COMPANY_STATUSES,
   type PlacementCompanyStatus,
 } from "@/types/placement";
+import { mailtoUrl, safeWebsiteUrl, whatsAppChatUrl } from "@/lib/placement/company-contact";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import { ACADEMICS_PLACEMENT_COMPANIES } from "@/lib/placement/paths";
 
 type Row = Record<string, string | number | null>;
@@ -179,46 +181,40 @@ export function CompanyWorkspace({
             <PlacementTable minWidth={720}>
               <thead>
                 <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Code</th>
                   <th className={PLACEMENT_TH}>Name</th>
+                  <th className={PLACEMENT_TH}>Code</th>
                   <th className={PLACEMENT_TH}>Industry</th>
-                  <th className={PLACEMENT_TH}>Website</th>
                   <th className={PLACEMENT_TH}>Status</th>
+                  <th className={PLACEMENT_TH}>Contact</th>
                   <th className={PLACEMENT_TH_LAST}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
-                    <td className={PLACEMENT_TD}>{String(row.company_code)}</td>
                     <td className={PLACEMENT_TD}>
                       <Link
                         href={`${basePath}/${String(row.id)}`}
                         className="font-medium text-[var(--issm-navy)] underline-offset-4 hover:underline"
                       >
-                        {String(row.company_name)}
+                        {placementReadableLabel(String(row.company_name))}
                       </Link>
+                    </td>
+                    <td className={`${PLACEMENT_TD} text-[var(--issm-muted)]`}>
+                      {String(row.company_code)}
                     </td>
                     <td className={PLACEMENT_TD}>{row.industry ? String(row.industry) : "—"}</td>
                     <td className={PLACEMENT_TD}>
-                      {row.website ? (
-                        <a
-                          href={String(row.website)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--issm-navy)] hover:bg-[var(--issm-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]"
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Open website for ${String(row.company_name)}`}
-                          title="Open website"
-                        >
-                          <Eye className="h-4 w-4" aria-hidden />
-                        </a>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className={PLACEMENT_TD}>
                       {PLACEMENT_COMPANY_STATUS_LABELS[String(row.status) as PlacementCompanyStatus] ??
                         String(row.status)}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <CompanyContactActions
+                        name={placementReadableLabel(String(row.company_name))}
+                        mobile={row.contact_person_mobile ? String(row.contact_person_mobile) : null}
+                        email={row.contact_person_email ? String(row.contact_person_email) : null}
+                        website={row.website ? String(row.website) : null}
+                      />
                     </td>
                     <td className={PLACEMENT_TD_LAST}>
                       <div className={PLACEMENT_ROW_ACTIONS_CELL}>
@@ -360,15 +356,80 @@ function ActivateButton({ id }: { id: string }) {
   );
 }
 
+const CONTACT_ACTION =
+  "inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--issm-navy)] hover:bg-[var(--issm-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]";
+
+function WhatsAppIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      <path
+        fill="#25D366"
+        d="M20.5 3.5A11 11 0 0 0 2.1 16.8L1 22.5l5.8-1.1A11 11 0 0 0 20.5 3.5Zm-8.5 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-3.4.7.7-3.3-.2-.3A9.1 9.1 0 1 1 12 20.5Zm5-6.8c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 0 1-2.2-1.4 8.2 8.2 0 0 1-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.2-.3a.5.5 0 0 0 0-.5c0-.1-.6-1.4-.8-1.9s-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4 15 15 0 0 0 1.5.6 3.6 3.6 0 0 0 1.7.1 2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.6-.3Z"
+      />
+    </svg>
+  );
+}
+
+function CompanyContactActions({
+  name,
+  mobile,
+  email,
+  website,
+}: {
+  name: string;
+  mobile: string | null;
+  email: string | null;
+  website: string | null;
+}) {
+  const whatsApp = whatsAppChatUrl(mobile);
+  const mail = mailtoUrl(email);
+  const site = safeWebsiteUrl(website);
+  if (!whatsApp && !mail && !site) return <span className="text-[var(--issm-muted)]">—</span>;
+
+  return (
+    <div className="flex items-center gap-0.5">
+      {whatsApp ? (
+        <a
+          href={whatsApp}
+          className={CONTACT_ACTION}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="WhatsApp"
+          aria-label={`WhatsApp ${name}`}
+        >
+          <WhatsAppIcon />
+        </a>
+      ) : null}
+      {mail ? (
+        <a href={mail} className={CONTACT_ACTION} title="Email" aria-label={`Email ${name}`}>
+          <Mail className="h-4 w-4" aria-hidden />
+        </a>
+      ) : null}
+      {site ? (
+        <a
+          href={site}
+          className={CONTACT_ACTION}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Website"
+          aria-label={`Website ${name}`}
+        >
+          <Globe className="h-4 w-4" aria-hidden />
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
 function companyDefaults(row: Row | null) {
   if (!row) return undefined;
   return {
-    companyCode: String(row.company_code ?? ""),
     companyName: String(row.company_name ?? ""),
     industry: String(row.industry ?? ""),
     website: String(row.website ?? ""),
     status: String(row.status ?? "ACTIVE"),
     contactPersonName: String(row.contact_person_name ?? ""),
+    contactPersonRole: String(row.contact_person_role ?? ""),
     contactPersonEmail: String(row.contact_person_email ?? ""),
     contactPersonMobile: String(row.contact_person_mobile ?? ""),
     internalNotes: String(row.internal_notes ?? ""),

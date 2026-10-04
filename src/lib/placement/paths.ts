@@ -3,6 +3,10 @@ export const ACADEMICS_PLACEMENT_DRIVES = "/academics/admin/placement/drives";
 
 export const PLACEMENTS_COMPANIES = "/placements/companies";
 export const PLACEMENTS_DRIVES = "/placements/drives";
+export const PLACEMENTS_STUDENTS = "/placements/students";
+export const PLACEMENTS_STUDENT_DATA = "/placements/student-data";
+export const PLACEMENTS_HIRING_JOURNEY = "/placements/hiring-journey";
+export const PLACEMENTS_OFFERS = "/placements/offers";
 export const PLACEMENTS_MY_DRIVES = "/placements/my-drives";
 export const PLACEMENTS_MY_ASSESSMENTS = "/placements/my-assessments";
 export const PLACEMENTS_MY_SELECTION_STATUS = "/placements/my-selection-status";

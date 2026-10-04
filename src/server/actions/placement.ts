@@ -25,6 +25,7 @@ import {
   openPlacementDrive,
   startPlacementDrive,
   updateDraftPlacementDrive,
+  updatePlacementDriveAudience,
 } from "@/server/services/placement/drives";
 import {
   generatePlacementEligibilitySnapshot,
@@ -90,6 +91,17 @@ import {
   searchPlacementAcademicStudents,
 } from "@/server/services/placement/candidate-pool";
 import { respondToPlacementDrive } from "@/server/services/placement/registrations";
+import {
+  assignPlacementStudentCampus,
+  confirmPlacementStudentImport,
+  fetchPlacementStudentsFromAcademics,
+  listPlacementStudentDataset,
+  previewPlacementStudentImport,
+  savePlacementStudentData,
+  searchPlacementStudentsForEntry,
+} from "@/server/services/placement/student-dataset";
+import { placementImportResultMessage } from "@/lib/placement/student-dataset";
+import type { PlacementCampus, PlacementQualificationInput } from "@/lib/placement/student-dataset";
 
 export type PlacementActionResult =
   | { ok: true; message: string }
@@ -162,6 +174,15 @@ export async function updateDraftPlacementDriveAction(formData: FormData) {
     "Draft drive updated.",
     () => updateDraftPlacementDrive(String(formData.get("id")), formObject(formData)),
     placementDrivesPaths(),
+  );
+}
+
+export async function updatePlacementDriveAudienceAction(formData: FormData) {
+  const driveId = String(formData.get("id") ?? "");
+  return run(
+    "Application audience updated.",
+    () => updatePlacementDriveAudience(driveId, String(formData.get("applicationAudience") ?? "")),
+    placementDriveChildPaths(driveId, "eligibility"),
   );
 }
 
@@ -827,4 +848,101 @@ export async function correctPlacementJoiningAction(formData: FormData) {
     () => correctPlacementJoining(formObject(formData)),
     joiningPaths(driveId),
   );
+}
+
+export async function listPlacementStudentDatasetAction() {
+  try {
+    const students = await listPlacementStudentDataset();
+    return { ok: true as const, students };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message, students: [] };
+  }
+}
+
+export async function fetchPlacementStudentsFromAcademicsAction() {
+  try {
+    const result = await fetchPlacementStudentsFromAcademics();
+    revalidatePath("/placements/student-data");
+    const message = result.linked > 0 ? `${result.linked} students added` : "No new students found";
+    return { ok: true as const, message, campus: result.campus };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message, campus: null };
+  }
+}
+
+export async function assignPlacementStudentCampusAction(studentIds: string[], campus: PlacementCampus) {
+  try {
+    await assignPlacementStudentCampus(studentIds, campus);
+    revalidatePath("/placements/student-data");
+    return { ok: true as const, message: "Campus updated" };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function previewPlacementStudentImportAction(formData: FormData) {
+  try {
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
+      return { ok: false as const, message: "Upload a CSV or XLSX file." };
+    }
+    const mapping = JSON.parse(String(formData.get("mapping") ?? "{}")) as Record<string, string>;
+    const result = await previewPlacementStudentImport({
+      fileName: file.name,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+      mapping,
+    });
+    return { ok: true as const, ...result };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function confirmPlacementStudentImportAction(importId: string) {
+  try {
+    const result = await confirmPlacementStudentImport(importId);
+    revalidatePath("/placements/student-data");
+    return {
+      ok: true as const,
+      message: placementImportResultMessage(result.imported, result.attention),
+      imported: result.imported,
+      attention: result.attention,
+    };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function savePlacementStudentDataAction(input: {
+  studentId: string | null;
+  fields: PlacementQualificationInput;
+  intent: "add" | "edit";
+}) {
+  try {
+    const result = await savePlacementStudentData(input);
+    revalidatePath("/placements/student-data");
+    if (result.status === "NEEDS_REVIEW") {
+      return { ok: true as const, status: result.status, persisted: false, message: "Select the student." };
+    }
+    if (result.status === "INVALID") {
+      return { ok: true as const, status: result.status, persisted: false, message: "Check the student information." };
+    }
+    return {
+      ok: true as const,
+      status: "SAVED" as const,
+      persisted: true,
+      message: input.intent === "edit" ? "Changes saved" : "Student added",
+    };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function searchPlacementStudentsForEntryAction(query: string, campus: PlacementCampus) {
+  try {
+    const students = await searchPlacementStudentsForEntry(query, campus);
+    return { ok: true as const, students };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message, students: [] };
+  }
 }

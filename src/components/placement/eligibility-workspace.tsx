@@ -1,9 +1,12 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CandidatePicker } from "@/components/placement/candidate-picker";
+import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { CandidatePoolTable, type CandidatePoolRow } from "@/components/placement/candidate-pool-table";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import { EligibilityRuleForm } from "@/components/placement/eligibility-form";
 import { PlacementConfirmActionButton } from "@/components/placement/placement-modal";
 import {
@@ -35,11 +38,23 @@ import {
 } from "@/components/ui/card";
 import { formatEligibilityReasons } from "@/lib/placement/eligibility";
 import {
+  emptyQualificationFilter,
+  matchesQualificationFilter,
+  qualificationFilterIsActive,
+  type ConsolidatedStudent,
+  type QualificationFilter,
+} from "@/lib/placement/student-dataset";
+import {
   generatePlacementEligibilitySnapshotAction,
   savePlacementEligibilityRuleAction,
+  updatePlacementDriveAudienceAction,
   type PlacementActionResult,
 } from "@/server/actions/placement";
-import type { PlacementDriveStatus } from "@/types/placement";
+import {
+  PLACEMENT_APPLICATION_AUDIENCE_LABELS,
+  type PlacementApplicationAudience,
+  type PlacementDriveStatus,
+} from "@/types/placement";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type Option = { id: string; label: string };
@@ -65,8 +80,8 @@ function selectedLabels(ids: string[], options: Option[]) {
 function companyLabel(drive: Record<string, unknown>) {
   const nested = drive.placement_companies;
   const rec = (Array.isArray(nested) ? nested[0] : nested) as Record<string, unknown> | undefined;
-  if (rec && rec.company_code && rec.company_name) {
-    return `${String(rec.company_code)} — ${String(rec.company_name)}`;
+  if (rec && rec.company_name) {
+    return placementReadableLabel(String(rec.company_name));
   }
   return "—";
 }
@@ -85,7 +100,10 @@ export function EligibilityWorkspace({
   labels,
   configured,
   pool = null,
+  eligibleIds = [],
+  manualIds = [],
   loadError,
+  dataset = [],
   basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
   drive: Record<string, unknown>;
@@ -120,9 +138,19 @@ export function EligibilityWorkspace({
   labels: Record<string, string>;
   configured: boolean;
   pool?: CandidatePoolRow[] | null;
+  eligibleIds?: string[];
+  manualIds?: string[];
   loadError?: string;
+  dataset?: ConsolidatedStudent[];
   basePath?: string;
 }) {
+  const [qualificationFilter, setQualificationFilter] = useState<QualificationFilter>(emptyQualificationFilter());
+  const allowedStudentIds = useMemo(() => {
+    if (!qualificationFilterIsActive(qualificationFilter)) return null;
+    return dataset
+      .filter((student) => matchesQualificationFilter(student, qualificationFilter))
+      .map((student) => student.studentId);
+  }, [dataset, qualificationFilter]);
   const router = useRouter();
   const driveId = String(drive.id);
   const status = String(drive.status) as PlacementDriveStatus;
@@ -135,6 +163,17 @@ export function EligibilityWorkspace({
       savePlacementEligibilityRuleAction(formData),
     null,
   );
+  const [audienceResult, audienceAction, audiencePending] = useActionState(
+    async (_prev: PlacementActionResult | null, formData: FormData) =>
+      updatePlacementDriveAudienceAction(formData),
+    null,
+  );
+  const [criteriaOpen, setCriteriaOpen] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const audience = (drive.application_audience === "OPEN" ? "OPEN" : "RESTRICTED") as PlacementApplicationAudience;
+  const audienceLocked = status === "COMPLETED" || status === "CANCELLED";
+  const eligibleLabel = generation ? `${generation.eligible_count} eligible` : "Not configured";
+  const manualLabel = `${manualIds.length} manually selected`;
 
   function hrefFor(next: { page?: number; search?: string; filter?: string }) {
     const params = new URLSearchParams();
@@ -184,6 +223,75 @@ export function EligibilityWorkspace({
         </Card>
       ) : null}
 
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Student Entry</h2>
+        <div className="grid gap-3 lg:grid-cols-3">
+          <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
+            <p className="text-sm font-medium text-[var(--issm-navy)]">Qualification Based</p>
+            <p className="mt-1 text-sm text-[var(--issm-muted)]">{eligibleLabel}</p>
+            <Button
+              type="button"
+              className="mt-3"
+              variant={criteriaOpen ? "secondary" : "default"}
+              onClick={() => setCriteriaOpen((open) => !open)}
+            >
+              Set Criteria
+            </Button>
+          </div>
+          <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
+            <p className="text-sm font-medium text-[var(--issm-navy)]">Manual Selection</p>
+            <p className="mt-1 text-sm text-[var(--issm-muted)]">{manualLabel}</p>
+            {readOnly ? null : (
+              <Button
+                type="button"
+                className="mt-3"
+                variant={selecting ? "secondary" : "default"}
+                onClick={() => setSelecting((open) => !open)}
+              >
+                Select Students
+              </Button>
+            )}
+          </div>
+          <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
+            <p className="text-sm font-medium text-[var(--issm-navy)]">Open to Students</p>
+            <p className="mt-1 text-sm text-[var(--issm-muted)]">
+              {PLACEMENT_APPLICATION_AUDIENCE_LABELS[audience]}
+            </p>
+            {audienceLocked ? null : (
+              <form action={audienceAction} className="mt-3 flex flex-wrap items-center gap-2">
+                <input type="hidden" name="id" value={driveId} />
+                <select
+                  name="applicationAudience"
+                  defaultValue={audience}
+                  className={PLACEMENT_FILTER_SELECT}
+                  aria-label="Application audience"
+                  disabled={!configured || audiencePending}
+                >
+                  <option value="RESTRICTED">{PLACEMENT_APPLICATION_AUDIENCE_LABELS.RESTRICTED}</option>
+                  <option value="OPEN">{PLACEMENT_APPLICATION_AUDIENCE_LABELS.OPEN}</option>
+                </select>
+                <Button type="submit" disabled={!configured || audiencePending}>
+                  {audiencePending ? "Saving..." : "Save"}
+                </Button>
+              </form>
+            )}
+            {audienceResult ? (
+              <div className="mt-2">
+                <PlacementFeedback ok={audienceResult.ok} message={audienceResult.message} />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <PlacementStudentFilters value={qualificationFilter} onChange={setQualificationFilter} />
+
+      {selecting && !readOnly ? (
+        <CandidatePicker driveId={driveId} mode="pool" restrictTo={allowedStudentIds} />
+      ) : null}
+
+      {criteriaOpen ? (
+      <>
       <PlacementSummaryStats items={summaryItems} />
 
       <Card>
@@ -260,7 +368,7 @@ export function EligibilityWorkspace({
           <div className="grid gap-2 sm:grid-cols-2">
             <p>
               <span className="text-[var(--issm-muted)]">Drive: </span>
-              {String(drive.drive_code)} — {String(drive.title)}
+              {placementReadableLabel(String(drive.title))}
             </p>
             <p>
               <span className="text-[var(--issm-muted)]">Company: </span>
@@ -318,11 +426,25 @@ export function EligibilityWorkspace({
           ) : null}
         </div>
       </details>
+      </>
+      ) : null}
 
       <Card>
-        <CardContent className="space-y-4 pt-6">
+        <CardHeader>
+          <PlacementSectionHeading title="Candidate Pool" />
+        </CardHeader>
+        <CardContent className="space-y-4">
           {pool ? (
-            <CandidatePoolTable driveId={driveId} rows={pool} canSelect={!readOnly} />
+            <CandidatePoolTable
+              driveId={driveId}
+              rows={
+                allowedStudentIds
+                  ? pool.filter((row) => allowedStudentIds.includes(row.student_id))
+                  : pool
+              }
+              eligibleIds={eligibleIds}
+              manualIds={manualIds}
+            />
           ) : (
           <>
           <form

@@ -126,7 +126,13 @@ export function AttendanceWorkspace({
         </Card>
       ) : null}
 
-      {!canMark ? (
+      {status === "DRAFT" ? (
+        <p className="text-sm text-[var(--issm-muted)]">
+          Attendance available when the drive reaches the required stage.
+        </p>
+      ) : null}
+
+      {status !== "DRAFT" && !canMark ? (
         <div
           className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--issm-navy)]"
           role="status"
@@ -162,6 +168,8 @@ export function AttendanceWorkspace({
         </div>
       ) : null}
 
+      {status === "DRAFT" ? null : (
+      <>
       <PlacementSummaryStats
         items={[
           { label: "Present (this page)", value: pageStats.present },
@@ -278,6 +286,8 @@ export function AttendanceWorkspace({
           }}
         />
       ) : null}
+      </>
+      )}
     </div>
   );
 }
