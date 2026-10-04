@@ -18,15 +18,16 @@ describe("admissions leads service contracts", () => {
     expect(leads).toContain("resolveInstitutionId");
     expect(authz).toContain("requireAdmissionsLeadsWriter");
     expect(access).toContain("canManageAdmissionsLeads");
-    expect(leads).not.toContain("createServiceRoleClient");
+    // Manual create uses the service-role intake resolver (same as imports/API intake).
+    expect(leads).toContain("admissions_intake_resolve_and_create_lead");
   });
 
   it("creates leads and converts via atomic RPCs reusing Phase 3A applications", () => {
-    expect(leads).toContain('rpc("create_admission_lead"');
+    expect(leads).toContain("admissions_intake_resolve_and_create_lead");
     expect(leads).toContain('rpc("convert_admission_lead"');
     expect(leads).toContain("canManageApplications");
     expect(leads).toContain("ADMISSION_LEAD_TRANSITIONS");
-    expect(types).toContain('QUALIFIED: ["FOLLOW_UP", "CONVERTED"');
+    expect(types).toContain("ADMISSION_LEAD_CONVERTIBLE_STATUSES");
   });
 
   it("implements duplicate awareness, follow-ups, assignment and idempotent conversion", () => {

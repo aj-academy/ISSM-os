@@ -205,6 +205,7 @@ function applyCallFilters(
   request: any,
   query: CallsQuery,
   sessionUserId: string,
+  timeZone: string | null = null,
 ) {
   if (query.scope === "MY") {
     request = request.eq("staff_user_id", sessionUserId);
@@ -217,7 +218,13 @@ function applyCallFilters(
   if (query.programmeId) {
     request = request.eq("admission_leads.programme_id", query.programmeId);
   }
-  const range = resolveDateRangePreset(query.datePreset, query.dateFrom, query.dateTo);
+  const range = resolveDateRangePreset(
+    query.datePreset,
+    query.dateFrom,
+    query.dateTo,
+    new Date(),
+    timeZone,
+  );
   if (range.from) request = request.gte("called_at", range.from);
   if (range.to) request = request.lte("called_at", range.to);
   if (query.search) {
@@ -247,6 +254,8 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
 
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const timeZone = await getInstitutionTimezone(institutionId);
   const from = (scopedQuery.page - 1) * scopedQuery.pageSize;
   const to = from + scopedQuery.pageSize - 1;
 
@@ -256,7 +265,7 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
     .eq("institution_id", institutionId)
     .order("called_at", { ascending: false })
     .range(from, to);
-  pageRequest = applyCallFilters(pageRequest, scopedQuery, ctx.session.user.id);
+  pageRequest = applyCallFilters(pageRequest, scopedQuery, ctx.session.user.id, timeZone);
 
   let aggRequest = supabase
     .from("admission_lead_calls")
@@ -274,7 +283,7 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
     .eq("institution_id", institutionId)
     .order("called_at", { ascending: false })
     .limit(5000);
-  aggRequest = applyCallFilters(aggRequest, scopedQuery, ctx.session.user.id);
+  aggRequest = applyCallFilters(aggRequest, scopedQuery, ctx.session.user.id, timeZone);
 
   const [pageResult, aggResult] = await Promise.all([pageRequest, aggRequest]);
   if (pageResult.error) {

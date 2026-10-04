@@ -23,17 +23,20 @@ import {
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
+  isAdmissionLeadConvertibleStatus,
   type AdmissionApplicant,
   type AdmissionLead,
   type AdmissionLeadFollowup,
   type AdmissionLeadFollowupRecord,
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
+  type CreateAdmissionLeadResult,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -139,15 +142,6 @@ function assertLeadTransition(current: AdmissionLeadStatus, next: AdmissionLeadS
 function one<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
-}
-
-function startOfUtcDay(date = new Date()) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
-function endOfUtcDay(date = new Date()) {
-  const start = startOfUtcDay(date);
-  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
 }
 
 function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
@@ -257,6 +251,8 @@ export async function listLeads(input: unknown) {
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const timeZone = await getInstitutionTimezone(institutionId);
 
   let request = supabase
     .from("admission_leads")
@@ -313,6 +309,8 @@ export async function listLeads(input: unknown) {
     query.createdPreset,
     query.createdFrom,
     query.createdTo,
+    new Date(),
+    timeZone,
   );
   if (createdRange.from) request = request.gte("created_at", createdRange.from);
   if (createdRange.to) request = request.lte("created_at", createdRange.to);
@@ -321,6 +319,8 @@ export async function listLeads(input: unknown) {
     query.activityPreset,
     query.activityFrom,
     query.activityTo,
+    new Date(),
+    timeZone,
   );
   if (activityRange.from) request = request.gte("updated_at", activityRange.from);
   if (activityRange.to) request = request.lte("updated_at", activityRange.to);
@@ -329,6 +329,8 @@ export async function listLeads(input: unknown) {
     query.followUpPreset,
     query.followUpFrom,
     query.followUpTo,
+    new Date(),
+    timeZone,
   );
   if (followUpRange.from || followUpRange.to) {
     request = request.not("next_follow_up_at", "is", null);
@@ -338,8 +340,12 @@ export async function listLeads(input: unknown) {
 
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const now = new Date();
-  const todayStart = startOfUtcDay(now).toISOString();
-  const todayEnd = endOfUtcDay(now).toISOString();
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone, now });
+  const todayStart = todayRange.fromIso!;
+  const todayEnd = todayRange.toIso!;
 
   if (query.queue === "OVERDUE" || query.followUpDue === "OVERDUE") {
     request = request
@@ -556,10 +562,35 @@ async function assertCanSetLeadOwner(
   }
 }
 
-export async function createLead(input: unknown, clientInstitutionId: string) {
+async function loadLeadById(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  leadId: string,
+): Promise<AdmissionLead | null> {
+  const { data, error } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", leadId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data as AdmissionLead | null) ?? null;
+}
+
+/**
+ * Manual lead create — uses the same canonical duplicate resolver as intake
+ * (`admissions_intake_resolve_and_create_lead`) so staff cannot bypass duplicates.
+ */
+export async function createLead(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<CreateAdmissionLeadResult> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadsWriter();
-  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = resolveInstitutionId(
+    ctx.session.user.institution_id,
+    clientInstitutionId,
+  );
   const data = parseOrThrow(admissionLeadInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
   await assertCanSetLeadOwner(ctx, supabase, null, data.assignedToUserId ?? null);
@@ -568,7 +599,7 @@ export async function createLead(input: unknown, clientInstitutionId: string) {
   try {
     const { resolveSourceByCodeOrId } = await import("@/server/services/admissions/lead-sources");
     const source = await resolveSourceByCodeOrId({
-      institutionId: ctx.session.user.institution_id,
+      institutionId,
       sourceCode: data.source,
       activeOnly: true,
     });
@@ -578,31 +609,96 @@ export async function createLead(input: unknown, clientInstitutionId: string) {
       });
     }
     catalogueSourceId = source.id;
-    // Persist catalogue code (may differ from typed alias after normalization).
     data.source = source.code;
   } catch (error) {
     if (error instanceof AppError && error.code === "VALIDATION_ERROR") throw error;
-    // Source master may be absent until migration is applied — fall through with legacy code.
   }
 
-  const { data: row, error } = await supabase.rpc("create_admission_lead", {
+  const service = createServiceRoleClient();
+  const { data: resolved, error } = await service.rpc("admissions_intake_resolve_and_create_lead", {
+    p_institution_id: institutionId,
     p_first_name: data.firstName,
     p_middle_name: data.middleName,
     p_last_name: data.lastName,
     p_email: data.email,
     p_mobile: data.mobile,
-    p_alternate_mobile: data.alternateMobile,
     p_programme_id: data.programmeId,
     p_admission_program_offering_id: data.admissionProgramOfferingId,
     p_source: data.source,
     p_enquiry_summary: data.enquirySummary,
-    p_assigned_to_user_id: data.assignedToUserId,
-    p_next_follow_up_at: data.nextFollowUpAt
-      ? new Date(data.nextFollowUpAt).toISOString()
-      : null,
+    p_external_provider: null,
+    p_external_lead_id: null,
+    p_external_form_or_campaign: "STAFF_MANUAL",
+    p_intake_received_at: new Date().toISOString(),
   });
   if (error) mapRpcError(error);
-  const lead = row as AdmissionLead;
+
+  const payload = resolved as {
+    outcome: string;
+    reason: string | null;
+    existing_lead_id: string | null;
+    email_match_lead_id?: string | null;
+    lead: AdmissionLead | null;
+  };
+
+  if (payload.outcome === "AMBIGUOUS_DUPLICATE") {
+    return {
+      outcome: "AMBIGUOUS_DUPLICATE",
+      lead: null,
+      existingLeadId: payload.existing_lead_id,
+      emailMatchLeadId: payload.email_match_lead_id ?? null,
+      reason: payload.reason ?? "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
+    };
+  }
+
+  if (payload.outcome === "DUPLICATE" && payload.existing_lead_id) {
+    const existing = await loadLeadById(supabase, institutionId, payload.existing_lead_id);
+    if (catalogueSourceId && existing) {
+      try {
+        const { recordLeadSourceAttribution } = await import(
+          "@/server/services/admissions/lead-sources"
+        );
+        await recordLeadSourceAttribution({
+          institutionId,
+          leadId: existing.id,
+          sourceId: catalogueSourceId,
+          origin: "MANUAL",
+          capturedByUserId: ctx.session.user.id,
+        });
+      } catch {
+        // best-effort touchpoint
+      }
+    }
+    return {
+      outcome: "EXISTING_LEAD",
+      lead: existing,
+      existingLeadId: payload.existing_lead_id,
+      emailMatchLeadId: null,
+      reason: payload.reason ?? "DUPLICATE",
+    };
+  }
+
+  if (payload.outcome !== "CREATED" || !payload.lead?.id) {
+    throw new AppError("INTERNAL_ERROR", "Lead could not be created.");
+  }
+
+  const leadId = payload.lead.id;
+  const patch: Record<string, unknown> = {
+    updated_by: ctx.session.user.id,
+    created_by: ctx.session.user.id,
+  };
+  if (data.alternateMobile) patch.alternate_mobile = data.alternateMobile;
+  if (data.assignedToUserId) patch.assigned_to_user_id = data.assignedToUserId;
+  if (data.nextFollowUpAt) patch.next_follow_up_at = new Date(data.nextFollowUpAt).toISOString();
+
+  const { error: patchError } = await supabase
+    .from("admission_leads")
+    .update(patch)
+    .eq("id", leadId)
+    .eq("institution_id", institutionId);
+  if (patchError) {
+    logger.warn("Manual lead post-create patch failed", { leadId });
+  }
 
   if (catalogueSourceId) {
     try {
@@ -610,8 +706,8 @@ export async function createLead(input: unknown, clientInstitutionId: string) {
         "@/server/services/admissions/lead-sources"
       );
       await recordLeadSourceAttribution({
-        institutionId: ctx.session.user.institution_id,
-        leadId: lead.id,
+        institutionId,
+        leadId,
         sourceId: catalogueSourceId,
         origin: "MANUAL",
         capturedByUserId: ctx.session.user.id,
@@ -621,7 +717,19 @@ export async function createLead(input: unknown, clientInstitutionId: string) {
     }
   }
 
-  return lead;
+  await audit(ctx.session, "LEAD_CREATED", leadId, null, {
+    source: data.source,
+    via: "STAFF_MANUAL_RESOLVE",
+  });
+
+  const lead = (await loadLeadById(supabase, institutionId, leadId)) ?? (payload.lead as AdmissionLead);
+  return {
+    outcome: "CREATED",
+    lead,
+    existingLeadId: null,
+    emailMatchLeadId: null,
+    reason: null,
+  };
 }
 
 export async function updateLead(input: unknown, clientInstitutionId: string) {
@@ -878,6 +986,12 @@ export async function convertLead(input: unknown, clientInstitutionId: string) {
   if (existing.status === "CONVERTED") {
     return existing as AdmissionLead;
   }
+  if (!isAdmissionLeadConvertibleStatus(existing.status as string)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Only open leads (New, Contacted, Follow-up, Qualified) can be converted.",
+    );
+  }
 
   const { data: row, error } = await supabase.rpc("convert_admission_lead", {
     p_lead_id: data.leadId,
@@ -901,8 +1015,14 @@ export async function getLeadStatusCounts() {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const todayStart = startOfUtcDay().toISOString();
-  const todayEnd = endOfUtcDay().toISOString();
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const timeZone = await getInstitutionTimezone(institutionId);
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
+  const todayStart = todayRange.fromIso!;
+  const todayEnd = todayRange.toIso!;
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
 
   const [

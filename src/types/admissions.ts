@@ -24,6 +24,29 @@ export const ADMISSIONS_STAFF_ROLE_LABELS: Record<AdmissionsStaffRole, string> =
   ADMISSIONS_AUDITOR: "Admissions Auditor",
 };
 
+/**
+ * Explicit capability intent for each staff role.
+ * ACTIVE membership alone opens the Admissions shell + reports view;
+ * write capabilities still require the role arrays below / authz helpers.
+ *
+ * Reserved / intentionally narrow roles (no writer arrays today):
+ * - SELECTION_COORDINATOR — reserved; no selection/offer write grant yet
+ * - MARKETING_USER — reserved read/navigate; no CRM write
+ * - VENDOR_USER — reserved; must not see full Lead CRM internals
+ * - ADMISSIONS_AUDITOR — reserved read/audit; no lifecycle writes
+ */
+export const ADMISSIONS_STAFF_ROLE_CAPABILITY_NOTES: Record<AdmissionsStaffRole, string> = {
+  ADMISSIONS_ADMIN: "Full setup, lead-ops, pipeline, selection→handover (not team invite).",
+  ADMISSIONS_MANAGER: "Setup, lead-ops, pipeline, selection→handover (not team invite).",
+  COUNSELLOR: "Lead CRM write + application create/schedule; no selection/offer/confirm.",
+  APPLICATION_REVIEWER: "Applications, document verify, eligibility, interview manage.",
+  SELECTION_COORDINATOR: "Reserved — no write matrix yet (read/shell only if ACTIVE).",
+  PANEL_MEMBER: "Evaluate assigned interviews only.",
+  MARKETING_USER: "Reserved — no write matrix (read/shell only if ACTIVE).",
+  VENDOR_USER: "Reserved — no write matrix; must not receive Lead CRM internals.",
+  ADMISSIONS_AUDITOR: "Reserved — audit/read intent; no lifecycle writes.",
+};
+
 export const ADMISSIONS_MEMBERSHIP_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export type AdmissionsMembershipStatus = (typeof ADMISSIONS_MEMBERSHIP_STATUSES)[number];
 
@@ -521,15 +544,49 @@ export const ADMISSION_LEAD_STATUS_LABELS: Record<AdmissionLeadStatus, string> =
   CLOSED: "Closed",
 };
 
+/**
+ * Normal status changes via changeLeadStatus / UI.
+ * CONVERTED is never applied through this graph — use convert_admission_lead.
+ */
 export const ADMISSION_LEAD_TRANSITIONS: Record<AdmissionLeadStatus, AdmissionLeadStatus[]> = {
   NEW: ["CONTACTED", "FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
   CONTACTED: ["FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
   FOLLOW_UP: ["CONTACTED", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
-  QUALIFIED: ["FOLLOW_UP", "CONVERTED", "NOT_INTERESTED", "CLOSED"],
+  QUALIFIED: ["FOLLOW_UP", "NOT_INTERESTED", "CLOSED"],
   NOT_INTERESTED: ["CLOSED"],
   CONVERTED: [],
   CLOSED: [],
 };
+
+/**
+ * Canonical convert-from statuses — matches SQL convert_admission_lead.
+ * Conversion is a separate RPC path (not changeLeadStatus).
+ */
+export const ADMISSION_LEAD_CONVERTIBLE_STATUSES = [
+  "NEW",
+  "CONTACTED",
+  "FOLLOW_UP",
+  "QUALIFIED",
+] as const;
+export type AdmissionLeadConvertibleStatus =
+  (typeof ADMISSION_LEAD_CONVERTIBLE_STATUSES)[number];
+
+export function isAdmissionLeadConvertibleStatus(
+  value: string | null | undefined,
+): value is AdmissionLeadConvertibleStatus {
+  return (
+    typeof value === "string" &&
+    (ADMISSION_LEAD_CONVERTIBLE_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+/** Manual createLead outcome contract for UI. */
+export const CREATE_ADMISSION_LEAD_OUTCOMES = [
+  "CREATED",
+  "EXISTING_LEAD",
+  "AMBIGUOUS_DUPLICATE",
+] as const;
+export type CreateAdmissionLeadOutcome = (typeof CREATE_ADMISSION_LEAD_OUTCOMES)[number];
 
 export const ADMISSION_LEAD_SOURCES = [
   "WEBSITE",
@@ -656,6 +713,14 @@ export type AdmissionLead = {
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+};
+
+export type CreateAdmissionLeadResult = {
+  outcome: CreateAdmissionLeadOutcome;
+  lead: AdmissionLead | null;
+  existingLeadId: string | null;
+  emailMatchLeadId: string | null;
+  reason: string | null;
 };
 
 export type AdmissionLeadListItem = AdmissionLead & {
