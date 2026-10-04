@@ -125,8 +125,7 @@ async function resolveMetInvitationTemplateId(
  *
  * NOTE: the communications engine has no template variable that can carry the
  * link (and the raw token is intentionally not persisted), so a queued email
- * cannot embed `metUrl`. Staff must copy the returned URL from the one-time
- * result panel.
+ * embeds `assessment_url` via job `variable_overrides` when sendNow is true.
  */
 export async function createMetAttemptAndInvite(
   input: CreateMetAttemptInput,

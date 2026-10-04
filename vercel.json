@@ -1,5 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "ignoreCommand": "node scripts/vercel-ignore-build.mjs",
-  "regions": ["hnd1"]
+  "regions": ["hnd1"],
+  "crons": [
+    {
+      "path": "/api/internal/admissions-domain-event-worker",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/internal/admissions-communication-worker",
+      "schedule": "*/5 * * * *"
+    }
+  ]
 }
