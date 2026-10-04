@@ -290,16 +290,19 @@ export async function createMetAttemptAndInvite(
       };
     } else {
       try {
+        const metUrl = `${resolveAppUrl()}/met/${rawToken}`;
         await createManualJob({
           templateId,
           channel: "EMAIL",
           recipientType: "APPLICANT",
           applicationId: input.applicationId,
+          variableOverrides: {
+            assessment_url: metUrl,
+          },
         });
         email = {
           status: "QUEUED",
-          message:
-            "Notification email queued. Templates cannot embed the secret link, so also share the link below with the applicant.",
+          message: "MET invitation email queued with the secure test link.",
         };
       } catch (error) {
         logger.warn("MET invitation email not queued", {

@@ -7,6 +7,7 @@ import {
   ADMISSION_COMMUNICATION_MAX_ATTEMPTS,
   ADMISSION_COMMUNICATION_RECIPIENT_TYPES,
   ADMISSION_COMMUNICATION_STALE_SECONDS,
+  ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST,
   communicationJobIdempotencyKey,
   isValidCommunicationEmail,
   type AdmissionCommunicationChannel,
@@ -214,6 +215,23 @@ async function resolveManualRecipient(input: {
   return { recipientKey: `applicant:${applicant.id}:${suffix}`, address, leadId, applicationId };
 }
 
+function sanitizeVariableOverrides(
+  overrides: Record<string, string> | null | undefined,
+): Record<string, string> {
+  if (!overrides || typeof overrides !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST.includes(key as (typeof ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST)[number])) {
+      continue;
+    }
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 2000) continue;
+    out[key] = trimmed;
+  }
+  return out;
+}
+
 export async function createManualJob(input: {
   templateId: string;
   channel: AdmissionCommunicationChannel;
@@ -222,6 +240,8 @@ export async function createManualJob(input: {
   applicationId?: string | null;
   customEmail?: string | null;
   scheduledFor?: string | null;
+  /** Allowlisted one-time vars (e.g. assessment_url, meeting_link). */
+  variableOverrides?: Record<string, string> | null;
 }): Promise<AdmissionCommunicationJob> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
@@ -246,6 +266,7 @@ export async function createManualJob(input: {
 
   const recipient = await resolveManualRecipient({ ...input, institutionId });
   const idempotencyKey = `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
+  const variableOverrides = sanitizeVariableOverrides(input.variableOverrides);
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_communication_jobs")
@@ -264,6 +285,7 @@ export async function createManualJob(input: {
       idempotency_key: idempotencyKey,
       scheduled_for: input.scheduledFor ?? new Date().toISOString(),
       trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
+      variable_overrides: variableOverrides,
     })
     .select("*")
     .single();

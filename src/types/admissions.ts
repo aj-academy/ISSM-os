@@ -2906,6 +2906,7 @@ export type AdmissionCommunicationJob = {
   last_error_message: string | null;
   scheduled_for: string;
   trigger_source: AdmissionCommunicationTriggerSource;
+  variable_overrides: Record<string, string>;
   sent_at: string | null;
   delivered_at: string | null;
   read_at: string | null;

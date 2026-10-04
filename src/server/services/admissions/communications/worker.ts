@@ -140,6 +140,16 @@ export async function buildTemplateVars(
     status: null,
   };
 
+  const overrides =
+    job.variable_overrides && typeof job.variable_overrides === "object"
+      ? (job.variable_overrides as Record<string, unknown>)
+      : {};
+  for (const [key, value] of Object.entries(overrides)) {
+    if (typeof value === "string" && value.trim()) {
+      vars[key] = value.trim();
+    }
+  }
+
   const { data: institution } = await service
     .from("institutions")
     .select("name, timezone")

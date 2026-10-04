@@ -72,7 +72,7 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     name: "MET Invitation",
     subject: "Merit Entrance Test for application {{application_number}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nYou have been invited to take the Merit Entrance Test (MET) for {{programme_name}}. The test is available from {{assessment_at}}.\n\nYour secure, personal test link is shared with you separately by the admissions team. Do not forward it to anyone." +
+      "Dear {{applicant_name}},\n\nYou have been invited to take the Merit Entrance Test (MET) for {{programme_name}}. The test is available from {{assessment_at}}.\n\nOpen your secure personal test link:\n{{assessment_url}}\n\nDo not forward this link. It is unique to you and expires." +
       SIGN_OFF,
   },
   {

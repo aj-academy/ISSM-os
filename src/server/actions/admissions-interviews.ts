@@ -184,6 +184,9 @@ export async function scheduleInterviewAndSendAction(
       };
     }
 
+    const meetingLink = String(formData.get("meetingLink") ?? formData.get("meeting_link") ?? "").trim();
+    const interviewOverrides = meetingLink ? { meeting_link: meetingLink } : undefined;
+
     const queuedFor: string[] = [];
     try {
       await createManualJob({
@@ -191,6 +194,7 @@ export async function scheduleInterviewAndSendAction(
         channel,
         recipientType: "APPLICANT",
         applicationId,
+        variableOverrides: interviewOverrides,
       });
       queuedFor.push("student");
     } catch {
@@ -221,6 +225,7 @@ export async function scheduleInterviewAndSendAction(
               recipientType: "CUSTOM_EMAIL",
               applicationId,
               customEmail: member.email,
+              variableOverrides: interviewOverrides,
             });
             queuedFor.push(`panel:${member.fullName}`);
           } catch {
@@ -238,6 +243,7 @@ export async function scheduleInterviewAndSendAction(
         channel: "EMAIL",
         recipientType: "ASSIGNED_COUNSELLOR",
         applicationId,
+        variableOverrides: interviewOverrides,
       });
       queuedFor.push("counsellor");
     } catch {
