@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
 import {
   ensureIntegrationsAction,
   generateWebsiteApiKeyAction,
+  saveFieldMappingsAction,
   saveIntegrationSecretsAction,
   syncGoogleSheetsAction,
   testIntegrationAction,
@@ -86,12 +87,136 @@ function formatDateTime(value: string | null) {
   });
 }
 
+export type IntegrationFieldMapping = { external_field: string; issm_field: string };
+
+const ISSM_MAPPING_FIELDS: Array<{ value: string; label: string }> = [
+  { value: "first_name", label: "First name" },
+  { value: "last_name", label: "Last name" },
+  { value: "middle_name", label: "Middle name" },
+  { value: "full_name", label: "Full name" },
+  { value: "mobile", label: "Mobile" },
+  { value: "email", label: "Email" },
+  { value: "programme_code", label: "Programme code" },
+  { value: "offering_code", label: "Offering code" },
+  { value: "source", label: "Source" },
+  { value: "enquiry_summary", label: "Enquiry summary" },
+  { value: "external_form_or_campaign", label: "Form / campaign" },
+  { value: "ignore", label: "Ignore" },
+];
+
+function FieldMappingEditor({
+  integrationId,
+  initialMappings,
+}: {
+  integrationId: string;
+  initialMappings: IntegrationFieldMapping[];
+}) {
+  const [rows, setRows] = useState<IntegrationFieldMapping[]>(
+    initialMappings.length > 0
+      ? initialMappings
+      : [{ external_field: "", issm_field: "first_name" }],
+  );
+  const [result, action, pending] = useActionState(
+    async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
+      saveFieldMappingsAction(formData),
+    null,
+  );
+  const cleaned = rows
+    .map((row) => ({ external_field: row.external_field.trim(), issm_field: row.issm_field }))
+    .filter((row) => row.external_field);
+
+  return (
+    <form
+      action={action}
+      className="space-y-2 rounded border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
+    >
+      <input type="hidden" name="integrationId" value={integrationId} />
+      <input type="hidden" name="mappingsJson" value={JSON.stringify(cleaned)} />
+      <p className="m-0 text-xs font-semibold text-[var(--issm-ink)]">Field mapping</p>
+      <p className="m-0 text-xs text-[var(--issm-muted)]">
+        Map website payload fields to ISSM fields. Each ISSM field can be mapped once (except
+        Ignore). Built-in defaults (first_name, last_name, name, mobile, phone, email, offering_code,
+        programme_code) still apply to any ISSM field or external field you do not map.{" "}
+        <code>offering_id</code> is always read directly from the payload.
+      </p>
+      <div className="space-y-2">
+        {rows.map((row, index) => (
+          <div key={index} className="flex flex-wrap items-center gap-2">
+            <input
+              value={row.external_field}
+              placeholder="external_field"
+              aria-label={`External field ${index + 1}`}
+              onChange={(event) =>
+                setRows((current) =>
+                  current.map((item, i) =>
+                    i === index ? { ...item, external_field: event.target.value } : item,
+                  ),
+                )
+              }
+              className="h-9 w-48 rounded border border-[var(--issm-border)] px-2 text-sm"
+            />
+            <span aria-hidden>→</span>
+            <select
+              value={row.issm_field}
+              aria-label={`ISSM field ${index + 1}`}
+              onChange={(event) =>
+                setRows((current) =>
+                  current.map((item, i) =>
+                    i === index ? { ...item, issm_field: event.target.value } : item,
+                  ),
+                )
+              }
+              className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm"
+            >
+              {ISSM_MAPPING_FIELDS.map((field) => (
+                <option key={field.value} value={field.value}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            setRows((current) => [...current, { external_field: "", issm_field: "ignore" }])
+          }
+        >
+          Add row
+        </Button>
+        <Button type="submit" size="sm" disabled={pending}>
+          {pending ? "Saving…" : "Save mappings"}
+        </Button>
+        {result ? (
+          <span className={`text-xs ${result.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
+            {result.message}
+          </span>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
 function IntegrationCard({
   integration,
   canConfigure,
+  fieldMappings,
 }: {
   integration: AdmissionIntegrationPublic;
   canConfigure: boolean;
+  fieldMappings: IntegrationFieldMapping[];
 }) {
   const [configResult, configAction, configPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
@@ -364,6 +489,10 @@ function IntegrationCard({
           ) : null}
 
           {provider === "WEBSITE_API" ? (
+            <FieldMappingEditor integrationId={integration.id} initialMappings={fieldMappings} />
+          ) : null}
+
+          {provider === "WEBSITE_API" ? (
             <form action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" disabled={keyPending}>
@@ -412,7 +541,9 @@ export function AdmissionsIntegrationsWorkspace({
   configured,
   loadError,
   roleLabel: _roleLabel,
+  fieldMappings = {},
 }: {
+  fieldMappings?: Record<string, IntegrationFieldMapping[]>;
   integrations: AdmissionIntegrationPublic[];
   canConfigure: boolean;
   configured: boolean;
@@ -504,6 +635,7 @@ export function AdmissionsIntegrationsWorkspace({
               key={integration.id}
               integration={integration}
               canConfigure={canConfigure}
+              fieldMappings={fieldMappings[integration.id] ?? []}
             />
           ))}
         </div>

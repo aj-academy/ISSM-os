@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { placeholderApplicantEmail } from "@/lib/admissions/application-import";
 import { canonicalIntakeMobile, normalizeIntakeEmail } from "@/lib/admissions/lead-intake-helpers";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 
@@ -64,7 +65,21 @@ export type ProcessAdmissionApplicationIntakeInput = {
   /** When true, submit DRAFT → SUBMITTED after create/reuse. */
   submit?: boolean;
   actorUserId?: string | null;
+  /**
+   * Bulk import: create applicant with a synthetic placeholder email when none is
+   * supplied (applicants.email is NOT NULL). Receipt is stored as NEEDS_REVIEW.
+   */
+  allowMissingEmail?: boolean;
+  /** Existing failed receipt (intake inbox retry) to update instead of inserting. */
+  retryReceiptId?: string | null;
 };
+
+export type AdmissionApplicationIntakeFailureResult =
+  | "INVALID"
+  | "FAILED_MAPPING"
+  | "AMBIGUOUS";
+
+const OPEN_FAILURE_RESULTS = ["INVALID", "FAILED_MAPPING", "AMBIGUOUS"] as const;
 
 export type ProcessAdmissionApplicationIntakeResult = {
   outcome: "CREATED" | "EXISTING_APPLICATION" | "SUBMITTED" | "INVALID" | "DUPLICATE";
@@ -161,6 +176,123 @@ async function findExistingReceipt(input: {
   return null;
 }
 
+export type IntakeReceiptSaveInput = {
+  institutionId: string;
+  channel: AdmissionApplicationIntakeChannel;
+  /** Update this receipt row directly (inbox retry). */
+  receiptId?: string | null;
+  idempotencyKey?: string | null;
+  externalSubmissionId?: string | null;
+  payload?: Record<string, unknown> | null;
+  result:
+    | "CREATED"
+    | "EXISTING_APPLICATION"
+    | "NEEDS_REVIEW"
+    | "INVALID"
+    | "FAILED_MAPPING"
+    | "AMBIGUOUS";
+  reason?: string | null;
+  applicantId?: string | null;
+  applicationId?: string | null;
+  formId?: string | null;
+  formSubmissionId?: string | null;
+  actorUserId?: string | null;
+};
+
+/**
+ * Inserts or updates the intake receipt. Failure receipts (INVALID / FAILED_MAPPING /
+ * AMBIGUOUS) are persisted so they appear in the intake inbox; a later successful
+ * processing of the same submission updates the same row (idempotency keys are unique).
+ * Never throws: receipts are an audit trail and must not break intake.
+ */
+export async function saveAdmissionApplicationIntakeReceipt(
+  input: IntakeReceiptSaveInput,
+): Promise<string | null> {
+  const service = createServiceRoleClient();
+  try {
+    let existing: { id: string; result: string } | null = null;
+
+    if (input.receiptId) {
+      const { data } = await service
+        .from("admission_application_intake_receipts")
+        .select("id, result")
+        .eq("id", input.receiptId)
+        .eq("institution_id", input.institutionId)
+        .maybeSingle();
+      existing = (data as { id: string; result: string } | null) ?? null;
+    }
+    if (!existing && input.idempotencyKey) {
+      const { data } = await service
+        .from("admission_application_intake_receipts")
+        .select("id, result")
+        .eq("institution_id", input.institutionId)
+        .eq("channel", input.channel)
+        .eq("idempotency_key", input.idempotencyKey)
+        .maybeSingle();
+      existing = (data as { id: string; result: string } | null) ?? null;
+    }
+    if (!existing && input.externalSubmissionId) {
+      const { data } = await service
+        .from("admission_application_intake_receipts")
+        .select("id, result")
+        .eq("institution_id", input.institutionId)
+        .eq("channel", input.channel)
+        .eq("external_submission_id", input.externalSubmissionId)
+        .maybeSingle();
+      existing = (data as { id: string; result: string } | null) ?? null;
+    }
+
+    const isFailure = (OPEN_FAILURE_RESULTS as readonly string[]).includes(input.result);
+    const wasFailure = existing
+      ? (OPEN_FAILURE_RESULTS as readonly string[]).includes(existing.result)
+      : false;
+
+    // A replayed submission must never downgrade an already-processed receipt.
+    if (existing && isFailure && !wasFailure) return existing.id;
+
+    if (existing) {
+      const patch: Record<string, unknown> = {
+        result: input.result,
+        reason: input.reason ?? null,
+        applicant_id: input.applicantId ?? null,
+        application_id: input.applicationId ?? null,
+      };
+      if (input.payload) patch.payload = input.payload;
+      if (!isFailure && wasFailure) {
+        patch.resolved_at = new Date().toISOString();
+        patch.resolved_by = input.actorUserId ?? null;
+      }
+      await service
+        .from("admission_application_intake_receipts")
+        .update(patch)
+        .eq("id", existing.id)
+        .eq("institution_id", input.institutionId);
+      return existing.id;
+    }
+
+    const { data: inserted } = await service
+      .from("admission_application_intake_receipts")
+      .insert({
+        institution_id: input.institutionId,
+        channel: input.channel,
+        external_submission_id: input.externalSubmissionId ?? null,
+        idempotency_key: input.idempotencyKey ?? null,
+        payload: input.payload ?? {},
+        result: input.result,
+        reason: input.reason ?? null,
+        applicant_id: input.applicantId ?? null,
+        application_id: input.applicationId ?? null,
+        form_id: input.formId ?? null,
+        form_submission_id: input.formSubmissionId ?? null,
+      })
+      .select("id")
+      .maybeSingle();
+    return (inserted?.id as string | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function resolveOrCreateApplicant(input: {
   institutionId: string;
   applicantId?: string | null;
@@ -171,7 +303,8 @@ async function resolveOrCreateApplicant(input: {
   mobile: string;
   dateOfBirth?: string | null;
   actorUserId?: string | null;
-}): Promise<string> {
+  allowMissingEmail?: boolean;
+}): Promise<{ id: string; placeholderEmail: boolean }> {
   const service = createServiceRoleClient();
   if (input.applicantId) {
     const { data } = await service
@@ -184,7 +317,7 @@ async function resolveOrCreateApplicant(input: {
     if (data.status !== "ACTIVE") {
       throw new AppError("VALIDATION_ERROR", "Archived applicants cannot receive new applications.");
     }
-    return data.id as string;
+    return { id: data.id as string, placeholderEmail: false };
   }
 
   if (input.email) {
@@ -196,7 +329,7 @@ async function resolveOrCreateApplicant(input: {
       .ilike("email", input.email)
       .eq("mobile", input.mobile)
       .limit(1);
-    if (byBoth?.[0]?.id) return byBoth[0].id as string;
+    if (byBoth?.[0]?.id) return { id: byBoth[0].id as string, placeholderEmail: false };
   }
 
   const { data: byMobile } = await service
@@ -206,12 +339,24 @@ async function resolveOrCreateApplicant(input: {
     .eq("status", "ACTIVE")
     .eq("mobile", input.mobile)
     .limit(2);
-  if ((byMobile ?? []).length === 1) return byMobile![0]!.id as string;
+  if ((byMobile ?? []).length === 1) {
+    return { id: byMobile![0]!.id as string, placeholderEmail: false };
+  }
   if ((byMobile ?? []).length > 1) {
     throw new AppError(
       "VALIDATION_ERROR",
       "Multiple applicant records match this mobile. Resolve in Applicants before continuing.",
     );
+  }
+
+  let createEmail = input.email;
+  let placeholderEmail = false;
+  if (!createEmail) {
+    if (!input.allowMissingEmail) {
+      throw new AppError("VALIDATION_ERROR", "MISSING_EMAIL");
+    }
+    createEmail = placeholderApplicantEmail(input.mobile);
+    placeholderEmail = true;
   }
 
   const { data: created, error } = await service
@@ -221,7 +366,7 @@ async function resolveOrCreateApplicant(input: {
       first_name: input.firstName.trim(),
       middle_name: input.middleName?.trim() || null,
       last_name: input.lastName.trim(),
-      email: input.email,
+      email: createEmail,
       mobile: input.mobile,
       date_of_birth: input.dateOfBirth || null,
       status: "ACTIVE",
@@ -233,7 +378,7 @@ async function resolveOrCreateApplicant(input: {
   if (error || !created) {
     throw new AppError("INTERNAL_ERROR", "Unable to create applicant.");
   }
-  return created.id as string;
+  return { id: created.id as string, placeholderEmail };
 }
 
 async function resolveOrCreateApplication(input: {
@@ -436,17 +581,38 @@ export async function processAdmissionApplicationIntake(
   }
 
   const applicationChannel = INTAKE_TO_APPLICATION_CHANNEL[input.channel];
-  const applicantId = await resolveOrCreateApplicant({
-    institutionId: input.institutionId,
-    applicantId: input.applicantId,
-    firstName,
-    middleName: input.middleName,
-    lastName,
-    email,
-    mobile,
-    dateOfBirth: input.dateOfBirth,
-    actorUserId: input.actorUserId,
-  });
+  let applicantId: string;
+  let placeholderEmail = false;
+  try {
+    const applicant = await resolveOrCreateApplicant({
+      institutionId: input.institutionId,
+      applicantId: input.applicantId,
+      firstName,
+      middleName: input.middleName,
+      lastName,
+      email,
+      mobile,
+      dateOfBirth: input.dateOfBirth,
+      actorUserId: input.actorUserId,
+      allowMissingEmail: input.allowMissingEmail,
+    });
+    applicantId = applicant.id;
+    placeholderEmail = applicant.placeholderEmail;
+  } catch (error) {
+    if (error instanceof AppError && error.code === "VALIDATION_ERROR") {
+      return {
+        outcome: "INVALID",
+        reason: error.safeMessage,
+        applicantId: null,
+        applicationId: null,
+        applicationNumber: null,
+        applicationChannel: null,
+        status: null,
+        receiptId: null,
+      };
+    }
+    throw error;
+  }
 
   const application = await resolveOrCreateApplication({
     institutionId: input.institutionId,
@@ -491,32 +657,35 @@ export async function processAdmissionApplicationIntake(
     }
   }
 
-  const { data: receipt } = await service
-    .from("admission_application_intake_receipts")
-    .insert({
-      institution_id: input.institutionId,
-      channel: input.channel,
-      external_submission_id: input.externalSubmissionId ?? null,
-      idempotency_key: input.idempotencyKey ?? null,
-      payload: input.payload ?? {},
-      result: outcome === "SUBMITTED" ? "CREATED" : outcome === "CREATED" ? "CREATED" : "EXISTING_APPLICATION",
-      reason: null,
-      applicant_id: applicantId,
-      application_id: application.id,
-      form_id: input.formId ?? null,
-      form_submission_id: input.formSubmissionId ?? null,
-    })
-    .select("id")
-    .maybeSingle();
+  const reason = placeholderEmail ? "MISSING_EMAIL" : null;
+  const receiptId = await saveAdmissionApplicationIntakeReceipt({
+    institutionId: input.institutionId,
+    channel: input.channel,
+    receiptId: input.retryReceiptId,
+    idempotencyKey: input.idempotencyKey,
+    externalSubmissionId: input.externalSubmissionId,
+    payload: input.payload ?? {},
+    result: placeholderEmail
+      ? "NEEDS_REVIEW"
+      : outcome === "EXISTING_APPLICATION"
+        ? "EXISTING_APPLICATION"
+        : "CREATED",
+    reason,
+    applicantId,
+    applicationId: application.id,
+    formId: input.formId,
+    formSubmissionId: input.formSubmissionId,
+    actorUserId: input.actorUserId,
+  });
 
   return {
     outcome,
-    reason: null,
+    reason,
     applicantId,
     applicationId: application.id,
     applicationNumber: application.application_number,
     applicationChannel,
     status,
-    receiptId: (receipt?.id as string) ?? null,
+    receiptId,
   };
 }

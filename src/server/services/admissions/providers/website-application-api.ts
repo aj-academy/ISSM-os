@@ -11,12 +11,15 @@ import {
   loadIntegrationSecrets,
   safeTimingEqual,
 } from "@/server/services/admissions/integrations";
-import { processAdmissionApplicationIntake } from "@/server/services/admissions/application-intake";
+import {
+  processAdmissionApplicationIntake,
+  saveAdmissionApplicationIntakeReceipt,
+} from "@/server/services/admissions/application-intake";
+import { resolveOfferingForInstitution } from "@/server/services/admissions/application-offering-resolver";
 import {
   consumeAdmissionApiRateLimit,
   websiteLeadRateBucketKey,
 } from "@/server/services/admissions/rate-limit";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
 
 const MAX_BODY_BYTES = 48 * 1024;
 
@@ -41,6 +44,33 @@ export type WebsiteApplicationApiResponse = {
   reason?: string | null;
   status: number;
 };
+
+/**
+ * Admin mappings win. Built-in defaults still apply for ISSM fields the admin has not
+ * mapped and external fields the admin has not configured, so a partial mapping
+ * (e.g. only `student_phone` → mobile) does not silently drop offering/programme codes.
+ */
+export function mergeWithDefaultMappings(
+  configured: Array<{ external_field: string; issm_field: string }>,
+): Array<{ external_field: string; issm_field: string }> {
+  if (configured.length === 0) return DEFAULT_APPLICATION_MAPPINGS;
+  const mappedIssm = new Set(
+    configured.filter((m) => m.issm_field !== "ignore").map((m) => m.issm_field),
+  );
+  const mappedExternal = new Set(configured.map((m) => m.external_field));
+  return [
+    ...configured,
+    ...DEFAULT_APPLICATION_MAPPINGS.filter(
+      (m) => !mappedIssm.has(m.issm_field) && !mappedExternal.has(m.external_field),
+    ),
+  ];
+}
+
+function statusForFailure(result: "INVALID" | "FAILED_MAPPING" | "AMBIGUOUS"): number {
+  if (result === "AMBIGUOUS") return 409;
+  if (result === "FAILED_MAPPING") return 422;
+  return 400;
+}
 
 export async function processWebsiteApplicationApi(input: {
   institutionId: string;
@@ -75,8 +105,7 @@ export async function processWebsiteApplicationApi(input: {
     input.institutionId,
     integration.id,
   );
-  const mappings =
-    mappingsConfigured.length > 0 ? mappingsConfigured : DEFAULT_APPLICATION_MAPPINGS;
+  const mappings = mergeWithDefaultMappings(mappingsConfigured);
   const mapped = applyFieldMappings(input.payload, mappings);
 
   const firstName = (mapped.firstName ?? "").trim();
@@ -86,66 +115,62 @@ export async function processWebsiteApplicationApi(input: {
   const dateOfBirth =
     String(input.payload.date_of_birth ?? input.payload.dob ?? "").trim() || null;
 
-  let offeringId = String(input.payload.offering_id ?? "").trim();
-  const offeringCode = (mapped.offeringCode ?? "").trim();
-  const programmeCode = (mapped.programmeCode ?? "").trim();
+  const offeringReference = {
+    offeringId: String(input.payload.offering_id ?? "").trim(),
+    offeringCode: (mapped.offeringCode ?? "").trim(),
+    programmeCode: (mapped.programmeCode ?? "").trim(),
+  };
 
-  // admission_program_offerings has no code column — reject offering_code mapping explicitly.
-  if (!offeringId && offeringCode) {
-    return {
-      ok: false,
-      result: "INVALID",
-      reason: "OFFERING_CODE_UNSUPPORTED",
-      status: 400,
-    };
-  }
-
-  if (!offeringId && programmeCode) {
-    const service = createServiceRoleClient();
-    const { data: programme } = await service
-      .from("programmes")
-      .select("id")
-      .eq("institution_id", input.institutionId)
-      .eq("code", programmeCode)
-      .maybeSingle();
-    if (!programme?.id) {
-      return {
-        ok: false,
-        result: "INVALID",
-        reason: "UNKNOWN_PROGRAMME",
-        status: 400,
-      };
-    }
-    const { data: offerings } = await service
-      .from("admission_program_offerings")
-      .select("id")
-      .eq("institution_id", input.institutionId)
-      .eq("programme_id", programme.id)
-      .eq("status", "OPEN");
-    const open = offerings ?? [];
-    if (open.length === 0) {
-      return {
-        ok: false,
-        result: "INVALID",
-        reason: "UNKNOWN_OR_CLOSED_OFFERING",
-        status: 400,
-      };
-    }
-    if (open.length > 1) {
-      return {
-        ok: false,
-        result: "INVALID",
-        reason: "AMBIGUOUS_PROGRAMME_OFFERING",
-        status: 400,
-      };
-    }
-    offeringId = open[0]!.id as string;
-  }
-
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
   const externalSubmissionId =
     String(input.payload.external_submission_id ?? input.payload.request_id ?? "").trim() ||
-    input.idempotencyKey?.trim() ||
+    idempotencyKey ||
     null;
+
+  // Failure receipts keep the normalized identity so the intake inbox can retry
+  // after an admin chooses an offering (without re-running field mappings).
+  const failurePayload: Record<string, unknown> = {
+    ...input.payload,
+    _normalized: {
+      firstName,
+      lastName,
+      mobile,
+      email,
+      dateOfBirth,
+      offeringId: offeringReference.offeringId || null,
+      offeringCode: offeringReference.offeringCode || null,
+      programmeCode: offeringReference.programmeCode || null,
+    },
+  };
+
+  const recordFailure = (
+    result: "INVALID" | "FAILED_MAPPING" | "AMBIGUOUS",
+    reason: string,
+  ) =>
+    saveAdmissionApplicationIntakeReceipt({
+      institutionId: input.institutionId,
+      channel: "EXTERNAL_WEBSITE",
+      idempotencyKey,
+      externalSubmissionId,
+      payload: failurePayload,
+      result,
+      reason,
+    });
+
+  const resolution = await resolveOfferingForInstitution({
+    institutionId: input.institutionId,
+    integrationId: integration.id,
+    reference: offeringReference,
+  });
+  if (!resolution.ok) {
+    await recordFailure(resolution.result, resolution.reason);
+    return {
+      ok: false,
+      result: resolution.result,
+      reason: resolution.reason,
+      status: statusForFailure(resolution.result),
+    };
+  }
 
   const result = await processAdmissionApplicationIntake({
     institutionId: input.institutionId,
@@ -155,14 +180,15 @@ export async function processWebsiteApplicationApi(input: {
     email,
     mobile,
     dateOfBirth,
-    admissionProgramOfferingId: offeringId,
+    admissionProgramOfferingId: resolution.offeringId,
     externalSubmissionId,
-    idempotencyKey: input.idempotencyKey,
+    idempotencyKey,
     payload: input.payload,
     submit: true,
   });
 
   if (result.outcome === "INVALID") {
+    await recordFailure("INVALID", result.reason ?? "INVALID");
     return { ok: false, result: result.outcome, reason: result.reason, status: 400 };
   }
 

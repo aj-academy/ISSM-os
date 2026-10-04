@@ -7,9 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   createApplicantAction,
-  createApplicationAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-applications";
+import {
+  createManualApplicationIntakeAction,
+  type AdmissionsIntakeActionResult,
+} from "@/server/actions/admissions-application-intake";
 import { listStagePresentation } from "@/lib/admissions/application-next-action";
 import {
   AdmissionsDataTable,
@@ -161,10 +164,10 @@ export function AdmissionsApplicationsWorkspace({
   );
 
   const [createAppResult, createAppFormAction, createAppPending] = useActionState(
-    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
-      const result = await createApplicationAction(formData);
-      if (result.ok && result.id) {
-        router.push(`${BASE}/${result.id}`);
+    async (_prev: AdmissionsIntakeActionResult | null, formData: FormData) => {
+      const result = await createManualApplicationIntakeAction(formData);
+      if (result.ok && result.applicationId) {
+        router.push(`${BASE}/${result.applicationId}`);
       }
       return result;
     },
@@ -258,7 +261,7 @@ export function AdmissionsApplicationsWorkspace({
       ) : null}
 
       {!creating ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
           {[
             {
               title: "External website",
@@ -280,9 +283,15 @@ export function AdmissionsApplicationsWorkspace({
             },
             {
               title: "Bulk import",
-              body: "CSV rows converge on the same applicant/application tables. XLSX is not yet supported.",
+              body: "CSV and XLSX rows converge on the same applicant/application tables via canonical intake.",
               href: `${BASE}/import`,
               cta: "Import",
+            },
+            {
+              title: "Intake inbox",
+              body: "Review website and import rows that failed offering mapping, then retry.",
+              href: `${BASE}/intake-inbox`,
+              cta: "Open inbox",
             },
           ].map((card) => (
             <AdmissionsSectionCard key={card.title} title={card.title} description={card.body}>
@@ -465,6 +474,11 @@ export function AdmissionsApplicationsWorkspace({
               >
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="applicantId" value={selectedApplicant.id} />
+                <input type="hidden" name="firstName" value={selectedApplicant.first_name} />
+                <input type="hidden" name="lastName" value={selectedApplicant.last_name} />
+                <input type="hidden" name="mobile" value={selectedApplicant.mobile} />
+                <input type="hidden" name="email" value={selectedApplicant.email} />
+                <input type="hidden" name="submit" value="false" />
                 <p className="m-0 font-semibold">
                   Create draft for {admissionApplicantDisplayName(selectedApplicant)}
                 </p>

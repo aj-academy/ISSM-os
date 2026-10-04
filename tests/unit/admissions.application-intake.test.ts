@@ -40,12 +40,38 @@ describe("admissions application intake orchestration", () => {
     expect(provider).toContain("processWebsiteApplicationApi");
     expect(provider).toContain("idempotencyKey");
     expect(provider).toContain("EXTERNAL_WEBSITE");
-    expect(provider).toContain("OFFERING_CODE_UNSUPPORTED");
-    expect(provider).toContain("AMBIGUOUS_PROGRAMME_OFFERING");
+    expect(provider).not.toContain("OFFERING_CODE_UNSUPPORTED");
+    expect(provider).toContain("resolveOfferingForInstitution");
+    expect(provider).toContain("saveAdmissionApplicationIntakeReceipt");
+    expect(provider).toContain("FAILED_MAPPING");
     expect(route).toContain("processWebsiteApplicationApi");
     expect(route).toContain("x-issm-application-key");
     expect(docs).toContain("external_submission_id");
-    expect(docs).toContain("OFFERING_CODE_UNSUPPORTED");
+    expect(docs).toContain("offering_code");
+    expect(docs).toContain("admission_external_code_maps");
+    expect(docs).not.toContain("OFFERING_CODE_UNSUPPORTED");
+  });
+
+  it("wires manual create, import, mapping UI and intake inbox", () => {
+    const workspace = read("src/components/admissions/applications-workspace.tsx");
+    const importUi = read("src/components/admissions/application-import-workspace.tsx");
+    const importAction = read("src/server/actions/admissions-application-intake.ts");
+    const integrations = read("src/components/admissions/integrations-workspace.tsx");
+    const inbox = read("src/server/services/admissions/application-intake-inbox.ts");
+    const inboxPage = read(
+      "src/app/(protected)/admissions/applications/intake-inbox/page.tsx",
+    );
+    expect(workspace).toContain("createManualApplicationIntakeAction");
+    expect(workspace).not.toContain("createApplicationAction");
+    expect(importUi).toContain('import("xlsx")');
+    expect(importUi).toContain("file.text()");
+    expect(importUi).not.toContain("NOT YET SUPPORTED");
+    expect(importAction).toContain("admission_application_import_batches");
+    expect(importAction).toContain("allowMissingEmail: true");
+    expect(integrations).toContain("saveFieldMappingsAction");
+    expect(inbox).toContain("processAdmissionApplicationIntake");
+    expect(inbox).toContain("retryReceiptId");
+    expect(inboxPage).toContain("AdmissionsApplicationIntakeInbox");
   });
 
   it("separates form engine from MET assessment engine", () => {
@@ -57,7 +83,15 @@ describe("admissions application intake orchestration", () => {
     );
     expect(forms).toContain("submitPublicForm");
     expect(forms).toContain("PUBLIC_FORM");
-    expect(metLib).toContain("MET_RUNNER_READY = false");
+    // Runner is live only because the page, services, actions and send flow exist.
+    expect(metLib).toContain("MET_RUNNER_READY = true");
+    expect(read("src/app/met/[token]/page.tsx")).toContain("MetRunner");
+    expect(read("src/components/admissions/met-runner.tsx")).toContain("startMetAttemptAction");
+    expect(read("src/server/services/admissions/met-runner.ts")).toContain(
+      "resolveMetAttemptByToken",
+    );
+    expect(read("src/server/actions/admissions-met-runner.ts")).toContain("sendMetAttemptAction");
+    expect(read("src/components/admissions/application-met-panel.tsx")).toContain("Send MET");
     expect(metService).toContain('from "@/lib/admissions/met-tests"');
     expect(migration).toContain("admission_forms");
     expect(migration).toContain("admission_met_tests");
