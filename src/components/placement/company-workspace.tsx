@@ -45,7 +45,7 @@ import {
   PLACEMENT_COMPANY_STATUSES,
   type PlacementCompanyStatus,
 } from "@/types/placement";
-import { mailtoUrl, safeWebsiteUrl, whatsAppChatUrl } from "@/lib/placement/company-contact";
+import { companyContactActions } from "@/lib/placement/company-contact";
 import { placementReadableLabel } from "@/lib/placement/display-label";
 import { ACADEMICS_PLACEMENT_COMPANIES } from "@/lib/placement/paths";
 
@@ -210,7 +210,6 @@ export function CompanyWorkspace({
                     </td>
                     <td className={PLACEMENT_TD}>
                       <CompanyContactActions
-                        name={placementReadableLabel(String(row.company_name))}
                         mobile={row.contact_person_mobile ? String(row.contact_person_mobile) : null}
                         email={row.contact_person_email ? String(row.contact_person_email) : null}
                         website={row.website ? String(row.website) : null}
@@ -371,48 +370,51 @@ function WhatsAppIcon() {
 }
 
 function CompanyContactActions({
-  name,
   mobile,
   email,
   website,
 }: {
-  name: string;
   mobile: string | null;
   email: string | null;
   website: string | null;
 }) {
-  const whatsApp = whatsAppChatUrl(mobile);
-  const mail = mailtoUrl(email);
-  const site = safeWebsiteUrl(website);
-  if (!whatsApp && !mail && !site) return <span className="text-[var(--issm-muted)]">—</span>;
+  const actions = companyContactActions({ email, mobile, website });
+  if (!actions.email && !actions.whatsApp && !actions.website) {
+    return <span className="text-[var(--issm-muted)]">—</span>;
+  }
 
   return (
     <div className="flex items-center gap-0.5">
-      {whatsApp ? (
+      {actions.email ? (
         <a
-          href={whatsApp}
+          href={actions.email.href}
+          className={CONTACT_ACTION}
+          title={actions.email.label}
+          aria-label={actions.email.label}
+        >
+          <Mail className="h-4 w-4" aria-hidden />
+        </a>
+      ) : null}
+      {actions.whatsApp ? (
+        <a
+          href={actions.whatsApp.href}
           className={CONTACT_ACTION}
           target="_blank"
           rel="noopener noreferrer"
-          title="WhatsApp"
-          aria-label={`WhatsApp ${name}`}
+          title={actions.whatsApp.label}
+          aria-label={actions.whatsApp.label}
         >
           <WhatsAppIcon />
         </a>
       ) : null}
-      {mail ? (
-        <a href={mail} className={CONTACT_ACTION} title="Email" aria-label={`Email ${name}`}>
-          <Mail className="h-4 w-4" aria-hidden />
-        </a>
-      ) : null}
-      {site ? (
+      {actions.website ? (
         <a
-          href={site}
+          href={actions.website.href}
           className={CONTACT_ACTION}
           target="_blank"
           rel="noopener noreferrer"
-          title="Website"
-          aria-label={`Website ${name}`}
+          title={actions.website.label}
+          aria-label={actions.website.label}
         >
           <Globe className="h-4 w-4" aria-hidden />
         </a>

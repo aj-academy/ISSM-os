@@ -103,7 +103,7 @@ export async function listPlacementCompanies(query: ListQuery) {
   let request = supabase
     .from("placement_companies")
     .select(
-      "id, institution_id, company_code, company_name, industry, website, status, created_at, updated_at",
+      "id, institution_id, company_code, company_name, industry, website, contact_person_email, contact_person_mobile, status, created_at, updated_at",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
