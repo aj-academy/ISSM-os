@@ -270,6 +270,7 @@ export async function buildTemplateVars(
       vars.interview_at = formatTemplateDateTime(interviews?.[0]?.scheduled_at ?? null, timeZone);
 
       const attemptId = payloadString(payload, "assessment_attempt_id");
+      const metAttemptId = payloadString(payload, "met_attempt_id");
       let attemptQuery = service
         .from("admission_assessment_attempts")
         .select("scheduled_at")
@@ -278,19 +279,23 @@ export async function buildTemplateVars(
       attemptQuery = attemptId
         ? attemptQuery.eq("id", attemptId)
         : attemptQuery.eq("attempt_status", "SCHEDULED");
-      const { data: attempts } = await attemptQuery
-        .order("scheduled_at", { ascending: true })
-        .limit(1);
-      vars.assessment_at = formatTemplateDateTime(attempts?.[0]?.scheduled_at ?? null, timeZone);
+      // A MET reminder names its MET attempt; never borrow an unrelated Phase 5 attempt.
+      if (!metAttemptId) {
+        const { data: attempts } = await attemptQuery
+          .order("scheduled_at", { ascending: true })
+          .limit(1);
+        vars.assessment_at = formatTemplateDateTime(attempts?.[0]?.scheduled_at ?? null, timeZone);
+      }
 
       if (!vars.assessment_at && referencesVariable(options.templateTexts, "assessment_at")) {
         // MET attempts: window start (or issue time when available immediately).
-        const { data: metAttempts } = await service
+        let metQuery = service
           .from("admission_met_attempts")
           .select("available_from, created_at")
           .eq("application_id", job.application_id)
-          .eq("institution_id", inst)
-          .eq("status", "SCHEDULED")
+          .eq("institution_id", inst);
+        metQuery = metAttemptId ? metQuery.eq("id", metAttemptId) : metQuery.eq("status", "SCHEDULED");
+        const { data: metAttempts } = await metQuery
           .order("created_at", { ascending: false })
           .limit(1);
         const met = metAttempts?.[0];

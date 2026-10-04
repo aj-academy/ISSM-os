@@ -49,16 +49,17 @@ export function AutomationTemplatesWorkspace({
     <div className="space-y-5">
       {canManage ? (
         <AdmissionsSectionCard
-          title="Default templates"
+          title="Default templates and reminder rules"
           description={
-            missingDefaults.length === 0
+            (missingDefaults.length === 0
               ? "All default admissions templates are installed."
-              : `${missingDefaults.length} of ${ADMISSION_DEFAULT_TEMPLATE_CODES.length} default templates are not installed yet. Existing templates are never overwritten.`
+              : `${missingDefaults.length} of ${ADMISSION_DEFAULT_TEMPLATE_CODES.length} default templates are not installed yet. Existing templates are never overwritten.`) +
+            " Also installs the default MET and interview reminder rules (24 hours and 2 hours before) if missing."
           }
         >
           <form action={installAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="institutionId" value={institutionId ?? ""} />
-            <Button type="submit" disabled={installPending || missingDefaults.length === 0}>
+            <Button type="submit" disabled={installPending}>
               {installPending ? "Installing…" : "Install defaults"}
             </Button>
             {installResult ? (

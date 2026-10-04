@@ -1,0 +1,110 @@
+# Admissions communication cron setup
+
+Admissions reminders and outbound messages only progress when something calls
+the two internal workers on a schedule. The repo does **not** register any
+schedule (`vercel.json` has no `crons`): until a scheduler is configured and
+verified for an environment, treat reminders and queued communications as
+**not live** there.
+
+## Workers
+
+| Worker | Route | Cadence | What a call does |
+| --- | --- | --- | --- |
+| Domain-event worker | `/api/internal/admissions-domain-event-worker` | every **5 min** | Advances lead-import chunks, marks stale imports, **plans reminders** (`planReminders`), **fires due reminders** (`fireDueReminders`), claims domain events and enqueues communication jobs. |
+| Communication worker | `/api/internal/admissions-communication-worker` | every **1–5 min** | Delivers queued communication jobs (email/WhatsApp) with retries. |
+
+Both routes accept `POST` (and `GET`, so Vercel Cron works) and require
+`Authorization: Bearer $CRON_SECRET`. The secret must be at least 16
+characters; a missing, short or wrong secret returns `401`. Never put it in the
+URL or in a `NEXT_PUBLIC_*` variable.
+
+A reminder is emailed in two hops, so **both** workers must run: the
+domain-event worker turns a due reminder into a `REMINDER_DUE` event and
+enqueues a job; the communication worker sends it. Reminder timing precision is
+therefore bounded by the domain-event worker cadence (5 min) plus the
+communication worker cadence.
+
+## External scheduler (any host, GitHub Actions, cron-job.org, ...)
+
+```bash
+# every 5 minutes
+curl -fsS -X POST "$APP_URL/api/internal/admissions-domain-event-worker" \
+  -H "Authorization: Bearer $CRON_SECRET"
+
+# every 1-5 minutes
+curl -fsS -X POST "$APP_URL/api/internal/admissions-communication-worker" \
+  -H "Authorization: Bearer $CRON_SECRET"
+```
+
+Crontab equivalent:
+
+```cron
+*/5 * * * * curl -fsS -X POST https://<app>/api/internal/admissions-domain-event-worker -H "Authorization: Bearer $CRON_SECRET"
+*/2 * * * * curl -fsS -X POST https://<app>/api/internal/admissions-communication-worker -H "Authorization: Bearer $CRON_SECRET"
+```
+
+## Vercel Cron
+
+Set `CRON_SECRET` (>= 16 chars) in the Vercel project's environment variables;
+Vercel Cron then sends `Authorization: Bearer $CRON_SECRET` automatically on its
+`GET` invocations. Add to `vercel.json` (kept alongside the existing keys):
+
+```json
+{
+  "crons": [
+    { "path": "/api/internal/admissions-domain-event-worker", "schedule": "*/5 * * * *" },
+    { "path": "/api/internal/admissions-communication-worker", "schedule": "*/2 * * * *" }
+  ]
+}
+```
+
+Notes:
+
+- Sub-daily schedules need a Vercel plan that allows them (Hobby is limited to
+  once per day and rejects the deployment otherwise) — use an external
+  scheduler on Hobby.
+- Cron runs only on the production deployment, not previews.
+- `vercel.json` in this repo intentionally does not contain this block yet;
+  add it only for environments where the schedule is approved and
+  `CRON_SECRET` is set.
+
+## Default reminder rules
+
+Under **Admissions → Automation → Templates**, `Install defaults` installs the
+default templates and (idempotently) four enabled `REMINDER_DUE` rules emailing
+the applicant:
+
+| Reminder kind | Lead time | Template |
+| --- | --- | --- |
+| `ASSESSMENT` (MET) | 1440 min (24 h) before | `MET_REMINDER` |
+| `ASSESSMENT` (MET) | 120 min (2 h) before | `MET_REMINDER` |
+| `INTERVIEW` | 1440 min (24 h) before | `INTERVIEW_REMINDER` |
+| `INTERVIEW` | 120 min (2 h) before | `INTERVIEW_REMINDER` |
+
+**Offset sign:** `reminder_offset_minutes` is a *positive* number of minutes
+**before** the anchor (`due_at = anchor_at - offset`). Negative values are
+rejected. A rule with the same kind + offset is never duplicated, and staff
+edits or deactivation of a rule are preserved.
+
+**Anchors:**
+
+- `INTERVIEW` — `admission_interviews.scheduled_at` for `SCHEDULED` interviews.
+- `ASSESSMENT` — Phase 5 `admission_assessment_attempts.scheduled_at`
+  (`SCHEDULED`) **and** MET `admission_met_attempts` in `SCHEDULED` status,
+  anchored to `deadline_at` when set, otherwise the window end
+  `available_until`. MET attempts with no `available_until` have no deadline
+  and therefore get no reminder. Reminders are cancelled automatically when
+  the attempt is started, submitted, cancelled, expired or its time changes.
+
+If a reminder's computed time is already in the past when it is first planned
+(e.g. a 24 h rule for a test 5 h away), it fires on the next worker pass.
+
+## Verifying
+
+1. Call each worker once with the secret; expect `200 {"ok":true,...}`. The
+   domain-event worker summary reports `remindersPlanned`, `remindersFired`
+   and `jobsCreated`.
+2. Without or with a wrong secret, expect `401`.
+3. Create a MET attempt with a window end or schedule an interview within the
+   next day, call the domain-event worker, then the communication worker, and
+   confirm a job is created and sent (Automation → Operations).

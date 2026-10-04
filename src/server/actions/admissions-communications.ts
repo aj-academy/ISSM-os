@@ -12,6 +12,7 @@ import {
   listCommunicationJobs,
   retryCommunicationJob,
 } from "@/server/services/admissions/communications/jobs";
+import { ensureDefaultAdmissionsReminderRules } from "@/server/services/admissions/communications/default-reminder-rules";
 import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
 import {
   createAutomationRule,
@@ -60,17 +61,23 @@ export async function installDefaultAdmissionsTemplatesAction(
   formData: FormData,
 ): Promise<AdmissionsCommunicationsActionResult> {
   try {
-    const result = await ensureDefaultAdmissionsTemplates(
-      String(formData.get("institutionId") ?? ""),
-    );
+    const institutionId = String(formData.get("institutionId") ?? "");
+    const result = await ensureDefaultAdmissionsTemplates(institutionId);
+    const rules = await ensureDefaultAdmissionsReminderRules(institutionId);
     revalidateAutomationPaths();
-    return {
-      ok: true,
-      message:
-        result.created.length > 0
-          ? `Installed ${result.created.length} default template(s). ${result.existing.length} already existed.`
-          : "All default templates are already installed.",
-    };
+    const templateMessage =
+      result.created.length > 0
+        ? `Installed ${result.created.length} default template(s). ${result.existing.length} already existed.`
+        : "All default templates are already installed.";
+    const ruleMessage =
+      rules.created.length > 0
+        ? `Installed ${rules.created.length} default MET/interview reminder rule(s).`
+        : "Default MET/interview reminder rules are already installed.";
+    const skippedMessage =
+      rules.skipped.length > 0
+        ? ` ${rules.skipped.length} reminder rule(s) skipped because their template is missing or inactive.`
+        : "";
+    return { ok: true, message: `${templateMessage} ${ruleMessage}${skippedMessage}` };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
