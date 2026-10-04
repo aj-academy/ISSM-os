@@ -7,6 +7,7 @@ function read(file: string) {
 }
 
 const page = read("src/app/(protected)/placements/student-data/page.tsx");
+const layout = read("src/app/(protected)/placements/layout.tsx");
 const students = read("src/app/(protected)/placements/students/page.tsx");
 const workspace = read("src/components/placement/placement-student-data-workspace.tsx");
 const landing = read("src/components/placement/placement-operations-landing.tsx");
@@ -15,7 +16,9 @@ const owned = read("supabase/migrations/20261003200000_placement_owned_students.
 
 describe("placement student data experience", () => {
   it("keeps Student Data separate from drive Students", () => {
-    expect(page).toContain('title="Student Data"');
+    expect(layout).toContain("DashboardShell");
+    expect(layout).toContain('title="Placements"');
+    expect(page).not.toContain("DashboardShell");
     expect(page).toContain("PlacementStudentDataWorkspace");
     expect(page).not.toContain("PlacementOperationsLanding");
     expect(students).toContain("PlacementOperationsLanding");

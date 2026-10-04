@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useId, useState } from "react";
+import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
@@ -116,6 +116,10 @@ function getPlacementsSidebarCollapsedSnapshot() {
   } catch {
     return false;
   }
+}
+
+function getSidebarCollapsedServerSnapshot() {
+  return false;
 }
 
 function usePlacementsSidebarCollapsed() {
