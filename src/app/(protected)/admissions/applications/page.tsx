@@ -10,6 +10,7 @@ import {
   listApplications,
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
+import { getApplicationsCommandMetrics } from "@/server/services/admissions/application-operations";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,7 @@ export default async function AdmissionsApplicationsPage({
     programmeId: first(params.programmeId),
   });
   const applicantSearch = (first(params.applicantSearch) ?? "").trim().slice(0, 80);
+  const initialMode = first(params.mode) === "new" ? "new" : "list";
 
   let loadError: string | undefined;
   let applications = {
@@ -77,12 +79,13 @@ export default async function AdmissionsApplicationsPage({
     updated_by: string | null;
   }> = [];
   let programmes: Array<{ id: string; code: string; name: string }> = [];
+  let metrics: Awaited<ReturnType<typeof getApplicationsCommandMetrics>> | null = null;
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
       const institutionId = ctx.session.user.institution_id;
-      const [apps, offerings, cycleRows, intakeRows, programmeRows, applicantRows] =
+      const [apps, offerings, cycleRows, intakeRows, programmeRows, applicantRows, commandMetrics] =
         await Promise.all([
           listApplications(query),
           listOpenOfferingsForApplications(),
@@ -107,6 +110,7 @@ export default async function AdmissionsApplicationsPage({
           applicantSearch
             ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
             : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
+          getApplicationsCommandMetrics(institutionId).catch(() => null),
         ]);
       applications = apps;
       openOfferings = offerings;
@@ -114,6 +118,7 @@ export default async function AdmissionsApplicationsPage({
       intakes = (intakeRows.data ?? []) as typeof intakes;
       programmes = (programmeRows.data ?? []) as typeof programmes;
       searchedApplicants = applicantRows.rows;
+      metrics = commandMetrics;
       if (cycleRows.error || intakeRows.error || programmeRows.error) {
         loadError = "Some filter options could not be loaded.";
       }
@@ -162,6 +167,8 @@ export default async function AdmissionsApplicationsPage({
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
+        metrics={metrics}
+        initialMode={initialMode}
       />
     
     </>
