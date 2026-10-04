@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import {
+  discardLeadImportOptionalWarnings,
+  LEAD_IMPORT_DEFAULT_SOURCE,
+  LEAD_IMPORT_SINGLE_NAME_LAST,
+  splitStudentName,
+  validateLeadImportRow,
+  type LeadImportLookupMaps,
+} from "@/lib/admissions/lead-import-validation";
+import { validateImportColumnMapping } from "@/lib/admissions/import-column-mapping";
+import { admissionLeadDisplayName } from "@/types/admissions";
+
+function emptyLookups(): LeadImportLookupMaps {
+  return {
+    programmesByCode: new Map(),
+    offeringsByCode: new Map(),
+    counsellorsByEmail: new Map(),
+  };
+}
+
+describe("college lead import validation", () => {
+  it("accepts Name + Mobile only as READY", () => {
+    const result = validateLeadImportRow(
+      { student_name: "Ravi", mobile: "9361489738" },
+      emptyLookups(),
+      null,
+    );
+    expect(result.status).toBe("VALID");
+    expect(result.normalized.firstName).toBe("Ravi");
+    expect(result.normalized.lastName).toBe(LEAD_IMPORT_SINGLE_NAME_LAST);
+    expect(result.normalized.source).toBe(LEAD_IMPORT_DEFAULT_SOURCE);
+  });
+
+  it("accepts single-word Name as READY", () => {
+    for (const name of ["RAVI", "ROJA", "Mohamed Taufik", "Jai Shankar"]) {
+      const result = validateLeadImportRow(
+        { student_name: name, mobile: "9361489738" },
+        emptyLookups(),
+        null,
+      );
+      expect(result.status).toBe("VALID");
+      expect(result.normalized.firstName).toBeTruthy();
+    }
+    expect(splitStudentName("Ravi").lastName).toBe(LEAD_IMPORT_SINGLE_NAME_LAST);
+    expect(admissionLeadDisplayName({ first_name: "Ravi", last_name: "-" })).toBe("Ravi");
+  });
+
+  it("marks missing Name or Mobile as INVALID", () => {
+    expect(
+      validateLeadImportRow({ mobile: "9361489738" }, emptyLookups(), null).status,
+    ).toBe("INVALID");
+    expect(
+      validateLeadImportRow({ student_name: "Ravi" }, emptyLookups(), null).status,
+    ).toBe("INVALID");
+  });
+
+  it("keeps blank programme READY and unknown programme as NEEDS_REVIEW", () => {
+    const blank = validateLeadImportRow(
+      { student_name: "Ravi", mobile: "9361489738" },
+      emptyLookups(),
+      null,
+    );
+    expect(blank.status).toBe("VALID");
+
+    const unknown = validateLeadImportRow(
+      { student_name: "Ravi", mobile: "9361489738", programme_code: "mba" },
+      emptyLookups(),
+      null,
+    );
+    expect(unknown.status).toBe("NEEDS_REVIEW");
+    expect(unknown.reason).toMatch(/Programme "mba" needs mapping/i);
+    expect(unknown.normalized.programmeId).toBeNull();
+
+    const discarded = discardLeadImportOptionalWarnings(unknown.normalized);
+    expect(discarded.unresolved).toBeUndefined();
+    expect(discarded.programmeId).toBeNull();
+  });
+
+  it("treats unknown offering and counsellor as NEEDS_REVIEW, not INVALID", () => {
+    const result = validateLeadImportRow(
+      {
+        student_name: "Ravi",
+        mobile: "9361489738",
+        offering_code: "mba",
+        counsellor_email: "jai19112k@gmail.com",
+      },
+      emptyLookups(),
+      null,
+      { validateCounsellorColumn: true },
+    );
+    expect(result.status).toBe("NEEDS_REVIEW");
+    expect(result.reason).toMatch(/Offering "mba" needs mapping/i);
+    expect(result.reason).toMatch(/Counsellor not found/i);
+  });
+
+  it("allows blank email and counsellor", () => {
+    const result = validateLeadImportRow(
+      { student_name: "Roja", mobile: "9361489739", email: "" },
+      emptyLookups(),
+      null,
+    );
+    expect(result.status).toBe("VALID");
+    expect(result.normalized.counsellorUserId).toBeNull();
+  });
+
+  it("warns on malformed email without blocking Name + Mobile", () => {
+    const result = validateLeadImportRow(
+      { student_name: "Roja", mobile: "9361489739", email: "not-an-email" },
+      emptyLookups(),
+      null,
+    );
+    expect(result.status).toBe("NEEDS_REVIEW");
+    expect(result.reason).toMatch(/Email appears invalid/i);
+  });
+
+  it("defaults missing source and maps known aliases", () => {
+    const missing = validateLeadImportRow(
+      { student_name: "Ravi", mobile: "9361489738" },
+      emptyLookups(),
+      null,
+    );
+    expect(missing.normalized.source).toBe("MANUAL_IMPORT");
+
+    const walkIn = validateLeadImportRow(
+      { student_name: "Ravi", mobile: "9361489738", source: "Walk-in" },
+      emptyLookups(),
+      null,
+    );
+    expect(walkIn.status).toBe("VALID");
+    expect(walkIn.normalized.source).toBe("WALK_IN");
+  });
+
+  it("requires only Name + Mobile in column mapping", () => {
+    expect(
+      validateImportColumnMapping({
+        Name: "student_name",
+        "Mobile Number": "mobile",
+      }),
+    ).toBeNull();
+    expect(
+      validateImportColumnMapping({
+        Name: "student_name",
+      }),
+    ).toMatch(/Mobile/i);
+  });
+});

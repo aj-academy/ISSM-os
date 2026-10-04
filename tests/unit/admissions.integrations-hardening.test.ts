@@ -126,7 +126,9 @@ describe("Excel/CSV interactive mapping + exports", () => {
     expect(importWorkspace).toContain("Download Sample Excel");
     expect(importWorkspace).toContain("Column mapping");
     expect(leadImport).toContain("FRIENDLY_TEMPLATE_HEADERS");
-    expect(leadImport).toContain("Student Name");
+    expect(leadImport).toContain('"Name"');
+    expect(leadImport).toContain("Mobile Number");
+    expect(leadImport).toContain("Only Name + Mobile Number are mandatory");
     // Canonical mobile (country-code aware) + normalized email for duplicate preview.
     expect(leadImport).toContain("mobile_canonical");
     expect(leadImport).toContain("email_normalized");

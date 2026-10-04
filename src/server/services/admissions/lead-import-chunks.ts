@@ -221,7 +221,12 @@ async function processRow(
   const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
   const institutionId = batch.institution_id;
   try {
-    if (!normalized.firstName || !normalized.lastName || !normalized.mobile || !normalized.source) {
+    // College import: Name + Mobile mandatory; last name may be the single-name sentinel "-".
+    const firstName = normalized.firstName?.trim() ?? "";
+    const lastName = (normalized.lastName?.trim() || "-") as string;
+    const mobile = normalized.mobile?.trim() ?? "";
+    const source = (normalized.source?.trim() || "MANUAL_IMPORT") as string;
+    if (!firstName || !mobile) {
       throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
     }
     // Same common intake engine + deterministic idempotency key as before, so
@@ -253,11 +258,11 @@ async function processRow(
       idempotencyKey: `import:${batch.id}:${row.row_number}`,
       externalLeadId: `import:${batch.id}:${row.row_number}`,
       formOrCampaign: batch.source_filename,
-      source: normalized.source,
-      firstName: normalized.firstName,
+      source,
+      firstName,
       middleName: normalized.middleName ?? null,
-      lastName: normalized.lastName,
-      mobile: normalized.mobile,
+      lastName,
+      mobile,
       email: normalized.email ?? null,
       programmeId: normalized.programmeId ?? null,
       admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,

@@ -443,7 +443,10 @@ export function admissionApplicantDisplayName(row: {
   middle_name?: string | null;
   last_name: string;
 }) {
-  return [row.first_name, row.middle_name, row.last_name]
+  // Lead import may store "-" when the college supplied a single-token Name.
+  const last = row.last_name?.trim();
+  const lastPart = last && last !== "-" ? last : null;
+  return [row.first_name, row.middle_name, lastPart]
     .map((part) => part?.trim())
     .filter(Boolean)
     .join(" ");
@@ -2043,6 +2046,7 @@ export type AdmissionLeadImportBatchStatus =
 export const ADMISSION_LEAD_IMPORT_ROW_STATUSES = [
   "VALID",
   "DUPLICATE",
+  "NEEDS_REVIEW",
   "INVALID",
   "ACCEPTED",
   "SKIPPED",
@@ -2129,6 +2133,8 @@ export type AdmissionLeadImportBatch = {
   valid_rows: number;
   duplicate_rows: number;
   invalid_rows: number;
+  /** Present after NEEDS_REVIEW migration; optional enrichment awaiting resolution. */
+  needs_review_rows?: number;
   accepted_rows: number;
   processed_rows: number;
   failed_rows: number;
@@ -2155,6 +2161,13 @@ export type AdmissionLeadImportRowNormalizedPayload = {
   source: string;
   counsellorUserId: string | null;
   enquirySummary: string | null;
+  unresolved?: {
+    programmeCode?: string | null;
+    offeringCode?: string | null;
+    counsellorEmail?: string | null;
+    sourceRaw?: string | null;
+    emailRaw?: string | null;
+  };
 };
 
 export type AdmissionLeadImportRow = {
@@ -2178,6 +2191,7 @@ export type AdmissionLeadImportPreviewSummary = {
   totalRows: number;
   validRows: number;
   duplicateRows: number;
+  needsReviewRows: number;
   invalidRows: number;
 };
 
@@ -2618,9 +2632,9 @@ export const ADMISSION_IMPORT_TARGET_FIELDS = [
 export type AdmissionImportTargetField = (typeof ADMISSION_IMPORT_TARGET_FIELDS)[number];
 
 export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetField, string> = {
-  student_name: "Student Name",
+  student_name: "Name",
   first_name: "First Name",
-  last_name: "Last Name",
+  last_name: "Last Name (optional)",
   middle_name: "Middle Name",
   mobile: "Mobile Number",
   email: "Email",
@@ -2632,8 +2646,9 @@ export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetF
   ignore: "Ignore Column",
 };
 
-export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile", "source"] as const;
-/** Name is satisfied by student_name OR (first_name AND last_name). */
+/** College import: only Name + Mobile are mandatory. */
+export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile"] as const;
+/** Name is satisfied by student_name OR first_name (last name optional). */
 
 // ---------------------------------------------------------------------------
 // Communications automation

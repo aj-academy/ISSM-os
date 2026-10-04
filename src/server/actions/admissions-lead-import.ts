@@ -7,6 +7,7 @@ import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping
 import {
   confirmLeadImport,
   continueLeadImport,
+  discardLeadImportOptionalFields,
   exportLeadImportDuplicateCsv,
   exportLeadImportRejectedCsv,
   inspectLeadImportFile,
@@ -95,9 +96,11 @@ export async function previewLeadImportAction(
       fixedAssigneeUserId,
     });
     revalidateImportPaths(summary.batchId);
+    const needsReview =
+      summary.needsReviewRows > 0 ? `, ${summary.needsReviewRows} need review` : "";
     return {
       ok: true,
-      message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} valid, ${summary.duplicateRows} duplicate, ${summary.invalidRows} invalid.`,
+      message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} ready, ${summary.duplicateRows} existing${needsReview}, ${summary.invalidRows} invalid.`,
       batchId: summary.batchId,
     };
   } catch (error) {
@@ -137,6 +140,27 @@ export async function confirmLeadImportAction(
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Admissions lead import confirm action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function discardLeadImportOptionalFieldsAction(
+  formData: FormData,
+): Promise<AdmissionsLeadImportActionResult> {
+  const batchId = String(formData.get("batchId") ?? "");
+  try {
+    const result = await discardLeadImportOptionalFields({ batchId });
+    revalidateImportPaths(result.batchId);
+    return {
+      ok: true,
+      message: `Optional fields discarded on ${result.resolvedRows} row(s). ${result.validRows} lead(s) ready to import.`,
+      batchId: result.batchId,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead import discard optionals failed");
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }

@@ -63,7 +63,8 @@ export function validateImportColumnMapping(
   mapping: ImportColumnMapping,
   options: { requireSource?: boolean } = {},
 ): string | null {
-  const requireSource = options.requireSource !== false;
+  // College import: Name + Mobile only. Source remains optional (batch default applies).
+  void options.requireSource;
   const targets = Object.values(mapping).filter((t) => t !== "ignore");
   const seen = new Set<string>();
   for (const target of targets) {
@@ -77,14 +78,11 @@ export function validateImportColumnMapping(
   }
   const hasStudentName = seen.has("student_name");
   const hasFirst = seen.has("first_name");
-  const hasLast = seen.has("last_name");
-  if (!hasStudentName && !(hasFirst && hasLast)) {
-    return "Map Student Name, or both First Name and Last Name.";
+  // Last name is optional for college bulk capture (single-token names are valid).
+  if (!hasStudentName && !hasFirst) {
+    return "Map Name (or First Name).";
   }
   if (!seen.has("mobile")) return "Mobile Number must be mapped.";
-  if (requireSource && !seen.has("source")) {
-    return "Lead Source must be mapped (or use a fixed source).";
-  }
   return null;
 }
 
