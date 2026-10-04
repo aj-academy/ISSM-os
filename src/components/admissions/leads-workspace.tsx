@@ -249,7 +249,6 @@ export function AdmissionsLeadsWorkspace({
     () => leads.filter((lead) => lead.status !== "CONVERTED"),
     [leads],
   );
-  const bulkAssignableLeads = bulkSelectableLeads;
 
   function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
     const params = new URLSearchParams();
