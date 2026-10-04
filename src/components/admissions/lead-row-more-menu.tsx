@@ -1,24 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { deleteLeadAction } from "@/server/actions/admissions-leads";
+import {
+  ADMISSION_LEAD_TRANSITIONS,
+  type AdmissionLeadStatus,
+} from "@/types/admissions";
 
 /**
  * Row overflow menu that portals above scroll/clipping table containers.
  */
 export function LeadRowMoreMenu({
   leadId,
+  leadLabel,
+  institutionId,
+  status,
+  canManageLeads,
   convertedApplicationId,
 }: {
   leadId: string;
+  leadLabel: string;
+  institutionId: string;
+  status: AdmissionLeadStatus;
+  canManageLeads: boolean;
   convertedApplicationId: string | null;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; right: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+
+  const canDelete =
+    canManageLeads && ADMISSION_LEAD_TRANSITIONS[status]?.includes("CLOSED");
 
   useEffect(() => {
     if (!open) return;
@@ -26,7 +46,7 @@ export function LeadRowMoreMenu({
     function place() {
       const rect = buttonRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const menuHeight = menuRef.current?.offsetHeight ?? 120;
+      const menuHeight = menuRef.current?.offsetHeight ?? 160;
       const spaceBelow = window.innerHeight - rect.bottom;
       const top =
         spaceBelow < menuHeight + 8 ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4;
@@ -59,6 +79,26 @@ export function LeadRowMoreMenu({
     };
   }, [open]);
 
+  function handleDelete() {
+    const confirmed = window.confirm(
+      `Delete lead "${leadLabel}" from active queues?\n\nDeleted leads are retained for Super Admin review. Converted leads cannot be deleted.`,
+    );
+    if (!confirmed) return;
+    setError(null);
+    startTransition(async () => {
+      const formData = new FormData();
+      formData.set("id", leadId);
+      formData.set("institutionId", institutionId);
+      const result = await deleteLeadAction(formData);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
   return (
     <>
       <button
@@ -78,7 +118,7 @@ export function LeadRowMoreMenu({
               ref={menuRef}
               id={menuId}
               role="menu"
-              className="fixed z-[80] min-w-[9rem] rounded border border-[var(--issm-line)] bg-white p-1 shadow-md"
+              className="fixed z-[80] min-w-[10rem] rounded border border-[var(--issm-line)] bg-white p-1 shadow-md"
               style={{ top: coords.top, right: coords.right }}
             >
               <Link
@@ -116,6 +156,25 @@ export function LeadRowMoreMenu({
                   Convert
                 </Link>
               )}
+              {canDelete ? (
+                <>
+                  <div className="my-1 border-t border-[var(--issm-line)]" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={pending}
+                    className="block w-full rounded px-2 py-1.5 text-left text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                    onClick={handleDelete}
+                  >
+                    {pending ? "Deleting…" : "Delete"}
+                  </button>
+                </>
+              ) : null}
+              {error ? (
+                <p className="m-0 px-2 py-1 text-[11px] text-red-700" role="alert">
+                  {error}
+                </p>
+              ) : null}
             </div>,
             document.body,
           )

@@ -42,6 +42,15 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("Mail");
     expect(workspace).toContain("Phone");
     expect(workspace).toContain("LeadRowMoreMenu");
+    const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
+    expect(moreMenu).toContain("deleteLeadAction");
+    expect(moreMenu).toContain("Delete");
+    expect(moreMenu).toContain("canManageLeads");
+    expect(workspace).toContain("bulkDeleteLeadsAction");
+    expect(workspace).toContain("handleBulkDelete");
+    const leadsActions = read("src/server/actions/admissions-leads.ts");
+    expect(leadsActions).toContain("deleteLeadAction");
+    expect(leadsActions).toContain("bulkDeleteLeadsAction");
     expect(workspace).toContain("leadListJourney");
     expect(workspace).toContain("formatLeadListSource");
     expect(workspace).toContain("stickyHeader");

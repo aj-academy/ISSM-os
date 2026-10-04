@@ -42,7 +42,13 @@ describe("admissions leads service contracts", () => {
     expect(leads).toContain("LEAD_STATUS_CHANGED");
     expect(leads).toContain("LEAD_ASSIGNED");
     expect(leads).toContain("LEAD_FOLLOWUP_ADDED");
+    expect(leads).toContain("LEAD_DELETED");
+    expect(leads).toContain("admission_deleted_leads");
+    expect(leads).toContain("deleted_at");
+    // Soft-delete/archive only — no Supabase hard deletes.
     expect(leads).not.toMatch(/\.delete\(/);
-    expect(actions).not.toMatch(/deleteLead/);
+    expect(actions).not.toMatch(/\.delete\(/);
+    expect(actions).toContain("deleteLeadAction");
+    expect(actions).toContain("bulkDeleteLeadsAction");
   });
 });

@@ -41,6 +41,7 @@ import {
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
+import { bulkDeleteLeadsAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   ADMISSION_DATE_RANGE_PRESETS,
@@ -240,8 +241,11 @@ export function AdmissionsLeadsWorkspace({
   const [assignTarget, setAssignTarget] = useState<LeadAssignTarget | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
   const [dupPending, startDup] = useTransition();
+  const [bulkDeletePending, startBulkDelete] = useTransition();
+  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
-  const bulkAssignableLeads = useMemo(
+  const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
+  const bulkSelectableLeads = useMemo(
     () => leads.filter((lead) => lead.status !== "CONVERTED"),
     [leads],
   );
@@ -303,10 +307,32 @@ export function AdmissionsLeadsWorkspace({
 
   function toggleSelectAll() {
     setSelectedLeadIds((prev) =>
-      prev.size === bulkAssignableLeads.length
+      prev.size === bulkSelectableLeads.length
         ? new Set()
-        : new Set(bulkAssignableLeads.map((lead) => lead.id)),
+        : new Set(bulkSelectableLeads.map((lead) => lead.id)),
     );
+  }
+
+  function handleBulkDelete() {
+    const ids = Array.from(selectedLeadIds);
+    if (ids.length === 0) return;
+    const confirmed = window.confirm(
+      `Delete ${ids.length} selected lead${ids.length === 1 ? "" : "s"} from active queues?\n\nDeleted leads are retained for Super Admin review.`,
+    );
+    if (!confirmed) return;
+    setBulkDeleteError(null);
+    startBulkDelete(async () => {
+      const formData = new FormData();
+      formData.set("institutionId", institutionId);
+      formData.set("leadIds", ids.join(","));
+      const result = await bulkDeleteLeadsAction(formData);
+      if (!result.ok) {
+        setBulkDeleteError(result.message);
+        return;
+      }
+      setSelectedLeadIds(new Set());
+      router.refresh();
+    });
   }
 
   const quickQueues = [
@@ -900,21 +926,42 @@ export function AdmissionsLeadsWorkspace({
         ) : null}
       </div>
 
-      {canManageLeadOps && selectedLeadIds.size > 0 ? (
+      {canSelectLeads && selectedLeadIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
-          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
-            {selectedLeadIds.size} lead{selectedLeadIds.size === 1 ? "" : "s"} selected
-          </p>
+          <div>
+            <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+              {selectedLeadIds.size} lead{selectedLeadIds.size === 1 ? "" : "s"} selected
+            </p>
+            {bulkDeleteError ? (
+              <p className="m-0 mt-1 text-[11px] text-red-700" role="alert">
+                {bulkDeleteError}
+              </p>
+            ) : null}
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() =>
-                setAssignTarget({ mode: "bulk", leadIds: Array.from(selectedLeadIds) })
-              }
-            >
-              Assign
-            </Button>
+            {canManageLeadOps ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  setAssignTarget({ mode: "bulk", leadIds: Array.from(selectedLeadIds) })
+                }
+              >
+                Assign
+              </Button>
+            ) : null}
+            {canManageLeads ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-red-300 text-red-700 hover:bg-red-50"
+                disabled={bulkDeletePending}
+                onClick={handleBulkDelete}
+              >
+                {bulkDeletePending ? "Deleting…" : "Delete"}
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
@@ -950,14 +997,14 @@ export function AdmissionsLeadsWorkspace({
               <AdmissionsDataTable stickyHeader>
                 <thead>
                   <tr>
-                    {canManageLeadOps ? (
+                    {canSelectLeads ? (
                       <th>
                         <input
                           type="checkbox"
                           aria-label="Select all leads"
                           checked={
-                            bulkAssignableLeads.length > 0 &&
-                            selectedLeadIds.size === bulkAssignableLeads.length
+                            bulkSelectableLeads.length > 0 &&
+                            selectedLeadIds.size === bulkSelectableLeads.length
                           }
                           onChange={toggleSelectAll}
                         />
@@ -989,7 +1036,7 @@ export function AdmissionsLeadsWorkspace({
                     const hasEmail = Boolean(lead.email?.trim());
                     return (
                       <tr key={lead.id} data-selected={deskOpen ? "true" : undefined}>
-                        {canManageLeadOps ? (
+                        {canSelectLeads ? (
                           <td>
                             {lead.status !== "CONVERTED" ? (
                               <input
@@ -1188,6 +1235,10 @@ export function AdmissionsLeadsWorkspace({
                             ) : null}
                             <LeadRowMoreMenu
                               leadId={lead.id}
+                              leadLabel={`${name} · ${lead.lead_number}`}
+                              institutionId={institutionId}
+                              status={lead.status}
+                              canManageLeads={canManageLeads}
                               convertedApplicationId={lead.converted_application_id}
                             />
                           </div>
@@ -1218,7 +1269,7 @@ export function AdmissionsLeadsWorkspace({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-2">
-                        {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                        {canSelectLeads && lead.status !== "CONVERTED" ? (
                           <input
                             type="checkbox"
                             className="mt-1"
@@ -1367,6 +1418,10 @@ export function AdmissionsLeadsWorkspace({
                       ) : null}
                       <LeadRowMoreMenu
                         leadId={lead.id}
+                        leadLabel={`${name} · ${lead.lead_number}`}
+                        institutionId={institutionId}
+                        status={lead.status}
+                        canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
                       />
                     </div>
