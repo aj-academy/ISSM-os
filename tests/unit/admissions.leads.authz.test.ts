@@ -102,7 +102,7 @@ describe("admissions leads validation and authz", () => {
 
   it("documents lead transitions and blocks arbitrary converted status changes", () => {
     expect(ADMISSION_LEAD_TRANSITIONS.NEW).toContain("CONTACTED");
-    expect(ADMISSION_LEAD_TRANSITIONS.QUALIFIED).toContain("CONVERTED");
+    expect(ADMISSION_LEAD_TRANSITIONS.QUALIFIED).not.toContain("CONVERTED");
     expect(ADMISSION_LEAD_TRANSITIONS.CONVERTED).toEqual([]);
     expect(admissionLeadStatusSchema.safeParse({ id: UUID, status: "CONVERTED" }).success).toBe(
       true,

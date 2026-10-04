@@ -38,7 +38,7 @@ describe("admissions service contracts", () => {
     expect(actions).not.toMatch(/deleteAdmissions/i);
   });
 
-  it("does not create users or change global roles", () => {
+  it("keeps membership mutations free of Auth invite while staff invite owns provisioning", () => {
     expect(memberships).not.toContain("inviteUserByEmail");
     expect(memberships).not.toContain("provisionAuthUser");
     expect(users).not.toContain("inviteUserByEmail");

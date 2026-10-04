@@ -1,10 +1,14 @@
 import "server-only";
 
+import { authInviteRedirectTo } from "@/lib/env/app-url";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import type { OsModule } from "@/lib/modules/catalog";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { RoleCode } from "@/types/roles";
+
+export { authInviteRedirectTo };
 
 export { userStatusForFaculty, userStatusForStudent } from "@/lib/people/account-status";
 
@@ -15,24 +19,37 @@ export type ProvisionedAuthUser = {
   provisioned: boolean;
 };
 
+/** How Auth identity was obtained — never includes passwords or links. */
+export type AuthIdentityDelivery =
+  | "INVITE_SENT"
+  | "INVITE_FALLBACK_NO_EMAIL"
+  | "REUSED";
+
+export type ProvisionedAuthIdentity = ProvisionedAuthUser & {
+  delivery: AuthIdentityDelivery;
+};
+
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
 /**
- * Idempotent Auth provisioning for Students / Faculty.
- * Never creates default passwords. Never invites twice when an account already exists.
- * Reuses public.users when present; reconciles auth.users → public.users when needed.
+ * Ensures Auth + public.users exist for an email without assigning platform roles
+ * or module access. Used by Admissions staff invite (membership grants ADMISSIONS).
+ * Never creates passwords.
  */
-export async function provisionAuthUser(input: {
+export async function ensureAuthAppUser(input: {
   email: string;
   fullName: string;
   institutionId: string;
-  role: RoleCode;
-  actorUserId: string;
   /** Skip invite and reconcile this known Auth/app user id (orphan recovery). */
   existingUserId?: string | null;
-}): Promise<ProvisionedAuthUser> {
+  /**
+   * Module context for invite email password-setup redirect.
+   * Defaults to ACADEMICS for academic People provisioning.
+   */
+  inviteRedirectModule?: OsModule;
+}): Promise<ProvisionedAuthIdentity> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
       "INTERNAL_ERROR",
@@ -45,35 +62,30 @@ export async function provisionAuthUser(input: {
     throw new AppError("VALIDATION_ERROR", "Email is required to provision an account.");
   }
 
-  // 1) Resume from a previously resolved Auth user id (post-invite / orphan path).
   if (input.existingUserId) {
     await waitForAppUser(input.existingUserId, {
       failureCode: "AUTH_USER_SYNC_PENDING",
     });
-    await assignRole(input.existingUserId, input.role, input.actorUserId);
-    await grantAcademicsModule(input.existingUserId, input.institutionId, input.actorUserId);
     return {
       id: input.existingUserId,
       email,
       reused: true,
       provisioned: false,
+      delivery: "REUSED",
     };
   }
 
-  // 2) Reuse canonical public.users by email within the institution.
   const existingApp = await findAppUserByEmail(input.institutionId, email);
   if (existingApp) {
-    await assignRole(existingApp.id, input.role, input.actorUserId);
-    await grantAcademicsModule(existingApp.id, input.institutionId, input.actorUserId);
     return {
       id: existingApp.id,
       email: existingApp.email,
       reused: true,
       provisioned: false,
+      delivery: "REUSED",
     };
   }
 
-  // 3) Auth user may already exist from a prior failed attempt (orphan).
   const existingAuthId = await findAuthUserIdByEmail(email);
   if (existingAuthId) {
     await waitForAppUser(existingAuthId, {
@@ -86,25 +98,23 @@ export async function provisionAuthUser(input: {
         "An account already exists for this email in a conflicting identity state.",
       );
     }
-    await assignRole(existingAuthId, input.role, input.actorUserId);
-    await grantAcademicsModule(existingAuthId, input.institutionId, input.actorUserId);
     return {
       id: existingAuthId,
       email,
       reused: true,
       provisioned: false,
+      delivery: "REUSED",
     };
   }
 
-  // 4) Invite once. No passwords.
-  // When email delivery is unavailable (provider deferred / rate-limited), fall back to
-  // admin createUser with email_confirm — still no password — so core handover is not blocked.
   const supabase = createServiceRoleClient();
   let data: { user: { id: string } | null } | null = null;
   let error: { message?: string; code?: string; status?: number } | null = null;
+  let delivery: AuthIdentityDelivery = "INVITE_SENT";
 
   const invite = await supabase.auth.admin.inviteUserByEmail(email, {
     data: { full_name: input.fullName },
+    redirectTo: authInviteRedirectTo(input.inviteRedirectModule ?? "ACADEMICS"),
   });
   data = invite.data;
   error = invite.error;
@@ -117,19 +127,17 @@ export async function provisionAuthUser(input: {
       error?.status === 422;
 
     if (already) {
-      // Race / prior orphan: locate Auth or public user and reuse — never invite again.
       const recoveredId =
         (await findAppUserByEmail(input.institutionId, email))?.id ??
         (await findAuthUserIdByEmail(email));
       if (recoveredId) {
         await waitForAppUser(recoveredId, { failureCode: "AUTH_USER_SYNC_PENDING" });
-        await assignRole(recoveredId, input.role, input.actorUserId);
-        await grantAcademicsModule(recoveredId, input.institutionId, input.actorUserId);
         return {
           id: recoveredId,
           email,
           reused: true,
           provisioned: false,
+          delivery: "REUSED",
         };
       }
       throw new AppError("CONFLICT", "An account already exists for this email.");
@@ -166,13 +174,12 @@ export async function provisionAuthUser(input: {
             (await findAuthUserIdByEmail(email));
           if (recoveredId) {
             await waitForAppUser(recoveredId, { failureCode: "AUTH_USER_SYNC_PENDING" });
-            await assignRole(recoveredId, input.role, input.actorUserId);
-            await grantAcademicsModule(recoveredId, input.institutionId, input.actorUserId);
             return {
               id: recoveredId,
               email,
               reused: true,
               provisioned: false,
+              delivery: "REUSED",
             };
           }
         }
@@ -180,6 +187,7 @@ export async function provisionAuthUser(input: {
       }
       data = created.data;
       error = null;
+      delivery = "INVITE_FALLBACK_NO_EMAIL";
     } else {
       throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.");
     }
@@ -189,7 +197,6 @@ export async function provisionAuthUser(input: {
   try {
     await waitForAppUser(userId, { failureCode: "AUTH_USER_SYNC_PENDING" });
   } catch (waitError) {
-    // Invite succeeded; surface the auth user id so callers can persist and retry without re-invite.
     if (waitError instanceof AppError) {
       throw new AppError(waitError.code, waitError.safeMessage, {
         fieldErrors: {
@@ -203,9 +210,37 @@ export async function provisionAuthUser(input: {
     throw waitError;
   }
 
-  await assignRole(userId, input.role, input.actorUserId);
-  await grantAcademicsModule(userId, input.institutionId, input.actorUserId);
-  return { id: userId, email, reused: false, provisioned: true };
+  return { id: userId, email, reused: false, provisioned: true, delivery };
+}
+
+/**
+ * Idempotent Auth provisioning for Students / Faculty.
+ * Never creates default passwords. Never invites twice when an account already exists.
+ * Reuses public.users when present; reconciles auth.users → public.users when needed.
+ */
+export async function provisionAuthUser(input: {
+  email: string;
+  fullName: string;
+  institutionId: string;
+  role: RoleCode;
+  actorUserId: string;
+  /** Skip invite and reconcile this known Auth/app user id (orphan recovery). */
+  existingUserId?: string | null;
+}): Promise<ProvisionedAuthUser> {
+  const identity = await ensureAuthAppUser({
+    email: input.email,
+    fullName: input.fullName,
+    institutionId: input.institutionId,
+    existingUserId: input.existingUserId,
+  });
+  await assignRole(identity.id, input.role, input.actorUserId);
+  await grantAcademicsModule(identity.id, input.institutionId, input.actorUserId);
+  return {
+    id: identity.id,
+    email: identity.email,
+    reused: identity.reused,
+    provisioned: identity.provisioned,
+  };
 }
 
 async function waitForAppUser(
@@ -316,6 +351,7 @@ export async function syncAppUserStatus(input: {
   institutionId: string;
   status: "ACTIVE" | "INACTIVE";
   fullName?: string;
+  phone?: string | null;
 }) {
   const supabase = createServiceRoleClient();
   const { error } = await supabase
@@ -324,6 +360,7 @@ export async function syncAppUserStatus(input: {
       status: input.status,
       disabled_at: input.status === "ACTIVE" ? null : new Date().toISOString(),
       ...(input.fullName ? { full_name: input.fullName } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
     })
     .eq("id", input.userId)
     .eq("institution_id", input.institutionId);

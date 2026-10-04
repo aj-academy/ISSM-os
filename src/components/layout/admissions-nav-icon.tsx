@@ -4,17 +4,32 @@ import type { LucideIcon } from "lucide-react";
 import {
   BadgeCheck,
   BarChart3,
+  Bell,
+  BookOpen,
   BookUser,
   BriefcaseBusiness,
   Building2,
   CalendarCheck,
+  CalendarDays,
+  ChartNoAxesColumnIncreasing,
   ChartNoAxesCombined,
+  CircleUser,
+  ClipboardCheck,
   ClipboardList,
+  Copy,
+  FileCheck2,
   FileStack,
   FolderOpen,
   GraduationCap,
   LayoutDashboard,
+  ListTodo,
+  Mail,
+  Megaphone,
+  Network,
+  Phone,
   Plug,
+  School,
+  Send,
   Settings,
   Shield,
   ShieldCheck,
@@ -26,19 +41,29 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+/**
+ * Shared Lucide map for Admissions, Placements, and Academics sidebars.
+ * Keep feature → icon stable across roles (same feature = same icon).
+ */
 const ICON_MAP: Record<string, LucideIcon> = {
   LayoutDashboard,
   BookUser,
   Building2,
   BriefcaseBusiness,
   ChartNoAxesCombined,
+  ChartNoAxesColumnIncreasing,
   Users,
   ClipboardList,
+  ClipboardCheck,
+  Copy,
+  Phone,
   FileStack,
+  FileCheck2,
   FolderOpen,
   ShieldCheck,
   GraduationCap,
   CalendarCheck,
+  CalendarDays,
   BadgeCheck,
   UserCheck,
   Plug,
@@ -48,6 +73,15 @@ const ICON_MAP: Record<string, LucideIcon> = {
   UsersRound,
   Settings,
   Shield,
+  School,
+  BookOpen,
+  Network,
+  ListTodo,
+  Megaphone,
+  Bell,
+  Mail,
+  Send,
+  CircleUser,
 };
 
 export function AdmissionsNavIcon({

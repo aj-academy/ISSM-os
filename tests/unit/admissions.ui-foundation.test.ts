@@ -26,7 +26,14 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toContain("dashboard");
     expect(staff.map((l) => l.key)).toContain("leads");
     expect(staff.map((l) => l.key)).toContain("work");
+    expect(staff.map((l) => l.key)).toContain("calls");
     expect(staff.map((l) => l.key)).toContain("applications");
+    expect(staff.find((l) => l.key === "dashboard")?.group).toBe("Overview");
+    expect(staff.find((l) => l.key === "leads")?.group).toBe("CRM");
+    expect(staff.find((l) => l.key === "work")?.label).toBe("Follow-ups / My Work");
+    expect(staff.find((l) => l.key === "calls")?.label).toBe("Calls / Activities");
+    expect(staff.find((l) => l.key === "work")?.group).toBe("CRM");
+    expect(staff.find((l) => l.key === "applications")?.group).toBe("Admissions Process");
     // Counsellors no longer receive Imports / Integrations / Automation in nav.
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);
@@ -52,6 +59,9 @@ describe("admissions UI foundation — navigation", () => {
     expect(admin.some((l) => l.key === "documents-queue")).toBe(true);
     expect(admin.some((l) => l.key === "eligibility-queue")).toBe(true);
     expect(admin.some((l) => l.key === "assessment-queue")).toBe(true);
+    expect(admin.find((l) => l.key === "documents-queue")?.group).toBe("Admissions Process");
+    expect(admin.find((l) => l.key === "imports")?.group).toBe("Operations");
+    expect(admin.find((l) => l.key === "team")?.group).toBe("Management");
 
     expect(resolveSidebarLinks("Counsellor", "ADMISSIONS").some((l) => l.key === "team")).toBe(
       false,
@@ -117,7 +127,11 @@ describe("admissions UI foundation — navigation", () => {
     expect(offerDetail).toContain('{ label: "Offers", href: "/admissions/offers" }');
     expect(interviewDetail).toContain("breadcrumbs={[");
     expect(interviewDetail).toContain('{ label: "Interviews", href: "/admissions/interviews" }');
-    expect(confirmed).toContain('sidebarCurrent="confirmed"');
+    expect(confirmed).toContain("ShellPageChrome");
+    expect(confirmed).not.toContain("DashboardShell");
+    expect(getAdmissionsNavLinks(false, false, "Counsellor").some((l) => l.key === "confirmed")).toBe(
+      true,
+    );
     expect(automationNav).toContain("var(--issm-primary)");
     expect(automationNav).toContain("var(--issm-surface-muted)");
   });
@@ -129,6 +143,13 @@ describe("admissions UI foundation — navigation", () => {
     expect(shell).toContain("issm-nav-toggle");
     expect(shell).toContain("issm-sidebar-collapse");
     expect(shell).toContain("issm-drawer-close");
+    // Hydration-safe preference: start expanded, apply localStorage after mount
+    // asynchronously (avoids react-hooks/set-state-in-effect + SSR mismatch).
+    expect(shell).toContain("issm.admissions.sidebarCollapsed");
+    expect(shell).toContain("useState(false)");
+    expect(shell).toContain("setTimeout(applyPreference, 0)");
+    expect(shell).toContain("effectiveCollapsed");
+    expect(shell).not.toContain("sidebarReady");
     expect(shell).not.toContain("Close menu");
     expect(shell).not.toContain("Search coming soon");
     expect(shell).toContain("Breadcrumb");
@@ -141,6 +162,71 @@ describe("admissions UI foundation — navigation", () => {
   });
 });
 
+describe("admissions UI foundation — premium Group A primitives", () => {
+  it("defines admissions typography/spacing tokens without forking a second brand system", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--issm-adm-title: 22px");
+    expect(css).toContain("--issm-adm-section: 16px");
+    expect(css).toContain("--issm-shadow-soft");
+    expect(css).toContain(".issm-adm-skeleton");
+    expect(css).toContain(".issm-adm-table-sticky");
+    expect(css).toContain("--issm-brand: #e81848");
+  });
+
+  it("strengthens PageHeader hierarchy and keeps compact option", () => {
+    const header = read("src/components/admissions/ui/page-header.tsx");
+    expect(header).toContain('size = "default"');
+    expect(header).toContain("compact");
+    expect(header).toContain("--issm-adm-title");
+    expect(header).toContain("<h1");
+    expect(header).toContain("breadcrumb");
+    expect(header).toContain("status");
+  });
+
+  it("extends ErrorState with Retry and Drawer with sticky footer slot", () => {
+    const empty = read("src/components/admissions/ui/empty-state.tsx");
+    const drawer = read("src/components/admissions/ui/drawer.tsx");
+    expect(empty).toContain("onRetry");
+    expect(empty).toContain("retryLabel");
+    expect(empty).toContain("action");
+    expect(drawer).toContain("footer");
+    expect(drawer).toContain("<footer");
+  });
+
+  it("exports skeleton primitives and uses them on Admissions loading routes", () => {
+    const index = read("src/components/admissions/ui/index.ts");
+    const loading = read("src/app/(protected)/admissions/loading.tsx");
+    const dashboardLoading = read("src/app/(protected)/admissions/dashboard/loading.tsx");
+    const skeleton = read("src/components/admissions/ui/skeleton.tsx");
+    expect(index).toContain("AdmissionsPageSkeleton");
+    expect(index).toContain("AdmissionsField");
+    expect(index).toContain("ADMISSIONS_BUTTON_HIERARCHY");
+    expect(skeleton).toContain("AdmissionsSkeletonTable");
+    expect(skeleton).toContain("aria-busy");
+    expect(loading).toContain("AdmissionsPageSkeleton");
+    expect(loading).not.toContain("Loading Admissions…");
+    expect(dashboardLoading).toContain("AdmissionsSkeletonStatRow");
+    expect(dashboardLoading).not.toContain("bg-zinc-200");
+  });
+
+  it("refines DataTable hover/selected and optional sticky header without forcing it on", () => {
+    const table = read("src/components/admissions/ui/section-card.tsx");
+    expect(table).toContain("stickyHeader = false");
+    expect(table).toContain("issm-adm-table-sticky");
+    expect(table).toContain("aria-selected");
+    expect(table).toContain("data-selected");
+    expect(table).toContain("hover]:bg-[var(--issm-brand-soft)]/40");
+  });
+
+  it("documents button hierarchy and adds destructive variant additively", () => {
+    const hierarchy = read("src/components/admissions/ui/button-hierarchy.ts");
+    const button = read("src/components/ui/button.tsx");
+    expect(hierarchy).toContain("primary");
+    expect(hierarchy).toContain('destructive: "destructive"');
+    expect(button).toContain("destructive:");
+  });
+});
+
 describe("admissions UI foundation — command center", () => {
   it("loads real command center metrics on the dashboard via the shared reporting service", () => {
     const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
@@ -149,14 +235,21 @@ describe("admissions UI foundation — command center", () => {
     const reportingService = read("src/server/services/admissions/reporting/index.ts");
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
-    expect(commandCenter).toContain("Total Leads");
-    expect(commandCenter).toContain("Conversion funnel");
-    expect(commandCenter).toContain("Needs Attention");
-    expect(commandCenter).toContain("Top Programmes");
-    expect(commandCenter).toContain("Top Lead Sources");
-    expect(commandCenter).toContain("Counsellor Performance");
-    expect(commandCenter).toContain('href="/admissions/queues/documents"');
-    expect(commandCenter).toContain('href="/admissions/queues/eligibility"');
+    expect(commandCenter).toContain("Admissions Command Center");
+    expect(commandCenter).toContain("Admissions funnel");
+    expect(commandCenter).toContain("Today's priorities");
+    expect(commandCenter).toContain("Process queue");
+    expect(commandCenter).toContain("Team performance");
+    expect(commandCenter).toContain("Admissions objectives");
+    expect(commandCenter).toContain("Lead source performance");
+    expect(commandCenter).toContain("Programme performance");
+    expect(commandCenter).toContain("Open My Work");
+    expect(commandCenter).toContain("performance.topProgrammes");
+    expect(commandCenter).toContain("performance.topSources");
+    expect(commandCenter).toContain("performance.topCounsellors");
+    expect(commandCenter).toContain('"/admissions/queues/documents"');
+    expect(commandCenter).toContain('"/admissions/queues/eligibility"');
+    expect(commandCenter).toContain("AdmissionsBackButton");
     // command-center.ts is a thin adapter over the reporting service now —
     // real queries live in reporting/index.ts, shared with the Reports workspace.
     expect(service).toContain("getDashboardAnalytics");
@@ -165,6 +258,43 @@ describe("admissions UI foundation — command center", () => {
     expect(service).not.toMatch(/localStorage|fake|mock data/i);
     expect(reportingService).not.toMatch(/localStorage|fake|mock data/i);
   });
+
+  it("keeps Group B dashboard hierarchy frontend-only with role-aware emphasis", () => {
+    const commandCenter = read("src/components/admissions/command-center.tsx");
+    expect(commandCenter).toContain("primaryCta");
+    expect(commandCenter).toContain("attentionItems");
+    expect(commandCenter).toContain("primaryKpis");
+    expect(commandCenter).toContain("isCounsellor");
+    expect(commandCenter).toContain("isReviewer");
+    expect(commandCenter).toContain("isPanel");
+    expect(commandCenter).toContain("ClickableSurface");
+    expect(commandCenter).toContain("AdmissionsErrorState");
+    expect(commandCenter).toContain("Retry");
+    expect(commandCenter).not.toContain("from \"@/components/ui/card\"");
+    // No invented admissions targets — empty state until config exists.
+    expect(commandCenter).toContain("No target configured");
+    expect(commandCenter).toContain("programmeId");
+  });
+
+  it("exposes frontend-only status labels without changing backend enums", () => {
+    const labels = read("src/lib/admissions/status-labels.ts");
+    expect(labels).toContain('NEW: "New"');
+    expect(labels).toContain('FOLLOW_UP: "Follow-up"');
+    expect(labels).toContain('NOT_INTERESTED: "Not Interested"');
+    expect(labels).toContain('SUBMITTED: "Submitted"');
+    expect(labels).toContain('PENDING: "Pending"');
+    expect(labels).toContain('HOLD: "Hold"');
+    expect(labels).toContain("Rejected — resubmission required");
+    expect(labels).not.toContain("DISQUALIFIED");
+    expect(labels).not.toContain('DEFERRED: "Deferred"');
+    expect(labels).toContain("labelAdmissionStatus");
+    expect(labels).toContain("Does NOT change database values");
+    // Application map must not invent UNDER_REVIEW as an application status.
+    expect(labels).toMatch(/const APPLICATION_STATUS_LABELS[\s\S]*?CANCELLED: "Cancelled"/);
+    expect(labels).not.toMatch(
+      /const APPLICATION_STATUS_LABELS[\s\S]*?UNDER_REVIEW[\s\S]*?const OFFER_STATUS_LABELS/,
+    );
+  });
 });
 
 describe("admissions UI foundation — lists and detail", () => {
@@ -172,18 +302,21 @@ describe("admissions UI foundation — lists and detail", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
     expect(workspace).toContain("AdmissionsDataTable");
     expect(workspace).toContain("AdmissionsStatusBadge");
-    expect(workspace).toContain("Student");
-    expect(workspace).toContain("Assigned To");
+    expect(workspace).toContain("Lead");
+    expect(workspace).toContain("Owner");
     expect(workspace).toContain("Next Follow-up");
+    expect(workspace).toContain("Programme");
+    expect(workspace).toContain("Source");
     expect(workspace).not.toMatch(/\bPriority\b/);
     expect(workspace).not.toMatch(/Last Contact/);
   });
 
   it("polishes lead detail with a real merged timeline (no CRM phase placeholder)", () => {
-    const detail = read("src/components/admissions/lead-detail.tsx");
+    const detail = read("src/components/admissions/lead-crm-workspace.tsx");
     expect(detail).toContain("Activity timeline");
     expect(detail).not.toContain("Coming in CRM Operations Phase");
-    expect(detail).toContain("Source / Attribution");
+    expect(detail).toContain("SourceIntelligenceCard");
+    expect(detail).toContain("buildSourceIntelligenceView");
     expect(detail).toContain("Log call");
     expect(detail).toContain("#lead-followups");
     expect(detail).toContain("#lead-calls");
@@ -344,15 +477,23 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(stages.find((s) => s.id === "assessment")?.state).toBe("not_required");
   });
 
-  it("wires application detail with lifecycle stepper and URL-synced tabs", () => {
+  it("wires application detail with progress foundation and URL-synced tabs", () => {
     const detail = read("src/components/admissions/application-detail.tsx");
     const tabs = read("src/components/admissions/ui/tabs.tsx");
-    expect(detail).toContain("AdmissionsLifecycleStepper");
-    expect(detail).toContain("AdmissionsTabs");
+    const progress = read("src/components/admissions/ui/application-progress.tsx");
+    expect(detail).toContain("AdmissionsApplicationProgress");
+    expect(detail).toContain("interactive");
+    expect(detail).toContain("nextActionFromStages");
+    expect(detail).toContain("Blockers");
+    expect(detail).toContain("Current stage");
     expect(detail).toContain("deriveApplicationLifecycleStages");
     expect(detail).toContain('id: "history"');
     expect(detail).toContain("ApplicationDocumentsPanel");
     expect(detail).toContain("syncToUrl");
+    expect(progress).toContain("AdmissionsLifecycleStepper");
+    expect(progress).toContain("interactive");
+    expect(progress).toContain("window.location.search");
+    expect(progress).toContain('params.set("tab", tabId)');
     expect(tabs).toContain("syncToUrl");
     expect(tabs).toContain("paramName");
   });

@@ -1,13 +1,12 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
   ADMISSION_APPLICATION_STATUS_LABELS,
-  ADMISSIONS_STAFF_ROLE_LABELS,
   admissionApplicantDisplayName,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -40,22 +39,13 @@ export default async function AdmissionsApplicantDetailPage({
     throw error;
   }
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
-
   return (
-    <DashboardShell
-      title="Applicant"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="applications"
-      module="ADMISSIONS"
-      pageSubtitle={admissionApplicantDisplayName(applicant)}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Applicant"
+      />
+
+
       <div className="space-y-6">
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
@@ -132,6 +122,7 @@ export default async function AdmissionsApplicantDetailPage({
           </CardContent>
         </Card>
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }

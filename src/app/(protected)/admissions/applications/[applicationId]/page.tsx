@@ -1,5 +1,5 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsApplicationDetail } from "@/components/admissions/application-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -21,6 +21,9 @@ import { getApplicationHandoverPanel } from "@/server/services/admissions/studen
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import { listIntakeReceiptsForLead } from "@/server/services/admissions/crm-events";
+import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
+import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -167,6 +170,7 @@ export default async function AdmissionsApplicationDetailPage({
   };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let sourceAttribution = buildSourceAttributionView({ lead: null });
 
   try {
     application = await getApplication(applicationId);
@@ -175,6 +179,19 @@ export default async function AdmissionsApplicationDetailPage({
       notFound();
     }
     throw error;
+  }
+
+  try {
+    const linkedLead = await getLeadByConvertedApplicationId(applicationId);
+    if (linkedLead) {
+      const intakeReceipts = await listIntakeReceiptsForLead(linkedLead.id);
+      sourceAttribution = buildSourceAttributionView({
+        lead: linkedLead,
+        intakeReceipts,
+      });
+    }
+  } catch {
+    sourceAttribution = buildSourceAttributionView({ lead: null });
   }
 
   const settled = await Promise.allSettled([
@@ -187,6 +204,12 @@ export default async function AdmissionsApplicationDetailPage({
     getApplicationOfferPanel(applicationId),
     getApplicationConfirmationPanel(applicationId),
     getApplicationHandoverPanel(applicationId),
+    ctx.canScheduleInterviews
+      ? listEligiblePanelMembers()
+      : Promise.resolve([] as Awaited<ReturnType<typeof listEligiblePanelMembers>>),
+    ctx.canManageLeadOps
+      ? listCommunicationJobs({ applicationId, limit: 20 })
+      : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationJobs>>),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -210,21 +233,8 @@ export default async function AdmissionsApplicationDetailPage({
   offerPanel = take(6, offerPanel);
   confirmationPanel = take(7, confirmationPanel);
   handoverPanel = take(8, handoverPanel);
-
-  if (ctx.canScheduleInterviews) {
-    try {
-      eligiblePanelMembers = await listEligiblePanelMembers();
-    } catch {
-      eligiblePanelMembers = [];
-    }
-  }
-  if (ctx.canManageLeadOps) {
-    try {
-      communicationJobs = await listCommunicationJobs({ applicationId, limit: 20 });
-    } catch {
-      communicationJobs = [];
-    }
-  }
+  eligiblePanelMembers = take(9, eligiblePanelMembers);
+  communicationJobs = take(10, communicationJobs);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -240,18 +250,17 @@ export default async function AdmissionsApplicationDetailPage({
   });
 
   return (
-    <DashboardShell
-      title={applicantName || application.application_number}
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="applications"
-      module="ADMISSIONS"
-      pageSubtitle={`${application.application_number} · ${application.programme_name}`}
-      breadcrumbs={[
-        { label: "Applications", href: "/admissions/applications" },
-        { label: application.application_number },
-      ]}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle={applicantName || application.application_number}
+        pageSubtitle={`${application.application_number} · ${application.programme_name}`}
+        breadcrumbs={[
+          { label: "Applications", href: "/admissions/applications" },
+          { label: application.application_number },
+        ]}
+      />
+
+
       <AdmissionsApplicationDetail
         application={application}
         openOfferings={openOfferings}
@@ -278,8 +287,10 @@ export default async function AdmissionsApplicationDetailPage({
         handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
         communicationJobs={communicationJobs}
+        sourceAttribution={sourceAttribution}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -1,10 +1,8 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { QualificationCandidatePool } from "@/components/placement/qualification-candidate-pool";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementEligibilityWorkspace } from "@/server/services/placement/eligibility";
 import { listPlacementStudentDataset } from "@/server/services/placement/student-dataset";
@@ -49,13 +47,7 @@ export default async function PlacementsEligibilityPage({
   }
 
   return (
-    <DashboardShell
-      title="Candidate Pool"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-students"
-      module="PLACEMENTS"
-    >
+    <>
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
@@ -76,6 +68,7 @@ export default async function PlacementsEligibilityPage({
           {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -13,6 +13,8 @@ const buttonVariants = cva(
         outline: "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
+        destructive:
+          "border border-[var(--issm-danger)]/35 bg-white text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/5",
       },
       size: {
         default: "h-10 px-4 py-2",

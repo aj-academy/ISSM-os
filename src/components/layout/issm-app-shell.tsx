@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
@@ -9,6 +9,10 @@ import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
 import { AcademicsSidebarScrollRegion } from "@/components/layout/academics-sidebar-scroll";
 import { ModuleSwitcher } from "@/components/layout/module-switcher";
+import {
+  ShellPageChromeProvider,
+  useShellPageChrome,
+} from "@/components/layout/shell-page-chrome";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import type { OsModule } from "@/lib/modules/catalog";
 import { MODULE_LABEL } from "@/lib/modules/catalog";
@@ -22,30 +26,6 @@ export type IssmBreadcrumb = {
 const ADMISSIONS_SIDEBAR_COLLAPSED_KEY = "issm.admissions.sidebarCollapsed";
 const PLACEMENTS_SIDEBAR_COLLAPSED_KEY = "issm.placements.sidebarCollapsed";
 const PLACEMENTS_SIDEBAR_DESKTOP = "(min-width: 1025px)";
-
-function subscribeSidebarCollapsed(onStoreChange: () => void) {
-  if (typeof window === "undefined") return () => {};
-  const handler = (event: StorageEvent) => {
-    if (event.key === ADMISSIONS_SIDEBAR_COLLAPSED_KEY || event.key === null) {
-      onStoreChange();
-    }
-  };
-  window.addEventListener("storage", handler);
-  return () => window.removeEventListener("storage", handler);
-}
-
-function getSidebarCollapsedSnapshot() {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function getSidebarCollapsedServerSnapshot() {
-  return false;
-}
 
 function AdmissionsTopbarSearch() {
   const pathname = usePathname();
@@ -163,24 +143,44 @@ function usePlacementsSidebarCollapsed() {
 }
 
 function useAdmissionsSidebarCollapsed() {
-  const collapsed = useSyncExternalStore(
-    subscribeSidebarCollapsed,
-    getSidebarCollapsedSnapshot,
-    getSidebarCollapsedServerSnapshot,
-  );
+  // SSR + first client render stay expanded to avoid hydration mismatch.
+  // Preference is applied asynchronously after mount (lint-safe; not sync setState-in-effect).
+  const [collapsed, setCollapsedState] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const applyPreference = () => {
+      if (cancelled) return;
+      try {
+        setCollapsedState(window.localStorage.getItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY) === "1");
+      } catch {
+        // ignore
+      }
+    };
+
+    const timeoutId = window.setTimeout(applyPreference, 0);
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== ADMISSIONS_SIDEBAR_COLLAPSED_KEY && event.key !== null) return;
+      applyPreference();
+    };
+    window.addEventListener("storage", onStorage);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   function setCollapsed(next: boolean) {
     try {
       window.localStorage.setItem(ADMISSIONS_SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: ADMISSIONS_SIDEBAR_COLLAPSED_KEY,
-          newValue: next ? "1" : "0",
-        }),
-      );
     } catch {
       // ignore
     }
+    setCollapsedState(next);
   }
 
   return [collapsed, setCollapsed] as const;
@@ -221,6 +221,76 @@ export function IssmAppShell({
   breadcrumbs?: IssmBreadcrumb[];
   children: ReactNode;
 }) {
+  return (
+    <ShellPageChromeProvider>
+      <IssmAppShellInner
+        module={module}
+        productLabel={productLabel}
+        pageTitle={pageTitle}
+        pageSubtitle={pageSubtitle}
+        userName={userName}
+        roleLabel={roleLabel}
+        sidebarLinks={sidebarLinks}
+        sidebarCurrent={sidebarCurrent}
+        modules={modules}
+        headerExtras={headerExtras}
+        chrome={chrome}
+        suppressPageTitle={suppressPageTitle}
+        institutionLabel={institutionLabel}
+        institutionShortName={institutionShortName}
+        breadcrumbs={breadcrumbs}
+      >
+        {children}
+      </IssmAppShellInner>
+    </ShellPageChromeProvider>
+  );
+}
+
+function IssmAppShellInner({
+  module,
+  productLabel,
+  pageTitle,
+  pageSubtitle,
+  userName,
+  roleLabel,
+  sidebarLinks,
+  sidebarCurrent,
+  modules,
+  headerExtras,
+  chrome = "default",
+  suppressPageTitle = false,
+  institutionLabel,
+  institutionShortName,
+  breadcrumbs,
+  children,
+}: {
+  module: OsModule;
+  productLabel?: string;
+  pageTitle: string;
+  pageSubtitle?: string;
+  userName: string;
+  roleLabel: string;
+  sidebarLinks: NavLink[];
+  sidebarCurrent: string;
+  modules: OsModule[];
+  headerExtras?: ReactNode;
+  chrome?: "default" | "academic-admin";
+  suppressPageTitle?: boolean;
+  institutionLabel?: string;
+  institutionShortName?: string | null;
+  breadcrumbs?: IssmBreadcrumb[];
+  children: ReactNode;
+}) {
+  const pageChrome = useShellPageChrome()?.chrome;
+  const resolvedTitle = pageChrome?.pageTitle ?? pageTitle;
+  const resolvedSubtitle = pageChrome?.pageSubtitle ?? pageSubtitle;
+  const resolvedBreadcrumbs = pageChrome?.breadcrumbs ?? breadcrumbs;
+  const resolvedInstitutionLabel = pageChrome?.institutionLabel ?? institutionLabel;
+  const resolvedInstitutionShortName =
+    pageChrome?.institutionShortName !== undefined
+      ? pageChrome.institutionShortName
+      : institutionShortName;
+
   const moduleName = productLabel ?? MODULE_LABEL[module];
   const academicAdminChrome = chrome === "academic-admin";
   const showTitleBlock = !suppressPageTitle;
@@ -241,6 +311,8 @@ export function IssmAppShell({
     if (navOpen) setNavOpen(false);
   }
 
+  const effectiveCollapsed = admissionsShell && sidebarCollapsed;
+
   useEffect(() => {
     if (!admissionsShell || !navOpen) return;
     const previous = document.body.style.overflow;
@@ -259,10 +331,10 @@ export function IssmAppShell({
     setSidebarCollapsed(!sidebarCollapsed);
   }
 
-  const institutionText = institutionLabel
-    ? institutionShortName
-      ? `${institutionLabel} (${institutionShortName})`
-      : institutionLabel
+  const institutionText = resolvedInstitutionLabel
+    ? resolvedInstitutionShortName
+      ? `${resolvedInstitutionLabel} (${resolvedInstitutionShortName})`
+      : resolvedInstitutionLabel
     : null;
 
   const shellClass = academicsShell
@@ -283,7 +355,7 @@ export function IssmAppShell({
     >
       <div className="issm-brand-main min-w-0">
         <IssmLogo variant="sidebar" className="issm-brand-logo" />
-        {academicAdminChrome || (admissionsShell && sidebarCollapsed && !navOpen) ? null : (
+        {academicAdminChrome || (admissionsShell && effectiveCollapsed && !navOpen) ? null : (
           <div className="min-w-0">
             <b className="block truncate text-[13px] text-[var(--issm-navy)]">{moduleName}</b>
             <small className="block text-[10px] text-[var(--issm-muted)]">ISSM College OS</small>
@@ -307,9 +379,7 @@ export function IssmAppShell({
     <div
       className={shellClass}
       data-nav-open={navOpen ? "true" : "false"}
-      data-sidebar-collapsed={
-        (admissionsShell && sidebarCollapsed) || placementsCollapsed ? "true" : "false"
-      }
+      data-sidebar-collapsed={effectiveCollapsed || placementsCollapsed ? "true" : "false"}
     >
       {admissionsShell && navOpen ? (
         <button
@@ -326,16 +396,16 @@ export function IssmAppShell({
             type="button"
             className="issm-sidebar-collapse"
             onClick={toggleSidebarCollapsed}
-            aria-pressed={sidebarCollapsed}
-            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={effectiveCollapsed}
+            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {sidebarCollapsed ? (
+            {effectiveCollapsed ? (
               <PanelLeftOpen className="h-4 w-4" aria-hidden />
             ) : (
               <PanelLeftClose className="h-4 w-4" aria-hidden />
             )}
             <span className="issm-sidebar-collapse-label">
-              {sidebarCollapsed ? "Expand" : "Collapse"}
+              {effectiveCollapsed ? "Expand" : "Collapse"}
             </span>
           </button>
         ) : null}
@@ -364,16 +434,14 @@ export function IssmAppShell({
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={
-                  placementsCollapsed || (admissionsShell && sidebarCollapsed && !navOpen)
-                }
+                collapsed={placementsCollapsed || (effectiveCollapsed && !navOpen)}
                 onNavigate={() => setNavOpen(false)}
               />
             </Suspense>
           </div>
         )}
         <div className="issm-side-user">
-          {placementsCollapsed ? null : !(admissionsShell && sidebarCollapsed && !navOpen) ? (
+          {placementsCollapsed ? null : !(effectiveCollapsed && !navOpen) ? (
             <>
               <b className="block truncate text-[11px]">{userName}</b>
               <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
@@ -386,7 +454,11 @@ export function IssmAppShell({
               {userName.slice(0, 1).toUpperCase()}
             </b>
           )}
-          {academicAdminChrome ? <SignOutButton compact={placementsCollapsed} /> : null}
+          {academicAdminChrome || admissionsShell ? (
+            <SignOutButton
+              compact={placementsCollapsed || (admissionsShell && effectiveCollapsed && !navOpen)}
+            />
+          ) : null}
         </div>
       </aside>
       <div className="issm-main min-w-0">
@@ -406,11 +478,11 @@ export function IssmAppShell({
                 </button>
               ) : null}
               <div className="min-w-0 flex-1">
-                {breadcrumbs && breadcrumbs.length > 0 ? (
+                {resolvedBreadcrumbs && resolvedBreadcrumbs.length > 0 ? (
                   <nav aria-label="Breadcrumb" className="issm-breadcrumb mb-0.5">
                     <ol className="m-0 flex list-none flex-wrap items-center gap-1 p-0 text-[10px] text-[var(--issm-muted)]">
-                      {breadcrumbs.map((crumb, index) => {
-                        const last = index === breadcrumbs.length - 1;
+                      {resolvedBreadcrumbs.map((crumb, index) => {
+                        const last = index === resolvedBreadcrumbs.length - 1;
                         return (
                           <li key={`${crumb.label}-${index}`} className="flex items-center gap-1">
                             {index > 0 ? <span aria-hidden>/</span> : null}
@@ -434,9 +506,9 @@ export function IssmAppShell({
                     </ol>
                   </nav>
                 ) : null}
-                <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">{pageTitle}</p>
-                {pageSubtitle ? (
-                  <small className="text-[10px] text-[var(--issm-muted)]">{pageSubtitle}</small>
+                <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">{resolvedTitle}</p>
+                {resolvedSubtitle ? (
+                  <small className="text-[10px] text-[var(--issm-muted)]">{resolvedSubtitle}</small>
                 ) : null}
               </div>
             </div>
@@ -456,11 +528,15 @@ export function IssmAppShell({
                 <ModuleSwitcher modules={modules} current={module} />
               </div>
               {headerExtras}
-              <div className="hidden text-right text-[10px] leading-tight text-[var(--issm-muted)] lg:block">
-                <div className="font-semibold text-[var(--issm-ink)]">{userName}</div>
-                <div>{roleLabel}</div>
-              </div>
-              <SignOutButton />
+              {!admissionsShell ? (
+                <>
+                  <div className="hidden text-right text-[10px] leading-tight text-[var(--issm-muted)] lg:block">
+                    <div className="font-semibold text-[var(--issm-ink)]">{userName}</div>
+                    <div>{roleLabel}</div>
+                  </div>
+                  <SignOutButton />
+                </>
+              ) : null}
             </div>
           </header>
         )}
@@ -473,8 +549,8 @@ export function IssmAppShell({
             >
               {showTitleBlock ? (
                 <div>
-                  <h1>{pageTitle}</h1>
-                  {pageSubtitle ? <p>{pageSubtitle}</p> : null}
+                  <h1>{resolvedTitle}</h1>
+                  {resolvedSubtitle ? <p>{resolvedSubtitle}</p> : null}
                 </div>
               ) : (
                 <div />

@@ -90,15 +90,16 @@ export async function loadAssessmentListPage(
   };
   if (!data.configured) return data;
   try {
-    const [scopeOptions, timeZone] = await Promise.all([
+    const [scopeOptions, timeZone, list] = await Promise.all([
       listAssessmentScopeOptions(role),
       loadTimeZone(session),
+      filterError
+        ? Promise.resolve(null)
+        : getAcademicAssessmentService().listAssessments(filters),
     ]);
     data.scopeOptions = scopeOptions;
     data.timeZone = timeZone;
-    if (!filterError) {
-      data.list = await getAcademicAssessmentService().listAssessments(filters);
-    }
+    if (list) data.list = list;
   } catch (error) {
     data.loadError = safeMessage(error, "Assessments could not be loaded.");
   }

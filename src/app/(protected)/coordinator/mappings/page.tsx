@@ -1,7 +1,6 @@
 import { MappingCreateDialog } from "@/components/academic-mapping/mapping-create-dialog";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -17,7 +16,7 @@ export default async function CoordinatorMappingsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
+  await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const query = parseMappingQuery(await searchParams);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -48,12 +47,8 @@ export default async function CoordinatorMappingsPage({
   }
 
   return (
-    <DashboardShell
-      title="Academic Mapping"
-      roleLabel="Faculty Coordinator"
-      userName={session.user.full_name}
-      sidebarCurrent="mappings"
-    >
+    <>
+
       <div className="space-y-4">
         {!configured ? (
           <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
@@ -163,7 +158,8 @@ export default async function CoordinatorMappingsPage({
 
         <MappingCreateDialog options={options} />
       </div>
-    </DashboardShell>
+    
+    </>
   );
 }
 

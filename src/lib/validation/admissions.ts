@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ADMISSION_DATE_RANGE_PRESETS } from "@/lib/admissions/date-range-presets";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
@@ -40,9 +41,11 @@ import {
   ADMISSION_PROGRAM_ASSESSMENT_STATUSES,
   ADMISSION_PROGRAM_OFFERING_STATUSES,
   ADMISSIONS_MEMBERSHIP_STATUSES,
+  ADMISSIONS_PROVISIONABLE_STAFF_ROLES,
   ADMISSIONS_STAFF_ROLES,
   normalizeAdmissionsCode,
   type AdmissionApplicationStatus,
+  type AdmissionLeadCallOutcome,
   type AdmissionLeadFollowupDueFilter,
   type AdmissionLeadSource,
   type AdmissionLeadStatus,
@@ -103,6 +106,45 @@ export const admissionsMembershipStatusSchema = z
   .object({
     id: z.string().uuid("Select a valid membership."),
     status: z.enum(ADMISSIONS_MEMBERSHIP_STATUSES),
+  })
+  .strict();
+
+export const admissionsStaffInviteSchema = z
+  .object({
+    fullName: requiredTrimmed(MAX_PERSON_NAME, "Full name"),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Enter a valid email address.")
+      .max(MAX_EMAIL, "Email is too long."),
+    phone: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = typeof value === "string" ? value.trim() : "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) => value === null || mobileSchema.safeParse(value).success,
+        "Enter a valid mobile number.",
+      ),
+    roleCode: z.enum(ADMISSIONS_PROVISIONABLE_STAFF_ROLES),
+    /** Orphan recovery — resume from a previously provisioned Auth user id. */
+    existingUserId: z.string().uuid().optional().nullable(),
+  })
+  .strict();
+
+export const admissionsStaffPasswordResetSchema = z
+  .object({
+    membershipId: z.string().uuid("Select a valid membership."),
+  })
+  .strict();
+
+export const admissionsStaffHistorySchema = z
+  .object({
+    membershipId: z.string().uuid("Select a valid membership."),
   })
   .strict();
 
@@ -480,7 +522,19 @@ export const admissionLeadInputSchema = z
     ),
     programmeId: optionalUuid,
     admissionProgramOfferingId: optionalUuid,
-    source: z.enum(ADMISSION_LEAD_SOURCES),
+    /** Catalogue source code (seeded enum codes or institution vendor codes). */
+    source: z
+      .string()
+      .trim()
+      .min(1, "Source is required.")
+      .max(64, "Source code is too long.")
+      .transform((value) =>
+        value
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "_")
+          .replace(/^_|_$/g, ""),
+      )
+      .refine((value) => value.length > 0, "Source is required."),
     enquirySummary: optionalTrimmed(1000),
     assignedToUserId: optionalUuid,
     nextFollowUpAt: optionalDateTime,
@@ -580,6 +634,29 @@ export const admissionLeadDuplicateSearchSchema = z
     return { email, mobile, search };
   });
 
+const DATE_PRESETS = [
+  "ALL",
+  "TODAY",
+  "YESTERDAY",
+  "LAST_7_DAYS",
+  "LAST_30_DAYS",
+  "THIS_MONTH",
+  "LAST_MONTH",
+  "CUSTOM",
+] as const;
+
+function parseDatePreset(value: unknown) {
+  return typeof value === "string" && (DATE_PRESETS as readonly string[]).includes(value)
+    ? (value as (typeof DATE_PRESETS)[number])
+    : "ALL";
+}
+
+function parseIsoDateInput(value: unknown) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : "";
+}
+
 export const admissionsLeadsListQuerySchema = z
   .object({
     page: z.unknown().optional(),
@@ -587,11 +664,23 @@ export const admissionsLeadsListQuerySchema = z
     search: z.unknown().optional(),
     status: z.unknown().optional(),
     source: z.unknown().optional(),
+    closingSource: z.unknown().optional(),
     assignedToUserId: z.unknown().optional(),
     programmeId: z.unknown().optional(),
     followUpDue: z.unknown().optional(),
     mine: z.unknown().optional(),
     queue: z.unknown().optional(),
+    journey: z.unknown().optional(),
+    campaign: z.unknown().optional(),
+    createdPreset: z.unknown().optional(),
+    createdFrom: z.unknown().optional(),
+    createdTo: z.unknown().optional(),
+    activityPreset: z.unknown().optional(),
+    activityFrom: z.unknown().optional(),
+    activityTo: z.unknown().optional(),
+    followUpPreset: z.unknown().optional(),
+    followUpFrom: z.unknown().optional(),
+    followUpTo: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
@@ -602,11 +691,18 @@ export const admissionsLeadsListQuerySchema = z
       (ADMISSION_LEAD_STATUSES as readonly string[]).includes(input.status)
         ? (input.status as AdmissionLeadStatus)
         : "ALL";
-    const source =
-      typeof input.source === "string" &&
-      (ADMISSION_LEAD_SOURCES as readonly string[]).includes(input.source)
-        ? (input.source as AdmissionLeadSource)
-        : "ALL";
+    const normalizeSource = (value: unknown) => {
+      const raw = typeof value === "string" ? value.trim() : "";
+      if (!raw || raw === "ALL") return "ALL";
+      return (
+        raw
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "_")
+          .replace(/^_|_$/g, "") || "ALL"
+      );
+    };
+    const source = normalizeSource(input.source);
+    const closingSource = normalizeSource(input.closingSource);
     const assignedToUserId =
       typeof input.assignedToUserId === "string" &&
       z.string().uuid().safeParse(input.assignedToUserId).success
@@ -639,17 +735,37 @@ export const admissionsLeadsListQuerySchema = z
           | "CONVERTED"
           | "UNASSIGNED")
       : "ALL";
+    const journeyRaw = typeof input.journey === "string" ? input.journey : "ALL";
+    const journey = (["ALL", "NOT_APPLIED", "HAS_APPLICATION"] as const).includes(
+      journeyRaw as "ALL",
+    )
+      ? (journeyRaw as "ALL" | "NOT_APPLIED" | "HAS_APPLICATION")
+      : "ALL";
+    const campaign =
+      typeof input.campaign === "string" ? input.campaign.trim().slice(0, MAX_SEARCH) : "";
     return {
       page,
       pageSize,
       search: rawSearch.slice(0, MAX_SEARCH),
       status: status as AdmissionLeadStatus | "ALL",
       source: source as AdmissionLeadSource | "ALL",
+      closingSource,
       assignedToUserId,
       programmeId,
       followUpDue,
       mine,
       queue,
+      journey,
+      campaign,
+      createdPreset: parseDatePreset(input.createdPreset),
+      createdFrom: parseIsoDateInput(input.createdFrom),
+      createdTo: parseIsoDateInput(input.createdTo),
+      activityPreset: parseDatePreset(input.activityPreset),
+      activityFrom: parseIsoDateInput(input.activityFrom),
+      activityTo: parseIsoDateInput(input.activityTo),
+      followUpPreset: parseDatePreset(input.followUpPreset),
+      followUpFrom: parseIsoDateInput(input.followUpFrom),
+      followUpTo: parseIsoDateInput(input.followUpTo),
     };
   });
 
@@ -704,21 +820,29 @@ export const admissionLeadReassignSchema = z
   })
   .strict();
 
+const admissionLeadIdListSchema = z
+  .union([z.array(z.string().uuid()), z.string()])
+  .transform((value) => {
+    const list = Array.isArray(value)
+      ? value
+      : String(value)
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+    return list.filter((id) => z.string().uuid().safeParse(id).success);
+  })
+  .refine((value) => value.length > 0, "Select at least one lead.")
+  .refine((value) => value.length <= 500, "You can select at most 500 leads at a time.");
+
+export const admissionLeadBulkDeleteSchema = z
+  .object({
+    leadIds: admissionLeadIdListSchema,
+  })
+  .strict();
+
 export const admissionLeadBulkAssignSchema = z
   .object({
-    leadIds: z
-      .union([z.array(z.string().uuid()), z.string()])
-      .transform((value) => {
-        const list = Array.isArray(value)
-          ? value
-          : String(value)
-              .split(",")
-              .map((part) => part.trim())
-              .filter(Boolean);
-        return list.filter((id) => z.string().uuid().safeParse(id).success);
-      })
-      .refine((value) => value.length > 0, "Select at least one lead.")
-      .refine((value) => value.length <= 500, "You can assign at most 500 leads at a time."),
+    leadIds: admissionLeadIdListSchema,
     assigneeUserId: optionalUuid,
     useEngine: z
       .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
@@ -742,8 +866,29 @@ export const admissionLeadImportPreviewMetaSchema = z
       .union([z.enum(ADMISSION_LEAD_SOURCES), z.literal(""), z.null()])
       .optional()
       .transform((value) => (value ? value : null)),
+    assignmentStrategy: z
+      .enum(["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"])
+      .optional()
+      .default("COUNSELLOR_COLUMN"),
+    fixedAssigneeUserId: optionalUuid,
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.assignmentStrategy === "FIXED_STAFF" && !value.fixedAssigneeUserId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fixedAssigneeUserId"],
+        message: "Select a team member to assign imported leads to.",
+      });
+    }
+    if (value.assignmentStrategy !== "FIXED_STAFF" && value.fixedAssigneeUserId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fixedAssigneeUserId"],
+        message: "Fixed assignee is only valid for Assign all to one team member.",
+      });
+    }
+  });
 
 export const admissionLeadImportConfirmSchema = z
   .object({
@@ -1497,6 +1642,96 @@ export const admissionCrmTaskListQuerySchema = z
         ? input.leadId
         : "";
     return { scope: scope as "MY" | "TEAM", status, leadId };
+  });
+
+function parseCsvList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((part) => String(part).split(",")).map((part) => part.trim()).filter(Boolean);
+  }
+  if (typeof value === "string") {
+    return value.split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+/** Dedicated Calls / Activities list query (multi counsellor + outcome + date + search). */
+export const admissionCallsListQuerySchema = z
+  .object({
+    scope: z.unknown().optional(),
+    counsellorIds: z.unknown().optional(),
+    counsellorId: z.unknown().optional(), // legacy single
+    outcomes: z.unknown().optional(),
+    status: z.unknown().optional(), // legacy single outcome
+    datePreset: z.unknown().optional(),
+    dateFrom: z.unknown().optional(),
+    dateTo: z.unknown().optional(),
+    search: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const scope =
+      typeof input.scope === "string" &&
+      (ADMISSION_WORK_QUEUE_SCOPES as readonly string[]).includes(input.scope)
+        ? (input.scope as "MY" | "TEAM")
+        : "MY";
+
+    const counsellorRaw = [
+      ...parseCsvList(input.counsellorIds),
+      ...(typeof input.counsellorId === "string" ? [input.counsellorId] : []),
+    ];
+    const counsellorIds = [...new Set(counsellorRaw)].filter(
+      (id) => z.string().uuid().safeParse(id).success,
+    );
+
+    const outcomeRaw = [
+      ...parseCsvList(input.outcomes),
+      ...(typeof input.status === "string" && input.status !== "ALL" ? [input.status] : []),
+    ];
+    const outcomes = [...new Set(outcomeRaw)].filter((value) =>
+      (ADMISSION_LEAD_CALL_OUTCOMES as readonly string[]).includes(value),
+    ) as AdmissionLeadCallOutcome[];
+
+    const datePreset =
+      typeof input.datePreset === "string" &&
+      (ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(input.datePreset)
+        ? (input.datePreset as (typeof ADMISSION_DATE_RANGE_PRESETS)[number])
+        : "LAST_30_DAYS";
+
+    const dateFrom =
+      typeof input.dateFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.dateFrom)
+        ? input.dateFrom
+        : "";
+    const dateTo =
+      typeof input.dateTo === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.dateTo)
+        ? input.dateTo
+        : "";
+
+    const search = typeof input.search === "string" ? input.search.trim().slice(0, 120) : "";
+    const programmeId =
+      typeof input.programmeId === "string" &&
+      z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+
+    const pageRaw = Number(input.page ?? 1);
+    const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
+    const pageSizeRaw = Number(input.pageSize ?? 25);
+    const pageSize = [25, 50].includes(pageSizeRaw) ? pageSizeRaw : 25;
+
+    return {
+      scope,
+      counsellorIds,
+      outcomes,
+      datePreset,
+      dateFrom,
+      dateTo,
+      search,
+      programmeId,
+      page,
+      pageSize,
+    };
   });
 
 export const admissionWorkQueueQuerySchema = z

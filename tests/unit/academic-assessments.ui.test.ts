@@ -502,20 +502,23 @@ describe("Routes and scope guards", () => {
   };
 
   it("AROUTE-01 admin routes use the Academics shell and admin guard", () => {
+    const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(adminLayout).toContain("DashboardShell");
+    expect(adminLayout).toContain("guardRoleRoute");
     for (const file of [files.adminList, files.adminNew, files.adminDetail]) {
       const src = read(file);
-      expect(src).toContain("DashboardShell");
-      expect(src).toContain('roleLabel="Admin"');
+      expect(src).not.toContain("DashboardShell");
       expect(src).toContain('guardRoleRoute(["SUPER_ADMIN"])');
-      expect(src).toContain('sidebarCurrent="assessments"');
     }
   });
 
   it("AROUTE-02 coordinator routes use the coordinator guard and scoped options", () => {
+    const coordLayout = read("src/app/(protected)/coordinator/layout.tsx");
+    expect(coordLayout).toContain("DashboardShell");
+    expect(coordLayout).toContain('roleLabel="Faculty Coordinator"');
     for (const file of [files.coordList, files.coordNew, files.coordDetail]) {
       const src = read(file);
-      expect(src).toContain("DashboardShell");
-      expect(src).toContain('roleLabel="Faculty Coordinator"');
+      expect(src).not.toContain("DashboardShell");
       expect(src).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
     }
     const loader = read("src/server/services/academic-assessments/scope-options.ts");

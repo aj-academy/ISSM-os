@@ -87,11 +87,12 @@ describe("Academics UI density standardization contracts", () => {
   });
 
   it("ACADEMIC-UI-14 Academic Admin dashboard content structure unchanged", () => {
+    const layout = read("src/app/(protected)/academics/admin/layout.tsx");
     expect(adminDash).toContain("Academic Structure");
     expect(adminDash).toContain("People & Academic Operations");
     expect(adminDash).toContain("Latest Records");
     expect(adminDash).toContain("TodaysClassesPanel");
-    expect(adminDash).toContain("suppressPageTitle");
+    expect(layout).toContain("suppressPageTitle");
   });
 
   it("ACADEMIC-UI-15 Admissions/Placements pagination text unchanged", () => {

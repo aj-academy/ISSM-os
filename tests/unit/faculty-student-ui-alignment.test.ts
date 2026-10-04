@@ -25,9 +25,13 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
   it("FACULTY-UI-01 Faculty uses same Academics shell as Admin", () => {
     expect(shell).toContain('roleLabel === "Faculty"');
     expect(shell).toContain('chrome={opsChrome ? "academic-admin" : "default"}');
-    expect(facultyDash).toContain('roleLabel="Faculty"');
-    expect(facultyDash).toContain("DashboardShell");
-    expect(adminStudents).toContain("DashboardShell");
+    const facultyLayout = read("src/app/(protected)/faculty/layout.tsx");
+    expect(facultyLayout).toContain('roleLabel="Faculty"');
+    expect(facultyLayout).toContain("DashboardShell");
+    expect(facultyDash).not.toContain("DashboardShell");
+    const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(adminLayout).toContain("DashboardShell");
+    expect(adminStudents).not.toContain("DashboardShell");
   });
 
   it("FACULTY-UI-02 Faculty sidebar width = 222px", () => {
@@ -56,7 +60,8 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
   });
 
   it("FACULTY-UI-07 Faculty duplicate headings removed", () => {
-    expect(facultyDash).toContain("suppressPageTitle");
+    const facultyLayout = read("src/app/(protected)/faculty/layout.tsx");
+    expect(facultyLayout).toContain("suppressPageTitle");
     expect(facultyClasses).not.toContain("Active assignments");
     expect(facultyClasses).not.toContain("These come only from ACTIVE faculty_assignments");
     expect(facultyProfile).not.toContain("cannot be edited here");
@@ -64,8 +69,10 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
 
   it("STUDENT-UI-01 Student uses same Academics shell as Admin", () => {
     expect(shell).toContain('roleLabel === "Student"');
-    expect(studentDash).toContain('roleLabel="Student"');
-    expect(studentDash).toContain("DashboardShell");
+    const studentLayout = read("src/app/(protected)/student/layout.tsx");
+    expect(studentLayout).toContain('roleLabel="Student"');
+    expect(studentLayout).toContain("DashboardShell");
+    expect(studentDash).not.toContain("DashboardShell");
   });
 
   it("STUDENT-UI-02 Student sidebar width = 222px", () => {
@@ -94,7 +101,8 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
   });
 
   it("STUDENT-UI-07 Student duplicate headings removed", () => {
-    expect(studentDash).toContain("suppressPageTitle");
+    const studentLayout = read("src/app/(protected)/student/layout.tsx");
+    expect(studentLayout).toContain("suppressPageTitle");
     expect(studentProfile).not.toContain("Profile IDs from the browser are not trusted");
     expect(studentTimetable).not.toContain("Drafts are hidden");
   });
@@ -104,9 +112,9 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
     expect(shell).toContain('roleLabel === "Faculty"');
     expect(shell).toContain('roleLabel === "Student"');
     expect(shell).toContain('roleLabel === "Admin"');
-    expect(coordDash).toContain("suppressPageTitle");
-    expect(facultyDash).toContain("suppressPageTitle");
-    expect(studentDash).toContain("suppressPageTitle");
+    expect(read("src/app/(protected)/coordinator/layout.tsx")).toContain("suppressPageTitle");
+    expect(read("src/app/(protected)/faculty/layout.tsx")).toContain("suppressPageTitle");
+    expect(read("src/app/(protected)/student/layout.tsx")).toContain("suppressPageTitle");
     expect(coordinatorNavLinks.every((link) => Boolean(link.icon))).toBe(true);
     expect(facultyNavLinks.every((link) => Boolean(link.icon))).toBe(true);
     expect(studentNavLinks.every((link) => Boolean(link.icon))).toBe(true);
@@ -120,6 +128,6 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
     expect(studentDash).not.toContain("FACULTY_COORDINATOR");
     expect(studentDash).not.toContain("MODULE_ADMIN");
     expect(people).not.toContain("Search and pagination run on the server");
-    expect(adminStudents).toContain('title="Students"');
+    expect(adminStudents).toContain('kind="students"');
   });
 });

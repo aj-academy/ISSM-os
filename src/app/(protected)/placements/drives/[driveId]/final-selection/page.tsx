@@ -1,10 +1,8 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { FinalSelectionWorkspace } from "@/components/placement/final-selection-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
   canCorrectPlacementFinalSelection,
@@ -91,13 +89,7 @@ export default async function PlacementsFinalSelectionPage({
   const canCorrect = canCorrectPlacementFinalSelection(session.roles, session.moduleRoles);
 
   return (
-    <DashboardShell
-      title="Final Selection"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-hiring"
-      module="PLACEMENTS"
-    >
+    <>
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
@@ -125,6 +117,7 @@ export default async function PlacementsFinalSelectionPage({
           {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

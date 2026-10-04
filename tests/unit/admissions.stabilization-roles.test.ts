@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
 vi.mock("@/server/db/authenticated-client", () => ({
   createAuthenticatedServerClient: async () => h.client,
 }));
+vi.mock("@/server/db/service-role-client", () => ({
+  createServiceRoleClient: () => h.client,
+}));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),
   isPublicSupabaseConfigured: () => true,
@@ -174,7 +177,10 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
 
   it("counsellor cannot create a lead pre-assigned to someone else", async () => {
     const rpc = vi.fn();
-    h.client = createMemorySupabase({ tables: {}, rpc: { create_admission_lead: rpc } });
+    h.client = createMemorySupabase({
+      tables: {},
+      rpc: { admissions_intake_resolve_and_create_lead: rpc },
+    });
     h.ctx = ctxFor(COUNSELLOR, false);
     const { createLead } = await leads();
     await expect(createLead({ ...leadInput, assignedToUserId: OTHER_COUNSELLOR }, INST)).rejects.toMatchObject({
@@ -201,12 +207,15 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
-  it("lead detail hides the Assign staff form unless the user manages lead ops", async () => {
+  it("lead detail hides the assign dialog unless the user manages lead ops", async () => {
     const { readFileSync } = await import("node:fs");
-    const detail = readFileSync("src/components/admissions/lead-detail.tsx", "utf8");
-    expect(detail).toMatch(/canManageLeadOps \? \(\s*<form action=\{assignAction\}[\s\S]{0,600}Assign staff/);
+    const detail = readFileSync("src/components/admissions/lead-crm-workspace.tsx", "utf8");
+    expect(detail).toContain("const canAssign = canManageLeadOps &&");
+    expect(detail).toMatch(/canAssign \? \(\s*<LeadAssignDialog/);
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
-    expect(workspace).toMatch(/canManageLeadOps \? \(\s*<div className="space-y-1">\s*<label htmlFor="assignedToUserId"/);
+    // Assignment mutation UI is lead-ops only; Assigned Staff filter remains a read filter.
+    expect(workspace).toMatch(/canManageLeadOps \? \(\s*<LeadAssignDialog/);
+    expect(workspace).toContain('canManageLeadOps && lead.status !== "CONVERTED"');
   });
 });
 

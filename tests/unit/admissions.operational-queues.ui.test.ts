@@ -23,17 +23,17 @@ describe("admissions operational queues UI contracts", () => {
   it("exposes queue route pages with staff guard and list services", () => {
     expect(documentsPage).toContain("guardAdmissionsStaffRoute");
     expect(documentsPage).toContain("listDocumentQueue");
-    expect(documentsPage).toContain('sidebarCurrent="documents-queue"');
+    expect(documentsPage).not.toContain("DashboardShell");
     expect(documentsPage).toContain("DOCUMENT_QUEUE_HREF");
 
     expect(eligibilityPage).toContain("guardAdmissionsStaffRoute");
     expect(eligibilityPage).toContain("listEligibilityQueue");
-    expect(eligibilityPage).toContain('sidebarCurrent="eligibility-queue"');
+    expect(eligibilityPage).not.toContain("DashboardShell");
     expect(eligibilityPage).toContain("ELIGIBILITY_QUEUE_HREF");
 
     expect(assessmentsPage).toContain("guardAdmissionsStaffRoute");
     expect(assessmentsPage).toContain("listAssessmentQueue");
-    expect(assessmentsPage).toContain('sidebarCurrent="assessment-queue"');
+    expect(assessmentsPage).not.toContain("DashboardShell");
     expect(assessmentsPage).toContain("ASSESSMENT_QUEUE_HREF");
   });
 

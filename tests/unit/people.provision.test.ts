@@ -17,8 +17,16 @@ describe("controlled user provisioning", () => {
 
   it("falls back to createUser when invite email delivery is blocked", () => {
     expect(source).toContain("over_email_send_rate_limit");
+    expect(source).toContain("email_address_invalid");
     expect(source).toContain("email_confirm: true");
+    expect(source).toContain("INVITE_FALLBACK_NO_EMAIL");
     expect(source).toMatch(/deliveryBlocked|invite delivery blocked/i);
+  });
+
+  it("passes redirectTo on inviteUserByEmail using resolveAppUrl", () => {
+    expect(source).toContain("authInviteRedirectTo");
+    expect(source).toContain("redirectTo: authInviteRedirectTo");
+    expect(source).not.toContain("issm-os.vercel.app");
   });
 
   it("uses service-role only for auth invite and role assignment", () => {

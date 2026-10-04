@@ -29,9 +29,11 @@ import {
 } from "@/lib/admissions/intake-policy";
 import {
   canonicalIntakeMobile,
+  isAcceptableIntakeSourceCode,
   isValidIntakeEmail,
   isValidIntakeSource,
   normalizeIntakeEmail,
+  resolveIntakeSource,
 } from "@/lib/admissions/lead-intake-helpers";
 import type {
   AdmissionIntakeErrorCategory,
@@ -150,7 +152,7 @@ export type ResolveAndCreateInput = {
   mobile: string;
   programmeId: string | null;
   offeringId: string | null;
-  source: AdmissionLeadSource;
+  source: string;
   enquirySummary: string | null;
   externalProvider: string;
   externalLeadId: string | null;
@@ -255,7 +257,8 @@ type ValidatedPayload = {
   middleName: string | null;
   mobile: string;
   email: string | null;
-  source: AdmissionLeadSource;
+  /** Seeded enum or institution catalogue code (e.g. VENDOR_ALPHA). */
+  source: string;
 };
 
 export function validateIntakePayload(
@@ -270,7 +273,10 @@ export function validateIntakePayload(
   }
   const email = normalizeIntakeEmail(payload.email);
   if (email && !isValidIntakeEmail(email)) return { ok: false, reason: "INVALID_EMAIL" };
-  if (!isValidIntakeSource(payload.source)) return { ok: false, reason: "INVALID_SOURCE" };
+  const source = resolveIntakeSource(payload.source) ?? payload.source.trim().toUpperCase();
+  if (!source || !isAcceptableIntakeSourceCode(source)) {
+    return { ok: false, reason: "INVALID_SOURCE" };
+  }
   return {
     ok: true,
     firstName,
@@ -278,7 +284,7 @@ export function validateIntakePayload(
     middleName: payload.middleName?.trim() || null,
     mobile,
     email,
-    source: payload.source,
+    source,
   };
 }
 
@@ -298,6 +304,7 @@ export function buildSafeRetryPayload(payload: AdmissionLeadIntakePayload): Reco
     enquirySummary: payload.enquirySummary ?? null,
     formOrCampaign: payload.formOrCampaign ?? null,
     preferredAssigneeId: payload.preferredAssigneeId ?? null,
+    forceUnassigned: payload.forceUnassigned === true,
     externalLeadId: payload.externalLeadId ?? null,
     integrationId: payload.integrationId ?? null,
     provider: payload.provider,
@@ -330,6 +337,7 @@ export function payloadFromSafeRetry(
     offeringCode: text(stored.offeringCode),
     enquirySummary: text(stored.enquirySummary),
     preferredAssigneeId: text(stored.preferredAssigneeId),
+    forceUnassigned: stored.forceUnassigned === true,
     receivedAt: text(stored.receivedAt) ?? receipt.received_at,
   };
 }
@@ -582,6 +590,9 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     lead: { id: string; programme_id: string | null; admission_program_offering_id: string | null },
   ) {
     try {
+      if (payload.forceUnassigned) {
+        return { mode: "MANUAL", assignedToUserId: null as string | null };
+      }
       const decision = await deps.assignment.resolveAssignee({
         institutionId: receipt.institution_id,
         programmeId: lead.programme_id,
@@ -617,12 +628,87 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     admission_program_offering_id: string | null;
   };
 
+  /**
+   * Persist source attribution (+ Duplicate Inbox on duplicate). Never throws —
+   * intake success must not depend on attribution tables being present.
+   */
+  async function attributeIntakeSource(input: {
+    institutionId: string;
+    leadId: string;
+    sourceCode: string | null | undefined;
+    origin: "INTEGRATION" | "IMPORT" | "WEBSITE" | "OTHER";
+    intakeEventId: string;
+    formOrCampaign?: string | null;
+    isDuplicate: boolean;
+    incoming?: {
+      firstName?: string | null;
+      lastName?: string | null;
+      mobile?: string | null;
+      email?: string | null;
+    };
+    vendorLabel?: string | null;
+  }) {
+    if (!input.sourceCode) return;
+    try {
+      const { recordLeadSourceAttribution, resolveSourceByCodeOrId } = await import(
+        "@/server/services/admissions/lead-sources"
+      );
+      const source = await resolveSourceByCodeOrId({
+        institutionId: input.institutionId,
+        sourceCode: input.sourceCode,
+        activeOnly: false,
+      });
+      if (!source) return;
+      const attr = await recordLeadSourceAttribution({
+        institutionId: input.institutionId,
+        leadId: input.leadId,
+        sourceId: source.id,
+        origin: input.origin,
+        intakeEventId: input.intakeEventId,
+        formOrCampaign: input.formOrCampaign ?? null,
+        seenAt: new Date().toISOString(),
+      });
+      if (input.isDuplicate) {
+        const { recordDuplicateSubmission } = await import(
+          "@/server/services/admissions/lead-duplicate-inbox"
+        );
+        const duplicateType =
+          input.origin === "IMPORT"
+            ? "IMPORT"
+            : source.category === "VENDOR" || source.category === "PARTNER"
+              ? "VENDOR"
+              : "INTEGRATION";
+        await recordDuplicateSubmission({
+          institutionId: input.institutionId,
+          duplicateType,
+          status: "AUTO_MATCHED",
+          matchReason: "Matched existing canonical lead during intake.",
+          incomingFirstName: input.incoming?.firstName ?? null,
+          incomingLastName: input.incoming?.lastName ?? null,
+          incomingMobile: input.incoming?.mobile ?? null,
+          incomingEmail: input.incoming?.email ?? null,
+          sourceCode: source.code,
+          sourceId: source.id,
+          vendorLabel: input.vendorLabel ?? source.name,
+          intakeEventId: input.intakeEventId,
+          existingLeadId: input.leadId,
+          attributionId: attr.attributionId,
+        });
+      }
+    } catch (error) {
+      deps.effects.warn("Intake source attribution skipped", {
+        leadId: input.leadId,
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+    }
+  }
+
   /** Assignment (exactly once) → CREATED finalize → timeline. */
   async function completeCreated(
     receipt: IntakeReceiptRecord,
     payload: AdmissionLeadIntakePayload,
     lead: CreatedLeadRef,
-    source: AdmissionLeadSource | null,
+    source: string | null,
     rawProgramme: string | null,
   ): Promise<AdmissionLeadIntakeResult> {
     const assignment = await assignCreatedLead(receipt, payload, lead);
@@ -637,6 +723,17 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       assignmentMode: assignment.mode,
       assignedToUserId: assignment.assignedToUserId,
       externalProgrammeValue: rawProgramme,
+    });
+    await attributeIntakeSource({
+      institutionId: receipt.institution_id,
+      leadId: lead.id,
+      sourceCode: source,
+      origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
+      intakeEventId: receipt.id,
+      formOrCampaign: payload.formOrCampaign ?? null,
+      isDuplicate: false,
+      vendorLabel:
+        typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
     });
     await timeline(
       receipt.institution_id,
@@ -778,6 +875,23 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           externalProgrammeValue: rawProgramme,
         });
         if (duplicate.existingLeadId) {
+          await attributeIntakeSource({
+            institutionId: receipt.institution_id,
+            leadId: duplicate.existingLeadId,
+            sourceCode: validated.source,
+            origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
+            intakeEventId: finalized.id,
+            formOrCampaign: payload.formOrCampaign ?? null,
+            isDuplicate: true,
+            incoming: {
+              firstName: validated.firstName,
+              lastName: validated.lastName,
+              mobile: validated.mobile,
+              email: validated.email,
+            },
+            vendorLabel:
+              typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
+          });
           await timeline(
             receipt.institution_id,
             duplicate.existingLeadId,

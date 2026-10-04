@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { AdmissionsChromeSync } from "@/components/layout/admissions-chrome";
 import {
   IssmAppShell,
   type IssmBreadcrumb,
@@ -37,6 +38,24 @@ export async function DashboardShell({
   breadcrumbs?: IssmBreadcrumb[];
   children?: ReactNode;
 }) {
+  /**
+   * Admissions uses a persistent route-group layout (`admissions/layout.tsx`)
+   * so the sidebar stays mounted during navigation. Sync chrome only — do not
+   * nest a second IssmAppShell.
+   */
+  if (module === "ADMISSIONS") {
+    return (
+      <>
+        <AdmissionsChromeSync
+          pageTitle={title}
+          pageSubtitle={pageSubtitle}
+          sidebarCurrent={sidebarCurrent}
+        />
+        {children}
+      </>
+    );
+  }
+
   let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
   try {
     const session = await requireActiveUser();
@@ -66,16 +85,14 @@ export async function DashboardShell({
       roleLabel === "Placement Coordinator" ||
       roleLabel === "Student");
   const opsChrome = academicAdminChrome || placementsOpsChrome;
-  // Admissions keeps the title in the compact topbar — avoid a second h1 block.
-  const hidePageTitle =
-    suppressPageTitle ?? (module === "ADMISSIONS" || opsChrome);
+  const hidePageTitle = suppressPageTitle ?? opsChrome;
 
   return (
     <IssmAppShell
       module={module}
       productLabel={productLabel}
       pageTitle={title}
-      pageSubtitle={pageSubtitle ?? (opsChrome || module === "ADMISSIONS" ? undefined : roleLabel)}
+      pageSubtitle={pageSubtitle ?? (opsChrome ? undefined : roleLabel)}
       userName={userName}
       roleLabel={roleLabel}
       sidebarLinks={sidebarLinks}
@@ -88,7 +105,16 @@ export async function DashboardShell({
       breadcrumbs={breadcrumbs}
       headerExtras={
         showNotifications ? (
-          <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
+          <Suspense
+            fallback={
+              <span
+                className="inline-flex h-9 w-9 items-center justify-center"
+                aria-hidden
+              />
+            }
+          >
+            <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
+          </Suspense>
         ) : null
       }
     >

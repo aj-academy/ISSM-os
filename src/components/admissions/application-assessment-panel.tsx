@@ -3,13 +3,7 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   cancelAssessmentAction,
   markAssessmentNoShowAction,
@@ -78,18 +72,19 @@ export function ApplicationAssessmentPanel({
   );
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Assessment</CardTitle>
-        <CardDescription>
-          Eligibility:{" "}
+    <AdmissionsSectionCard
+      title="Assessment"
+      description={
+          <>
+            Eligibility:{" "}
           {panel.eligibilityStatus
             ? ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS[panel.eligibilityStatus]
             : "Not reviewed"}
           {panel.canSchedule ? "" : " · scheduling locked until eligible"}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          </>
+        }
+    >
+      <div className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (scheduleResult && !scheduleResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
@@ -273,7 +268,7 @@ export function ApplicationAssessmentPanel({
             </div>
           );
         })}
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

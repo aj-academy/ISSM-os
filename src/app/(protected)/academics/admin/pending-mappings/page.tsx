@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -8,7 +7,7 @@ import { ApplyPendingButton } from "@/components/academic-mapping/apply-pending-
 export const dynamic = "force-dynamic";
 
 export default async function PendingMappingsPage() {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let rows: Awaited<ReturnType<typeof listPendingImportMappings>> = [];
@@ -22,12 +21,6 @@ export default async function PendingMappingsPage() {
   }
 
   return (
-    <DashboardShell
-      title="Pending Assignments"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="pending"
-    >
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
@@ -68,6 +61,5 @@ export default async function PendingMappingsPage() {
           </div>
         ) : null}
       </div>
-    </DashboardShell>
   );
 }

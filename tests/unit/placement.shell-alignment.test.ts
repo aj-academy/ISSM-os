@@ -50,11 +50,11 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(appShell).toContain("issm-side-user");
     expect(appShell).toContain("{userName}");
     expect(appShell).toContain("{roleLabel}");
-    expect(appShell).toContain("{academicAdminChrome ? <SignOutButton compact={placementsCollapsed} /> : null}");
-    // Topbar Sign out only renders when academicAdminChrome is false.
-    expect(appShell).toMatch(
-      /academicAdminChrome \? null : \(\s*<header className="issm-topbar">[\s\S]*<SignOutButton \/>/,
-    );
+    expect(appShell).toContain("academicAdminChrome || admissionsShell");
+    expect(appShell).toContain("placementsCollapsed");
+    expect(appShell).toContain("<SignOutButton");
+    // Topbar Sign out is suppressed for Admissions (sidebar-only).
+    expect(appShell).toContain("{!admissionsShell ? (");
   });
 
   it("9-13. Head / Coordinator / Student navigation remain correct without role destinations", () => {

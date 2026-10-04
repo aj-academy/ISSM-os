@@ -51,6 +51,9 @@ describe("admissions reporting service: exposes all 14 reports plus the dashboar
     expect(reportingService).toContain('label: "Overdue Follow-ups"');
     expect(reportingService).toContain('label: "Confirmed Admissions"');
     expect(reportingService).toContain('label: "Lead → Admission %"');
+    expect(reportingService).toContain(
+      "users!admissions_staff_memberships_user_id_fkey!inner",
+    );
   });
 
   it("aggregates primary-source duplicates from durable import batches", () => {
@@ -156,6 +159,18 @@ describe("admissions reports UI + export route", () => {
     expect(reportsWorkspace).toContain("window.print()");
     expect(reportsWorkspace).toMatch(/@media print/);
     expect(reportsWorkspace).toContain("no-print");
+  });
+
+  it("uses grouped report navigation instead of numbered pill soup", () => {
+    expect(reportsWorkspace).toContain("Report categories");
+    expect(reportsWorkspace).toContain("Pipeline");
+    expect(reportsWorkspace).toContain("Performance");
+    expect(reportsWorkspace).toContain("Activity");
+    expect(reportsWorkspace).toContain("Operations");
+    expect(reportsWorkspace).toContain("Admissions Reports");
+    expect(reportsWorkspace).toContain("FunnelBars");
+    expect(reportsWorkspace).not.toMatch(/"1\. Funnel"/);
+    expect(reportsWorkspace).not.toMatch(/"14\. Import/);
   });
 
   it("does not fabricate report rows client-side", () => {

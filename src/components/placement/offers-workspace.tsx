@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
@@ -378,8 +378,9 @@ export function OffersWorkspace({
     };
   }, [offers, eligibleSources.length]);
 
+  const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return offers.filter((offer) => {
       if (statusFilter !== "ALL" && offer.status !== statusFilter) return false;
       if (employmentFilter !== "ALL" && offer.employment_type !== employmentFilter) return false;
@@ -396,7 +397,7 @@ export function OffersWorkspace({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [offers, search, statusFilter, employmentFilter]);
+  }, [offers, deferredSearch, statusFilter, employmentFilter]);
 
   const handleMutationSuccess = (message: string) => {
     setFeedback(message);

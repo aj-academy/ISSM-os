@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { DriveWorkspace } from "@/components/placement/drive-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -54,12 +53,6 @@ export default async function PlacementDrivesPage({
   }
 
   return (
-    <DashboardShell
-      title="Drive Master"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Maintain Placement drives for this institution. Open a drive to manage eligibility,
@@ -79,6 +72,5 @@ export default async function PlacementDrivesPage({
           timeZone={timeZone}
         />
       </div>
-    </DashboardShell>
   );
 }

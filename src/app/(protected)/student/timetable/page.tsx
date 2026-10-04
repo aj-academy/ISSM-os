@@ -1,5 +1,4 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { WeekSchedule } from "@/components/timetable/week-schedule";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -15,7 +14,7 @@ export default async function StudentTimetablePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["STUDENT"]);
+  await guardRoleRoute(["STUDENT"]);
   const params = await searchParams;
   const weekStart = parseWeekStart(params);
   const configured = isPublicSupabaseConfigured();
@@ -31,12 +30,8 @@ export default async function StudentTimetablePage({
   }
 
   return (
-    <DashboardShell
-      title="My timetable"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="timetable"
-    >
+    <>
+
       <Card>
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base">This week</CardTitle>
@@ -65,6 +60,7 @@ export default async function StudentTimetablePage({
           )}
         </CardContent>
       </Card>
-    </DashboardShell>
+    
+    </>
   );
 }

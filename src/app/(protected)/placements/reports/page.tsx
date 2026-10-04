@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ReportsWorkspace } from "@/components/placement/reports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,6 @@ import type {
   PlacementReportPeriodSummary,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { civilTodayInTimeZone } from "@/lib/timetable/day-of-week";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
@@ -95,13 +93,8 @@ export default async function PlacementsReportsPage({
   }
 
   return (
-    <DashboardShell
-      title="Placement Reports"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-reports"
-      module="PLACEMENTS"
-    >
+    <>
+
       <ReportsWorkspace
         query={query}
         total={total}
@@ -115,6 +108,7 @@ export default async function PlacementsReportsPage({
         summary={summary}
         todayCivil={todayCivil}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

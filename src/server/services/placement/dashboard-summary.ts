@@ -2,14 +2,15 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import { computePlacementRate } from "@/lib/placement/reports-query";
 import type { PlacementReportDashboardSummary } from "@/lib/placement/reports-types";
+import { requirePlacementOperator } from "@/server/authz/modules";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listStudentOwnPlacementAssessments } from "@/server/services/placement/assessments";
-import { listPlacementDrives } from "@/server/services/placement/drives";
 import {
   listStudentEligibleOpenDrives,
   type StudentEligibleDriveRow,
 } from "@/server/services/placement/registrations";
-import { getPlacementReportDashboardSummary } from "@/server/services/placement/reports";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
 import type {
   PlacementStudentAssessmentItem,
@@ -91,55 +92,176 @@ const emptyStudent: PlacementStudentSummary = {
   selection: [],
 };
 
+type Authed = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+async function countExact(
+  supabase: Authed,
+  table: string,
+  institutionId: string,
+  extra?: Record<string, string | number | boolean | null>,
+  notNullColumn?: string,
+): Promise<number> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let request: any = supabase
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId);
+  if (extra) {
+    for (const [column, value] of Object.entries(extra)) {
+      request = value === null ? request.is(column, null) : request.eq(column, value);
+    }
+  }
+  if (notNullColumn) {
+    request = request.not(notNullColumn, "is", null);
+  }
+  const { count, error } = await request;
+  if (error) throw error;
+  return count ?? 0;
+}
+
 /**
- * Staff dashboard summary — Phase 12 metrics come from the canonical reporting
- * service once; drive lifecycle status counts remain operational P2 overlays.
+ * Staff dashboard summary via head-count / id-only reads.
+ * Avoids materializing full institution report facts on every dashboard load.
  */
 export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary> {
   if (!isPublicSupabaseConfigured()) {
     return { ...emptyStaff, loadError: "Database is not configured." };
   }
   try {
-    const [report, open, inProgress, registrationClosed, draft] = await Promise.all([
-      getPlacementReportDashboardSummary(),
-      listPlacementDrives({ page: 1, pageSize: 1, search: "", status: "OPEN", companyId: null }),
-      listPlacementDrives({
-        page: 1,
-        pageSize: 1,
-        search: "",
-        status: "IN_PROGRESS",
-        companyId: null,
-      }),
-      listPlacementDrives({
-        page: 1,
-        pageSize: 1,
-        search: "",
+    const session = await requirePlacementOperator();
+    const institutionId = session.user.institution_id;
+    const supabase = await createAuthenticatedServerClient();
+
+    const [
+      companyTotal,
+      companyActive,
+      drivesTotal,
+      drivesOpen,
+      drivesInProgress,
+      drivesRegistrationClosed,
+      drivesDraft,
+      registeredParticipation,
+      presentParticipation,
+      finalSelectedParticipation,
+      offersIssued,
+      acceptedOffers,
+      awaitingJoining,
+      joined,
+      notJoined,
+      acceptedStudentRows,
+      joinedStudentRows,
+      generations,
+    ] = await Promise.all([
+      countExact(supabase, "placement_companies", institutionId),
+      countExact(supabase, "placement_companies", institutionId, { status: "ACTIVE" }),
+      countExact(supabase, "placement_drives", institutionId),
+      countExact(supabase, "placement_drives", institutionId, { status: "OPEN" }),
+      countExact(supabase, "placement_drives", institutionId, { status: "IN_PROGRESS" }),
+      countExact(supabase, "placement_drives", institutionId, {
         status: "REGISTRATION_CLOSED",
-        companyId: null,
       }),
-      listPlacementDrives({ page: 1, pageSize: 1, search: "", status: "DRAFT", companyId: null }),
+      countExact(supabase, "placement_drives", institutionId, { status: "DRAFT" }),
+      countExact(supabase, "placement_registrations", institutionId, { status: "REGISTERED" }),
+      countExact(supabase, "placement_drive_attendance", institutionId, { status: "PRESENT" }),
+      countExact(supabase, "placement_final_selection_results", institutionId, {
+        status: "SELECTED",
+      }),
+      countExact(supabase, "placement_offers", institutionId, undefined, "published_at"),
+      countExact(supabase, "placement_offers", institutionId, { status: "ACCEPTED" }),
+      countExact(supabase, "placement_joinings", institutionId, { status: "AWAITING_JOINING" }),
+      countExact(supabase, "placement_joinings", institutionId, { status: "JOINED" }),
+      countExact(supabase, "placement_joinings", institutionId, { status: "NOT_JOINED" }),
+      supabase
+        .from("placement_offers")
+        .select("student_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACCEPTED")
+        .limit(5000),
+      supabase
+        .from("placement_joinings")
+        .select("student_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "JOINED")
+        .limit(5000),
+      supabase
+        .from("placement_eligibility_generations")
+        .select("drive_id, rule_version")
+        .eq("institution_id", institutionId)
+        .order("rule_version", { ascending: false })
+        .limit(5000),
     ]);
 
+    if (acceptedStudentRows.error) throw acceptedStudentRows.error;
+    if (joinedStudentRows.error) throw joinedStudentRows.error;
+    if (generations.error) throw generations.error;
+
+    const latestVersionByDrive = new Map<string, number>();
+    for (const row of generations.data ?? []) {
+      const driveId = String(row.drive_id);
+      if (!latestVersionByDrive.has(driveId)) {
+        latestVersionByDrive.set(driveId, Number(row.rule_version));
+      }
+    }
+
+    // Head-count eligible pairs per latest generation — avoids downloading snapshot rows.
+    const eligibleParticipation = (
+      await Promise.all(
+        [...latestVersionByDrive.entries()].map(([driveId, ruleVersion]) =>
+          countExact(supabase, "placement_eligibility_snapshots", institutionId, {
+            drive_id: driveId,
+            rule_version: ruleVersion,
+            eligible: true,
+          }),
+        ),
+      )
+    ).reduce((sum, n) => sum + n, 0);
+
+    const uniqueStudentsWithAcceptedOffers = new Set(
+      (acceptedStudentRows.data ?? []).map((row) => String(row.student_id)),
+    ).size;
+    const uniqueStudentsJoined = new Set(
+      (joinedStudentRows.data ?? []).map((row) => String(row.student_id)),
+    ).size;
+
     return {
-      companyTotal: report.companies,
-      companyActive: report.activeCompanies,
-      drivesTotal: report.drives,
-      drivesOpen: open.total,
-      drivesInProgress: inProgress.total,
-      drivesRegistrationClosed: registrationClosed.total,
-      drivesDraft: draft.total,
-      eligibleParticipation: report.eligibleParticipation,
-      registeredParticipation: report.registeredParticipation,
-      presentParticipation: report.presentParticipation,
-      finalSelectedParticipation: report.finalSelectedParticipation,
-      offersIssued: report.offersIssued,
-      acceptedOffers: report.acceptedOffers,
-      awaitingJoining: report.awaitingJoining,
-      joined: report.joined,
-      notJoined: report.notJoined,
-      uniqueStudentsWithAcceptedOffers: report.uniqueStudentsWithAcceptedOffers,
-      uniqueStudentsJoined: report.uniqueStudentsJoined,
-      rates: report.rates,
+      companyTotal,
+      companyActive,
+      drivesTotal,
+      drivesOpen,
+      drivesInProgress,
+      drivesRegistrationClosed,
+      drivesDraft,
+      eligibleParticipation,
+      registeredParticipation,
+      presentParticipation,
+      finalSelectedParticipation,
+      offersIssued,
+      acceptedOffers,
+      awaitingJoining,
+      joined,
+      notJoined,
+      uniqueStudentsWithAcceptedOffers,
+      uniqueStudentsJoined,
+      rates: {
+        offerAcceptanceRate: computePlacementRate(acceptedOffers, offersIssued),
+        joiningConversionRate: computePlacementRate(joined, acceptedOffers),
+        uniqueStudentJoiningRate: computePlacementRate(
+          uniqueStudentsJoined,
+          uniqueStudentsWithAcceptedOffers,
+        ),
+        registrationParticipationRate: computePlacementRate(
+          registeredParticipation,
+          eligibleParticipation,
+        ),
+        attendanceParticipationRate: computePlacementRate(
+          presentParticipation,
+          registeredParticipation,
+        ),
+        finalSelectionConversionRate: computePlacementRate(
+          finalSelectedParticipation,
+          presentParticipation,
+        ),
+      },
     };
   } catch (error) {
     return {

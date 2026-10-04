@@ -50,20 +50,22 @@ describe("admissions lead import UI contracts", () => {
 
   it("shows the row-level preview summary, confirm import, and rejected export", () => {
     expect(detail).toContain("confirmLeadImportAction");
+    expect(detail).toContain("discardLeadImportOptionalFieldsAction");
     expect(detail).toContain("exportLeadImportRejectedCsvAction");
     expect(detail).toContain("exportLeadImportDuplicateCsvAction");
     expect(detail).toContain("Download Invalid Rows");
     expect(detail).toContain("Download Duplicate Rows");
-    expect(detail).toContain("VALID");
-    expect(detail).toContain("DUPLICATE");
-    expect(detail).toContain("INVALID");
+    expect(detail).toContain("NEEDS_REVIEW");
+    expect(detail).toContain("Resolve Issues to Continue");
+    expect(detail).toContain("Import without optional fields");
+    expect(detail).toContain("Counsellor");
     expect(detail).toContain("canManageLeadOps");
     expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
   });
 
   it("adds the Imports link to the Operations nav group for admins", () => {
     expect(nav).toContain('href: "/admissions/imports"');
-    expect(nav).toContain('label: "Excel / CSV Import"');
+    expect(nav).toContain('label: "Imports"');
     expect(nav).toContain('key: "imports"');
     expect(nav).toContain("showIntegrations");
     expect(nav).toContain('group: "Operations"');

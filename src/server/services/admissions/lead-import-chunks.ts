@@ -78,6 +78,141 @@ async function markRow(
   return (data ?? []).length > 0;
 }
 
+/**
+ * Preview-flagged DUPLICATE rows never create leads, but must still retain
+ * vendor/source attribution + Duplicate Inbox entries for college ops.
+ */
+async function processPreviewDuplicateRows(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+  limit: number,
+) {
+  const { data: rows } = await service
+    .from("admission_lead_import_rows")
+    .select(
+      "id, row_number, normalized_payload, existing_lead_id, match_reason, status",
+    )
+    .eq("batch_id", batch.id)
+    .eq("institution_id", batch.institution_id)
+    .eq("status", "DUPLICATE")
+    .not("existing_lead_id", "is", null)
+    .is("created_lead_id", null)
+    .order("row_number", { ascending: true })
+    .limit(limit);
+
+  if (!rows?.length) return 0;
+
+  let handled = 0;
+  for (const row of rows) {
+    const normalized = (row.normalized_payload ?? {}) as Partial<{
+      firstName: string;
+      lastName: string;
+      mobile: string;
+      email: string | null;
+      source: string;
+    }>;
+    const existingLeadId = row.existing_lead_id as string;
+    let attributionId: string | null = null;
+    let sourceId: string | null = null;
+
+    if (normalized.source) {
+      const { data: sourceRow } = await service
+        .from("admission_lead_sources")
+        .select("id, code")
+        .eq("institution_id", batch.institution_id)
+        .ilike("code", normalized.source)
+        .maybeSingle();
+      if (sourceRow?.id) {
+        sourceId = sourceRow.id as string;
+        const { data: existingAttr } = await service
+          .from("admission_lead_source_attributions")
+          .select("id")
+          .eq("institution_id", batch.institution_id)
+          .eq("lead_id", existingLeadId)
+          .eq("source_id", sourceId)
+          .maybeSingle();
+        const seenAt = new Date().toISOString();
+        if (existingAttr?.id) {
+          attributionId = existingAttr.id as string;
+          await service
+            .from("admission_lead_source_attributions")
+            .update({
+              last_seen_at: seenAt,
+              import_batch_id: batch.id,
+              form_or_campaign: batch.source_filename,
+            })
+            .eq("id", attributionId);
+        } else {
+          const { data: primaryExisting } = await service
+            .from("admission_lead_source_attributions")
+            .select("id")
+            .eq("institution_id", batch.institution_id)
+            .eq("lead_id", existingLeadId)
+            .eq("is_primary", true)
+            .maybeSingle();
+          const { data: inserted } = await service
+            .from("admission_lead_source_attributions")
+            .insert({
+              institution_id: batch.institution_id,
+              lead_id: existingLeadId,
+              source_id: sourceId,
+              origin: "IMPORT",
+              is_primary: !primaryExisting,
+              first_seen_at: seenAt,
+              last_seen_at: seenAt,
+              import_batch_id: batch.id,
+              form_or_campaign: batch.source_filename,
+            })
+            .select("id")
+            .maybeSingle();
+          attributionId = (inserted?.id as string | undefined) ?? null;
+        }
+      }
+    }
+
+    const { error: inboxError } = await service.from("admission_lead_duplicate_submissions").insert({
+      institution_id: batch.institution_id,
+      status: "AUTO_MATCHED",
+      duplicate_type: "IMPORT",
+      match_reason:
+        (row.match_reason as string | null) ?? "Existing lead matched at import preview.",
+      incoming_first_name: normalized.firstName ?? null,
+      incoming_last_name: normalized.lastName ?? null,
+      incoming_mobile: normalized.mobile ?? null,
+      incoming_email: normalized.email ?? null,
+      source_code: normalized.source ?? null,
+      source_id: sourceId,
+      vendor_label: batch.source_filename,
+      import_batch_id: batch.id,
+      import_row_id: row.id,
+      existing_lead_id: existingLeadId,
+      attribution_id: attributionId,
+      received_at: new Date().toISOString(),
+    });
+    if (inboxError && inboxError.code !== "23505") {
+      logger.error("Duplicate inbox insert failed for preview row", {
+        code: inboxError.code,
+        batchId: batch.id,
+        rowId: row.id,
+      });
+    }
+
+    await service
+      .from("admission_lead_import_rows")
+      .update({
+        created_lead_id: existingLeadId,
+        validation_reason: attributionId
+          ? "Existing lead — source attribution retained"
+          : "Existing lead — recorded in Duplicate Inbox",
+      })
+      .eq("id", row.id)
+      .eq("institution_id", batch.institution_id)
+      .eq("status", "DUPLICATE");
+    handled += 1;
+  }
+  return handled;
+}
+
 async function processRow(
   service: ServiceClient,
   batch: AdmissionLeadImportBatch,
@@ -86,35 +221,97 @@ async function processRow(
   const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
   const institutionId = batch.institution_id;
   try {
-    if (!normalized.firstName || !normalized.lastName || !normalized.mobile || !normalized.source) {
+    // College import: Name + Mobile mandatory; last name may be the single-name sentinel "-".
+    const firstName = normalized.firstName?.trim() ?? "";
+    const lastName = (normalized.lastName?.trim() || "-") as string;
+    const mobile = normalized.mobile?.trim() ?? "";
+    const source = (normalized.source?.trim() || "MANUAL_IMPORT") as string;
+    if (!firstName || !mobile) {
       throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
     }
     // Same common intake engine + deterministic idempotency key as before, so
     // replaying a row after a crash returns the stored receipt (no new lead).
     const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
+    const mappingMeta = (batch as { column_mapping?: Record<string, unknown> }).column_mapping;
+    const importAssignment =
+      mappingMeta && typeof mappingMeta === "object" && mappingMeta.__importAssignment
+        ? (mappingMeta.__importAssignment as {
+            assignmentStrategy?: string;
+            fixedAssigneeUserId?: string | null;
+          })
+        : null;
+    const strategy =
+      batch.assignment_strategy ??
+      importAssignment?.assignmentStrategy ??
+      "COUNSELLOR_COLUMN";
+    const fixedAssignee =
+      batch.fixed_assignee_user_id ?? importAssignment?.fixedAssigneeUserId ?? null;
+    const preferredAssigneeId =
+      strategy === "FIXED_STAFF"
+        ? fixedAssignee
+        : strategy === "COUNSELLOR_COLUMN"
+          ? normalized.counsellorUserId ?? null
+          : null;
     const intake = await processAdmissionLeadIntake({
       institutionId,
       provider: "MANUAL_IMPORT",
       idempotencyKey: `import:${batch.id}:${row.row_number}`,
       externalLeadId: `import:${batch.id}:${row.row_number}`,
       formOrCampaign: batch.source_filename,
-      source: normalized.source,
-      firstName: normalized.firstName,
+      source,
+      firstName,
       middleName: normalized.middleName ?? null,
-      lastName: normalized.lastName,
-      mobile: normalized.mobile,
+      lastName,
+      mobile,
       email: normalized.email ?? null,
       programmeId: normalized.programmeId ?? null,
       admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
       enquirySummary: normalized.enquirySummary ?? null,
-      preferredAssigneeId: normalized.counsellorUserId ?? null,
+      preferredAssigneeId,
+      forceUnassigned: strategy === "UNASSIGNED",
       receivedAt: new Date().toISOString(),
     });
 
+    async function attributeImportSource(leadId: string) {
+      if (!normalized.source) return { attributionCreated: false };
+      try {
+        const { recordLeadSourceAttribution, resolveSourceByCodeOrId } = await import(
+          "@/server/services/admissions/lead-sources"
+        );
+        const source = await resolveSourceByCodeOrId({
+          institutionId,
+          sourceCode: normalized.source,
+          activeOnly: false,
+        });
+        if (!source) return { attributionCreated: false };
+        const result = await recordLeadSourceAttribution({
+          institutionId,
+          leadId,
+          sourceId: source.id,
+          origin: "IMPORT",
+          importBatchId: batch.id,
+          formOrCampaign: batch.source_filename,
+          seenAt: new Date().toISOString(),
+        });
+        return { attributionCreated: result.created };
+      } catch {
+        // Attribution tables may be absent until migration is applied; never fail the import.
+        return { attributionCreated: false };
+      }
+    }
+
     if (intake.result === "DUPLICATE") {
+      // Keep skip safety (no second lead) but preserve vendor/source attribution.
+      let attributionNote = "";
+      if (intake.existingLeadId) {
+        const attr = await attributeImportSource(intake.existingLeadId);
+        if (attr.attributionCreated) {
+          attributionNote = " · source attribution added";
+        }
+      }
       await markRow(service, institutionId, row.id, {
         status: "SKIPPED",
-        validation_reason: intake.reason ?? "DUPLICATE",
+        validation_reason: `${intake.reason ?? "DUPLICATE"}${attributionNote}`,
         created_lead_id: intake.existingLeadId,
       });
       return;
@@ -130,6 +327,8 @@ async function processRow(
       });
       return;
     }
+
+    await attributeImportSource(intake.leadId);
 
     const accepted = await markRow(service, institutionId, row.id, {
       status: "ACCEPTED",
@@ -244,6 +443,9 @@ export async function processLeadImportChunk(input: {
   if (!batch) return null;
 
   const limit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 500);
+  // Preserve attribution for preview-flagged duplicates before processing VALID creates.
+  await processPreviewDuplicateRows(service, batch, limit);
+
   const { data: rows, error } = await service
     .from("admission_lead_import_rows")
     .select("id, row_number, normalized_payload")

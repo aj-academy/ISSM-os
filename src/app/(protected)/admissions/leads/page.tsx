@@ -1,17 +1,45 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
+import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
+import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
 import {
+  getApplication,
+  listOpenOfferingsForApplications,
+} from "@/server/services/admissions/applications";
+import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
+import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
+import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
+import { getApplicationInterviewPanel } from "@/server/services/admissions/interviews";
+import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
+import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
+import { getApplicationConfirmationPanel } from "@/server/services/admissions/admission-confirmations";
+import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
+import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import { listCallsForLead } from "@/server/services/admissions/lead-calls";
+import {
+  listCrmEvents,
+} from "@/server/services/admissions/crm-events";
+import {
+  countLeadQueues,
+  getLead,
   listAssignableLeadStaff,
+  listLeadFollowups,
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import {
+  listLeadSourceAttributionExtrasForLeads,
+  listLeadSources,
+} from "@/server/services/admissions/lead-sources";
+import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
+import type { LeadListSourceExtras } from "@/lib/admissions/lead-list-presentation";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +47,84 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
+}
+
+async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<LeadWorkspaceDeskData | null> {
+  try {
+    const lead = await getLead(leadId);
+    const [followups, calls, crmEvents] = await Promise.all([
+      listLeadFollowups(leadId),
+      listCallsForLead({ leadId }),
+      listCrmEvents(leadId),
+    ]);
+    let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
+    if (canManageLeadOps) {
+      try {
+        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
+      } catch {
+        communicationJobs = [];
+      }
+    }
+
+    let applicationStages: LeadWorkspaceDeskData["applicationStages"] = null;
+    let applicationNumber: string | null = null;
+    let applicationStatus: string | null = null;
+
+    if (lead.converted_application_id) {
+      try {
+        const applicationId = lead.converted_application_id;
+        const [
+          application,
+          documentChecklist,
+          eligibilityDetail,
+          assessmentPanel,
+          interviewPanel,
+          selectionPanel,
+          offerPanel,
+          confirmationPanel,
+          handoverPanel,
+        ] = await Promise.all([
+          getApplication(applicationId),
+          getApplicationDocumentChecklist(applicationId),
+          getEligibilityReview(applicationId),
+          getApplicationAssessmentPanel(applicationId),
+          getApplicationInterviewPanel(applicationId),
+          getApplicationSelectionPanel(applicationId),
+          getApplicationOfferPanel(applicationId),
+          getApplicationConfirmationPanel(applicationId),
+          getApplicationHandoverPanel(applicationId),
+        ]);
+        applicationNumber = application.application_number;
+        applicationStatus = application.status;
+        applicationStages = deriveApplicationLifecycleStages({
+          application,
+          documentCompleteness: documentChecklist.completeness,
+          eligibilityDetail,
+          assessmentPanel,
+          interviewPanel,
+          selectionPanel,
+          offerPanel,
+          confirmationPanel,
+          handoverPanel,
+        });
+      } catch {
+        applicationStages = null;
+      }
+    }
+
+    return {
+      lead,
+      followups,
+      calls,
+      crmEvents,
+      communicationJobs,
+      applicationStages,
+      applicationNumber,
+      applicationStatus,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export default async function AdmissionsLeadsPage({
@@ -35,14 +141,27 @@ export default async function AdmissionsLeadsPage({
     search: first(params.search),
     status: first(params.status),
     source: first(params.source),
+    closingSource: first(params.closingSource),
     assignedToUserId: first(params.assignedToUserId),
     programmeId: first(params.programmeId),
     followUpDue: first(params.followUpDue),
     queue: first(params.queue),
+    journey: first(params.journey),
+    campaign: first(params.campaign),
+    createdPreset: first(params.createdPreset),
+    createdFrom: first(params.createdFrom),
+    createdTo: first(params.createdTo),
+    activityPreset: first(params.activityPreset),
+    activityFrom: first(params.activityFrom),
+    activityTo: first(params.activityTo),
+    followUpPreset: first(params.followUpPreset),
+    followUpFrom: first(params.followUpFrom),
+    followUpTo: first(params.followUpTo),
   });
   const draftMobile = (first(params.draftMobile) ?? "").trim();
   const draftEmail = (first(params.draftEmail) ?? "").trim();
   const createMode = first(params.create) === "1";
+  const deskId = (first(params.desk) ?? "").trim();
 
   let loadError: string | undefined;
   let leads = { rows: [] as Awaited<ReturnType<typeof listLeads>>["rows"], total: 0, page: 1, pageSize: 20 };
@@ -51,34 +170,61 @@ export default async function AdmissionsLeadsPage({
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let deskData: LeadWorkspaceDeskData | null = null;
+  let deskLoadFailed = false;
+  let queueCounts: LeadQueueCounts = {
+    ALL: 0,
+    MY: 0,
+    UNASSIGNED: 0,
+    NEEDS_FOLLOW_UP: 0,
+    OVERDUE: 0,
+    QUALIFIED: 0,
+    CONVERTED: 0,
+  };
+  let activeSources: AdmissionLeadSourceOption[] = [];
+  let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
-      const [leadRows, staff, offerings, programmeRows, duplicates] = await Promise.all([
-        listLeads(query),
-        listAssignableLeadStaff(),
-        listOpenOfferingsForApplications(),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", ctx.session.user.institution_id)
-          .eq("status", "ACTIVE")
-          .order("code"),
-        draftMobile || draftEmail
-          ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-          : Promise.resolve({ leads: [], applicants: [] }),
-      ]);
+      const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts, sources] =
+        await Promise.all([
+          listLeads(query),
+          listAssignableLeadStaff(),
+          listOpenOfferingsForApplications(),
+          supabase
+            .from("programmes")
+            .select("id, code, name")
+            .eq("institution_id", ctx.session.user.institution_id)
+            .eq("status", "ACTIVE")
+            .order("code"),
+          draftMobile || draftEmail
+            ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
+            : Promise.resolve({ leads: [], applicants: [] }),
+          deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
+          countLeadQueues().catch(() => queueCounts),
+          listLeadSources({ activeOnly: true }).catch(() => [] as Awaited<ReturnType<typeof listLeadSources>>),
+        ]);
       leads = leadRows;
       staffOptions = staff;
       openOfferings = offerings;
       programmes = (programmeRows.data ?? []) as typeof programmes;
       duplicateLeads = duplicates.leads;
       duplicateApplicants = duplicates.applicants;
+      deskData = desk;
+      deskLoadFailed = Boolean(deskId) && desk === null;
+      queueCounts = counts;
+      activeSources = sources;
+      sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
+        leadRows.rows.map((row) => row.id),
+      ).catch(() => ({}));
       if (programmeRows.error) loadError = "Some filter options could not be loaded.";
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Leads could not be loaded.";
+      if (deskId) deskLoadFailed = true;
     }
+  } else if (deskId) {
+    deskLoadFailed = true;
   }
 
   const roleLabel =
@@ -89,20 +235,9 @@ export default async function AdmissionsLeadsPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Lead Management"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="leads"
-      module="ADMISSIONS"
-      pageSubtitle={
-        query.queue === "NEEDS_FOLLOW_UP"
-          ? "Follow-ups due today"
-          : query.queue === "UNASSIGNED"
-            ? "Unassigned enquiries"
-            : "Enquiry CRM"
-      }
-    >
+    <>
+      <ShellPageChrome pageTitle="Leads" />
+
       <AdmissionsLeadsWorkspace
         leads={leads.rows}
         total={leads.total}
@@ -112,11 +247,24 @@ export default async function AdmissionsLeadsPage({
           search: query.search,
           status: query.status,
           source: query.source,
+          closingSource: query.closingSource,
           assignedToUserId: query.assignedToUserId,
           programmeId: query.programmeId,
           followUpDue: query.followUpDue,
           queue: query.queue,
+          journey: query.journey,
+          campaign: query.campaign,
+          createdPreset: query.createdPreset,
+          createdFrom: query.createdFrom,
+          createdTo: query.createdTo,
+          activityPreset: query.activityPreset,
+          activityFrom: query.activityFrom,
+          activityTo: query.activityTo,
+          followUpPreset: query.followUpPreset,
+          followUpFrom: query.followUpFrom,
+          followUpTo: query.followUpTo,
         }}
+        queueCounts={queueCounts}
         staffOptions={staffOptions}
         programmes={programmes}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
@@ -125,11 +273,17 @@ export default async function AdmissionsLeadsPage({
         institutionId={ctx.session.user.institution_id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
+        activeSources={activeSources}
+        sourceExtrasByLeadId={sourceExtrasByLeadId}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
         initialMode={createMode ? "create" : "list"}
+        deskData={deskData}
+        deskId={deskId}
+        deskLoadFailed={deskLoadFailed}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

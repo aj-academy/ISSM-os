@@ -118,20 +118,17 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
   });
 
   it("adds loading boundaries for placements, admissions dashboard, and super-admin", () => {
-    expect(
-      read("src/app/(protected)/placements/loading.tsx"),
-    ).toContain("aria-busy");
-    expect(
-      read("src/app/(protected)/placements/dashboard/loading.tsx"),
-    ).toContain("aria-busy");
-    expect(
-      read("src/app/(protected)/placements/reports/loading.tsx"),
-    ).toContain("aria-busy");
+    expect(read("src/app/(protected)/placements/loading.tsx")).toContain("OpsDashboardSkeleton");
+    expect(read("src/app/(protected)/placements/dashboard/loading.tsx")).toContain(
+      "OpsDashboardSkeleton",
+    );
+    expect(read("src/app/(protected)/placements/reports/loading.tsx")).toContain("OpsReportSkeleton");
     expect(
       read("src/app/(protected)/admissions/dashboard/loading.tsx"),
     ).toContain("aria-busy");
     expect(
       read("src/app/(protected)/super-admin/loading.tsx"),
     ).toContain("aria-busy");
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain('aria-busy="true"');
   });
 });

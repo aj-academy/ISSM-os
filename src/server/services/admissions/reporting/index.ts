@@ -103,9 +103,15 @@ function toRawFilterRecord(input: unknown): Record<string, string | string[] | u
 
 async function resolveFilters(
   rawFilters: unknown,
+  institutionId?: string,
 ): Promise<{ filters: AdmissionsReportFilters; dateRange: AdmissionsResolvedDateRange }> {
   const filters = parseReportingFilters(toRawFilterRecord(rawFilters));
-  const dateRange = resolveReportingDateRange(filters);
+  let timeZone: string | null = null;
+  if (institutionId) {
+    const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+    timeZone = await getInstitutionTimezone(institutionId);
+  }
+  const dateRange = resolveReportingDateRange(filters, new Date(), timeZone);
   return { filters, dateRange };
 }
 
@@ -242,7 +248,7 @@ function applyCoalescedDateFilter<T extends { or: (filter: string) => T }>(
 export async function getFunnelReport(rawFilters: unknown = {}): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -418,7 +424,7 @@ export async function getCounsellorPerformanceReport(
 ): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -426,11 +432,18 @@ export async function getCounsellorPerformanceReport(
 
   const { data: staff, error: staffError } = await supabase
     .from("admissions_staff_memberships")
-    .select("user_id, role_code, status, users!inner ( id, full_name, email, status )")
+    .select(
+      "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, full_name, email, status )",
+    )
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]);
-  if (staffError) throw new AppError("INTERNAL_ERROR");
+  if (staffError) {
+    logger.error("Admissions counsellor performance staff resolve failed", {
+      code: staffError.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
 
   const counsellors = (staff ?? [])
     .map((row) => {
@@ -671,35 +684,78 @@ export async function getSourcePerformanceReport(
 ): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
-  // Primary source only — admission_leads.source (no multi-touch attribution).
-  // Cycle is applied via offering→intake→cycle when the lead has an offering.
-  let query = supabase
-    .from("admission_leads")
-    .select("id, source, status, converted_application_id, programme_id")
-    .eq("institution_id", institutionId)
-    .gte("created_at", dateRange.fromIso)
-    .lte("created_at", dateRange.toIso)
-    .limit(MAX_REPORT_ROWS);
-  if (filters.programmeId) query = query.eq("programme_id", filters.programmeId);
-  if (filters.source) query = query.eq("source", filters.source);
+  // Primary-source leads: primary_source_id → catalogue code, else legacy source.
+  // Page through all matching leads so KPI totals are not capped at MAX_REPORT_ROWS.
+  type LeadAggRow = {
+    id: string;
+    source: string | null;
+    primary_source_id: string | null;
+    closing_source_id: string | null;
+    status: string;
+    converted_application_id: string | null;
+  };
+  const pageSize = 1000;
+  const leadRows: LeadAggRow[] = [];
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
     filters.cycleId,
   );
-  if (cycleOfferingIds) {
-    query =
-      cycleOfferingIds.length === 0
-        ? query.eq("id", "00000000-0000-0000-0000-000000000000")
-        : query.in("admission_program_offering_id", cycleOfferingIds);
+  for (let from = 0; ; from += pageSize) {
+    let query = supabase
+      .from("admission_leads")
+      .select(
+        "id, source, primary_source_id, closing_source_id, status, converted_application_id, programme_id",
+      )
+      .eq("institution_id", institutionId)
+      .gte("created_at", dateRange.fromIso)
+      .lte("created_at", dateRange.toIso)
+      .order("created_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (filters.programmeId) query = query.eq("programme_id", filters.programmeId);
+    if (filters.source) query = query.eq("source", filters.source);
+    if (cycleOfferingIds) {
+      query =
+        cycleOfferingIds.length === 0
+          ? query.eq("id", "00000000-0000-0000-0000-000000000000")
+          : query.in("admission_program_offering_id", cycleOfferingIds);
+    }
+    const { data, error } = await query;
+    if (error) throw new AppError("INTERNAL_ERROR");
+    const page = (data ?? []) as LeadAggRow[];
+    leadRows.push(...page);
+    if (page.length < pageSize) break;
   }
 
-  const { data, error } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  const sourceIds = [
+    ...new Set(
+      leadRows
+        .flatMap((r) => [r.primary_source_id, r.closing_source_id])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const sourceCodeById = new Map<string, string>();
+  if (sourceIds.length > 0) {
+    const { data: sources } = await supabase
+      .from("admission_lead_sources")
+      .select("id, code")
+      .eq("institution_id", institutionId)
+      .in("id", sourceIds);
+    for (const row of sources ?? []) {
+      sourceCodeById.set(row.id as string, row.code as string);
+    }
+  }
+
+  const primaryKey = (row: LeadAggRow) => {
+    if (row.primary_source_id && sourceCodeById.has(row.primary_source_id)) {
+      return sourceCodeById.get(row.primary_source_id)!;
+    }
+    return (row.source as string) || "OTHER";
+  };
 
   const bySource = new Map<
     string,
@@ -707,84 +763,166 @@ export async function getSourcePerformanceReport(
       leads: number;
       applications: number;
       applicationIds: string[];
+      closingConversions: number;
     }
   >();
-  for (const row of data ?? []) {
-    const source = (row.source as string) || "OTHER";
+  for (const row of leadRows) {
+    const source = primaryKey(row);
     const bucket =
-      bySource.get(source) ?? { leads: 0, applications: 0, applicationIds: [] as string[] };
+      bySource.get(source) ?? {
+        leads: 0,
+        applications: 0,
+        applicationIds: [] as string[],
+        closingConversions: 0,
+      };
     bucket.leads += 1;
     if (row.converted_application_id) {
       bucket.applications += 1;
-      bucket.applicationIds.push(row.converted_application_id as string);
+      bucket.applicationIds.push(row.converted_application_id);
+    }
+    if (row.status === "CONVERTED" && row.closing_source_id) {
+      const closingCode = sourceCodeById.get(row.closing_source_id);
+      if (closingCode === source) bucket.closingConversions += 1;
     }
     bySource.set(source, bucket);
   }
 
+  // Touchpoints: attribution events in range (multi-touch), paged.
+  const touchpointsBySource = new Map<string, number>();
+  const vendorTouchpointsBySource = new Map<string, number>();
+  for (let from = 0; ; from += pageSize) {
+    const { data: attrs, error: attrError } = await supabase
+      .from("admission_lead_source_attributions")
+      .select("source_id, origin, admission_lead_sources!inner(code, category)")
+      .eq("institution_id", institutionId)
+      .gte("seen_at", dateRange.fromIso)
+      .lte("seen_at", dateRange.toIso)
+      .order("seen_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (attrError) break;
+    const page = attrs ?? [];
+    for (const row of page) {
+      const linked = one(
+        row.admission_lead_sources as
+          | { code: string; category: string }
+          | { code: string; category: string }[]
+          | null,
+      );
+      const code = linked?.code || "OTHER";
+      touchpointsBySource.set(code, (touchpointsBySource.get(code) ?? 0) + 1);
+      if (linked?.category === "VENDOR" || linked?.category === "PARTNER") {
+        vendorTouchpointsBySource.set(code, (vendorTouchpointsBySource.get(code) ?? 0) + 1);
+      }
+    }
+    if (page.length < pageSize) break;
+  }
+
   const allAppIds = [...bySource.values()].flatMap((b) => b.applicationIds);
-  let selectedAppIds = new Set<string>();
-  let confirmedAppIds = new Set<string>();
-  if (allAppIds.length > 0) {
+  const selectedAppIds = new Set<string>();
+  const confirmedAppIds = new Set<string>();
+  for (let i = 0; i < allAppIds.length; i += 500) {
+    const chunk = allAppIds.slice(i, i + 500);
     const [{ data: selections }, { data: confirmations }] = await Promise.all([
       supabase
         .from("admission_selection_decisions")
         .select("application_id")
         .eq("institution_id", institutionId)
         .eq("decision", "SELECTED")
-        .in("application_id", allAppIds),
+        .in("application_id", chunk),
       supabase
         .from("admission_confirmations")
         .select("application_id")
         .eq("institution_id", institutionId)
         .eq("status", "CONFIRMED")
-        .in("application_id", allAppIds),
+        .in("application_id", chunk),
     ]);
-    selectedAppIds = new Set((selections ?? []).map((r) => r.application_id as string));
-    confirmedAppIds = new Set((confirmations ?? []).map((r) => r.application_id as string));
+    for (const r of selections ?? []) selectedAppIds.add(r.application_id as string);
+    for (const r of confirmations ?? []) confirmedAppIds.add(r.application_id as string);
   }
 
-  // Durable import duplicates (batch-level), attributed by primary lead source field on batches.
-  const { data: importBatches } = await supabase
-    .from("admission_lead_import_batches")
-    .select("duplicate_rows, fixed_source, uploaded_at")
-    .eq("institution_id", institutionId)
-    .gte("uploaded_at", dateRange.fromIso)
-    .lte("uploaded_at", dateRange.toIso)
-    .limit(MAX_REPORT_ROWS);
+  // Durable import duplicates (batch-level), paged for accuracy.
   const duplicatesBySource = new Map<string, number>();
-  for (const batch of importBatches ?? []) {
-    const source = ((batch.fixed_source as string | null) ?? "OTHER") || "OTHER";
-    duplicatesBySource.set(
-      source,
-      (duplicatesBySource.get(source) ?? 0) + ((batch.duplicate_rows as number) ?? 0),
-    );
+  for (let from = 0; ; from += pageSize) {
+    const { data: importBatches } = await supabase
+      .from("admission_lead_import_batches")
+      .select("duplicate_rows, fixed_source, uploaded_at")
+      .eq("institution_id", institutionId)
+      .gte("uploaded_at", dateRange.fromIso)
+      .lte("uploaded_at", dateRange.toIso)
+      .order("uploaded_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    const page = importBatches ?? [];
+    for (const batch of page) {
+      const source = ((batch.fixed_source as string | null) ?? "OTHER") || "OTHER";
+      duplicatesBySource.set(
+        source,
+        (duplicatesBySource.get(source) ?? 0) + ((batch.duplicate_rows as number) ?? 0),
+      );
+    }
+    if (page.length < pageSize) break;
   }
 
-  const rows: AdmissionsReportRow[] = [...bySource.entries()]
-    .sort((a, b) => b[1].leads - a[1].leads)
-    .map(([source, stats]) => {
+  // Also count Duplicate Inbox rows as existing/duplicate matched leads.
+  for (let from = 0; ; from += pageSize) {
+    const { data: dupInbox } = await supabase
+      .from("admission_lead_duplicate_submissions")
+      .select("source_code")
+      .eq("institution_id", institutionId)
+      .gte("created_at", dateRange.fromIso)
+      .lte("created_at", dateRange.toIso)
+      .order("created_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    const page = dupInbox ?? [];
+    for (const row of page) {
+      const source = ((row.source_code as string | null) ?? "OTHER") || "OTHER";
+      duplicatesBySource.set(source, (duplicatesBySource.get(source) ?? 0) + 1);
+    }
+    if (page.length < pageSize) break;
+  }
+
+  const sourceKeys = new Set([
+    ...bySource.keys(),
+    ...touchpointsBySource.keys(),
+    ...duplicatesBySource.keys(),
+  ]);
+
+  const rows: AdmissionsReportRow[] = [...sourceKeys]
+    .map((source) => {
+      const stats = bySource.get(source) ?? {
+        leads: 0,
+        applications: 0,
+        applicationIds: [] as string[],
+        closingConversions: 0,
+      };
       const selected = stats.applicationIds.filter((id) => selectedAppIds.has(id)).length;
       const confirmed = stats.applicationIds.filter((id) => confirmedAppIds.has(id)).length;
       return {
         source,
         leads: stats.leads,
+        touchpoints: touchpointsBySource.get(source) ?? 0,
+        vendorSubmissions: vendorTouchpointsBySource.get(source) ?? 0,
         duplicates: duplicatesBySource.get(source) ?? 0,
+        closingSourceConversions: stats.closingConversions,
         applications: stats.applications,
         selected,
         confirmedAdmissions: confirmed,
         leadToApplication: toConversionPercent(stats.applications, stats.leads) ?? "—",
         leadToAdmission: toConversionPercent(confirmed, stats.leads) ?? "—",
       };
-    });
+    })
+    .sort((a, b) => (b.leads as number) - (a.leads as number));
 
   return {
     reportId: "SOURCE",
     title: ADMISSIONS_REPORT_LABELS.SOURCE,
     dateRangeLabel: dateRange.label,
     columns: [
-      { key: "source", label: "Source" },
-      { key: "leads", label: "Leads" },
-      { key: "duplicates", label: "Duplicates" },
+      { key: "source", label: "Primary Source" },
+      { key: "leads", label: "Primary Source Leads" },
+      { key: "touchpoints", label: "Source Touchpoints" },
+      { key: "vendorSubmissions", label: "Vendor Submissions" },
+      { key: "duplicates", label: "Existing/Duplicate Leads" },
+      { key: "closingSourceConversions", label: "Closing Source Conversions" },
       { key: "applications", label: "Applications" },
       { key: "selected", label: "Selected" },
       { key: "confirmedAdmissions", label: "Confirmed Admissions" },
@@ -794,14 +932,19 @@ export async function getSourcePerformanceReport(
     rows,
     summary: [
       { label: "Sources", value: rows.length },
-      { label: "Total leads", value: rows.reduce((sum, r) => sum + (r.leads as number), 0) },
+      { label: "Unique new leads", value: rows.reduce((sum, r) => sum + (r.leads as number), 0) },
+      {
+        label: "Source touchpoints",
+        value: rows.reduce((sum, r) => sum + (r.touchpoints as number), 0),
+      },
       {
         label: "Confirmed admissions",
         value: rows.reduce((sum, r) => sum + (r.confirmedAdmissions as number), 0),
       },
     ],
     appliedFilters: filters,
-    truncated: (data ?? []).length >= MAX_REPORT_ROWS,
+    // Aggregates page through all rows; detail export remains separately capped.
+    truncated: false,
   };
 }
 
@@ -814,7 +957,7 @@ export async function getProgrammePerformanceReport(
 ): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -847,6 +990,7 @@ export async function getProgrammePerformanceReport(
   if (leadError) throw new AppError("INTERNAL_ERROR");
 
   type ProgrammeBucket = {
+    programmeId: string;
     label: string;
     leads: number;
     applicationIds: string[];
@@ -860,6 +1004,7 @@ export async function getProgrammePerformanceReport(
     const bucket =
       byProgramme.get(key) ??
       {
+        programmeId: key,
         label: programme ? `${programme.code} — ${programme.name}` : "Unknown",
         leads: 0,
         applicationIds: [] as string[],
@@ -934,6 +1079,7 @@ export async function getProgrammePerformanceReport(
       const offers = stats.applicationIds.filter((id) => offerIds.has(id)).length;
       const confirmed = stats.applicationIds.filter((id) => confirmedIds.has(id)).length;
       return {
+        programmeId: stats.programmeId,
         programme: stats.label,
         leads: stats.leads,
         applications,
@@ -990,7 +1136,7 @@ const LEAD_REPORT_SELECT = `
 export async function getLeadReport(rawFilters: unknown = {}): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -1107,7 +1253,7 @@ export async function getApplicationPipelineReport(
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   assertTeamScope(ctx);
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -1336,7 +1482,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   assertTeamScope(ctx);
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -1453,7 +1599,7 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   assertTeamScope(ctx);
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -1542,7 +1688,7 @@ export async function getOfferReport(rawFilters: unknown = {}): Promise<Admissio
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   assertTeamScope(ctx);
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -1628,7 +1774,7 @@ export async function getConfirmedAdmissionsReport(
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   assertTeamScope(ctx);
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -1725,7 +1871,7 @@ export async function getConfirmedAdmissionsReport(
 export async function getFollowupReport(rawFilters: unknown = {}): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -1812,7 +1958,7 @@ export async function getCallActivityReport(
 ): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -1888,7 +2034,7 @@ export async function getCallActivityReport(
 export async function getTaskReport(rawFilters: unknown = {}): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -1967,7 +2113,7 @@ export async function getImportPerformanceReport(
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   assertTeamScope(ctx);
-  const { filters, dateRange } = await resolveFilters(rawFilters);
+  const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -2069,18 +2215,9 @@ export type AdmissionsDashboardAnalytics = {
   performance: AdmissionsDashboardPerformance;
 };
 
-function startOfUtcDay(date = new Date()) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
-function endOfUtcDay(date = new Date()) {
-  const start = startOfUtcDay(date);
-  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
-}
-
 /**
  * Powers the Admissions Command Center. KPIs and operational queues are
- * all-time / today-scoped (unchanged from the original dashboard), while the
+ * all-time / today-scoped (institution timezone when configured), while the
  * Performance section reuses the same report functions as the Reports
  * workspace (last 30 days by default) so both surfaces always agree.
  */
@@ -2091,8 +2228,17 @@ export async function getDashboardAnalytics(
   const ctx = await requireAdmissionsReportsViewer();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const todayStart = startOfUtcDay().toISOString();
-  const todayEnd = endOfUtcDay().toISOString();
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const timeZone = await getInstitutionTimezone(institutionId);
+  const todayRange = resolveInstitutionDateRange({
+    preset: "TODAY",
+    timeZone,
+  });
+  const todayStart = todayRange.fromIso!;
+  const todayEnd = todayRange.toIso!;
   const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
@@ -2141,7 +2287,12 @@ export async function getDashboardAnalytics(
     supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"]),
     supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "COMPLETED"),
     supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ISSUED", "ACCEPTED", "DECLINED", "EXPIRED", "WITHDRAWN"]),
-    supabase.from("admission_application_documents").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["UPLOADED", "UNDER_REVIEW"]),
+    supabase
+      .from("admission_application_documents")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("is_current", true)
+      .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
     supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]),
     supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]).gte("due_at", todayStart).lte("due_at", todayEnd),
     supabase.from("admission_lead_followups").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "OPEN").eq("follow_up_type", "CALL").gte("due_at", todayStart).lte("due_at", todayEnd),

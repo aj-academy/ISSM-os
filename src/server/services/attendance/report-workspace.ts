@@ -37,7 +37,7 @@ export const COORDINATOR_REPORT_TABS: Array<{ id: ReportTabId; label: string }> 
   { id: "period", label: "Period-wise" },
   { id: "daily", label: "Daily Presence" },
   { id: "corrections", label: "Correction History" },
-  { id: "ops", label: "Corrections" },
+  { id: "ops", label: "Pending review" },
 ];
 
 export function parseAttendanceReportTab(

@@ -68,6 +68,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
     counsellorId: string;
     programmeId: string;
     activityType: "FOLLOW_UP" | "TASK" | "ALL";
+    followUpType?: string;
   };
   staffOptions: StaffOption[];
   institutionId?: string;
@@ -120,22 +121,50 @@ export function AdmissionsCrmWorkQueueWorkspace({
     if (merged.activityType && merged.activityType !== "ALL") {
       params.set("activityType", merged.activityType);
     }
+    if (merged.followUpType) params.set("followUpType", merged.followUpType);
     return `${BASE}?${params.toString()}`;
   }
 
+  const visibleItems =
+    filters.followUpType && filters.followUpType !== "ALL"
+      ? items.filter(
+          (item) =>
+            item.activityType === "FOLLOW_UP" && item.followUpType === filters.followUpType,
+        )
+      : items;
+
+  const callFilterActive = filters.followUpType === "CALL";
+  const filteredListCount = visibleItems.length;
+
   const buckets = [
-    { key: "TODAY" as const, label: "Today", count: counts.TODAY },
-    { key: "OVERDUE" as const, label: "Overdue", count: counts.OVERDUE },
-    { key: "UPCOMING" as const, label: "Upcoming", count: counts.UPCOMING },
-    { key: "COMPLETED" as const, label: "Completed", count: counts.COMPLETED },
+    {
+      key: "TODAY" as const,
+      label: callFilterActive ? "Today (all types)" : "Today",
+      count: counts.TODAY,
+    },
+    {
+      key: "OVERDUE" as const,
+      label: callFilterActive ? "Overdue (all types)" : "Overdue",
+      count: counts.OVERDUE,
+    },
+    {
+      key: "UPCOMING" as const,
+      label: callFilterActive ? "Upcoming (all types)" : "Upcoming",
+      count: counts.UPCOMING,
+    },
+    {
+      key: "COMPLETED" as const,
+      label: callFilterActive ? "Completed (all types)" : "Completed",
+      count: counts.COMPLETED,
+    },
   ];
 
   const isCompletedBucket = filters.bucket === "COMPLETED";
 
   const bucketEmptyCopy: Record<typeof filters.bucket, { title: string; description: string }> = {
     TODAY: {
-      title: "No work due today",
-      description: "Nothing scheduled for today. Check Overdue or Upcoming, or open Awaiting first contact.",
+      title: "You're clear for today",
+      description: "No follow-ups are currently due. Open Leads to pick up new enquiries.",
     },
     OVERDUE: {
       title: "No overdue items",
@@ -180,6 +209,26 @@ export function AdmissionsCrmWorkQueueWorkspace({
         <AdmissionsEmptyState title="Unable to load work queue" description={loadError} />
       ) : null}
 
+      {callFilterActive ? (
+        <div
+          className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]"
+          role="status"
+        >
+          Showing <strong className="text-[var(--issm-ink)]">CALL</strong> follow-ups in the list
+          ({filteredListCount} in this bucket). Bucket totals remain for all follow-up types until
+          type-scoped server counts are available.
+        </div>
+      ) : null}
+      {filters.activityType === "TASK" ? (
+        <div
+          className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]"
+          role="status"
+        >
+          Task filter on. Dashboard <strong className="text-[var(--issm-ink)]">Open Tasks</strong>{" "}
+          counts all open/in-progress tasks; this list shows the selected due-date bucket.
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         <Link
           href="/admissions/leads?status=NEW"
@@ -203,7 +252,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
             }
           >
             <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              {bucket.key === "TODAY" ? "Due Today" : bucket.label}
+              {bucket.key === "TODAY" && !callFilterActive ? "Due Today" : bucket.label}
             </p>
             <p className="m-0 mt-1 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
               {bucket.count}
@@ -299,13 +348,13 @@ export function AdmissionsCrmWorkQueueWorkspace({
         </div>
       ) : null}
 
-      {items.length === 0 ? (
+      {visibleItems.length === 0 ? (
         <AdmissionsEmptyState
           title={emptyCopy.title}
           description={emptyCopy.description}
           action={
             <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/leads">Open Lead Management</Link>
+              <Link href="/admissions/leads">Open Leads</Link>
             </Button>
           }
         />
@@ -323,7 +372,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
             </tr>
           </thead>
           <tbody>
-            {items.map((item) => (
+            {visibleItems.map((item) => (
               <tr key={`${item.activityType}-${item.id}`} className="border-b border-[var(--issm-line)]">
                 <td className="px-2 py-2.5">
                   {item.leadId ? (

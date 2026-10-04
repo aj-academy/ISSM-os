@@ -24,6 +24,29 @@ export const ADMISSIONS_STAFF_ROLE_LABELS: Record<AdmissionsStaffRole, string> =
   ADMISSIONS_AUDITOR: "Admissions Auditor",
 };
 
+/**
+ * Explicit capability intent for each staff role.
+ * ACTIVE membership alone opens the Admissions shell + reports view;
+ * write capabilities still require the role arrays below / authz helpers.
+ *
+ * Reserved / intentionally narrow roles (no writer arrays today):
+ * - SELECTION_COORDINATOR — reserved; no selection/offer write grant yet
+ * - MARKETING_USER — reserved read/navigate; no CRM write
+ * - VENDOR_USER — reserved; must not see full Lead CRM internals
+ * - ADMISSIONS_AUDITOR — reserved read/audit; no lifecycle writes
+ */
+export const ADMISSIONS_STAFF_ROLE_CAPABILITY_NOTES: Record<AdmissionsStaffRole, string> = {
+  ADMISSIONS_ADMIN: "Full setup, lead-ops, pipeline, selection→handover (not team invite).",
+  ADMISSIONS_MANAGER: "Setup, lead-ops, pipeline, selection→handover (not team invite).",
+  COUNSELLOR: "Lead CRM write + application create/schedule; no selection/offer/confirm.",
+  APPLICATION_REVIEWER: "Applications, document verify, eligibility, interview manage.",
+  SELECTION_COORDINATOR: "Reserved — no write matrix yet (read/shell only if ACTIVE).",
+  PANEL_MEMBER: "Evaluate assigned interviews only.",
+  MARKETING_USER: "Reserved — no write matrix (read/shell only if ACTIVE).",
+  VENDOR_USER: "Reserved — no write matrix; must not receive Lead CRM internals.",
+  ADMISSIONS_AUDITOR: "Reserved — audit/read intent; no lifecycle writes.",
+};
+
 export const ADMISSIONS_MEMBERSHIP_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export type AdmissionsMembershipStatus = (typeof ADMISSIONS_MEMBERSHIP_STATUSES)[number];
 
@@ -33,14 +56,38 @@ export const ADMISSIONS_MEMBERSHIP_STATUS_LABELS: Record<AdmissionsMembershipSta
   SUSPENDED: "Suspended",
 };
 
+/** Operational roles offered on Add Staff invite (existing enum subset). */
+export const ADMISSIONS_PROVISIONABLE_STAFF_ROLES = [
+  "ADMISSIONS_ADMIN",
+  "ADMISSIONS_MANAGER",
+  "COUNSELLOR",
+  "APPLICATION_REVIEWER",
+  "PANEL_MEMBER",
+] as const;
+export type AdmissionsProvisionableStaffRole =
+  (typeof ADMISSIONS_PROVISIONABLE_STAFF_ROLES)[number];
+
 export const ADMISSIONS_STAFF_AUDIT_ACTIONS = [
+  "ADMISSIONS_STAFF_INVITED",
   "ADMISSIONS_STAFF_ASSIGNED",
   "ADMISSIONS_STAFF_ROLE_CHANGED",
   "ADMISSIONS_STAFF_STATUS_CHANGED",
   "ADMISSIONS_MODULE_ACCESS_GRANTED",
   "ADMISSIONS_MODULE_ACCESS_REVOKED",
+  "ADMISSIONS_STAFF_PASSWORD_RESET_SENT",
 ] as const;
 export type AdmissionsStaffAuditAction = (typeof ADMISSIONS_STAFF_AUDIT_ACTIONS)[number];
+
+export type AdmissionsStaffHistoryItem = {
+  id: string;
+  action: string;
+  created_at: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  before_json: Record<string, unknown> | null;
+  after_json: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+};
 
 export type AdmissionsStaffMembership = {
   id: string;
@@ -419,7 +466,10 @@ export function admissionApplicantDisplayName(row: {
   middle_name?: string | null;
   last_name: string;
 }) {
-  return [row.first_name, row.middle_name, row.last_name]
+  // Lead import may store "-" when the college supplied a single-token Name.
+  const last = row.last_name?.trim();
+  const lastPart = last && last !== "-" ? last : null;
+  return [row.first_name, row.middle_name, lastPart]
     .map((part) => part?.trim())
     .filter(Boolean)
     .join(" ");
@@ -494,15 +544,49 @@ export const ADMISSION_LEAD_STATUS_LABELS: Record<AdmissionLeadStatus, string> =
   CLOSED: "Closed",
 };
 
+/**
+ * Normal status changes via changeLeadStatus / UI.
+ * CONVERTED is never applied through this graph — use convert_admission_lead.
+ */
 export const ADMISSION_LEAD_TRANSITIONS: Record<AdmissionLeadStatus, AdmissionLeadStatus[]> = {
   NEW: ["CONTACTED", "FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
   CONTACTED: ["FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
   FOLLOW_UP: ["CONTACTED", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
-  QUALIFIED: ["FOLLOW_UP", "CONVERTED", "NOT_INTERESTED", "CLOSED"],
+  QUALIFIED: ["FOLLOW_UP", "NOT_INTERESTED", "CLOSED"],
   NOT_INTERESTED: ["CLOSED"],
   CONVERTED: [],
   CLOSED: [],
 };
+
+/**
+ * Canonical convert-from statuses — matches SQL convert_admission_lead.
+ * Conversion is a separate RPC path (not changeLeadStatus).
+ */
+export const ADMISSION_LEAD_CONVERTIBLE_STATUSES = [
+  "NEW",
+  "CONTACTED",
+  "FOLLOW_UP",
+  "QUALIFIED",
+] as const;
+export type AdmissionLeadConvertibleStatus =
+  (typeof ADMISSION_LEAD_CONVERTIBLE_STATUSES)[number];
+
+export function isAdmissionLeadConvertibleStatus(
+  value: string | null | undefined,
+): value is AdmissionLeadConvertibleStatus {
+  return (
+    typeof value === "string" &&
+    (ADMISSION_LEAD_CONVERTIBLE_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+/** Manual createLead outcome contract for UI. */
+export const CREATE_ADMISSION_LEAD_OUTCOMES = [
+  "CREATED",
+  "EXISTING_LEAD",
+  "AMBIGUOUS_DUPLICATE",
+] as const;
+export type CreateAdmissionLeadOutcome = (typeof CREATE_ADMISSION_LEAD_OUTCOMES)[number];
 
 export const ADMISSION_LEAD_SOURCES = [
   "WEBSITE",
@@ -538,6 +622,17 @@ export const ADMISSION_LEAD_SOURCE_LABELS: Record<AdmissionLeadSource, string> =
   MANUAL_IMPORT: "Manual Import",
   OTHER: "Other",
 };
+
+/** Display label for a catalogue source code (seeded or institution-defined). */
+export function admissionLeadSourceLabel(source: string | null | undefined): string {
+  if (!source) return "—";
+  const known = ADMISSION_LEAD_SOURCE_LABELS[source as AdmissionLeadSource];
+  if (known) return known;
+  return source
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
 
 export const ADMISSION_LEAD_FOLLOWUP_TYPES = [
   "CALL",
@@ -590,7 +685,15 @@ export type AdmissionLead = {
   alternate_mobile: string | null;
   programme_id: string | null;
   admission_program_offering_id: string | null;
-  source: AdmissionLeadSource;
+  /** Acquisition source catalogue code (legacy enum codes + institution vendors). */
+  source: string;
+  /** FK to admission_lead_sources when master/attribution migration is applied. */
+  primary_source_id?: string | null;
+  /** Authorised conversion/closing source — independent of primary acquisition. */
+  closing_source_id?: string | null;
+  closing_source_set_by?: string | null;
+  closing_source_set_at?: string | null;
+  closing_source_note?: string | null;
   status: AdmissionLeadStatus;
   assigned_to_user_id: string | null;
   enquiry_summary: string | null;
@@ -610,6 +713,38 @@ export type AdmissionLead = {
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+  /** Soft-delete timestamp when removed from Command Desk (retained for Super Admin). */
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+};
+
+/** Retention row for Super Admin after CRM soft-delete. */
+export type AdmissionDeletedLead = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  lead_number: string;
+  display_name: string;
+  mobile: string | null;
+  email: string | null;
+  source: string | null;
+  status_before: string;
+  assigned_to_user_id: string | null;
+  assigned_to_name: string | null;
+  programme_id: string | null;
+  admission_program_offering_id: string | null;
+  snapshot: Record<string, unknown>;
+  deleted_by: string | null;
+  deleted_by_name: string | null;
+  deleted_at: string;
+};
+
+export type CreateAdmissionLeadResult = {
+  outcome: CreateAdmissionLeadOutcome;
+  lead: AdmissionLead | null;
+  existingLeadId: string | null;
+  emailMatchLeadId: string | null;
+  reason: string | null;
 };
 
 export type AdmissionLeadListItem = AdmissionLead & {
@@ -618,6 +753,8 @@ export type AdmissionLeadListItem = AdmissionLead & {
   offering_label: string | null;
   assigned_to_name: string | null;
   assigned_to_email: string | null;
+  /** Status of linked application when converted_application_id is set (Lead Desk). */
+  linked_application_status?: "DRAFT" | "SUBMITTED" | "CANCELLED" | null;
 };
 
 export type AdmissionLeadFollowup = {
@@ -639,7 +776,7 @@ export type AdmissionLeadsListQuery = {
   pageSize: number;
   search: string;
   status: AdmissionLeadStatus | "ALL";
-  source: AdmissionLeadSource | "ALL";
+  source: string;
   assignedToUserId: string;
   programmeId: string;
   followUpDue: AdmissionLeadFollowupDueFilter;
@@ -2000,6 +2137,7 @@ export type AdmissionLeadImportBatchStatus =
 export const ADMISSION_LEAD_IMPORT_ROW_STATUSES = [
   "VALID",
   "DUPLICATE",
+  "NEEDS_REVIEW",
   "INVALID",
   "ACCEPTED",
   "SKIPPED",
@@ -2055,16 +2193,39 @@ export const ACTIVE_WORKLOAD_STATUSES: AdmissionLeadStatus[] = [
   "QUALIFIED",
 ];
 
+export const ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES = [
+  "UNASSIGNED",
+  "FIXED_STAFF",
+  "COUNSELLOR_COLUMN",
+] as const;
+export type AdmissionLeadImportAssignmentStrategy =
+  (typeof ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES)[number];
+
+export const ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS: Record<
+  AdmissionLeadImportAssignmentStrategy,
+  string
+> = {
+  UNASSIGNED: "Leave unassigned",
+  FIXED_STAFF: "Assign all to one team member",
+  COUNSELLOR_COLUMN: "Use counsellor column from file",
+};
+
 export type AdmissionLeadImportBatch = {
   id: string;
   institution_id: string;
   source_filename: string;
-  fixed_source: AdmissionLeadSource | null;
+  fixed_source: string | null;
+  /** Present after migration; may be absent until applied — see column_mapping.__importAssignment. */
+  assignment_strategy?: AdmissionLeadImportAssignmentStrategy | null;
+  fixed_assignee_user_id?: string | null;
+  column_mapping?: Record<string, unknown> | null;
   status: AdmissionLeadImportBatchStatus;
   total_rows: number;
   valid_rows: number;
   duplicate_rows: number;
   invalid_rows: number;
+  /** Present after NEEDS_REVIEW migration; optional enrichment awaiting resolution. */
+  needs_review_rows?: number;
   accepted_rows: number;
   processed_rows: number;
   failed_rows: number;
@@ -2088,9 +2249,16 @@ export type AdmissionLeadImportRowNormalizedPayload = {
   email: string | null;
   programmeId: string | null;
   admissionProgramOfferingId: string | null;
-  source: AdmissionLeadSource;
+  source: string;
   counsellorUserId: string | null;
   enquirySummary: string | null;
+  unresolved?: {
+    programmeCode?: string | null;
+    offeringCode?: string | null;
+    counsellorEmail?: string | null;
+    sourceRaw?: string | null;
+    emailRaw?: string | null;
+  };
 };
 
 export type AdmissionLeadImportRow = {
@@ -2114,6 +2282,7 @@ export type AdmissionLeadImportPreviewSummary = {
   totalRows: number;
   validRows: number;
   duplicateRows: number;
+  needsReviewRows: number;
   invalidRows: number;
 };
 
@@ -2261,6 +2430,46 @@ export type AdmissionLeadCall = {
   lead_middle_name?: string | null;
   lead_last_name?: string;
   lead_number?: string;
+  lead_mobile?: string | null;
+  /** Earliest open follow-up due_at for this lead (loaded for Calls page). */
+  next_follow_up_at?: string | null;
+};
+
+export type AdmissionCallsOutcomeBreakdown = Record<AdmissionLeadCallOutcome, number>;
+
+export type AdmissionCallsCounsellorStat = {
+  staffUserId: string;
+  staffName: string;
+  calls: number;
+  connected: number;
+  callbackRequested: number;
+  uniqueLeads: number;
+};
+
+export type AdmissionCallsDailyPoint = {
+  date: string; // YYYY-MM-DD UTC
+  calls: number;
+};
+
+export type AdmissionCallsSummary = {
+  totalCalls: number;
+  connected: number;
+  connectedRate: number | null;
+  noAnswer: number;
+  callbackRequired: number;
+  uniqueLeads: number;
+  averageDurationSeconds: number | null;
+  outcomeBreakdown: AdmissionCallsOutcomeBreakdown;
+  counsellorStats: AdmissionCallsCounsellorStat[];
+  dailyTrend: AdmissionCallsDailyPoint[];
+};
+
+export type AdmissionCallsListResult = {
+  rows: AdmissionLeadCall[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: AdmissionCallsSummary;
 };
 
 export type AdmissionCrmTask = {
@@ -2438,7 +2647,7 @@ export type AdmissionLeadIntakePayload = {
   idempotencyKey: string;
   externalLeadId?: string | null;
   formOrCampaign?: string | null;
-  source: AdmissionLeadSource;
+  source: string;
   firstName: string;
   middleName?: string | null;
   lastName: string;
@@ -2450,6 +2659,11 @@ export type AdmissionLeadIntakePayload = {
   offeringCode?: string | null;
   enquirySummary?: string | null;
   preferredAssigneeId?: string | null;
+  /**
+   * When true, skip auto-assignment and leave the newly created lead unassigned
+   * even if institution routing mode would otherwise assign.
+   */
+  forceUnassigned?: boolean;
   receivedAt?: string | null;
   /** Safe non-PII metadata only (form id, campaign id). Never tokens. */
   metadata?: Record<string, string | number | boolean | null> | null;
@@ -2467,7 +2681,7 @@ export type AdmissionLeadIntakeResult = {
   emailMatchLeadId?: string | null;
   reason: string | null;
   errorCategory: AdmissionIntakeErrorCategory | null;
-  source: AdmissionLeadSource | null;
+  source: string | null;
   externalLeadId: string | null;
   intakeEventId: string | null;
   assignmentMode: string | null;
@@ -2549,9 +2763,9 @@ export const ADMISSION_IMPORT_TARGET_FIELDS = [
 export type AdmissionImportTargetField = (typeof ADMISSION_IMPORT_TARGET_FIELDS)[number];
 
 export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetField, string> = {
-  student_name: "Student Name",
+  student_name: "Name",
   first_name: "First Name",
-  last_name: "Last Name",
+  last_name: "Last Name (optional)",
   middle_name: "Middle Name",
   mobile: "Mobile Number",
   email: "Email",
@@ -2563,8 +2777,9 @@ export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetF
   ignore: "Ignore Column",
 };
 
-export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile", "source"] as const;
-/** Name is satisfied by student_name OR (first_name AND last_name). */
+/** College import: only Name + Mobile are mandatory. */
+export const ADMISSION_IMPORT_REQUIRED_TARGETS = ["mobile"] as const;
+/** Name is satisfied by student_name OR first_name (last name optional). */
 
 // ---------------------------------------------------------------------------
 // Communications automation

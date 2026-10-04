@@ -1,6 +1,5 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,7 @@ export default async function StudentAcademicPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const { id } = await params;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -37,12 +36,6 @@ export default async function StudentAcademicPage({
   const current = enrolments.find((row) => row.status === "ACTIVE");
 
   return (
-    <DashboardShell
-      title="Student academic placement"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="students"
-    >
       <div className="space-y-6">
         <AcademicBackLink href={`/academics/admin/students/${id}`} />
         {!configured ? (
@@ -110,7 +103,6 @@ export default async function StudentAcademicPage({
           </CardContent>
         </Card>
       </div>
-    </DashboardShell>
   );
 }
 

@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AttendanceWorkspace } from "@/components/placement/attendance-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,7 +15,7 @@ export default async function PlacementAttendancePage({
   params: Promise<{ driveId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const { driveId } = await params;
   const queryParams = await searchParams;
   const query = parseAttendanceRosterQuery({
@@ -58,12 +57,6 @@ export default async function PlacementAttendancePage({
   }
 
   return (
-    <DashboardShell
-      title="Drive attendance"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Mark Placement Drive attendance for REGISTERED students. This is separate from Academic
@@ -87,6 +80,5 @@ export default async function PlacementAttendancePage({
           </p>
         )}
       </div>
-    </DashboardShell>
   );
 }

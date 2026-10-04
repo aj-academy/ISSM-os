@@ -102,7 +102,10 @@ export async function listPlacementCompanies(query: ListQuery) {
   const from = listOffset(query);
   let request = supabase
     .from("placement_companies")
-    .select("*", { count: "exact" })
+    .select(
+      "id, institution_id, company_code, company_name, industry, website, status, created_at, updated_at",
+      { count: "exact" },
+    )
     .eq("institution_id", session.user.institution_id)
     .order("updated_at", { ascending: false })
     .range(from, from + query.pageSize - 1);

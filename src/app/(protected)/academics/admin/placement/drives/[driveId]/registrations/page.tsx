@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { RegistrationWorkspace } from "@/components/placement/registration-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -17,7 +16,7 @@ export default async function PlacementRegistrationsPage({
   params: Promise<{ driveId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const { driveId } = await params;
   const queryParams = await searchParams;
   const query = parseRegistrationListQuery({
@@ -48,12 +47,6 @@ export default async function PlacementRegistrationsPage({
   }
 
   return (
-    <DashboardShell
-      title="Drive registrations"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Review student responses for this Placement drive. Students respond through the
@@ -77,6 +70,5 @@ export default async function PlacementRegistrationsPage({
           </p>
         )}
       </div>
-    </DashboardShell>
   );
 }

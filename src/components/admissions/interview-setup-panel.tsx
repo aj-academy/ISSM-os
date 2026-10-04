@@ -3,14 +3,10 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdmissionsSectionCard,
+} from "@/components/admissions/ui";
+import { Input } from "@/components/ui/input";
 import {
   createInterviewCriterionAction,
   createInterviewRoundAction,
@@ -72,14 +68,8 @@ export function InterviewSetupPanel({
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Interview rounds</CardTitle>
-          <CardDescription>
-            Configure offering-level interview rounds and scoring criteria.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Interview rounds" description="Configure offering-level interview rounds and scoring criteria.">
+          <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Programme offering
             <select
@@ -247,17 +237,11 @@ export function InterviewSetupPanel({
               </li>
             ) : null}
           </ul>
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Interview criteria</CardTitle>
-          <CardDescription>
-            Criteria belong to a selected round and feed panel scorecards.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <AdmissionsSectionCard title="Interview criteria" description="Criteria belong to a selected round and feed panel scorecards.">
+          <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Round
             <select
@@ -367,8 +351,8 @@ export function InterviewSetupPanel({
               </li>
             ) : null}
           </ul>
-        </CardContent>
-      </Card>
+          </div>
+      </AdmissionsSectionCard>
     </div>
   );
 }

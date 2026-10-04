@@ -30,55 +30,84 @@ const STATE_CLASS: Record<LifecycleStageState, string> = {
   not_required: "border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-muted)]",
 };
 
+const STAGE_TAB: Record<string, string> = {
+  application: "overview",
+  documents: "documents",
+  eligibility: "eligibility",
+  assessment: "assessment",
+  interview: "interview",
+  selection: "selection",
+  offer: "offer",
+  confirmation: "confirmation",
+  handover: "handover",
+};
+
 export function AdmissionsLifecycleStepper({
   stages,
   className,
+  onStageSelect,
 }: {
   stages: LifecycleStage[];
   className?: string;
+  /** When set, stages become buttons that navigate to the matching tab. */
+  onStageSelect?: (tabId: string) => void;
 }) {
   return (
     <ol
-      className={cn(
-        "flex gap-2 overflow-x-auto pb-1",
-        className,
-      )}
+      className={cn("flex gap-2 overflow-x-auto pb-1", className)}
       aria-label="Admission lifecycle"
     >
-      {stages.map((stage, index) => (
-        <li
-          key={stage.id}
-          className="flex min-w-[7.5rem] flex-1 flex-col gap-1.5"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className={cn(
-                "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold",
-                STATE_CLASS[stage.state],
-              )}
-              aria-hidden
-            >
-              {stage.state === "completed" ? "✓" : index + 1}
-            </span>
-            {index < stages.length - 1 ? (
+      {stages.map((stage, index) => {
+        const tabId = STAGE_TAB[stage.id] ?? "overview";
+        const body = (
+          <>
+            <div className="flex items-center gap-2">
               <span
                 className={cn(
-                  "h-px flex-1",
-                  stage.state === "completed" ? "bg-[var(--issm-green)]" : "bg-[var(--issm-line)]",
+                  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold",
+                  STATE_CLASS[stage.state],
                 )}
                 aria-hidden
-              />
-            ) : null}
-          </div>
-          <div>
-            <p className="m-0 text-[11px] font-bold text-[var(--issm-ink)]">{stage.label}</p>
-            <p className="m-0 text-[10px] text-[var(--issm-muted)]">
-              {STATE_LABEL[stage.state]}
-              {stage.detail ? ` · ${stage.detail}` : ""}
-            </p>
-          </div>
-        </li>
-      ))}
+              >
+                {stage.state === "completed" ? "✓" : index + 1}
+              </span>
+              {index < stages.length - 1 ? (
+                <span
+                  className={cn(
+                    "h-px flex-1",
+                    stage.state === "completed" ? "bg-[var(--issm-green)]" : "bg-[var(--issm-line)]",
+                  )}
+                  aria-hidden
+                />
+              ) : null}
+            </div>
+            <div>
+              <p className="m-0 text-[11px] font-bold text-[var(--issm-ink)]">{stage.label}</p>
+              <p className="m-0 text-[10px] text-[var(--issm-muted)]">
+                {STATE_LABEL[stage.state]}
+                {stage.detail ? ` · ${stage.detail}` : ""}
+              </p>
+            </div>
+          </>
+        );
+
+        return (
+          <li key={stage.id} className="flex min-w-[7.5rem] flex-1 flex-col gap-1.5">
+            {onStageSelect ? (
+              <button
+                type="button"
+                className="rounded-md p-0.5 text-left hover:bg-[var(--issm-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--issm-brand)]"
+                onClick={() => onStageSelect(tabId)}
+                aria-label={`${stage.label}: ${STATE_LABEL[stage.state]}. Open ${stage.label} stage.`}
+              >
+                {body}
+              </button>
+            ) : (
+              body
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

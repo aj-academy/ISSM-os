@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { StudentMyDrivesWorkspace } from "@/components/placement/student-my-drives-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -8,7 +7,7 @@ import { listStudentEligibleOpenDrives } from "@/server/services/placement/regis
 export const dynamic = "force-dynamic";
 
 export default async function PlacementsMyDrivesPage() {
-  const session = await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
+  await guardModuleRoleRoute("PLACEMENTS", ["STUDENT"]);
   const configured = isPublicSupabaseConfigured();
   let rows: Awaited<ReturnType<typeof listStudentEligibleOpenDrives>> = [];
   let loadError: string | undefined;
@@ -22,14 +21,10 @@ export default async function PlacementsMyDrivesPage() {
   }
 
   return (
-    <DashboardShell
-      title="Opportunities"
-      roleLabel="Student"
-      userName={session.user.full_name}
-      sidebarCurrent="my-drives"
-      module="PLACEMENTS"
-    >
+    <>
+
       <StudentMyDrivesWorkspace rows={rows} configured={configured} loadError={loadError} />
-    </DashboardShell>
+    
+    </>
   );
 }

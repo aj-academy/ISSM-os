@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { CompanyWorkspace } from "@/components/placement/company-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -13,7 +12,7 @@ export default async function PlacementCompaniesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseListQuery({
     page: params.page,
@@ -37,12 +36,6 @@ export default async function PlacementCompaniesPage({
   }
 
   return (
-    <DashboardShell
-      title="Company Master"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="placement-companies"
-    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Maintain Placement employer records for this institution. Drives, eligibility, and offers
@@ -59,6 +52,5 @@ export default async function PlacementCompaniesPage({
           loadError={loadError}
         />
       </div>
-    </DashboardShell>
   );
 }

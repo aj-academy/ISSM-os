@@ -1,4 +1,3 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { EligibilityWorkspace } from "@/components/placement/eligibility-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -19,7 +18,7 @@ export default async function PlacementEligibilityPage({
   params: Promise<{ driveId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const { driveId } = await params;
   const queryParams = await searchParams;
   const query = parseEligibilityResultQuery({
@@ -81,12 +80,6 @@ export default async function PlacementEligibilityPage({
   }
 
   return (
-    <DashboardShell
-      title="Drive eligibility"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="placement-drives"
-    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Configure drive eligibility from canonical Student and Academic enrolment data. Opening
@@ -114,6 +107,5 @@ export default async function PlacementEligibilityPage({
           </p>
         )}
       </div>
-    </DashboardShell>
   );
 }

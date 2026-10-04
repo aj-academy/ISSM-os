@@ -1,5 +1,5 @@
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AdmissionsLeadImportBatchDetail } from "@/components/admissions/lead-import-batch-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -44,14 +44,12 @@ export default async function AdmissionsLeadImportBatchDetailPage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Import batch"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="imports"
-      module="ADMISSIONS"
-      pageSubtitle={detail.batch.source_filename}
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Import batch"
+      />
+
+
       <AdmissionsLeadImportBatchDetail
         batch={detail.batch}
         rows={detail.rows}
@@ -59,6 +57,7 @@ export default async function AdmissionsLeadImportBatchDetailPage({
         canManageLeadOps={ctx.canManageLeadOps}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

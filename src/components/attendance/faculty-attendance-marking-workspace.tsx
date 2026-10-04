@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
@@ -67,6 +68,7 @@ export function FacultyAttendanceMarkingWorkspace({
   const [chooserFor, setChooserFor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [submittedBanner, setSubmittedBanner] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [correctionTarget, setCorrectionTarget] = useState<AttendanceRosterStudent | null>(null);
@@ -184,7 +186,8 @@ export function FacultyAttendanceMarkingWorkspace({
         setError(result.message);
         return;
       }
-      setMessage(result.message);
+      setMessage(result.message || "Attendance submitted.");
+      setSubmittedBanner(true);
       router.refresh();
     });
   }
@@ -248,8 +251,37 @@ export function FacultyAttendanceMarkingWorkspace({
         />
       </div>
 
-      {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
-      {message ? <p className="text-[13px] text-[var(--issm-muted)]">{message}</p> : null}
+      {error ? (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {submittedBanner || (readOnly && submittedAt) ? (
+        <div
+          role="status"
+          data-success-state="attendance-submitted"
+          className="space-y-2 rounded-md border border-[var(--issm-line)] bg-[#f4faf6] px-3 py-3"
+        >
+          <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+            {message ?? "Attendance submitted"}
+          </p>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Status is Submitted. Corrections can be requested if needed. Continue with your next class.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="compact">
+              <Link href="/academics/faculty/attendance">Next class</Link>
+            </Button>
+            <Button asChild size="compact" variant="outline">
+              <Link href="/academics/faculty">Dashboard</Link>
+            </Button>
+          </div>
+        </div>
+      ) : message ? (
+        <p role="status" className="text-[13px] text-[var(--issm-muted)]">
+          {message}
+        </p>
+      ) : null}
 
       {initialRoster.length === 0 ? (
         <p className="py-6 text-[13px] text-[var(--issm-muted)]">

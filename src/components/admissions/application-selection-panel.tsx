@@ -3,13 +3,7 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   makeSelectionDecisionAction,
   type AdmissionsSelectionOfferActionResult,
@@ -106,17 +100,18 @@ export function ApplicationSelectionPanel({
   ];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Selection</CardTitle>
-        <CardDescription>
-          Decision: {ADMISSION_SELECTION_DECISION_LABELS[currentDecision]}
+    <AdmissionsSectionCard
+      title="Selection"
+      description={
+          <>
+            Decision: {ADMISSION_SELECTION_DECISION_LABELS[currentDecision]}
           {interviewRecommendation
             ? ` · Interview: ${ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS[interviewRecommendation]}`
             : ""}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          </>
+        }
+    >
+      <div className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (decideResult && !decideResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
@@ -234,7 +229,7 @@ export function ApplicationSelectionPanel({
             </ul>
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

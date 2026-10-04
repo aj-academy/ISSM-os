@@ -10,7 +10,7 @@ const workspace = read("src/components/admissions/crm-work-queue-workspace.tsx")
 const page = read("src/app/(protected)/admissions/work/page.tsx");
 const activitiesPage = read("src/app/(protected)/admissions/activities/page.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
-const leadDetail = read("src/components/admissions/lead-detail.tsx");
+const leadDetail = read("src/components/admissions/lead-crm-workspace.tsx");
 const commandCenter = read("src/components/admissions/command-center.tsx");
 const commandCenterService = read("src/server/services/admissions/reporting/index.ts");
 
@@ -25,7 +25,7 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("canManageLeadOps");
     expect(workspace).toContain("Awaiting First Contact");
     expect(workspace).toContain("Due Today");
-    expect(workspace).toContain("No work due today");
+    expect(workspace).toContain("You're clear for today");
     expect(workspace).toContain("No overdue items");
     expect(workspace).toContain("Nothing upcoming");
     expect(workspace).toContain("No completed items");
@@ -43,16 +43,19 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(page).toContain("guardAdmissionsStaffRoute");
     expect(page).toContain("getWorkQueue");
     expect(page).toContain("getWorkQueueCounts");
-    expect(page).toContain('sidebarCurrent="work"');
+    expect(page).not.toContain("DashboardShell");
+    expect(nav).toContain('key: "work"');
   });
 
   it("redirects the legacy activities route to the work queue", () => {
     expect(activitiesPage).toContain('redirect("/admissions/work")');
   });
 
-  it("replaces Follow-ups/Activities nav links with a single My Work entry", () => {
+  it("replaces Follow-ups/Activities nav links with Follow-ups / My Work and Calls entries", () => {
     expect(nav).toContain('href: "/admissions/work"');
-    expect(nav).toContain('label: "My Work"');
+    expect(nav).toContain('label: "Follow-ups / My Work"');
+    expect(nav).toContain('href: "/admissions/calls"');
+    expect(nav).toContain('label: "Calls / Activities"');
     expect(nav).not.toContain('key: "follow-ups"');
     expect(nav).not.toContain('key: "activities"');
     expect(nav).not.toContain('href: "/admissions/activities"');
@@ -75,9 +78,11 @@ describe("admissions CRM work queue UI contracts", () => {
 
   it("links command center metrics to the work queue and exposes task/callback counts", () => {
     expect(commandCenter).toContain("/admissions/work");
-    expect(commandCenter).toContain("Open Tasks");
-    expect(commandCenter).toContain("Tasks Due Today");
-    expect(commandCenter).toContain("Callbacks Due");
+    expect(commandCenter).toContain("Open tasks");
+    expect(commandCenter).toContain("Calls due today");
+    expect(commandCenter).toContain("followUpType=CALL");
+    expect(commandCenter).toContain("activityType=TASK&bucket=TODAY");
+    expect(commandCenter).toContain("All open / in-progress");
     expect(commandCenterService).toContain("openTasks");
     expect(commandCenterService).toContain("tasksDueToday");
     expect(commandCenterService).toContain("callbacksDue");

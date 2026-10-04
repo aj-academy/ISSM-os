@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/card";
 import {
   ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS,
-  ADMISSION_INTERVIEW_STATUS_LABELS,
   ADMISSION_INTERVIEW_TYPE_LABELS,
   type AdmissionInterview,
 } from "@/types/admissions";
@@ -147,7 +146,8 @@ export function InterviewsWorkspace({
                   <td className="px-2 py-3">{formatDateTime(interview.scheduled_at)}</td>
                   <td className="px-2 py-3">
                     <AdmissionsStatusBadge
-                      label={ADMISSION_INTERVIEW_STATUS_LABELS[interview.status]}
+                      domain="interview"
+                      value={interview.status}
                       tone={toneForInterviewStatus(interview.status)}
                     />
                   </td>

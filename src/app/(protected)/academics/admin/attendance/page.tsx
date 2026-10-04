@@ -1,5 +1,4 @@
 import { AttendanceReportsWorkspace } from "@/components/attendance/attendance-reports-workspace";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -64,12 +63,6 @@ export default async function AdminAttendancePage({
   }
 
   return (
-    <DashboardShell
-      title="Attendance"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="attendance"
-    >
       <div className="space-y-3">
         <p className="text-[13px] text-[var(--issm-muted)]">
           Operational attendance reports for your institution. Locked student attendance is not
@@ -191,6 +184,5 @@ export default async function AdminAttendancePage({
           />
         ) : null}
       </div>
-    </DashboardShell>
   );
 }

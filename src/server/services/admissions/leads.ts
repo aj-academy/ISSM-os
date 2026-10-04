@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import {
   admissionLeadAssignSchema,
+  admissionLeadBulkDeleteSchema,
   admissionLeadConvertSchema,
   admissionLeadDuplicateSearchSchema,
   admissionLeadFollowupInputSchema,
@@ -22,18 +23,24 @@ import {
   requireAdmissionsUser,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
+import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
+  admissionLeadDisplayName,
+  isAdmissionLeadConvertibleStatus,
   type AdmissionApplicant,
+  type AdmissionDeletedLead,
   type AdmissionLead,
   type AdmissionLeadFollowup,
   type AdmissionLeadFollowupRecord,
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
+  type CreateAdmissionLeadResult,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -141,15 +148,6 @@ function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
-function startOfUtcDay(date = new Date()) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
-function endOfUtcDay(date = new Date()) {
-  const start = startOfUtcDay(date);
-  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
-}
-
 function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
   const programme = one(
     row.programmes as
@@ -192,11 +190,18 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
 }
 
 const LEAD_LIST_SELECT = `
-  *,
+  id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
+  alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
+  assigned_to_user_id, enquiry_summary, next_follow_up_at, converted_applicant_id,
+  converted_application_id, converted_at, external_provider, external_lead_id,
+  external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by,
   programmes ( code, name ),
   users!admission_leads_assigned_to_user_id_fkey ( full_name, email ),
   admission_program_offerings ( id, programmes ( code, name ) )
 `;
+
+const LEAD_CLOSING_SELECT =
+  "closing_source_id, closing_source_set_by, closing_source_set_at, closing_source_note";
 
 export async function listAssignableLeadStaff() {
   requireConfigured();
@@ -235,18 +240,29 @@ export async function listAssignableLeadStaff() {
   }>;
 }
 
+function assertNotVendorCrmReader(role: string | null | undefined) {
+  // Vendors must not browse the Lead CRM / probe existing lead details.
+  if (role === "VENDOR_USER") {
+    throw new AppError("FORBIDDEN", "Vendor users cannot access the Lead CRM.");
+  }
+}
+
 export async function listLeads(input: unknown) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
+  assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const timeZone = await getInstitutionTimezone(institutionId);
 
   let request = supabase
     .from("admission_leads")
     .select(LEAD_LIST_SELECT, { count: "exact" })
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
 
@@ -270,12 +286,71 @@ export async function listLeads(input: unknown) {
   }
 
   if (query.source !== "ALL") request = request.eq("source", query.source);
+  if (query.closingSource && query.closingSource !== "ALL") {
+    // Resolve closing source code → id when column is present (post-migration).
+    const { data: closingSourceRow } = await supabase
+      .from("admission_lead_sources")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .ilike("code", query.closingSource)
+      .maybeSingle();
+    if (closingSourceRow?.id) {
+      request = request.eq("closing_source_id", closingSourceRow.id);
+    }
+  }
   if (query.programmeId) request = request.eq("programme_id", query.programmeId);
+  if (query.journey === "NOT_APPLIED") {
+    request = request.is("converted_application_id", null);
+  } else if (query.journey === "HAS_APPLICATION") {
+    request = request.not("converted_application_id", "is", null);
+  }
+  if (query.campaign) {
+    const campaignTerm = sanitizeSearchTerm(query.campaign);
+    request = request.ilike("external_form_or_campaign", `%${campaignTerm}%`);
+  }
+
+  const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
+  const createdRange = resolveDateRangePreset(
+    query.createdPreset,
+    query.createdFrom,
+    query.createdTo,
+    new Date(),
+    timeZone,
+  );
+  if (createdRange.from) request = request.gte("created_at", createdRange.from);
+  if (createdRange.to) request = request.lte("created_at", createdRange.to);
+
+  const activityRange = resolveDateRangePreset(
+    query.activityPreset,
+    query.activityFrom,
+    query.activityTo,
+    new Date(),
+    timeZone,
+  );
+  if (activityRange.from) request = request.gte("updated_at", activityRange.from);
+  if (activityRange.to) request = request.lte("updated_at", activityRange.to);
+
+  const followUpRange = resolveDateRangePreset(
+    query.followUpPreset,
+    query.followUpFrom,
+    query.followUpTo,
+    new Date(),
+    timeZone,
+  );
+  if (followUpRange.from || followUpRange.to) {
+    request = request.not("next_follow_up_at", "is", null);
+    if (followUpRange.from) request = request.gte("next_follow_up_at", followUpRange.from);
+    if (followUpRange.to) request = request.lte("next_follow_up_at", followUpRange.to);
+  }
 
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const now = new Date();
-  const todayStart = startOfUtcDay(now).toISOString();
-  const todayEnd = endOfUtcDay(now).toISOString();
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone, now });
+  const todayStart = todayRange.fromIso!;
+  const todayEnd = todayRange.toIso!;
 
   if (query.queue === "OVERDUE" || query.followUpDue === "OVERDUE") {
     request = request
@@ -315,9 +390,30 @@ export async function listLeads(input: unknown) {
   };
 }
 
+/** Compact queue totals for Lead Command Desk summary cards. */
+export async function countLeadQueues() {
+  const queues = [
+    "ALL",
+    "MY",
+    "UNASSIGNED",
+    "NEEDS_FOLLOW_UP",
+    "OVERDUE",
+    "QUALIFIED",
+    "CONVERTED",
+  ] as const;
+  const results = await Promise.all(
+    queues.map(async (queue) => {
+      const listed = await listLeads({ page: 1, pageSize: 1, queue });
+      return [queue, listed.total] as const;
+    }),
+  );
+  return Object.fromEntries(results) as Record<(typeof queues)[number], number>;
+}
+
 export async function getLead(leadId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
+  assertNotVendorCrmReader(ctx.admissionsRole);
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(leadId)
   ) {
@@ -329,9 +425,70 @@ export async function getLead(leadId: string) {
     .select(LEAD_LIST_SELECT)
     .eq("id", leadId)
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
+  const mapped = mapLeadRow(data as Record<string, unknown>);
+  // Closing-source columns exist after 20261003210000; ignore if not migrated yet.
+  const { data: closing, error: closingError } = await supabase
+    .from("admission_leads")
+    .select(LEAD_CLOSING_SELECT)
+    .eq("id", leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  const withClosing = !closingError && closing
+    ? {
+        ...mapped,
+        closing_source_id: (closing.closing_source_id as string | null) ?? null,
+        closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
+        closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
+        closing_source_note: (closing.closing_source_note as string | null) ?? null,
+      }
+    : mapped;
+
+  if (!withClosing.converted_application_id) return withClosing;
+  const { data: linkedApp } = await supabase
+    .from("admission_applications")
+    .select("status")
+    .eq("id", withClosing.converted_application_id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  return {
+    ...withClosing,
+    linked_application_status:
+      (linkedApp?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,
+  };
+}
+
+/**
+ * Read-only lookup: lead that was converted into this application.
+ * Reuses existing lead list mapping and RLS; does not change attribution rules.
+ */
+export async function getLeadByConvertedApplicationId(applicationId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      applicationId,
+    )
+  ) {
+    return null;
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_leads")
+    .select(LEAD_LIST_SELECT)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("converted_application_id", applicationId)
+    .maybeSingle();
+  if (error) {
+    logger.warn("Lead attribution lookup by application failed", {
+      code: error.code ?? "UNKNOWN",
+    });
+    return null;
+  }
+  if (!data) return null;
   return mapLeadRow(data as Record<string, unknown>);
 }
 
@@ -354,6 +511,7 @@ export async function searchLeadDuplicates(input: unknown) {
           .from("admission_leads")
           .select("id, lead_number, first_name, middle_name, last_name, email, mobile, status")
           .eq("institution_id", institutionId)
+          .is("deleted_at", null)
           .not("status", "in", "(CLOSED,NOT_INTERESTED)")
           .or(leadFilters.join(","))
           .order("created_at", { ascending: false })
@@ -423,31 +581,174 @@ async function assertCanSetLeadOwner(
   }
 }
 
-export async function createLead(input: unknown, clientInstitutionId: string) {
+async function loadLeadById(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  leadId: string,
+): Promise<AdmissionLead | null> {
+  const { data, error } = await supabase
+    .from("admission_leads")
+    .select("*")
+    .eq("id", leadId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data as AdmissionLead | null) ?? null;
+}
+
+/**
+ * Manual lead create — uses the same canonical duplicate resolver as intake
+ * (`admissions_intake_resolve_and_create_lead`) so staff cannot bypass duplicates.
+ */
+export async function createLead(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<CreateAdmissionLeadResult> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadsWriter();
-  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = resolveInstitutionId(
+    ctx.session.user.institution_id,
+    clientInstitutionId,
+  );
   const data = parseOrThrow(admissionLeadInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
   await assertCanSetLeadOwner(ctx, supabase, null, data.assignedToUserId ?? null);
-  const { data: row, error } = await supabase.rpc("create_admission_lead", {
+
+  let catalogueSourceId: string | null = null;
+  try {
+    const { resolveSourceByCodeOrId } = await import("@/server/services/admissions/lead-sources");
+    const source = await resolveSourceByCodeOrId({
+      institutionId,
+      sourceCode: data.source,
+      activeOnly: true,
+    });
+    if (!source) {
+      throw new AppError("VALIDATION_ERROR", "Select an approved active lead source.", {
+        fieldErrors: { source: "Select an approved active lead source." },
+      });
+    }
+    catalogueSourceId = source.id;
+    data.source = source.code;
+  } catch (error) {
+    if (error instanceof AppError && error.code === "VALIDATION_ERROR") throw error;
+  }
+
+  const service = createServiceRoleClient();
+  const { data: resolved, error } = await service.rpc("admissions_intake_resolve_and_create_lead", {
+    p_institution_id: institutionId,
     p_first_name: data.firstName,
     p_middle_name: data.middleName,
     p_last_name: data.lastName,
     p_email: data.email,
     p_mobile: data.mobile,
-    p_alternate_mobile: data.alternateMobile,
     p_programme_id: data.programmeId,
     p_admission_program_offering_id: data.admissionProgramOfferingId,
     p_source: data.source,
     p_enquiry_summary: data.enquirySummary,
-    p_assigned_to_user_id: data.assignedToUserId,
-    p_next_follow_up_at: data.nextFollowUpAt
-      ? new Date(data.nextFollowUpAt).toISOString()
-      : null,
+    p_external_provider: null,
+    p_external_lead_id: null,
+    p_external_form_or_campaign: "STAFF_MANUAL",
+    p_intake_received_at: new Date().toISOString(),
   });
   if (error) mapRpcError(error);
-  return row as AdmissionLead;
+
+  const payload = resolved as {
+    outcome: string;
+    reason: string | null;
+    existing_lead_id: string | null;
+    email_match_lead_id?: string | null;
+    lead: AdmissionLead | null;
+  };
+
+  if (payload.outcome === "AMBIGUOUS_DUPLICATE") {
+    return {
+      outcome: "AMBIGUOUS_DUPLICATE",
+      lead: null,
+      existingLeadId: payload.existing_lead_id,
+      emailMatchLeadId: payload.email_match_lead_id ?? null,
+      reason: payload.reason ?? "AMBIGUOUS_MOBILE_EMAIL_CONFLICT",
+    };
+  }
+
+  if (payload.outcome === "DUPLICATE" && payload.existing_lead_id) {
+    const existing = await loadLeadById(supabase, institutionId, payload.existing_lead_id);
+    if (catalogueSourceId && existing) {
+      try {
+        const { recordLeadSourceAttribution } = await import(
+          "@/server/services/admissions/lead-sources"
+        );
+        await recordLeadSourceAttribution({
+          institutionId,
+          leadId: existing.id,
+          sourceId: catalogueSourceId,
+          origin: "MANUAL",
+          capturedByUserId: ctx.session.user.id,
+        });
+      } catch {
+        // best-effort touchpoint
+      }
+    }
+    return {
+      outcome: "EXISTING_LEAD",
+      lead: existing,
+      existingLeadId: payload.existing_lead_id,
+      emailMatchLeadId: null,
+      reason: payload.reason ?? "DUPLICATE",
+    };
+  }
+
+  if (payload.outcome !== "CREATED" || !payload.lead?.id) {
+    throw new AppError("INTERNAL_ERROR", "Lead could not be created.");
+  }
+
+  const leadId = payload.lead.id;
+  const patch: Record<string, unknown> = {
+    updated_by: ctx.session.user.id,
+    created_by: ctx.session.user.id,
+  };
+  if (data.alternateMobile) patch.alternate_mobile = data.alternateMobile;
+  if (data.assignedToUserId) patch.assigned_to_user_id = data.assignedToUserId;
+  if (data.nextFollowUpAt) patch.next_follow_up_at = new Date(data.nextFollowUpAt).toISOString();
+
+  const { error: patchError } = await supabase
+    .from("admission_leads")
+    .update(patch)
+    .eq("id", leadId)
+    .eq("institution_id", institutionId);
+  if (patchError) {
+    logger.warn("Manual lead post-create patch failed", { leadId });
+  }
+
+  if (catalogueSourceId) {
+    try {
+      const { recordLeadSourceAttribution } = await import(
+        "@/server/services/admissions/lead-sources"
+      );
+      await recordLeadSourceAttribution({
+        institutionId,
+        leadId,
+        sourceId: catalogueSourceId,
+        origin: "MANUAL",
+        capturedByUserId: ctx.session.user.id,
+      });
+    } catch {
+      // Attribution write is best-effort after lead create.
+    }
+  }
+
+  await audit(ctx.session, "LEAD_CREATED", leadId, null, {
+    source: data.source,
+    via: "STAFF_MANUAL_RESOLVE",
+  });
+
+  const lead = (await loadLeadById(supabase, institutionId, leadId)) ?? (payload.lead as AdmissionLead);
+  return {
+    outcome: "CREATED",
+    lead,
+    existingLeadId: null,
+    emailMatchLeadId: null,
+    reason: null,
+  };
 }
 
 export async function updateLead(input: unknown, clientInstitutionId: string) {
@@ -518,6 +819,7 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     .select("*")
     .eq("id", data.id)
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
   if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -539,6 +841,142 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     admissionLeadAuditSnapshot(row as AdmissionLead),
   );
   return row as AdmissionLead;
+}
+
+export type DeleteLeadsResult = {
+  deleted: number;
+  skipped: Array<{ leadId: string; reason: string }>;
+};
+
+/**
+ * Soft-delete leads from Command Desk and retain a Super Admin archive snapshot.
+ * Converted / already-deleted leads are skipped.
+ */
+export async function deleteLeads(input: unknown, clientInstitutionId: string): Promise<DeleteLeadsResult> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadBulkDeleteSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const nowIso = new Date().toISOString();
+  const actorName = ctx.session.user.full_name ?? ctx.session.user.email ?? null;
+
+  const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
+
+  for (const leadId of data.leadIds) {
+    const { data: lead, error: leadError } = await supabase
+      .from("admission_leads")
+      .select(
+        "*, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+      )
+      .eq("id", leadId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (leadError) {
+      result.skipped.push({ leadId, reason: "Unable to load lead." });
+      continue;
+    }
+    if (!lead) {
+      result.skipped.push({ leadId, reason: "Lead not found." });
+      continue;
+    }
+    if (lead.deleted_at) {
+      result.skipped.push({ leadId, reason: "Lead is already deleted." });
+      continue;
+    }
+    if (lead.status === "CONVERTED") {
+      result.skipped.push({ leadId, reason: "Converted leads cannot be deleted." });
+      continue;
+    }
+
+    const assignee = one(
+      lead.users as { full_name: string } | { full_name: string }[] | null,
+    );
+    const displayName = admissionLeadDisplayName({
+      first_name: lead.first_name as string,
+      middle_name: (lead.middle_name as string | null) ?? null,
+      last_name: lead.last_name as string,
+    });
+    const { users: _users, ...leadSnapshot } = lead as Record<string, unknown>;
+
+    const { error: archiveError } = await supabase.from("admission_deleted_leads").upsert(
+      {
+        institution_id: institutionId,
+        lead_id: leadId,
+        lead_number: lead.lead_number,
+        display_name: displayName,
+        mobile: lead.mobile ?? null,
+        email: lead.email ?? null,
+        source: lead.source ?? null,
+        status_before: lead.status,
+        assigned_to_user_id: lead.assigned_to_user_id ?? null,
+        assigned_to_name: assignee?.full_name ?? null,
+        programme_id: lead.programme_id ?? null,
+        admission_program_offering_id: lead.admission_program_offering_id ?? null,
+        snapshot: leadSnapshot,
+        deleted_by: ctx.session.user.id,
+        deleted_by_name: actorName,
+        deleted_at: nowIso,
+      },
+      { onConflict: "lead_id" },
+    );
+    if (archiveError) {
+      logger.error("Lead delete archive failed", {
+        code: archiveError.code,
+        message: archiveError.message,
+      });
+      result.skipped.push({ leadId, reason: "Unable to archive lead for Super Admin." });
+      continue;
+    }
+
+    const nextStatus =
+      lead.status === "CLOSED" || !ADMISSION_LEAD_TRANSITIONS[lead.status as AdmissionLeadStatus]?.includes("CLOSED")
+        ? (lead.status as string)
+        : "CLOSED";
+
+    const { error: updateError } = await supabase
+      .from("admission_leads")
+      .update({
+        status: nextStatus,
+        deleted_at: nowIso,
+        deleted_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      })
+      .eq("id", leadId)
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null);
+    if (updateError) {
+      result.skipped.push({ leadId, reason: "Unable to delete lead." });
+      continue;
+    }
+
+    await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(lead as AdmissionLead), {
+      deleted_at: nowIso,
+      status: nextStatus,
+      archived: true,
+    });
+    result.deleted += 1;
+  }
+
+  return result;
+}
+
+/** Super Admin retention list of CRM leads deleted from Command Desk. */
+export async function listDeletedLeadsForSuperAdmin(limit = 200): Promise<AdmissionDeletedLead[]> {
+  requireConfigured();
+  await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_deleted_leads")
+    .select("*")
+    .order("deleted_at", { ascending: false })
+    .limit(Math.min(Math.max(limit, 1), 500));
+  if (error) {
+    logger.error("Deleted leads list failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []) as AdmissionDeletedLead[];
 }
 
 export async function assignLead(input: unknown, clientInstitutionId: string) {
@@ -704,6 +1142,12 @@ export async function convertLead(input: unknown, clientInstitutionId: string) {
   if (existing.status === "CONVERTED") {
     return existing as AdmissionLead;
   }
+  if (!isAdmissionLeadConvertibleStatus(existing.status as string)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Only open leads (New, Contacted, Follow-up, Qualified) can be converted.",
+    );
+  }
 
   const { data: row, error } = await supabase.rpc("convert_admission_lead", {
     p_lead_id: data.leadId,
@@ -727,8 +1171,14 @@ export async function getLeadStatusCounts() {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const todayStart = startOfUtcDay().toISOString();
-  const todayEnd = endOfUtcDay().toISOString();
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const timeZone = await getInstitutionTimezone(institutionId);
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
+  const todayStart = todayRange.fromIso!;
+  const todayEnd = todayRange.toIso!;
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
 
   const [

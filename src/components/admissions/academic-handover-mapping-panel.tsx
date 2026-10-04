@@ -4,12 +4,8 @@ import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AdmissionsSectionCard,
+} from "@/components/admissions/ui";
 import {
   upsertOfferingAcademicMappingAction,
   type AdmissionsStudentHandoverActionResult,
@@ -184,15 +180,8 @@ export function AcademicHandoverMappingPanel({
   const formKey = `${selectedOfferingId}:${mapping?.id ?? "new"}:${mapping?.updated_at ?? "0"}`;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Academic handover mapping</CardTitle>
-        <CardDescription>
-          Map each admission programme offering to an Academics batch, semester, and section.
-          Intake is not an academic batch — this mapping is required before student handover.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <AdmissionsSectionCard title="Academic handover mapping" description="Map each admission programme offering to an Academics batch, semester, and section. Intake is not an academic batch — this mapping is required before student handover.">
+          <div className="space-y-4">
         <label className="block text-xs font-semibold uppercase">
           Programme offering
           <select
@@ -229,7 +218,7 @@ export function AcademicHandoverMappingPanel({
             Select a programme offering to configure its Academics placement.
           </p>
         )}
-      </CardContent>
-    </Card>
+          </div>
+      </AdmissionsSectionCard>
   );
 }

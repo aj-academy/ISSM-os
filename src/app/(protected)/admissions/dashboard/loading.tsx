@@ -1,14 +1,28 @@
+import {
+  AdmissionsSkeletonPageHeader,
+  AdmissionsSkeletonPanel,
+  AdmissionsSkeletonStatRow,
+} from "@/components/admissions/ui";
+
+/**
+ * Dashboard content skeleton — sidebar remains via admissions layout.
+ */
 export default function Loading() {
   return (
-    <div className="space-y-4 p-6" aria-busy="true" aria-label="Loading admissions dashboard">
-      <div className="h-7 w-56 animate-pulse rounded bg-zinc-200" />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="h-20 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
-        <div className="h-20 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
-        <div className="h-20 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
-        <div className="h-20 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
+    <div className="space-y-6" aria-busy="true" aria-label="Loading admissions dashboard">
+      <AdmissionsSkeletonPageHeader />
+      <AdmissionsSkeletonStatRow count={4} />
+      <AdmissionsSkeletonStatRow count={5} className="lg:grid-cols-5" />
+      <div className="grid gap-4 xl:grid-cols-12">
+        <div className="xl:col-span-8">
+          <AdmissionsSkeletonPanel />
+        </div>
+        <div className="xl:col-span-4">
+          <AdmissionsSkeletonPanel />
+        </div>
       </div>
-      <div className="h-48 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
+      <AdmissionsSkeletonPanel />
+      <span className="sr-only">Loading admissions dashboard</span>
     </div>
   );
 }

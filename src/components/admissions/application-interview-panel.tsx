@@ -4,13 +4,7 @@ import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   cancelInterviewAction,
   markInterviewNoShowAction,
@@ -115,19 +109,20 @@ export function ApplicationInterviewPanel({
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Interviews</CardTitle>
-        <CardDescription>
-          Eligibility:{" "}
+    <AdmissionsSectionCard
+      title="Interviews"
+      description={
+          <>
+            Eligibility:{" "}
           {panel.eligibilityStatus
             ? ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS[panel.eligibilityStatus]
             : "Not reviewed"}
           {panel.assessmentReady ? " · assessments ready" : " · assessments incomplete"}
           {panel.canSchedule ? "" : " · scheduling locked"}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          </>
+        }
+    >
+      <div className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (scheduleResult && !scheduleResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
@@ -427,7 +422,7 @@ export function ApplicationInterviewPanel({
             <li className="text-sm text-[var(--issm-muted)]">No interviews scheduled yet.</li>
           ) : null}
         </ul>
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

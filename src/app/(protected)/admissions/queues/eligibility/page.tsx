@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { OperationalQueueWorkspace } from "@/components/admissions/operational-queue-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -61,14 +61,13 @@ export default async function AdmissionsEligibilityQueuePage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="Eligibility queue"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="eligibility-queue"
-      module="ADMISSIONS"
-      pageSubtitle="Operational review queues"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Eligibility queue"
+        pageSubtitle="Operational review queues"
+      />
+
+
       <OperationalQueueWorkspace
         title="Eligibility queue"
         description="Applications pending eligibility decisions or waiting on additional information."
@@ -82,6 +81,7 @@ export default async function AdmissionsEligibilityQueuePage({
         emptyTitle="No applications in this eligibility queue"
         emptyDescription="Try another filter or open an application to start a review."
       />
-    </DashboardShell>
+    
+    </>
   );
 }

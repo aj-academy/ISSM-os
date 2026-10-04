@@ -3,13 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsEmptyState, AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   getSecureDocumentUrlAction,
   markDocumentUnderReviewAction,
@@ -102,14 +96,15 @@ export function ApplicationDocumentsPanel({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Documents</CardTitle>
-        <CardDescription>
-          {completeness.summary} · {completeness.state.replaceAll("_", " ")}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <AdmissionsSectionCard
+      title="Documents"
+      description={
+          <>
+            {completeness.summary} · {completeness.state.replaceAll("_", " ")}
+          </>
+        }
+    >
+      <div className="space-y-4">
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error ? (
           <p className="text-sm text-red-700" role="alert">
@@ -123,10 +118,11 @@ export function ApplicationDocumentsPanel({
         ) : null}
 
         {items.length === 0 ? (
-          <p className="text-sm text-[var(--issm-muted)]">
-            No document requirements are configured for this programme offering. Configure them in
-            Admissions Setup.
-          </p>
+          <AdmissionsEmptyState
+            title="No document requirements"
+            description="No document requirements are configured for this programme offering. Configure them in Admissions Setup."
+            className="py-5"
+          />
         ) : null}
 
         <ul className="space-y-4">
@@ -157,7 +153,7 @@ export function ApplicationDocumentsPanel({
             return (
               <li
                 key={`${item.document_type_id}-${item.requirement_id ?? "adhoc"}`}
-                className="rounded border border-[var(--issm-border)] p-4"
+                className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-3 py-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -315,7 +311,7 @@ export function ApplicationDocumentsPanel({
             );
           })}
         </ul>
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

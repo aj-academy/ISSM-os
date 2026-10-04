@@ -61,6 +61,12 @@ export function StudentResultsListView({
         <p className="text-[13px] text-[var(--issm-muted)]">
           Results appear here after your institution publishes them.
         </p>
+        <Link
+          href="/academics/student/assessments"
+          className="text-[13px] font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
+        >
+          View assessments
+        </Link>
       </div>
     );
   }

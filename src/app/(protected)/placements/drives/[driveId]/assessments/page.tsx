@@ -1,10 +1,8 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AssessmentWorkspace } from "@/components/placement/assessment-workspace";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
   listPlacementAssessmentParticipants,
@@ -91,13 +89,7 @@ export default async function PlacementsAssessmentsPage({
       : assessments[0]?.id ?? null;
 
   return (
-    <DashboardShell
-      title="Assessments"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-hiring"
-      module="PLACEMENTS"
-    >
+    <>
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
@@ -124,6 +116,7 @@ export default async function PlacementsAssessmentsPage({
           {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

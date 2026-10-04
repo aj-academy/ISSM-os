@@ -7,12 +7,17 @@ import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping
 import {
   confirmLeadImport,
   continueLeadImport,
+  discardLeadImportOptionalFields,
   exportLeadImportDuplicateCsv,
   exportLeadImportRejectedCsv,
   inspectLeadImportFile,
   previewLeadImport,
 } from "@/server/services/admissions/lead-import";
-import type { AdmissionLeadImportBatch, AdmissionLeadSource } from "@/types/admissions";
+import type {
+  AdmissionLeadImportAssignmentStrategy,
+  AdmissionLeadImportBatch,
+  AdmissionLeadSource,
+} from "@/types/admissions";
 
 export type AdmissionsLeadImportActionResult =
   | { ok: true; message: string; batchId?: string }
@@ -71,24 +76,41 @@ export async function previewLeadImportAction(
       typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
         ? (fixedSourceRaw as AdmissionLeadSource)
         : null;
+    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "COUNSELLOR_COLUMN");
+    const assignmentStrategy = (
+      ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
+        ? assignmentStrategyRaw
+        : "COUNSELLOR_COLUMN"
+    ) as AdmissionLeadImportAssignmentStrategy;
+    const fixedAssigneeUserId = String(formData.get("fixedAssigneeUserId") ?? "").trim() || null;
     const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();
     let columnMapping: ImportColumnMapping | null = null;
     if (mappingRaw) {
       columnMapping = JSON.parse(mappingRaw) as ImportColumnMapping;
     }
 
-    const summary = await previewLeadImport(file, { fixedSource, columnMapping });
+    const summary = await previewLeadImport(file, {
+      fixedSource,
+      columnMapping,
+      assignmentStrategy,
+      fixedAssigneeUserId,
+    });
     revalidateImportPaths(summary.batchId);
+    const needsReview =
+      summary.needsReviewRows > 0 ? `, ${summary.needsReviewRows} need review` : "";
     return {
       ok: true,
-      message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} valid, ${summary.duplicateRows} duplicate, ${summary.invalidRows} invalid.`,
+      message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} ready, ${summary.duplicateRows} existing${needsReview}, ${summary.invalidRows} invalid.`,
       batchId: summary.batchId,
     };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import preview action failed");
+      logger.error("Admissions lead import preview action failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
+    // Surface validation/conflict messages; keep internal opaque.
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }
@@ -118,6 +140,27 @@ export async function confirmLeadImportAction(
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Admissions lead import confirm action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function discardLeadImportOptionalFieldsAction(
+  formData: FormData,
+): Promise<AdmissionsLeadImportActionResult> {
+  const batchId = String(formData.get("batchId") ?? "");
+  try {
+    const result = await discardLeadImportOptionalFields({ batchId });
+    revalidateImportPaths(result.batchId);
+    return {
+      ok: true,
+      message: `Optional fields discarded on ${result.resolvedRows} row(s). ${result.validRows} lead(s) ready to import.`,
+      batchId: result.batchId,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead import discard optionals failed");
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }

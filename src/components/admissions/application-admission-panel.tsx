@@ -4,13 +4,7 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
 import {
   confirmAdmissionAction,
@@ -135,18 +129,32 @@ export function ApplicationAdmissionPanel({
   ];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Admission confirmation</CardTitle>
-        <CardDescription>
-          {activeConfirmed
+    <AdmissionsSectionCard
+      title="Admission confirmation"
+      description={
+          <>
+            {activeConfirmed
             ? `Confirmed as ${confirmation!.admission_number}`
             : readiness.ready
               ? "Ready to confirm admission."
               : "Complete all gates before confirming admission."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+          </>
+        }
+    >
+      <div className="space-y-4">
+        {activeConfirmed ? (
+          <div
+            className="rounded-lg border border-[var(--issm-green)]/35 bg-[var(--issm-green)]/5 px-4 py-3"
+            role="status"
+          >
+            <p className="m-0 text-sm font-bold text-[var(--issm-green)]">Admission confirmed</p>
+            <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
+              Admission number {confirmation!.admission_number}. Proceed to student handover when
+              ready.
+            </p>
+          </div>
+        ) : null}
+
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (confirmResult && !confirmResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">
@@ -273,7 +281,7 @@ export function ApplicationAdmissionPanel({
             </ul>
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </AdmissionsSectionCard>
   );
 }

@@ -1,4 +1,4 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsCrmWorkQueueWorkspace } from "@/components/admissions/crm-work-queue-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -37,6 +37,7 @@ export default async function AdmissionsWorkQueuePage({
     status: first(params.status),
     date: first(params.date),
   });
+  const followUpType = (first(params.followUpType) ?? "").trim().toUpperCase();
   const scope = query.scope === "TEAM" && !ctx.canManageLeadOps ? "MY" : query.scope;
   const effectiveQuery = { ...query, scope };
 
@@ -83,14 +84,13 @@ export default async function AdmissionsWorkQueuePage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
-    <DashboardShell
-      title="My Work"
-      roleLabel={roleLabel}
-      userName={ctx.session.user.full_name}
-      sidebarCurrent="work"
-      module="ADMISSIONS"
-      pageSubtitle="Follow-ups, calls & tasks"
-    >
+    <>
+      <ShellPageChrome
+        pageTitle="Follow-ups / My Work"
+        pageSubtitle="Overdue, today, upcoming & completed"
+      />
+
+
       <AdmissionsCrmWorkQueueWorkspace
         items={items}
         awaitingFirstContact={awaitingFirstContact}
@@ -101,6 +101,7 @@ export default async function AdmissionsWorkQueuePage({
           counsellorId: query.counsellorId,
           programmeId: query.programmeId,
           activityType: query.activityType,
+          followUpType: followUpType || undefined,
         }}
         staffOptions={staffOptions}
         institutionId={ctx.session.user.institution_id}
@@ -109,6 +110,7 @@ export default async function AdmissionsWorkQueuePage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -5,7 +5,6 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -15,7 +14,7 @@ import { getFacultyDashboard } from "@/server/services/dashboard/faculty-dashboa
 export const dynamic = "force-dynamic";
 
 export default async function FacultyDashboardPage() {
-  const session = await guardRoleRoute(["FACULTY"]);
+  await guardRoleRoute(["FACULTY"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   const data = configured
@@ -26,13 +25,7 @@ export default async function FacultyDashboardPage() {
     : null;
 
   return (
-    <DashboardShell
-      title="My Dashboard"
-      roleLabel="Faculty"
-      userName={session.user.full_name}
-      sidebarCurrent="dashboard"
-      suppressPageTitle
-    >
+    <>
       <div className="space-y-5">
         {!configured ? <DashboardUnconfigured /> : null}
         {loadError ? <DashboardError message={loadError} /> : null}
@@ -41,10 +34,17 @@ export default async function FacultyDashboardPage() {
             <EmptyDashboardState
               title="No active classes are currently assigned."
               description="Student directories appear after you are mapped to a class."
+              actionHref="/academics/faculty/timetable"
+              actionLabel="Open my timetable"
             />
-            <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
+            <TodaysClassesCard
+              metric={data.todaysClasses}
+              href="/academics/faculty/timetable"
+              label="My Timetable"
+            />
             <AcademicOpsPanel
               ops={data.academicOps}
+              roleVariant="faculty"
               assessmentsHref="/academics/faculty/assessments"
               marksHref="/academics/faculty/marks"
               notificationsHref="/academics/faculty/notifications"
@@ -55,6 +55,32 @@ export default async function FacultyDashboardPage() {
         ) : null}
         {data?.hasAssignments ? (
           <>
+            <section className="space-y-2.5">
+              <SectionHeader title="Do next" />
+              <div className="flex flex-wrap gap-2">
+                <QuickAction href="/academics/faculty/attendance" label="Take Attendance" />
+                <QuickAction href="/academics/faculty/assessments/new" label="Create Assessment" variant="outline" />
+                <QuickAction href="/academics/faculty/marks" label="Enter Marks" variant="outline" />
+                <QuickAction href="/academics/faculty/timetable" label="My Timetable" variant="outline" />
+                <QuickAction href="/academics/faculty/classes" label="My Classes" variant="outline" />
+              </div>
+              <TodaysClassesCard
+                metric={data.todaysClasses}
+                href="/academics/faculty/timetable"
+                label="My Timetable"
+              />
+            </section>
+
+            <AcademicOpsPanel
+              ops={data.academicOps}
+              roleVariant="faculty"
+              assessmentsHref="/academics/faculty/assessments"
+              marksHref="/academics/faculty/marks"
+              notificationsHref="/academics/faculty/notifications"
+              announcementsHref="/academics/faculty/announcements"
+              documentsHref="/academics/faculty/documents"
+            />
+
             <section className="space-y-2.5">
               <SectionHeader title="My academic work" />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -69,6 +95,7 @@ export default async function FacultyDashboardPage() {
                 <MetricCard compact label="My Mapped Students" value={data.mappedStudentCount} />
               </div>
             </section>
+
             <section className="space-y-2.5">
               <SectionHeader title="My classes" />
               <div className="grid gap-3 md:grid-cols-2">
@@ -80,10 +107,15 @@ export default async function FacultyDashboardPage() {
                         {row.programmeName} · {row.batchName} · {row.semesterName} · {row.sectionName}
                       </CardDescription>
                     </CardHeader>
-                    <CardContent className="p-4 pt-0">
+                    <CardContent className="flex flex-wrap gap-2 p-4 pt-0">
                       <QuickAction
                         href={`/academics/faculty/classes/${row.assignmentId}`}
                         label="Open class"
+                        variant="outline"
+                      />
+                      <QuickAction
+                        href="/academics/faculty/attendance"
+                        label="Take attendance"
                         variant="outline"
                       />
                     </CardContent>
@@ -91,26 +123,9 @@ export default async function FacultyDashboardPage() {
                 ))}
               </div>
             </section>
-            <section className="space-y-2.5">
-              <SectionHeader title="Quick actions" />
-              <div className="flex flex-wrap gap-2">
-                <TodaysClassesCard metric={data.todaysClasses} href="/academics/faculty/timetable" label="My Timetable" />
-                <QuickAction href="/academics/faculty/classes" label="View My Classes" />
-                <QuickAction href="/academics/faculty/attendance" label="My Attendance" variant="outline" />
-                <QuickAction href="/academics/faculty/timetable" label="My Timetable" variant="outline" />
-              </div>
-            </section>
-            <AcademicOpsPanel
-              ops={data.academicOps}
-              assessmentsHref="/academics/faculty/assessments"
-              marksHref="/academics/faculty/marks"
-              notificationsHref="/academics/faculty/notifications"
-              announcementsHref="/academics/faculty/announcements"
-              documentsHref="/academics/faculty/documents"
-            />
           </>
         ) : null}
       </div>
-    </DashboardShell>
+    </>
   );
 }

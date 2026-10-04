@@ -13,17 +13,21 @@ const TABS = [
 
 export function AutomationNav({ current }: { current: (typeof TABS)[number]["key"] }) {
   return (
-    <nav className="flex flex-wrap gap-2 border-b border-[var(--issm-border)] pb-3">
+    <nav
+      className="flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-2"
+      aria-label="Automation sections"
+    >
       {TABS.map((tab) => {
         const active = tab.key === current;
         return (
           <Link
             key={tab.key}
             href={tab.href}
+            aria-current={active ? "page" : undefined}
             className={
               active
-                ? "rounded-md bg-[var(--issm-primary)] px-3 py-1.5 text-sm font-medium text-white"
-                : "rounded-md px-3 py-1.5 text-sm text-[var(--issm-muted)] hover:bg-[var(--issm-surface-muted)] hover:text-[var(--issm-fg)]"
+                ? "rounded-md bg-[var(--issm-brand-soft)] px-3 py-1.5 text-sm font-semibold text-[var(--issm-brand-dark)]"
+                : "rounded-md px-3 py-1.5 text-sm text-[var(--issm-muted)] hover:bg-[var(--issm-surface-muted)] hover:text-[var(--issm-ink)]"
             }
           >
             {tab.label}

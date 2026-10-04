@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   admissionLeadImportConfirmSchema,
+  admissionLeadImportPreviewMetaSchema,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -21,20 +22,24 @@ import {
   type ImportColumnMapping,
 } from "@/lib/admissions/import-column-mapping";
 import {
-  canonicalIntakeMobile,
-  resolveIntakeSource,
-} from "@/lib/admissions/lead-intake-helpers";
+  discardLeadImportOptionalWarnings,
+  LEAD_IMPORT_DEFAULT_SOURCE,
+  normalizeMobileForImport,
+  validateLeadImportRow,
+  type LeadImportLookupMaps,
+} from "@/lib/admissions/lead-import-validation";
 import {
+  type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
   type AdmissionLeadImportRowNormalizedPayload,
-  type AdmissionLeadSource,
 } from "@/types/admissions";
+import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import type { RoleCode } from "@/types/roles";
 
 const FRIENDLY_TEMPLATE_HEADERS = [
-  "Student Name",
+  "Name",
   "Mobile Number",
   "Email",
   "Programme",
@@ -88,21 +93,22 @@ async function audit(
 
 /**
  * CSV template for bulk lead import using human-friendly headers.
- * Interactive mapping + aliases accept vendor headers at upload time.
+ * Only Name + Mobile Number are mandatory for college staff uploads.
  */
 export function getLeadImportTemplateCsv(): string {
   return toCsv(
     [...FRIENDLY_TEMPLATE_HEADERS],
     [
+      ["Ravi", "9361489738", "", "", "", "", "", ""],
       [
-        "Riya Shah",
-        "9876543210",
-        "riya.sample@example.com",
+        "Roja",
+        "9361489739",
+        "roja@gmail.com",
         "MBA",
-        "FALL26:MBA",
-        "MANUAL_IMPORT",
-        "counsellor@example.com",
-        "SAMPLE DATA — interested in evening MBA.",
+        "",
+        "Walk-in",
+        "",
+        "Interested in MBA",
       ],
     ],
   );
@@ -114,15 +120,16 @@ export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     [...FRIENDLY_TEMPLATE_HEADERS],
+    ["Ravi", "9361489738", "", "", "", "", "", ""],
     [
-      "Riya Shah",
-      "9876543210",
-      "riya.sample@example.com",
+      "Roja",
+      "9361489739",
+      "roja@gmail.com",
       "MBA",
-      "FALL26:MBA",
-      "MANUAL_IMPORT",
-      "counsellor@example.com",
-      "SAMPLE DATA — interested in evening MBA.",
+      "",
+      "Walk-in",
+      "",
+      "Interested in MBA",
     ],
   ]);
   XLSX.utils.book_append_sheet(workbook, sheet, "Leads");
@@ -130,43 +137,37 @@ export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
   return new Uint8Array(buffer);
 }
 
-const MOBILE_DIGITS_MIN = 10;
-const MOBILE_DIGITS_MAX = 15;
-
 /** Same canonical form the intake engine and admission_leads.mobile_canonical use. */
 function normalizeMobileForCheck(value: string) {
-  return canonicalIntakeMobile(value);
+  return normalizeMobileForImport(value);
 }
 
-type RowValidation = {
-  status: "VALID" | "INVALID";
-  reason: string | null;
-  normalized: Partial<AdmissionLeadImportRowNormalizedPayload>;
-};
-
-type LookupMaps = {
-  programmesByCode: Map<string, { id: string }>;
-  offeringsByCode: Map<string, { id: string; programmeId: string }>;
-  counsellorsByEmail: Map<string, { id: string }>;
-};
-
-async function loadLookupMaps(institutionId: string): Promise<LookupMaps> {
+async function loadLookupMaps(institutionId: string): Promise<LeadImportLookupMaps> {
   const supabase = await createAuthenticatedServerClient();
   const [programmesResult, offeringsResult, staffResult] = await Promise.all([
     supabase.from("programmes").select("id, code").eq("institution_id", institutionId),
     supabase
       .from("admission_program_offerings")
-      .select("id, programme_id, programmes ( code ), admission_intakes ( code )")
+      .select(
+        "id, programme_id, programmes!admission_program_offerings_programme_id_fkey ( code ), admission_intakes!admission_program_offerings_admission_intake_id_fkey ( code )",
+      )
       .eq("institution_id", institutionId),
     supabase
       .from("admissions_staff_memberships")
-      .select("user_id, role_code, status, users!inner ( id, email, status )")
+      .select(
+        "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, email, status )",
+      )
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
       .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]),
   ]);
 
   if (programmesResult.error || offeringsResult.error || staffResult.error) {
+    logger.error("Lead import lookup maps failed", {
+      programmes: programmesResult.error?.message ?? null,
+      offerings: offeringsResult.error?.message ?? null,
+      staff: staffResult.error?.message ?? null,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -194,112 +195,6 @@ async function loadLookupMaps(institutionId: string): Promise<LookupMaps> {
   return { programmesByCode, offeringsByCode, counsellorsByEmail };
 }
 
-function splitStudentName(value: string): { firstName: string; lastName: string } {
-  const trimmed = value.trim().replace(/\s+/g, " ");
-  const spaceIndex = trimmed.indexOf(" ");
-  if (spaceIndex === -1) return { firstName: trimmed, lastName: "" };
-  return {
-    firstName: trimmed.slice(0, spaceIndex),
-    lastName: trimmed.slice(spaceIndex + 1),
-  };
-}
-
-function validateRow(row: Record<string, string>, lookups: LookupMaps, fixedSource: AdmissionLeadSource | null): RowValidation {
-  const reasons: string[] = [];
-
-  let firstName = (row.first_name ?? "").trim();
-  let lastName = (row.last_name ?? "").trim();
-  if ((!firstName || !lastName) && row.student_name) {
-    const split = splitStudentName(row.student_name);
-    firstName = firstName || split.firstName;
-    lastName = lastName || split.lastName;
-  }
-  if (!firstName) reasons.push("First name is required.");
-  if (!lastName) reasons.push("Last name is required.");
-
-  const middleName = (row.middle_name ?? "").trim() || null;
-
-  const mobileRaw = (row.mobile ?? "").trim();
-  const mobileDigits = normalizeMobileForCheck(mobileRaw);
-  if (!mobileRaw) {
-    reasons.push("Mobile number is required.");
-  } else if (mobileDigits.length < MOBILE_DIGITS_MIN || mobileDigits.length > MOBILE_DIGITS_MAX) {
-    reasons.push("Mobile number must have 10 to 15 digits.");
-  }
-
-  const emailRaw = (row.email ?? "").trim();
-  let email: string | null = null;
-  if (emailRaw) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      reasons.push("Email is invalid.");
-    } else {
-      email = emailRaw.toLowerCase();
-    }
-  }
-
-  const sourceRaw = (fixedSource ?? row.source ?? "").trim();
-  let source: AdmissionLeadSource | null = null;
-  if (!sourceRaw) {
-    reasons.push("Source is required.");
-  } else {
-    source = resolveIntakeSource(sourceRaw);
-    if (!source) reasons.push(`Source "${sourceRaw}" is not recognized.`);
-  }
-
-  let programmeId: string | null = null;
-  const programmeCode = (row.programme_code ?? "").trim();
-  if (programmeCode) {
-    const match = lookups.programmesByCode.get(programmeCode.toLowerCase());
-    if (!match) {
-      reasons.push(`Programme code "${programmeCode}" was not found.`);
-    } else {
-      programmeId = match.id;
-    }
-  }
-
-  let admissionProgramOfferingId: string | null = null;
-  const offeringCode = (row.offering_code ?? "").trim();
-  if (offeringCode) {
-    const match = lookups.offeringsByCode.get(offeringCode.toLowerCase());
-    if (!match) {
-      reasons.push(`Offering code "${offeringCode}" was not found.`);
-    } else {
-      admissionProgramOfferingId = match.id;
-      programmeId = programmeId ?? match.programmeId;
-    }
-  }
-
-  let counsellorUserId: string | null = null;
-  const counsellorEmail = (row.counsellor_email ?? "").trim();
-  if (counsellorEmail) {
-    const match = lookups.counsellorsByEmail.get(counsellorEmail.toLowerCase());
-    if (!match) {
-      reasons.push(`Counsellor "${counsellorEmail}" is not an active Admissions staff member.`);
-    } else {
-      counsellorUserId = match.id;
-    }
-  }
-
-  const enquirySummary = (row.enquiry_summary ?? "").trim() || null;
-
-  const normalized: Partial<AdmissionLeadImportRowNormalizedPayload> = {
-    firstName,
-    middleName,
-    lastName,
-    mobile: mobileRaw,
-    email,
-    programmeId,
-    admissionProgramOfferingId,
-    source: source ?? undefined,
-    counsellorUserId,
-    enquirySummary,
-  };
-
-  if (reasons.length > 0) {
-    return { status: "INVALID", reason: reasons.join(" "), normalized };
-  }
-  return { status: "VALID", reason: null, normalized };
-}
 
 export async function inspectLeadImportFile(file: File) {
   requireConfigured();
@@ -310,17 +205,27 @@ export async function inspectLeadImportFile(file: File) {
 export async function previewLeadImport(
   file: File,
   options: {
-    fixedSource?: AdmissionLeadSource | null;
+    fixedSource?: string | null;
     columnMapping?: ImportColumnMapping | null;
+    assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
+    fixedAssigneeUserId?: string | null;
   } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
+  const meta = admissionLeadImportPreviewMetaSchema.parse({
+    fixedSource: options.fixedSource ?? null,
+    assignmentStrategy: options.assignmentStrategy ?? "COUNSELLOR_COLUMN",
+    fixedAssigneeUserId: options.fixedAssigneeUserId ?? "",
+  });
+  const assignmentStrategy = meta.assignmentStrategy;
+  const fixedAssigneeUserId =
+    assignmentStrategy === "FIXED_STAFF" ? (meta.fixedAssigneeUserId ?? null) : null;
 
   if (options.columnMapping && Object.keys(options.columnMapping).length > 0) {
     const mappingError = validateImportColumnMapping(options.columnMapping, {
-      requireSource: !options.fixedSource,
+      requireSource: false,
     });
     if (mappingError) {
       throw new AppError("VALIDATION_ERROR", mappingError);
@@ -338,23 +243,38 @@ export async function previewLeadImport(
   const lookups = await loadLookupMaps(institutionId);
   const supabase = await createAuthenticatedServerClient();
 
+  if (fixedAssigneeUserId) {
+    await assertAssigneeEligible(supabase, institutionId, fixedAssigneeUserId);
+  }
+
   const seenMobiles = new Map<string, number>();
   const seenEmails = new Map<string, number>();
+  const validateCounsellorColumn = assignmentStrategy === "COUNSELLOR_COLUMN";
 
   const validatedRows = rows.map((row, index) => {
     const rowNumber = index + 2;
-    const validation = validateRow(row, lookups, options.fixedSource ?? null);
+    const validation = validateLeadImportRow(row, lookups, meta.fixedSource ?? null, {
+      validateCounsellorColumn,
+    });
     return { rowNumber, raw: row, validation };
   });
 
+  // Duplicate checks apply to READY and NEEDS_REVIEW (Name+Mobile already valid).
+  const importableStatuses = new Set(["VALID", "NEEDS_REVIEW"]);
   const validMobiles = new Set(
     validatedRows
-      .filter((r) => r.validation.status === "VALID" && r.validation.normalized.mobile)
+      .filter(
+        (r) =>
+          importableStatuses.has(r.validation.status) && r.validation.normalized.mobile,
+      )
       .map((r) => normalizeMobileForCheck(r.validation.normalized.mobile as string)),
   );
   const validEmails = new Set(
     validatedRows
-      .filter((r) => r.validation.status === "VALID" && r.validation.normalized.email)
+      .filter(
+        (r) =>
+          importableStatuses.has(r.validation.status) && r.validation.normalized.email,
+      )
       .map((r) => (r.validation.normalized.email as string).toLowerCase()),
   );
 
@@ -368,7 +288,13 @@ export async function previewLeadImport(
       .eq("institution_id", institutionId)
       .in("mobile_canonical", [...validMobiles])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
-    if (error) throw new AppError("INTERNAL_ERROR");
+    if (error) {
+      logger.error("Lead import mobile duplicate lookup failed", {
+        code: error.code,
+        message: error.message,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
     for (const lead of data ?? []) {
       const key = (lead.mobile_canonical as string | null) ?? "";
       if (key && !existingLeadsByMobile.has(key)) {
@@ -383,7 +309,13 @@ export async function previewLeadImport(
       .eq("institution_id", institutionId)
       .in("email_normalized", [...validEmails])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
-    if (error) throw new AppError("INTERNAL_ERROR");
+    if (error) {
+      logger.error("Lead import email duplicate lookup failed", {
+        code: error.code,
+        message: error.message,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
     for (const lead of data ?? []) {
       const key = (lead.email_normalized as string | null) ?? "";
       if (key && !existingLeadsByEmail.has(key)) {
@@ -394,14 +326,15 @@ export async function previewLeadImport(
 
   let validCount = 0;
   let duplicateCount = 0;
+  let needsReviewCount = 0;
   let invalidCount = 0;
 
   const rowsToInsert = validatedRows.map(({ rowNumber, raw, validation }) => {
-    let status: "VALID" | "DUPLICATE" | "INVALID" = validation.status;
+    let status: "VALID" | "DUPLICATE" | "NEEDS_REVIEW" | "INVALID" = validation.status;
     let matchReason: string | null = null;
     let existingLeadId: string | null = null;
 
-    if (status === "VALID") {
+    if (status === "VALID" || status === "NEEDS_REVIEW") {
       const mobileDigits = validation.normalized.mobile
         ? normalizeMobileForCheck(validation.normalized.mobile)
         : "";
@@ -440,13 +373,15 @@ export async function previewLeadImport(
 
     if (status === "VALID") validCount += 1;
     else if (status === "DUPLICATE") duplicateCount += 1;
+    else if (status === "NEEDS_REVIEW") needsReviewCount += 1;
     else invalidCount += 1;
 
     return {
       institution_id: institutionId,
       row_number: rowNumber,
       status,
-      validation_reason: status === "INVALID" ? validation.reason : null,
+      validation_reason:
+        status === "INVALID" || status === "NEEDS_REVIEW" ? validation.reason : null,
       match_reason: matchReason,
       existing_lead_id: existingLeadId,
       sanitized_payload: sanitizeImportRaw(raw),
@@ -456,25 +391,83 @@ export async function previewLeadImport(
 
   const totalRows = rowsToInsert.length;
 
-  const { data: batch, error: batchError } = await supabase
-    .from("admission_lead_import_batches")
-    .insert({
-      institution_id: institutionId,
-      source_filename: file.name,
-      fixed_source: options.fixedSource ?? null,
-      column_mapping: options.columnMapping ?? {},
-      status: "PREVIEWED",
-      total_rows: totalRows,
-      valid_rows: validCount,
-      duplicate_rows: duplicateCount,
-      invalid_rows: invalidCount,
-      accepted_rows: 0,
-      uploaded_by: ctx.session.user.id,
-    })
-    .select("id")
-    .single();
+  // Persist strategy in column_mapping meta so preview works before/without the
+  // dedicated columns migration. Also write first-class columns when present.
+  const columnMappingWithMeta = {
+    ...(options.columnMapping ?? {}),
+    __importAssignment: {
+      assignmentStrategy,
+      fixedAssigneeUserId,
+    },
+  };
+
+  const baseInsert = {
+    institution_id: institutionId,
+    source_filename: file.name,
+    fixed_source: meta.fixedSource ?? null,
+    column_mapping: columnMappingWithMeta,
+    status: "PREVIEWED" as const,
+    total_rows: totalRows,
+    valid_rows: validCount,
+    duplicate_rows: duplicateCount,
+    invalid_rows: invalidCount,
+    needs_review_rows: needsReviewCount,
+    accepted_rows: 0,
+    uploaded_by: ctx.session.user.id,
+  };
+
+  let batch: { id: string } | null = null;
+  let batchError: { code?: string; message?: string; details?: string } | null = null;
+  {
+    const first = await supabase
+      .from("admission_lead_import_batches")
+      .insert({
+        ...baseInsert,
+        assignment_strategy: assignmentStrategy,
+        fixed_assignee_user_id: fixedAssigneeUserId,
+      })
+      .select("id")
+      .single();
+    batch = first.data as { id: string } | null;
+    batchError = first.error;
+    // Fallback when needs_review_rows / assignment columns are not applied yet.
+    // Fold NEEDS_REVIEW into valid_rows so the legacy counts_check still holds;
+    // row.status remains NEEDS_REVIEW and confirm still only processes VALID rows.
+    if (batchError) {
+      const withoutNeedsReviewCol = { ...baseInsert };
+      delete (withoutNeedsReviewCol as { needs_review_rows?: number }).needs_review_rows;
+      const legacyInsert = {
+        ...withoutNeedsReviewCol,
+        valid_rows: validCount + needsReviewCount,
+      };
+      const withAssignment = await supabase
+        .from("admission_lead_import_batches")
+        .insert({
+          ...legacyInsert,
+          assignment_strategy: assignmentStrategy,
+          fixed_assignee_user_id: fixedAssigneeUserId,
+        })
+        .select("id")
+        .single();
+      if (!withAssignment.error && withAssignment.data) {
+        batch = withAssignment.data as { id: string };
+        batchError = null;
+      } else {
+        const fallback = await supabase
+          .from("admission_lead_import_batches")
+          .insert(legacyInsert)
+          .select("id")
+          .single();
+        batch = fallback.data as { id: string } | null;
+        batchError = fallback.error;
+      }
+    }
+  }
   if (batchError || !batch) {
-    logger.error("Lead import batch create failed", { code: batchError?.code ?? "UNKNOWN" });
+    logger.error("Lead import batch create failed", {
+      code: batchError?.code ?? "UNKNOWN",
+      message: batchError?.message ?? null,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -482,7 +475,10 @@ export async function previewLeadImport(
     rowsToInsert.map((row) => ({ ...row, batch_id: batch.id })),
   );
   if (rowsError) {
-    logger.error("Lead import rows create failed", { code: rowsError.code });
+    logger.error("Lead import rows create failed", {
+      code: rowsError.code,
+      message: rowsError.message,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -490,7 +486,10 @@ export async function previewLeadImport(
     total_rows: totalRows,
     valid_rows: validCount,
     duplicate_rows: duplicateCount,
+    needs_review_rows: needsReviewCount,
     invalid_rows: invalidCount,
+    assignment_strategy: assignmentStrategy,
+    fixed_assignee_user_id: fixedAssigneeUserId,
   });
 
   return {
@@ -498,8 +497,96 @@ export async function previewLeadImport(
     totalRows,
     validRows: validCount,
     duplicateRows: duplicateCount,
+    needsReviewRows: needsReviewCount,
     invalidRows: invalidCount,
   };
+}
+
+/**
+ * College UX: discard unresolved optional enrichment so NEEDS_REVIEW rows become READY.
+ * Name + Mobile are preserved; unknown programme/offering/counsellor/email/source are cleared
+ * (source falls back to MANUAL_IMPORT).
+ */
+export async function discardLeadImportOptionalFields(input: unknown): Promise<{
+  batchId: string;
+  resolvedRows: number;
+  validRows: number;
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: batch, error: batchError } = await supabase
+    .from("admission_lead_import_batches")
+    .select("id, status, valid_rows, invalid_rows, needs_review_rows")
+    .eq("id", data.batchId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (batchError) throw new AppError("INTERNAL_ERROR");
+  if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
+  if (batch.status !== "PREVIEWED") {
+    throw new AppError("CONFLICT", "Only a previewed import can resolve optional fields.");
+  }
+
+  const { data: reviewRows, error: rowsError } = await supabase
+    .from("admission_lead_import_rows")
+    .select("id, normalized_payload, validation_reason")
+    .eq("batch_id", batch.id)
+    .eq("institution_id", institutionId)
+    .eq("status", "NEEDS_REVIEW");
+  if (rowsError) throw new AppError("INTERNAL_ERROR");
+
+  let resolved = 0;
+  for (const row of reviewRows ?? []) {
+    const normalized = discardLeadImportOptionalWarnings(
+      (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>,
+    );
+    // Ensure source always present for intake.
+    if (!normalized.source) normalized.source = LEAD_IMPORT_DEFAULT_SOURCE;
+    const { error: updateError } = await supabase
+      .from("admission_lead_import_rows")
+      .update({
+        status: "VALID",
+        validation_reason: row.validation_reason
+          ? `Optional fields discarded: ${row.validation_reason}`
+          : "Optional fields discarded — imported with Name + Mobile only.",
+        normalized_payload: normalized,
+      })
+      .eq("id", row.id)
+      .eq("institution_id", institutionId)
+      .eq("status", "NEEDS_REVIEW");
+    if (!updateError) resolved += 1;
+  }
+
+  const priorNeedsReview = Number(
+    (batch as { needs_review_rows?: number | null }).needs_review_rows ?? 0,
+  );
+  // When needs_review_rows column is present, move resolved rows into valid_rows.
+  // Legacy fallback already folded NEEDS_REVIEW into valid_rows at preview time.
+  const nextValid =
+    priorNeedsReview > 0
+      ? Number(batch.valid_rows ?? 0) + resolved
+      : Number(batch.valid_rows ?? 0);
+  const nextNeedsReview = Math.max(0, priorNeedsReview - resolved);
+  const batchUpdate: Record<string, number> = { valid_rows: nextValid };
+  if (priorNeedsReview > 0 || "needs_review_rows" in batch) {
+    batchUpdate.needs_review_rows = nextNeedsReview;
+  }
+  await supabase
+    .from("admission_lead_import_batches")
+    .update(batchUpdate)
+    .eq("id", batch.id)
+    .eq("institution_id", institutionId);
+
+  await audit(ctx.session, "LEAD_IMPORT_OPTIONALS_DISCARDED", batch.id, {
+    resolved_rows: resolved,
+    valid_rows: nextValid,
+    needs_review_rows: nextNeedsReview,
+  });
+
+  return { batchId: batch.id, resolvedRows: resolved, validRows: nextValid };
 }
 
 export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadImportBatch> {

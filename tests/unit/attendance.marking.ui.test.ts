@@ -37,11 +37,11 @@ describe("ATT-MARK Faculty Attendance marking", () => {
   });
 
   it("ATT-MARK-02 Faculty Attendance page uses approved Academics shell", () => {
-    expect(page).toContain("DashboardShell");
-    expect(page).toContain('roleLabel="Faculty"');
-    expect(page).toContain('title="My Attendance"');
-    expect(page).toContain('sidebarCurrent="attendance"');
-    expect(sessionPage).toContain("DashboardShell");
+    const facultyLayout = read("src/app/(protected)/faculty/layout.tsx");
+    expect(facultyLayout).toContain("DashboardShell");
+    expect(facultyLayout).toContain('roleLabel="Faculty"');
+    expect(page).not.toContain("DashboardShell");
+    expect(sessionPage).not.toContain("DashboardShell");
     expect(sessionPage).toContain("AcademicBackLink");
   });
 
@@ -65,7 +65,8 @@ describe("ATT-MARK Faculty Attendance marking", () => {
     expect(facultyWorkspace).toContain("resolveOwnFacultyWeek");
     expect(facultyWorkspace).toContain("listFacultyPeriodClassesForDate");
     expect(landing).toContain("Period-wise");
-    expect(landing).toContain("No classes are scheduled for this date.");
+    expect(landing).toContain("No classes are scheduled for this date");
+    expect(landing).toContain('data-empty-state="no-classes"');
   });
 
   it("ATT-MARK-07/08 Faculty cannot select unrelated section or class", () => {

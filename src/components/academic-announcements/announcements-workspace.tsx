@@ -32,7 +32,7 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-semibold text-[var(--issm-ink)]">Announcements</h2>
+          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Announcements</h1>
           <p className="text-[13px] text-[var(--issm-muted)]">
             Academic announcements for scoped audiences. Faculty and students have read-only access.
           </p>
@@ -75,8 +75,15 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
               </select>
             </label>
             <label className="grid gap-1">
-              <span>Audience scope ID (if required)</span>
-              <input name="audienceScopeId" className="rounded border px-2 py-1" placeholder="programme/batch/…" />
+              <span>Audience scope ID (optional)</span>
+              <input
+                name="audienceScopeId"
+                className="rounded border px-2 py-1"
+                placeholder="Leave blank for institution-wide"
+              />
+              <span className="text-[11px] text-[var(--issm-muted)]">
+                Only needed for programme/batch/section audiences. Leave blank for All Academics.
+              </span>
             </label>
           </div>
           <div className="flex justify-end">
@@ -107,12 +114,17 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
           <tbody>
             {data.items.length === 0 ? (
               <tr>
-                <td
-                  colSpan={5}
-                  className="px-3 py-8 text-center text-[var(--issm-muted)]"
-                  data-empty-state="none"
-                >
-                  No academic announcements are available yet.
+                <td colSpan={5} className="px-3 py-8" data-empty-state="none">
+                  <div className="mx-auto max-w-md text-center">
+                    <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+                      No academic announcements yet
+                    </p>
+                    <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+                      {data.canCreate
+                        ? "Save a draft above, then publish when the audience and message are ready."
+                        : "Published announcements for your audience will appear here."}
+                    </p>
+                  </div>
                 </td>
               </tr>
             ) : (

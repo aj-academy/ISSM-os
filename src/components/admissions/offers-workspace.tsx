@@ -198,7 +198,8 @@ export function OffersWorkspace({
                     <td className="px-2 py-3">{formatDateTime(offer.valid_until)}</td>
                     <td className="px-2 py-3">
                       <AdmissionsStatusBadge
-                        label={ADMISSION_OFFER_STATUS_LABELS[offer.status]}
+                        domain="offer"
+                        value={offer.status}
                         tone={toneForOfferStatus(offer.status)}
                       />
                     </td>

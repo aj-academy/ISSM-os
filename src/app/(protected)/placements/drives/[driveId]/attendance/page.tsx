@@ -1,11 +1,9 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { AttendanceWorkspace } from "@/components/placement/attendance-workspace";
 import { DriveWorkspaceChrome } from "@/components/placement/drive-workspace-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseAttendanceRosterQuery } from "@/lib/placement/attendance-query";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
-import { placementStaffRoleLabel } from "@/lib/placement/staff-role-label";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { listPlacementDriveAttendanceRoster } from "@/server/services/placement/attendance";
 import { getPlacementDrive } from "@/server/services/placement/drives";
@@ -70,13 +68,7 @@ export default async function PlacementsAttendancePage({
   }
 
   return (
-    <DashboardShell
-      title="Attendance"
-      roleLabel={placementStaffRoleLabel(session)}
-      userName={session.user.full_name}
-      sidebarCurrent="placement-students"
-      module="PLACEMENTS"
-    >
+    <>
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
@@ -103,6 +95,7 @@ export default async function PlacementsAttendancePage({
           {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
         </p>
       )}
-    </DashboardShell>
+    
+    </>
   );
 }

@@ -22,21 +22,21 @@ function matchesLink(link: NavLink, pathname: string, search: string) {
 }
 
 function resolveActiveKey(links: NavLink[], current: string, pathname: string, search: string) {
-  if (links.some((l) => l.key === current)) {
-    const queryMatch = links.find(
-      (l) => l.href.includes("?") && matchesLink(l, pathname, search),
-    );
-    if (queryMatch) return queryMatch.key;
-    return current;
-  }
+  // Prefer URL match so a persistent layout shell can keep a stable sidebarCurrent prop
+  // while the highlighted item follows navigation.
   const queryMatch = links.find(
     (l) => l.href.includes("?") && matchesLink(l, pathname, search),
   );
   if (queryMatch) return queryMatch.key;
-  const pathMatch = links.find(
+  const pathMatches = links.filter(
     (l) => !l.href.includes("?") && matchesLink(l, pathname, search),
   );
-  return pathMatch?.key ?? current;
+  if (pathMatches.length > 0) {
+    pathMatches.sort((a, b) => b.href.length - a.href.length);
+    return pathMatches[0]!.key;
+  }
+  if (links.some((l) => l.key === current)) return current;
+  return current;
 }
 
 export function IssmSidebarNav({

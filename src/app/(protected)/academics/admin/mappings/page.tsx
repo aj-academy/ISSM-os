@@ -1,6 +1,5 @@
 import { MappingCreateDialog } from "@/components/academic-mapping/mapping-create-dialog";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -17,7 +16,7 @@ export default async function FacultyMappingsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseMappingQuery(params);
   const configured = isPublicSupabaseConfigured();
@@ -49,12 +48,6 @@ export default async function FacultyMappingsPage({
   }
 
   return (
-    <DashboardShell
-      title="Faculty & Subject Mapping"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="mappings"
-    >
       <div className="space-y-4 text-sm">
         {!configured ? (
           <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
@@ -162,7 +155,6 @@ export default async function FacultyMappingsPage({
 
         <MappingCreateDialog options={options} />
       </div>
-    </DashboardShell>
   );
 }
 

@@ -40,6 +40,15 @@ export function isValidIntakeSource(value: string): value is AdmissionLeadSource
   return (ADMISSION_LEAD_SOURCES as readonly string[]).includes(value);
 }
 
+/**
+ * Accept seeded enum sources and institution catalogue codes (e.g. VENDOR_ALPHA).
+ * Free-text is normalized by resolveIntakeSource before this check runs.
+ */
+export function isAcceptableIntakeSourceCode(value: string): boolean {
+  if (isValidIntakeSource(value)) return true;
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(value);
+}
+
 const SOURCE_ALIASES: Record<string, AdmissionLeadSource> = {
   FACEBOOK: "META_LEAD_ADS",
   FB: "META_LEAD_ADS",
@@ -64,11 +73,12 @@ const SOURCE_ALIASES: Record<string, AdmissionLeadSource> = {
 };
 
 /**
- * Maps a free-text provider/vendor source value onto the lead source enum.
- * Returns null when the value is empty or unrecognized so callers can apply
- * their own policy (provider default for integrations, row error for imports).
+ * Maps a free-text provider/vendor source value onto a catalogue source code.
+ * Prefers seeded enum codes + aliases; otherwise returns the normalized code
+ * so institution vendor sources (e.g. VENDOR_ALPHA) can resolve against the master.
+ * Returns null only when empty.
  */
-export function resolveIntakeSource(value: string | null | undefined): AdmissionLeadSource | null {
+export function resolveIntakeSource(value: string | null | undefined): string | null {
   const key = (value ?? "")
     .trim()
     .toUpperCase()
@@ -76,7 +86,7 @@ export function resolveIntakeSource(value: string | null | undefined): Admission
     .replace(/^_|_$/g, "");
   if (!key) return null;
   if (isValidIntakeSource(key)) return key;
-  return SOURCE_ALIASES[key] ?? null;
+  return SOURCE_ALIASES[key] ?? key;
 }
 
 /** Escapes LIKE/ILIKE wildcards so external values match literally. */

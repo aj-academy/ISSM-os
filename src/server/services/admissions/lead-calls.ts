@@ -1,12 +1,15 @@
 import "server-only";
 
+import { buildCallsSummary } from "@/lib/admissions/calls-summary";
+import { resolveDateRangePreset } from "@/lib/admissions/date-range-presets";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { sanitizeSearchTerm } from "@/lib/search";
 import {
+  admissionCallsListQuerySchema,
   admissionLeadCallLogSchema,
   admissionLeadCallsListForLeadSchema,
-  admissionWorkQueueQuerySchema,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -18,7 +21,10 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { recordCrmEvent } from "@/server/services/admissions/crm-events";
-import type { AdmissionLeadCall } from "@/types/admissions";
+import {
+  type AdmissionCallsListResult,
+  type AdmissionLeadCall,
+} from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
@@ -83,7 +89,7 @@ function one<T>(value: T | T[] | null | undefined): T | null {
 const CALL_SELECT = `
   *,
   users!admission_lead_calls_staff_user_id_fkey ( full_name ),
-  admission_leads!inner ( lead_number, first_name, middle_name, last_name, assigned_to_user_id, programme_id )
+  admission_leads!inner ( lead_number, first_name, middle_name, last_name, mobile, assigned_to_user_id, programme_id )
 `;
 
 function mapCallRow(row: Record<string, unknown>): AdmissionLeadCall {
@@ -99,6 +105,7 @@ function mapCallRow(row: Record<string, unknown>): AdmissionLeadCall {
     lead_first_name: lead?.first_name as string | undefined,
     lead_middle_name: (lead?.middle_name as string | null | undefined) ?? null,
     lead_last_name: lead?.last_name as string | undefined,
+    lead_mobile: (lead?.mobile as string | null | undefined) ?? null,
   };
 }
 
@@ -191,37 +198,141 @@ export async function listCallsForLead(input: unknown) {
   });
 }
 
-export async function listCalls(input: unknown) {
-  requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
-  if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
-    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
-  }
-  const supabase = await createAuthenticatedServerClient();
+type CallsQuery = ReturnType<typeof admissionCallsListQuerySchema.parse>;
 
-  let request = supabase
-    .from("admission_lead_calls")
-    .select(CALL_SELECT)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("called_at", { ascending: false });
-
+function applyCallFilters(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  request: any,
+  query: CallsQuery,
+  sessionUserId: string,
+  timeZone: string | null = null,
+) {
   if (query.scope === "MY") {
-    request = request.eq("staff_user_id", ctx.session.user.id);
-  } else if (query.counsellorId) {
-    request = request.eq("staff_user_id", query.counsellorId);
+    request = request.eq("staff_user_id", sessionUserId);
+  } else if (query.counsellorIds.length > 0) {
+    request = request.in("staff_user_id", query.counsellorIds);
+  }
+  if (query.outcomes.length > 0) {
+    request = request.in("outcome", query.outcomes);
   }
   if (query.programmeId) {
     request = request.eq("admission_leads.programme_id", query.programmeId);
   }
-  if (query.status && query.status !== "ALL") {
-    request = request.eq("outcome", query.status);
+  const range = resolveDateRangePreset(
+    query.datePreset,
+    query.dateFrom,
+    query.dateTo,
+    new Date(),
+    timeZone,
+  );
+  if (range.from) request = request.gte("called_at", range.from);
+  if (range.to) request = request.lte("called_at", range.to);
+  if (query.search) {
+    const term = sanitizeSearchTerm(query.search);
+    request = request.or(
+      `lead_number.ilike.%${term}%,first_name.ilike.%${term}%,last_name.ilike.%${term}%,mobile.ilike.%${term}%`,
+      { referencedTable: "admission_leads" },
+    );
   }
+  return request;
+}
 
-  const { data, error } = await request;
-  if (error) {
-    logger.error("Admissions call list failed", { code: error.code ?? "UNKNOWN" });
+/**
+ * Paginated Calls / Activities list with filter-consistent KPI aggregates.
+ * TEAM scope requires canManageLeadOps; counsellor filters are ignored for MY.
+ */
+export async function listCalls(input: unknown): Promise<AdmissionCallsListResult> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionCallsListQuerySchema, input);
+  if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  // MY scope always forces current user — ignore counsellor URL params.
+  const scopedQuery: CallsQuery =
+    query.scope === "MY" ? { ...query, counsellorIds: [] } : query;
+
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const timeZone = await getInstitutionTimezone(institutionId);
+  const from = (scopedQuery.page - 1) * scopedQuery.pageSize;
+  const to = from + scopedQuery.pageSize - 1;
+
+  let pageRequest = supabase
+    .from("admission_lead_calls")
+    .select(CALL_SELECT, { count: "exact" })
+    .eq("institution_id", institutionId)
+    .order("called_at", { ascending: false })
+    .range(from, to);
+  pageRequest = applyCallFilters(pageRequest, scopedQuery, ctx.session.user.id, timeZone);
+
+  let aggRequest = supabase
+    .from("admission_lead_calls")
+    .select(
+      `
+      outcome,
+      duration_seconds,
+      lead_id,
+      staff_user_id,
+      called_at,
+      users!admission_lead_calls_staff_user_id_fkey ( full_name ),
+      admission_leads!inner ( programme_id, lead_number, first_name, last_name, mobile )
+    `,
+    )
+    .eq("institution_id", institutionId)
+    .order("called_at", { ascending: false })
+    .limit(5000);
+  aggRequest = applyCallFilters(aggRequest, scopedQuery, ctx.session.user.id, timeZone);
+
+  const [pageResult, aggResult] = await Promise.all([pageRequest, aggRequest]);
+  if (pageResult.error) {
+    logger.error("Admissions call list failed", { code: pageResult.error.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => mapCallRow(row as Record<string, unknown>));
+  if (aggResult.error) {
+    logger.error("Admissions call aggregate failed", { code: aggResult.error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const rows = (pageResult.data ?? []).map((row) => mapCallRow(row as Record<string, unknown>));
+  const leadIds = [...new Set(rows.map((row) => row.lead_id))];
+  if (leadIds.length > 0) {
+    const { data: followups } = await supabase
+      .from("admission_lead_followups")
+      .select("lead_id, due_at")
+      .eq("institution_id", institutionId)
+      .eq("status", "OPEN")
+      .in("lead_id", leadIds)
+      .not("due_at", "is", null)
+      .order("due_at", { ascending: true });
+    const nextByLead = new Map<string, string>();
+    for (const row of followups ?? []) {
+      const leadId = row.lead_id as string;
+      if (!nextByLead.has(leadId) && row.due_at) nextByLead.set(leadId, row.due_at as string);
+    }
+    for (const row of rows) {
+      row.next_follow_up_at = nextByLead.get(row.lead_id) ?? null;
+    }
+  }
+
+  const aggRows = (aggResult.data ?? []).map((row) => {
+    const staff = one(row.users as { full_name: string } | { full_name: string }[] | null);
+    return {
+      outcome: String(row.outcome),
+      duration_seconds: (row.duration_seconds as number | null) ?? null,
+      lead_id: row.lead_id as string,
+      staff_user_id: row.staff_user_id as string,
+      staff_name: staff?.full_name ?? null,
+      called_at: row.called_at as string,
+    };
+  });
+
+  return {
+    rows,
+    total: pageResult.count ?? rows.length,
+    page: scopedQuery.page,
+    pageSize: scopedQuery.pageSize,
+    summary: buildCallsSummary(aggRows),
+  };
 }

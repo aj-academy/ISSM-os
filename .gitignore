@@ -16,6 +16,9 @@ out
 .env.*.local
 env.download
 *.download.env
+env.identities.download
+*.identities.download
+env.*.download
 
 # debug / logs
 npm-debug.log*
@@ -44,3 +47,6 @@ Thumbs.db
 # supabase CLI local cache (may contain tokens)
 supabase/.temp
 supabase/.branches
+
+.tmp-qa-login.json
+tmp-qa-artifacts/

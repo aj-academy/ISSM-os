@@ -70,7 +70,8 @@ describe("placement eligibility service contracts", () => {
   });
 
   it("integrates eligibility into the Placement drive workspace", () => {
-    expect(page).toContain('sidebarCurrent="placement-drives"');
+    const adminLayout = read("src/app/(protected)/academics/admin/layout.tsx");
+    expect(adminLayout).toContain("DashboardShell");
     expect(placementsEligibilityPage).toContain("DriveWorkspaceChrome");
     expect(placementsEligibilityPage).toContain('activeTab="eligibility"');
     expect(driveNav).toContain("eligibility");

@@ -10,12 +10,23 @@ import {
   changeLeadStatus,
   convertLead,
   createLead,
+  deleteLeads,
   updateLead,
 } from "@/server/services/admissions/leads";
 
 export type AdmissionsLeadsActionResult =
-  | { ok: true; message: string; id?: string; convertedApplicationId?: string }
-  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+  | {
+      ok: true;
+      message: string;
+      id?: string;
+      convertedApplicationId?: string;
+      deleted?: number;
+      skipped?: number;
+      outcome?: "CREATED" | "EXISTING_LEAD" | "AMBIGUOUS_DUPLICATE";
+      existingLeadId?: string | null;
+      emailMatchLeadId?: string | null;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string>; outcome?: string };
 
 const LEADS_PATH = "/admissions/leads";
 
@@ -55,10 +66,50 @@ async function run(
   }
 }
 
-export async function createLeadAction(formData: FormData) {
-  return run("Lead created.", () =>
-    createLead(formObject(formData), String(formData.get("institutionId") ?? "")),
-  );
+export async function createLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  try {
+    const result = await createLead(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    if (result.outcome === "CREATED" && result.lead) {
+      return {
+        ok: true,
+        message: "Lead created.",
+        id: result.lead.id,
+        outcome: "CREATED",
+      };
+    }
+    if (result.outcome === "EXISTING_LEAD") {
+      return {
+        ok: true,
+        message: "Lead already exists.",
+        id: result.existingLeadId ?? result.lead?.id,
+        outcome: "EXISTING_LEAD",
+        existingLeadId: result.existingLeadId,
+      };
+    }
+    return {
+      ok: false,
+      message:
+        "Mobile and email match different existing leads. Resolve the duplicate in Duplicate Inbox before creating.",
+      outcome: "AMBIGUOUS_DUPLICATE",
+      fieldErrors: { mobile: "Ambiguous duplicate", email: "Ambiguous duplicate" },
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions leads action failed", { label: "createLead" });
+    }
+    return {
+      ok: false,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+      outcome: "VALIDATION_ERROR",
+    };
+  }
 }
 
 export async function updateLeadAction(formData: FormData) {
@@ -79,6 +130,71 @@ export async function changeLeadStatusAction(formData: FormData) {
   );
 }
 
+/** Soft-delete one lead and retain Super Admin archive snapshot. */
+export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  const id = String(formData.get("id") ?? "");
+  const institutionId = String(formData.get("institutionId") ?? "");
+  try {
+    const result = await deleteLeads({ leadIds: [id] }, institutionId);
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    revalidatePath("/super-admin/deleted-leads");
+    if (result.deleted === 0) {
+      return {
+        ok: false,
+        message: result.skipped[0]?.reason ?? "Lead could not be deleted.",
+      };
+    }
+    return {
+      ok: true,
+      message: "Lead deleted and retained for Super Admin.",
+      id,
+      deleted: result.deleted,
+      skipped: result.skipped.length,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead delete action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+/** Soft-delete selected leads and retain Super Admin archive snapshots. */
+export async function bulkDeleteLeadsAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  const institutionId = String(formData.get("institutionId") ?? "");
+  const leadIds = String(formData.get("leadIds") ?? "");
+  try {
+    const result = await deleteLeads({ leadIds }, institutionId);
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    revalidatePath("/super-admin/deleted-leads");
+    if (result.deleted === 0) {
+      return {
+        ok: false,
+        message:
+          result.skipped[0]?.reason ??
+          "No leads were deleted. Converted or already-deleted leads are skipped.",
+      };
+    }
+    const skippedNote =
+      result.skipped.length > 0 ? ` ${result.skipped.length} skipped.` : "";
+    return {
+      ok: true,
+      message: `Deleted ${result.deleted} lead(s) and retained for Super Admin.${skippedNote}`,
+      deleted: result.deleted,
+      skipped: result.skipped.length,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions bulk lead delete action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
 export async function assignLeadAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   return run(
@@ -93,6 +209,33 @@ export async function addLeadFollowupAction(formData: FormData) {
   return run(
     "Follow-up added.",
     () => addLeadFollowup(formObject(formData), String(formData.get("institutionId") ?? "")),
+    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+  );
+}
+
+/**
+ * Logs WhatsApp / email compose initiation (no delivery claim).
+ * Used when staff opens wa.me / mailto from Lead Desk.
+ */
+export async function logLeadChannelInitiationAction(formData: FormData) {
+  const leadId = String(formData.get("leadId") ?? "");
+  const channel = String(formData.get("channel") ?? "").toUpperCase();
+  const followUpType = channel === "EMAIL" ? "EMAIL" : "WHATSAPP";
+  const summary =
+    followUpType === "EMAIL" ? "Email compose initiated" : "WhatsApp initiated";
+  return run(
+    summary,
+    () =>
+      addLeadFollowup(
+        {
+          leadId,
+          followUpType,
+          summary,
+          outcome: "INITIATED",
+          occurredAt: new Date().toISOString(),
+        },
+        String(formData.get("institutionId") ?? ""),
+      ),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }

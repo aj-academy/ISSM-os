@@ -1,5 +1,4 @@
 import { AcademicWorkspace } from "@/components/academic/academic-workspace";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
@@ -18,7 +17,7 @@ export default async function AcademicMastersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const tab = isAcademicTab(String(params.tab ?? "")) ? (params.tab as AcademicTab) : "programmes";
   const query = parseListQuery({
@@ -61,12 +60,6 @@ export default async function AcademicMastersPage({
   }
 
   return (
-    <DashboardShell
-      title="Academic Setup"
-      roleLabel="Admin"
-      userName={session.user.full_name}
-      sidebarCurrent="academic"
-    >
       <AcademicWorkspace
         tab={tab}
         rows={rows}
@@ -79,6 +72,5 @@ export default async function AcademicMastersPage({
         loadError={loadError}
         options={options}
       />
-    </DashboardShell>
   );
 }

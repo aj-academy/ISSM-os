@@ -66,9 +66,17 @@ export function CoordinatorAttendanceCorrectionsQueue({ rows }: Props) {
 
   if (rows.length === 0) {
     return (
-      <p className="py-6 text-[13px] text-[var(--issm-muted)]">
-        No pending attendance corrections in your scope.
-      </p>
+      <div
+        data-empty-state="no-corrections"
+        className="rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8 text-center"
+      >
+        <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+          No pending attendance corrections
+        </p>
+        <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+          Faculty correction requests in your scope will appear here for approve or reject.
+        </p>
+      </div>
     );
   }
 

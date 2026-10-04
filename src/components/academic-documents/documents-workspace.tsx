@@ -19,6 +19,8 @@ import {
 export function DocumentsWorkspace(data: DocumentsPageData) {
   const [pending, startTransition] = useTransition();
   const unavailable = data.persistence !== "READY";
+  const selfOwner = data.selfOwner;
+  const selfUpload = Boolean(selfOwner);
 
   return (
     <div className="space-y-4">
@@ -34,7 +36,7 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-semibold text-[var(--issm-ink)]">Documents</h2>
+          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Documents</h1>
           <p className="text-[13px] text-[var(--issm-muted)]">
             Academic documents for students and faculty. Max {ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB} MB ·
             PDF / JPEG / PNG.
@@ -70,24 +72,45 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
                 ))}
               </select>
             </label>
-            <label className="grid gap-1">
-              <span>Owner type</span>
-              <select name="ownerType" required className="rounded border px-2 py-1" defaultValue="STUDENT">
-                <option value="STUDENT">Student</option>
-                <option value="FACULTY">Faculty</option>
-              </select>
-            </label>
-            <label className="grid gap-1">
-              <span>Owner profile ID</span>
-              <input name="ownerProfileId" required className="rounded border px-2 py-1" />
-            </label>
+            {selfUpload && selfOwner ? (
+              <>
+                <input type="hidden" name="ownerType" value={selfOwner.ownerType} />
+                <input type="hidden" name="ownerProfileId" value={selfOwner.ownerProfileId} />
+                <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]" data-owner-mode="self">
+                  Owner: {selfOwner.label} (your profile)
+                </p>
+              </>
+            ) : (
+              <>
+                <label className="grid gap-1">
+                  <span>Owner type</span>
+                  <select name="ownerType" required className="rounded border px-2 py-1" defaultValue="STUDENT">
+                    <option value="STUDENT">Student</option>
+                    <option value="FACULTY">Faculty</option>
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  <span>Owner profile ID</span>
+                  <input
+                    name="ownerProfileId"
+                    required
+                    className="rounded border px-2 py-1"
+                    placeholder="Paste student or faculty profile ID"
+                    autoComplete="off"
+                  />
+                  <span className="text-[11px] text-[var(--issm-muted)]">
+                    Use the profile ID from Students / Faculty detail (not the login email).
+                  </span>
+                </label>
+              </>
+            )}
             <label className="grid gap-1 sm:col-span-2">
               <span>File</span>
               <input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" required />
             </label>
           </div>
           <div className="flex justify-end">
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending || (selfUpload && !selfOwner)}>
               {pending ? "Uploading…" : "Upload document"}
             </Button>
           </div>
@@ -112,12 +135,19 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
           <tbody>
             {data.items.length === 0 ? (
               <tr>
-                <td
-                  colSpan={5}
-                  className="px-3 py-8 text-center text-[var(--issm-muted)]"
-                  data-empty-state="none"
-                >
-                  No academic documents are available yet.
+                <td colSpan={5} className="px-3 py-8" data-empty-state="none">
+                  <div className="mx-auto max-w-md text-center">
+                    <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+                      No academic documents yet
+                    </p>
+                    <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+                      {data.uploadEnabled
+                        ? selfUpload
+                          ? "Upload a document above for your profile."
+                          : "Upload a document above for the selected owner."
+                        : "Documents in your scope will appear here when available."}
+                    </p>
+                  </div>
                 </td>
               </tr>
             ) : (
@@ -129,7 +159,10 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
                       item.category}
                   </td>
                   <td className="px-3 py-2">
-                    {item.ownerType} · {item.ownerProfileId.slice(0, 8)}…
+                    {item.ownerType}
+                    {selfOwner && item.ownerProfileId === selfOwner.ownerProfileId
+                      ? " · You"
+                      : ""}
                   </td>
                   <td className="px-3 py-2">{ACADEMIC_DOCUMENT_STATUS_LABELS[item.status]}</td>
                   <td className="px-3 py-2 text-right">
