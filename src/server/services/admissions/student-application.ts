@@ -48,7 +48,7 @@ async function emitEvent(input: {
     await service.rpc("admissions_emit_domain_event", {
       p_institution_id: input.institutionId,
       p_event_type: input.eventType,
-      p_aggregate_type: "APPLICATION",
+      p_aggregate_type: "ADMISSION_APPLICATION",
       p_aggregate_id: input.aggregateId,
       p_event_key: input.eventKey,
       p_payload: input.payload,
@@ -149,6 +149,71 @@ async function resolveOrCreateApplicant(
   return created.id as string;
 }
 
+async function linkLeadToSelfApplyApplication(input: {
+  invitation: ResolvedApplicationInvitation;
+  applicantId: string;
+  applicationId: string;
+}) {
+  if (!input.invitation.leadId) return;
+  const service = createServiceRoleClient();
+  // Preserve acquisition source/owner/status. Link IDs only when still unlinked.
+  // Do not force CONVERTED — staff conversion remains authoritative for status.
+  const { error } = await service
+    .from("admission_leads")
+    .update({
+      converted_applicant_id: input.applicantId,
+      converted_application_id: input.applicationId,
+    })
+    .eq("id", input.invitation.leadId)
+    .eq("institution_id", input.invitation.institutionId)
+    .is("converted_application_id", null)
+    .neq("status", "CONVERTED");
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Unable to link lead to application.");
+  }
+}
+
+async function acceptInvitationForApplication(input: {
+  invitation: ResolvedApplicationInvitation;
+  applicantId: string;
+  applicationId: string;
+  emitStarted: boolean;
+}) {
+  const service = createServiceRoleClient();
+  const now = new Date().toISOString();
+  await service
+    .from("admission_application_invitations")
+    .update({
+      applicant_id: input.applicantId,
+      application_id: input.applicationId,
+      status: "ACCEPTED",
+      used_at: now,
+    })
+    .eq("id", input.invitation.invitationId)
+    .eq("institution_id", input.invitation.institutionId)
+    .in("status", ["PENDING", "ACCEPTED"]);
+
+  await linkLeadToSelfApplyApplication({
+    invitation: input.invitation,
+    applicantId: input.applicantId,
+    applicationId: input.applicationId,
+  });
+
+  if (input.emitStarted) {
+    await emitEvent({
+      institutionId: input.invitation.institutionId,
+      eventType: "APPLICATION_STARTED",
+      aggregateId: input.applicationId,
+      eventKey: `APPLICATION_STARTED:${input.applicationId}`,
+      payload: {
+        invitation_id: input.invitation.invitationId,
+        lead_id: input.invitation.leadId,
+        application_channel: "WEBSITE",
+      },
+    });
+  }
+}
+
 async function resolveOrCreateApplication(
   invitation: ResolvedApplicationInvitation,
   applicantId: string,
@@ -163,7 +228,15 @@ async function resolveOrCreateApplication(
       .eq("id", invitation.applicationId)
       .eq("institution_id", invitation.institutionId)
       .maybeSingle();
-    if (existing) return existing as never;
+    if (existing) {
+      await acceptInvitationForApplication({
+        invitation,
+        applicantId,
+        applicationId: existing.id as string,
+        emitStarted: false,
+      });
+      return existing as never;
+    }
   }
 
   const { data: active } = await service
@@ -174,7 +247,15 @@ async function resolveOrCreateApplication(
     .eq("admission_program_offering_id", offeringId)
     .in("status", ["DRAFT", "SUBMITTED"])
     .maybeSingle();
-  if (active) return active as never;
+  if (active) {
+    await acceptInvitationForApplication({
+      invitation,
+      applicantId,
+      applicationId: active.id as string,
+      emitStarted: false,
+    });
+    return active as never;
+  }
 
   // Allocate number via existing helper RPC when available.
   let applicationNumber = `ISSM-ADM-TMP-${Date.now()}`;
@@ -205,49 +286,25 @@ async function resolveOrCreateApplication(
     throw new AppError("INTERNAL_ERROR", "Unable to start application.");
   }
 
-  await service
-    .from("admission_application_invitations")
-    .update({
-      applicant_id: applicantId,
-      application_id: created.id,
-      status: "ACCEPTED",
-      used_at: now,
-    })
-    .eq("id", invitation.invitationId)
-    .eq("institution_id", invitation.institutionId);
-
-  await emitEvent({
-    institutionId: invitation.institutionId,
-    eventType: "APPLICATION_STARTED",
-    aggregateId: created.id as string,
-    eventKey: `APPLICATION_STARTED:${created.id}`,
-    payload: {
-      invitation_id: invitation.invitationId,
-      lead_id: invitation.leadId,
-      application_channel: "WEBSITE",
-    },
+  await acceptInvitationForApplication({
+    invitation,
+    applicantId,
+    applicationId: created.id as string,
+    emitStarted: true,
   });
-
-  // Preserve lead linkage without overwriting acquisition source.
-  if (invitation.leadId) {
-    await service
-      .from("admission_leads")
-      .update({
-        converted_applicant_id: applicantId,
-        // Do not force CONVERTED here — staff conversion remains authoritative for status.
-      })
-      .eq("id", invitation.leadId)
-      .eq("institution_id", invitation.institutionId);
-  }
 
   return created as never;
 }
 
 /**
- * Identity gate for invitation: email on form must match invitation email when present.
- * Full Auth magic-link/OTP is deferred until provider wiring is product-approved.
+ * Invitation-token authorization is primary (opaque token → hash lookup).
+ * When an invitation email is stored, also require email consistency on the form.
+ * This is NOT provider email verification / OTP / magic-link.
  */
-function assertIdentity(invitation: ResolvedApplicationInvitation, email: string | null | undefined) {
+function assertInvitationEmailConsistency(
+  invitation: ResolvedApplicationInvitation,
+  email: string | null | undefined,
+) {
   const invited = invitation.email?.trim().toLowerCase() ?? "";
   const provided = email?.trim().toLowerCase() ?? "";
   if (invited && provided && invited !== provided) {
@@ -272,7 +329,7 @@ export async function startStudentApplicationFromInvite(input: {
 }): Promise<StudentApplicationSession> {
   requireConfigured();
   const invitation = await resolveApplicationInvitationByToken(input.token);
-  assertIdentity(invitation, input.email);
+  assertInvitationEmailConsistency(invitation, input.email);
 
   const offeringId = input.offeringId ?? invitation.offeringId;
   if (!offeringId) {
@@ -314,7 +371,7 @@ export async function saveStudentApplicationDraft(input: {
 }): Promise<StudentApplicationSession> {
   requireConfigured();
   const invitation = await resolveApplicationInvitationByToken(input.token);
-  assertIdentity(invitation, input.email);
+  assertInvitationEmailConsistency(invitation, input.email);
   const service = createServiceRoleClient();
 
   const { data: app } = await service
@@ -382,7 +439,7 @@ export async function submitStudentApplication(input: {
 }): Promise<StudentApplicationSession> {
   requireConfigured();
   const invitation = await resolveApplicationInvitationByToken(input.token);
-  assertIdentity(invitation, input.email ?? invitation.email);
+  assertInvitationEmailConsistency(invitation, input.email ?? invitation.email);
   const service = createServiceRoleClient();
 
   const { data: app } = await service

@@ -279,6 +279,20 @@ describe("student self-application foundation", () => {
     const student = read("src/server/services/admissions/student-application.ts");
     expect(student).toContain('application_channel: "WEBSITE"');
     expect(student).toContain("Do not force CONVERTED");
+    expect(student).toContain("converted_application_id");
     expect(student).toContain("APPLICATION_SUBMITTED");
+    expect(student).toContain('p_aggregate_type: "ADMISSION_APPLICATION"');
+    expect(student).not.toContain('p_aggregate_type: "APPLICATION"');
+    const invite = read("src/server/services/admissions/application-invitations.ts");
+    expect(invite).not.toContain('p_aggregate_type: "APPLICATION"');
+  });
+
+  it("allows self-apply lead linkage without forcing CONVERTED", () => {
+    const migration = read(
+      "supabase/migrations/20261004133000_admissions_self_apply_lead_linkage.sql",
+    );
+    expect(migration).toContain("admission_leads_converted_consistency_check");
+    expect(migration).toContain("converted_at is null");
+    expect(migration).toContain("status is distinct from 'CONVERTED'");
   });
 });
