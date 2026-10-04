@@ -169,32 +169,46 @@ describe("manual excel/csv + mapping aliases", () => {
     expect(parseFile).toContain("course");
   });
 
-  it("provides sample CSV and XLSX templates from the canonical schema", () => {
+  it("provides sample CSV and XLSX templates from the college Name + Mobile schema", () => {
     expect(leadImport).toContain("getLeadImportTemplateCsv");
     expect(leadImport).toContain("getLeadImportTemplateXlsx");
-    expect(leadImport).toContain("SAMPLE DATA");
+    expect(leadImport).toContain("FRIENDLY_TEMPLATE_HEADERS");
     expect(leadImport).toContain("MANUAL_IMPORT");
-    expect(leadImport).toContain("Student Name");
+    expect(leadImport).toContain('"Name"');
     expect(leadImport).toContain("Mobile Number");
+    expect(leadImport).toContain("Only Name + Mobile Number are mandatory");
+    // XLSX sample sheet label (not a second SAMPLE DATA worksheet).
+    expect(leadImport).toContain('"Leads"');
     const csv = toCsv(
       [
-        "Student Name",
+        "Name",
         "Mobile Number",
         "Email",
         "Programme",
+        "Offering",
         "Lead Source",
+        "Counsellor Email",
+        "Enquiry Summary",
       ],
       [
+        ["Ravi", "9361489738", "", "", "", "", "", ""],
         [
-          "Riya Shah",
-          "9876543210",
-          "riya.sample@example.com",
+          "Roja",
+          "9361489739",
+          "roja@gmail.com",
           "MBA",
-          "MANUAL_IMPORT",
+          "",
+          "Walk-in",
+          "",
+          "Interested in MBA",
         ],
       ],
     );
-    expect(parseCsv(csv)[0].lead_source).toBe("MANUAL_IMPORT");
+    const rows = parseCsv(csv);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].name).toBe("Ravi");
+    expect(rows[0].mobile_number).toBe("9361489738");
+    expect(rows[1].lead_source).toBe("Walk-in");
   });
 
   it("extends lead sources for integrations without inventing city/campaign/priority columns", () => {
