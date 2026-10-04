@@ -88,7 +88,11 @@ export function NewLeadModal({
     async (_prev: AdmissionsLeadsActionResult | null, formData: FormData) => {
       const result = await createLeadAction(formData);
       if (result.ok && result.id) {
-        setToast({ id: result.id, message: result.message || "Lead created successfully" });
+        const message =
+          result.outcome === "EXISTING_LEAD"
+            ? result.message || "Lead already exists"
+            : result.message || "Lead created successfully";
+        setToast({ id: result.id, message });
         onClose();
         router.refresh();
       }
