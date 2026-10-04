@@ -18,6 +18,7 @@ import { ApplicationEligibilityPanel } from "@/components/admissions/application
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
 import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
@@ -87,6 +88,8 @@ export function AdmissionsApplicationDetail({
   canManageApplications,
   canUploadDocuments,
   canVerifyDocuments,
+  canRequestDocuments = false,
+  formAttachments = [],
   canReviewEligibility,
   canScheduleAssessments,
   canEvaluateAssessments,
@@ -119,6 +122,8 @@ export function AdmissionsApplicationDetail({
   canManageApplications: boolean;
   canUploadDocuments: boolean;
   canVerifyDocuments: boolean;
+  canRequestDocuments?: boolean;
+  formAttachments?: AdmissionFormAttachment[];
   canReviewEligibility: boolean;
   canScheduleAssessments: boolean;
   canEvaluateAssessments: boolean;
@@ -507,6 +512,8 @@ export function AdmissionsApplicationDetail({
                 completeness={documentCompleteness}
                 canUpload={canUploadDocuments}
                 canVerify={canVerifyDocuments}
+                canRequestDocuments={canRequestDocuments}
+                formAttachments={formAttachments}
               />
             ),
           },

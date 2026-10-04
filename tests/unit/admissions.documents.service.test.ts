@@ -30,7 +30,9 @@ describe("admissions documents service contracts", () => {
     expect(applicationDocs).toContain("applications/");
     expect(applicationDocs).toContain("removeOrphanObject");
     expect(applicationDocs).toContain("createSignedUrl");
-    expect(applicationDocs).toContain("sniffMime");
+    // MIME sniffing lives in the shared policy so form uploads enforce the same rules.
+    expect(applicationDocs).toContain("validateAdmissionUpload");
+    expect(read("src/lib/admissions/document-file-policy.ts")).toContain("sniffAdmissionMime");
     expect(applicationDocs).not.toContain("getPublicUrl");
     expect(types).toContain('ADMISSION_DOCUMENTS_BUCKET = "admission-documents"');
   });

@@ -13,6 +13,10 @@ import {
 } from "@/components/admissions/ui";
 import { CANONICAL_MAPPING_KEYS } from "@/lib/admissions/application-form-mapping";
 import {
+  FORM_DOCUMENT_MAPPING_PREFIX,
+  documentTypeCodeFromMappingKey,
+} from "@/lib/admissions/form-upload-policy";
+import {
   archiveFormAction,
   duplicateFormAction,
   ensurePublicLinkAction,
@@ -40,6 +44,7 @@ const QUESTION_TYPES: AdmissionFormQuestionType[] = [
   "CHECKBOX",
   "MULTI_SELECT",
   "DECLARATION",
+  "FILE_UPLOAD",
 ];
 
 function blankQuestion(index: number): AdmissionFormQuestion {
@@ -197,9 +202,20 @@ export function AdmissionsApplicationFormEditor({
                   value={question.question_type}
                   onChange={(e) => {
                     const next = [...questions];
+                    const nextType = e.target.value as AdmissionFormQuestionType;
+                    const hadDocumentMapping = documentTypeCodeFromMappingKey(question.mapping_key) !== null;
                     next[index] = {
                       ...question,
-                      question_type: e.target.value as AdmissionFormQuestionType,
+                      question_type: nextType,
+                      // Document links only apply to uploads; canonical keys only to non-uploads.
+                      mapping_key:
+                        nextType === "FILE_UPLOAD"
+                          ? hadDocumentMapping
+                            ? question.mapping_key
+                            : null
+                          : hadDocumentMapping
+                            ? null
+                            : question.mapping_key,
                     };
                     setQuestions(next);
                   }}
@@ -211,28 +227,51 @@ export function AdmissionsApplicationFormEditor({
                   ))}
                 </select>
               </AdmissionsField>
-              <AdmissionsField id={`map-${index}`} label="Canonical mapping">
-                <select
-                  id={`map-${index}`}
-                  className={admissionsControlClassName}
-                  value={question.mapping_key ?? ""}
-                  onChange={(e) => {
-                    const next = [...questions];
-                    next[index] = {
-                      ...question,
-                      mapping_key: e.target.value || null,
-                    };
-                    setQuestions(next);
-                  }}
+              {question.question_type === "FILE_UPLOAD" ? (
+                <AdmissionsField
+                  id={`doc-${index}`}
+                  label="Document type code (optional)"
+                  help="Links the upload to an application document type, e.g. AADHAAR. PDF/JPG/PNG, max 5 MB."
                 >
-                  <option value="">Custom answer only</option>
-                  {CANONICAL_MAPPING_KEYS.map((key) => (
-                    <option key={key} value={key}>
-                      {key}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
+                  <Input
+                    id={`doc-${index}`}
+                    value={documentTypeCodeFromMappingKey(question.mapping_key) ?? ""}
+                    placeholder="DOCUMENT_TYPE_CODE"
+                    onChange={(e) => {
+                      const code = e.target.value.trim().toUpperCase();
+                      const next = [...questions];
+                      next[index] = {
+                        ...question,
+                        mapping_key: code ? `${FORM_DOCUMENT_MAPPING_PREFIX}${code}` : null,
+                      };
+                      setQuestions(next);
+                    }}
+                  />
+                </AdmissionsField>
+              ) : (
+                <AdmissionsField id={`map-${index}`} label="Canonical mapping">
+                  <select
+                    id={`map-${index}`}
+                    className={admissionsControlClassName}
+                    value={question.mapping_key ?? ""}
+                    onChange={(e) => {
+                      const next = [...questions];
+                      next[index] = {
+                        ...question,
+                        mapping_key: e.target.value || null,
+                      };
+                      setQuestions(next);
+                    }}
+                  >
+                    <option value="">Custom answer only</option>
+                    {CANONICAL_MAPPING_KEYS.map((key) => (
+                      <option key={key} value={key}>
+                        {key}
+                      </option>
+                    ))}
+                  </select>
+                </AdmissionsField>
+              )}
               <label className="flex items-center gap-2 text-sm md:col-span-2">
                 <input
                   type="checkbox"

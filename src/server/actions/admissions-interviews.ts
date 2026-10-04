@@ -26,6 +26,7 @@ import {
 } from "@/server/services/admissions/interviews";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import type { AdmissionCommunicationChannel } from "@/types/admissions";
 
 async function resolveInterviewInvitationTemplateId(
@@ -33,6 +34,10 @@ async function resolveInterviewInvitationTemplateId(
   preferredTemplateId: string,
 ): Promise<string | null> {
   if (preferredTemplateId) return preferredTemplateId;
+  // Exact default code first (installs defaults when missing); never matches on QA-named templates.
+  const byCode = await resolveDefaultTemplateId(institutionId, "INTERVIEW_INVITATION_STUDENT");
+  if (byCode) return byCode;
+  // Legacy fallback for institutions with custom, uncoded interview templates.
   const service = createServiceRoleClient();
   const { data } = await service
     .from("admission_communication_templates")
@@ -40,11 +45,23 @@ async function resolveInterviewInvitationTemplateId(
     .eq("institution_id", institutionId)
     .eq("channel", "EMAIL")
     .eq("active", true)
+    .is("code", null)
     .ilike("name", "%interview%")
     .order("updated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   return data?.id ?? null;
+}
+
+async function resolveInterviewPanelTemplateId(
+  institutionId: string,
+  fallbackTemplateId: string,
+): Promise<string> {
+  const panelTemplateId = await resolveDefaultTemplateId(
+    institutionId,
+    "INTERVIEW_ASSIGNMENT_PANEL",
+  );
+  return panelTemplateId ?? fallbackTemplateId;
 }
 
 export type AdmissionsInterviewActionResult =
@@ -185,6 +202,9 @@ export async function scheduleInterviewAndSendAction(
       };
     }
 
+    // Panel / counsellor notifications use the panel-assignment template (student template as fallback).
+    const panelTemplateId = await resolveInterviewPanelTemplateId(institutionId, templateId);
+
     const selectedPanel = String(formData.get("panelUserIds") ?? "")
       .split(",")
       .map((value) => value.trim())
@@ -196,7 +216,7 @@ export async function scheduleInterviewAndSendAction(
           if (!selectedPanel.includes(member.userId) || !member.email) continue;
           try {
             await createManualJob({
-              templateId,
+              templateId: panelTemplateId,
               channel: "EMAIL",
               recipientType: "CUSTOM_EMAIL",
               applicationId,
@@ -214,7 +234,7 @@ export async function scheduleInterviewAndSendAction(
 
     try {
       await createManualJob({
-        templateId,
+        templateId: panelTemplateId,
         channel: "EMAIL",
         recipientType: "ASSIGNED_COUNSELLOR",
         applicationId,

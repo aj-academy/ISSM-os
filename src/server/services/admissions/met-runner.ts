@@ -24,6 +24,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import { consumeAdmissionApiRateLimit } from "@/server/services/admissions/rate-limit";
 import type { RoleCode } from "@/types/roles";
 
@@ -101,6 +102,8 @@ async function resolveMetInvitationTemplateId(
   preferredTemplateId: string | null | undefined,
 ): Promise<string | null> {
   if (preferredTemplateId) return preferredTemplateId;
+  const byCode = await resolveDefaultTemplateId(institutionId, "MET_INVITATION");
+  if (byCode) return byCode;
   const service = createServiceRoleClient();
   const { data } = await service
     .from("admission_communication_templates")

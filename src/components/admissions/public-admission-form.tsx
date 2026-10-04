@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { FORM_UPLOAD_ACCEPT, FORM_UPLOAD_MAX_FILE_MB } from "@/lib/admissions/form-upload-policy";
 import { submitPublicAdmissionFormAction } from "@/server/actions/admissions-public-form";
 import type { AdmissionFormQuestion } from "@/server/services/admissions/application-forms";
 
@@ -95,6 +96,19 @@ export function PublicAdmissionForm({
                     </option>
                   ))}
                 </select>
+              ) : question.question_type === "FILE_UPLOAD" ? (
+                <>
+                  <input
+                    name={name}
+                    type="file"
+                    required={question.required}
+                    accept={FORM_UPLOAD_ACCEPT}
+                    className={common}
+                  />
+                  <span className="mt-1 block text-xs font-normal text-slate-500">
+                    PDF, JPG or PNG, up to {FORM_UPLOAD_MAX_FILE_MB} MB.
+                  </span>
+                </>
               ) : question.question_type === "DECLARATION" ? (
                 <span className="mt-2 flex items-start gap-2 text-sm font-normal">
                   <input type="checkbox" name={name} value="yes" required={question.required} className="mt-1" />

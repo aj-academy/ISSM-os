@@ -12,6 +12,7 @@ import {
   listCommunicationJobs,
   retryCommunicationJob,
 } from "@/server/services/admissions/communications/jobs";
+import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
 import {
   createAutomationRule,
   setAutomationRuleEnabled,
@@ -49,6 +50,27 @@ export async function ensureCommunicationChannelsAction(): Promise<AdmissionsCom
     await ensureDefaultCommunicationChannels();
     revalidateAutomationPaths();
     return { ok: true, message: "Channels ready." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function installDefaultAdmissionsTemplatesAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const result = await ensureDefaultAdmissionsTemplates(
+      String(formData.get("institutionId") ?? ""),
+    );
+    revalidateAutomationPaths();
+    return {
+      ok: true,
+      message:
+        result.created.length > 0
+          ? `Installed ${result.created.length} default template(s). ${result.existing.length} already existed.`
+          : "All default templates are already installed.",
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

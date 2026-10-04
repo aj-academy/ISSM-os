@@ -2842,6 +2842,8 @@ export type AdmissionCommunicationTemplate = {
   id: string;
   institution_id: string;
   name: string;
+  /** Stable code for system default templates (null for custom templates). */
+  code?: string | null;
   channel: AdmissionCommunicationChannel;
   active: boolean;
   subject: string | null;

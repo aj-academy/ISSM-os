@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { submitPublicForm } from "@/server/services/admissions/application-forms";
 
@@ -32,7 +33,13 @@ export async function submitPublicAdmissionFormAction(
       }
     }
 
-    const result = await submitPublicForm({ slug, answers });
+    const requestHeaders = await headers();
+    const clientIp =
+      requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      requestHeaders.get("x-real-ip") ||
+      null;
+
+    const result = await submitPublicForm({ slug, answers, clientIp });
     return {
       ok: true,
       message: "Submitted.",

@@ -8,10 +8,13 @@ import {
   getSecureDocumentUrlAction,
   markDocumentUnderReviewAction,
   rejectApplicationDocumentAction,
+  requestApplicationDocumentsAction,
   uploadApplicationDocumentAction,
   verifyApplicationDocumentAction,
   type AdmissionsDocumentsActionResult,
 } from "@/server/actions/admissions-documents";
+import { getFormAttachmentUrlAction } from "@/server/actions/admissions-application-forms";
+import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import {
   ADMISSION_APPLICATION_DOCUMENT_STATUS_LABELS,
   type AdmissionDocumentChecklistItem,
@@ -37,6 +40,8 @@ export function ApplicationDocumentsPanel({
   completeness,
   canUpload,
   canVerify,
+  canRequestDocuments = false,
+  formAttachments = [],
 }: {
   applicationId: string;
   institutionId: string;
@@ -44,6 +49,8 @@ export function ApplicationDocumentsPanel({
   completeness: AdmissionDocumentCompleteness;
   canUpload: boolean;
   canVerify: boolean;
+  canRequestDocuments?: boolean;
+  formAttachments?: AdmissionFormAttachment[];
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
@@ -82,6 +89,39 @@ export function ApplicationDocumentsPanel({
     });
   }
 
+  const requestable = items.filter(
+    (item) =>
+      item.requirement_level === "REQUIRED" &&
+      (item.checklist_status === "MISSING" || item.checklist_status === "REJECTED"),
+  );
+
+  function runRequestDocuments(formData: FormData) {
+    startTransition(async () => {
+      const result = await requestApplicationDocumentsAction(formData);
+      if (result.ok) {
+        setError(null);
+        setMessage(result.message);
+        router.refresh();
+      } else {
+        setMessage(null);
+        setError(result.message);
+      }
+    });
+  }
+
+  function openFormAttachment(answerId: string) {
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.set("answerId", answerId);
+      const result = await getFormAttachmentUrlAction(fd);
+      if (!result.ok || !result.url) {
+        setError(result.message);
+        return;
+      }
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    });
+  }
+
   async function openSecure(documentId: string) {
     startTransition(async () => {
       const fd = new FormData();
@@ -115,6 +155,44 @@ export function ApplicationDocumentsPanel({
           <p className="text-sm text-red-700" role="alert">
             {uploadResult.message}
           </p>
+        ) : null}
+
+        {canRequestDocuments && requestable.length > 0 ? (
+          <form
+            className="rounded-lg border border-[var(--issm-line)] px-3 py-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              runRequestDocuments(new FormData(event.currentTarget));
+            }}
+          >
+            <input type="hidden" name="applicationId" value={applicationId} />
+            <p className="m-0 text-sm font-semibold">Request missing documents</p>
+            <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+              Queues the Documents Required email to the applicant (no mail client). The email
+              lists the required documents still missing when it is sent.
+            </p>
+            <ul className="mt-2 space-y-1">
+              {requestable.map((item) => (
+                <li key={`request-${item.document_type_id}`}>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="documentTypeId"
+                      value={item.document_type_id}
+                      defaultChecked
+                    />
+                    {item.document_type_name}
+                    <span className="text-xs text-[var(--issm-muted)]">
+                      ({item.checklist_status === "REJECTED" ? "Rejected" : "Missing"})
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <Button type="submit" className="mt-3" disabled={pending}>
+              Request Documents
+            </Button>
+          </form>
         ) : null}
 
         {items.length === 0 ? (
@@ -311,6 +389,34 @@ export function ApplicationDocumentsPanel({
             );
           })}
         </ul>
+
+        {formAttachments.length > 0 ? (
+          <div className="rounded-lg border border-[var(--issm-line)] px-3 py-3">
+            <p className="m-0 text-sm font-semibold">Uploaded with the application form</p>
+            <ul className="mt-2 space-y-2">
+              {formAttachments.map((attachment) => (
+                <li
+                  key={attachment.answerId}
+                  className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                >
+                  <span>
+                    {attachment.questionLabel} · {attachment.fileName} ·{" "}
+                    {formatBytes(attachment.fileSizeBytes)}
+                    {attachment.applicationDocumentId ? " · linked to checklist" : " · form attachment"}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => openFormAttachment(attachment.answerId)}
+                  >
+                    View / Download
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
     </AdmissionsSectionCard>
   );

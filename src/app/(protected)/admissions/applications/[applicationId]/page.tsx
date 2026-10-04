@@ -22,6 +22,10 @@ import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
+import {
+  listFormAttachmentsForApplication,
+  type AdmissionFormAttachment,
+} from "@/server/services/admissions/application-forms";
 import { listIntakeReceiptsForLead } from "@/server/services/admissions/crm-events";
 import {
   listMetAttemptsForApplication,
@@ -226,6 +230,7 @@ export default async function AdmissionsApplicationDetailPage({
     ctx.canManageApplications
       ? listPublishedMetTestsForSend()
       : Promise.resolve([] as MetPublishedTestOption[]),
+    listFormAttachmentsForApplication(applicationId),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -256,7 +261,12 @@ export default async function AdmissionsApplicationDetailPage({
     [] as Awaited<ReturnType<typeof listCommunicationTemplates>>,
   );
   interviewInvitationTemplates = activeEmailTemplates
-    .filter((template) => /interview/i.test(template.name))
+    .filter(
+      (template) =>
+        /interview/i.test(template.name) &&
+        template.code !== "INTERVIEW_ASSIGNMENT_PANEL" &&
+        template.code !== "INTERVIEW_REMINDER",
+    )
     .map((template) => ({
       id: template.id,
       name: template.name,
@@ -268,6 +278,7 @@ export default async function AdmissionsApplicationDetailPage({
   }));
   const metAttempts = take(12, [] as MetAttemptStaffRow[]);
   const metPublishedTests = take(13, [] as MetPublishedTestOption[]);
+  const formAttachments = take(14, [] as AdmissionFormAttachment[]);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -301,6 +312,8 @@ export default async function AdmissionsApplicationDetailPage({
         canManageApplications={ctx.canManageApplications}
         canUploadDocuments={ctx.canUploadDocuments}
         canVerifyDocuments={ctx.canVerifyDocuments}
+        canRequestDocuments={ctx.canManageLeadOps}
+        formAttachments={formAttachments}
         canReviewEligibility={ctx.canReviewEligibility}
         canScheduleAssessments={ctx.canScheduleAssessments}
         canEvaluateAssessments={ctx.canEvaluateAssessments}

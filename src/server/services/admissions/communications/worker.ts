@@ -22,6 +22,7 @@ import {
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
 import { sendWhatsAppTemplate } from "@/server/services/admissions/communications/whatsapp";
+import { listMissingRequiredDocuments } from "@/server/services/admissions/document-requests";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
@@ -120,10 +121,18 @@ function payloadString(payload: Record<string, unknown>, key: string) {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+/** True when a template references `{{key}}`; used to skip optional lookups. */
+function referencesVariable(texts: Array<string | null | undefined> | undefined, key: string) {
+  if (!texts) return false;
+  const pattern = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`);
+  return texts.some((text) => pattern.test(String(text ?? "")));
+}
+
 /** Resolves every allowlisted template variable, strictly within `job.institution_id`. */
 export async function buildTemplateVars(
   service: ServiceClient,
   job: AdmissionCommunicationJobClaimed,
+  options: { templateTexts?: Array<string | null | undefined> } = {},
 ): Promise<Record<string, string | null>> {
   const inst = job.institution_id;
   const vars: Record<string, string | null> = {
@@ -263,6 +272,29 @@ export async function buildTemplateVars(
         .order("scheduled_at", { ascending: true })
         .limit(1);
       vars.assessment_at = formatTemplateDateTime(attempts?.[0]?.scheduled_at ?? null, timeZone);
+
+      if (!vars.assessment_at && referencesVariable(options.templateTexts, "assessment_at")) {
+        // MET attempts: window start (or issue time when available immediately).
+        const { data: metAttempts } = await service
+          .from("admission_met_attempts")
+          .select("available_from, created_at")
+          .eq("application_id", job.application_id)
+          .eq("institution_id", inst)
+          .eq("status", "SCHEDULED")
+          .order("created_at", { ascending: false })
+          .limit(1);
+        const met = metAttempts?.[0];
+        vars.assessment_at = formatTemplateDateTime(
+          (met?.available_from as string | null) ?? (met?.created_at as string | null) ?? null,
+          timeZone,
+        );
+      }
+
+      if (referencesVariable(options.templateTexts, "missing_documents")) {
+        const missingDocuments = await listMissingRequiredDocuments(service, inst, job.application_id);
+        vars.missing_documents =
+          missingDocuments.length > 0 ? missingDocuments.map((doc) => doc.name).join(", ") : null;
+      }
     }
   }
 
@@ -337,7 +369,7 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
   }
 
-  const vars = await buildTemplateVars(service, job);
+  const vars = await buildTemplateVars(service, job, { templateTexts: templateTexts(template) });
   const unresolved = findUnresolvedTemplateVariables(templateTexts(template), vars);
   if (unresolved.length > 0) {
     return failPermanently(

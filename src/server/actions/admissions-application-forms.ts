@@ -9,6 +9,7 @@ import {
   createForm,
   duplicateForm,
   ensurePublicLink,
+  getFormAttachmentSecureUrl,
   getFormDetail,
   listForms,
   publishForm,
@@ -170,4 +171,23 @@ export async function ensurePublicLinkAction(formData: FormData) {
     const link = await ensurePublicLink(formId);
     return { id: formId, slug: link.slug };
   });
+}
+
+export async function getFormAttachmentUrlAction(formData: FormData) {
+  try {
+    const result = await getFormAttachmentSecureUrl(String(formData.get("answerId") ?? ""));
+    return {
+      ok: true as const,
+      message: "Secure link ready.",
+      url: result.url,
+      fileName: result.fileName,
+      mimeType: result.mimeType,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions form attachment URL failed");
+    }
+    return { ok: false as const, message: safe.message };
+  }
 }

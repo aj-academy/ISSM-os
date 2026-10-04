@@ -22,6 +22,8 @@ import {
   verifyApplicationDocument,
 } from "@/server/services/admissions/application-documents";
 
+import { requestApplicationDocuments } from "@/server/services/admissions/document-requests";
+
 export type AdmissionsDocumentsActionResult =
   | { ok: true; message: string; id?: string; url?: string; fileName?: string; mimeType?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
@@ -142,6 +144,29 @@ export async function markDocumentUnderReviewAction(formData: FormData) {
       ),
     applicationId ? [`/admissions/applications/${applicationId}`] : [],
   );
+}
+
+export async function requestApplicationDocumentsAction(
+  formData: FormData,
+): Promise<AdmissionsDocumentsActionResult> {
+  const applicationId = String(formData.get("applicationId") ?? "");
+  try {
+    const result = await requestApplicationDocuments({
+      applicationId,
+      documentTypeIds: formData
+        .getAll("documentTypeId")
+        .map((value) => String(value))
+        .filter(Boolean),
+    });
+    if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    return { ok: true, message: result.message };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions document request failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function getSecureDocumentUrlAction(formData: FormData) {

@@ -38,7 +38,11 @@ export default async function AdmissionsAutomationTemplatesPage() {
         <AdmissionsPageHeader title="Communication Templates" description="Email and WhatsApp message templates." />
         <AutomationNav current="templates" />
         {loadError ? <p className="text-sm text-red-700">{loadError}</p> : null}
-        <AutomationTemplatesWorkspace templates={templates} canManage={ctx.canManageLeadOps} />
+        <AutomationTemplatesWorkspace
+          templates={templates}
+          canManage={ctx.canManageLeadOps}
+          institutionId={ctx.session.user.institution_id}
+        />
       </div>
     
     </>

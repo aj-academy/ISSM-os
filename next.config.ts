@@ -15,6 +15,10 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
+  experimental: {
+    // Public admissions forms accept FILE_UPLOAD answers (<= 5 MB each, <= 10 MB total).
+    serverActions: { bodySizeLimit: "12mb" },
+  },
   async headers() {
     return [
       {
