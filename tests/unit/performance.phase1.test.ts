@@ -57,9 +57,9 @@ describe("Performance Phase 1 — query shape regressions", () => {
     expect(fn).not.toMatch(/\.from\(|\.in\("drive_id"|for\s*\(/);
     expect(fn).not.toMatch(/placement_eligibility_snapshots|placement_eligibility_generations/);
 
-    const sql = read("supabase/migrations/20261001143000_placement_student_opportunities.sql");
+    const sql = read("supabase/migrations/20261002180000_placement_student_entry_blockers.sql");
     const sqlStart = sql.indexOf("function public.list_own_placement_opportunities");
-    const sqlEnd = sql.indexOf("revoke all on function public.list_own_placement_opportunities");
+    const sqlEnd = sql.indexOf("function public.respond_to_placement_drive");
     const body = sql.slice(sqlStart, sqlEnd);
     expect(sqlStart).toBeGreaterThanOrEqual(0);
     expect(body).not.toMatch(/\bLOOP\b|\bFOR\s+\w+\s+IN\b|\bEXECUTE\b/);

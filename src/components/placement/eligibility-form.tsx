@@ -25,8 +25,7 @@ function Checklist({
       <div className="space-y-2 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
         {options.length === 0 ? (
           <p className="text-sm text-[var(--issm-muted)]">
-            Active programme options could not be loaded. Ask an Academic Admin to confirm active
-            programmes, then refresh this page.
+            None
           </p>
         ) : (
           options.map((option) => (

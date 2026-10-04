@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CandidatePicker } from "@/components/placement/candidate-picker";
 import { PlacementEmptyState } from "@/components/placement/placement-ui";
+import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
   PLACEMENT_FILTER_SELECT,
@@ -11,7 +11,7 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
-import { Plus, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -23,17 +23,19 @@ export type CandidatePoolRow = {
 };
 
 export function CandidatePoolTable({
-  driveId,
   rows,
-  canSelect,
+  eligibleIds,
+  manualIds,
 }: {
   driveId: string;
   rows: CandidatePoolRow[];
-  canSelect: boolean;
+  eligibleIds: string[];
+  manualIds: string[];
 }) {
   const [search, setSearch] = useState("");
   const [programme, setProgramme] = useState("ALL");
-  const [selecting, setSelecting] = useState(false);
+  const eligible = useMemo(() => new Set(eligibleIds), [eligibleIds]);
+  const manual = useMemo(() => new Set(manualIds), [manualIds]);
   const programmes = useMemo(
     () =>
       [...new Set(rows.map((row) => row.programme_name).filter((name): name is string => Boolean(name)))].sort(),
@@ -51,16 +53,7 @@ export function CandidatePoolTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-[var(--issm-muted)]">{rows.length} students</p>
-        {canSelect ? (
-          <Button type="button" onClick={() => setSelecting((current) => !current)}>
-            <Plus className="h-4 w-4" aria-hidden />
-            Select Students
-          </Button>
-        ) : null}
-      </div>
-      {selecting ? <CandidatePicker driveId={driveId} mode="pool" /> : null}
+      <p className="text-sm text-[var(--issm-muted)]">{rows.length} students</p>
       <form
         className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
         onSubmit={(event) => {
@@ -114,7 +107,16 @@ export function CandidatePoolTable({
                   <div className="text-xs text-[var(--issm-muted)]">{row.register_number}</div>
                 </td>
                 <td className={PLACEMENT_TD}>{row.programme_name || "—"}</td>
-                <td className={PLACEMENT_TD}>Included</td>
+                <td className={PLACEMENT_TD}>
+                  <div className="flex flex-wrap gap-1">
+                    {eligible.has(row.student_id) ? (
+                      <PlacementStatusBadge label="Eligible" tone="success" />
+                    ) : null}
+                    {manual.has(row.student_id) ? (
+                      <PlacementStatusBadge label="Manual" tone="info" />
+                    ) : null}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>

@@ -165,6 +165,7 @@ export type StudentEligibleDriveRow = {
   registration_deadline: string | null;
   drive_start_at: string | null;
   rule_version: number;
+  is_eligible: boolean;
   existing_response: PlacementRegistrationStatus | null;
 };
 
@@ -201,6 +202,7 @@ export async function listStudentEligibleOpenDrives() {
       registration_deadline: item.registration_deadline == null ? null : String(item.registration_deadline),
       drive_start_at: item.drive_start_at == null ? null : String(item.drive_start_at),
       rule_version: Number(item.rule_version ?? 0),
+      is_eligible: item.is_eligible === true,
       existing_response: response ? (String(response) as PlacementRegistrationStatus) : null,
     };
   });

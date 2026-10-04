@@ -54,12 +54,20 @@ describe("placement phase 12 step 3 reports workspace", () => {
       "Dashboard",
       "Companies",
       "Drives",
+      "Student Data",
+      "Students",
+      "Hiring Journey",
+      "Offers & Joining",
       "Reports",
     ]);
     expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual([
       "Dashboard",
       "Companies",
       "Drives",
+      "Student Data",
+      "Students",
+      "Hiring Journey",
+      "Offers & Joining",
       "Reports",
     ]);
     expect(placementsStudentNavLinks.some((l) => /reports/i.test(l.key))).toBe(false);
@@ -125,11 +133,12 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(page).toContain("loadError");
   });
 
-  it("keeps boundaries: no PDF/XLSX, no dashboard redesign, no DB work", () => {
-    expect(workspace).toContain("Export CSV");
+  it("keeps boundaries: Excel and CSV downloads, no PDF, no dashboard redesign, no DB work", () => {
+    expect(workspace).toContain("Download Report");
+    expect(workspace).toContain("Excel (.xlsx)");
+    expect(workspace).toContain("CSV (.csv)");
+    expect(workspace).toContain("Download All Reports");
     expect(workspace).not.toContain("Export PDF");
-    expect(workspace).not.toContain("Export Excel");
-    expect(workspace).not.toContain("XLSX");
     expect(dashboardCards).toContain("Placement Pipeline");
     expect(dashboardSummary).toContain("countExact");
     expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
@@ -137,9 +146,9 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(workspace).not.toContain('.insert(');
   });
 
-  it("step 5: Export CSV uses active report filters without page/institutionId", () => {
+  it("step 5: Download uses active report filters without page/institutionId", () => {
     expect(workspace).toContain("placementReportExportHref");
-    expect(workspace).toContain('href={exportHref}');
+    expect(workspace).toContain("${exportHref}&format=${format}");
     expect(workspace).not.toContain("institutionId");
   });
 

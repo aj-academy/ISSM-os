@@ -46,8 +46,9 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
       moduleLinks.indexOf("placementsCoordinatorNavLinks"),
       moduleLinks.indexOf("placementsStudentNavLinks"),
     );
-    expect(adminBlock).not.toMatch(/offer/i);
-    expect(coordinatorBlock).not.toMatch(/offer/i);
+    expect(adminBlock).toContain("Offers & Joining");
+    expect(coordinatorBlock).toContain("Offers & Joining");
+    expect(adminBlock).not.toMatch(/Offer Letter/i);
   });
 
   it("protects route for STUDENT and uses student-safe own-offer read", () => {

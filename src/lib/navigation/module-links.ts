@@ -4,10 +4,14 @@ import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DASHBOARD,
   PLACEMENTS_DRIVES,
+  PLACEMENTS_HIRING_JOURNEY,
   PLACEMENTS_MY_DRIVES,
   PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
+  PLACEMENTS_OFFERS,
   PLACEMENTS_REPORTS,
+  PLACEMENTS_STUDENT_DATA,
+  PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
 
 /** Operational queue routes (manager/admin process work). */
@@ -390,6 +394,10 @@ export const placementsAdminNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "BriefcaseBusiness" },
+  { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
+  { href: PLACEMENTS_STUDENTS, label: "Students", key: "placement-students", icon: "Users" },
+  { href: PLACEMENTS_HIRING_JOURNEY, label: "Hiring Journey", key: "placement-hiring", icon: "Workflow" },
+  { href: PLACEMENTS_OFFERS, label: "Offers & Joining", key: "placement-offers", icon: "BadgeCheck" },
   { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
 ];
 
@@ -397,6 +405,10 @@ export const placementsCoordinatorNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
   { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "BriefcaseBusiness" },
+  { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
+  { href: PLACEMENTS_STUDENTS, label: "Students", key: "placement-students", icon: "Users" },
+  { href: PLACEMENTS_HIRING_JOURNEY, label: "Hiring Journey", key: "placement-hiring", icon: "Workflow" },
+  { href: PLACEMENTS_OFFERS, label: "Offers & Joining", key: "placement-offers", icon: "BadgeCheck" },
   { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
 ];
 

@@ -69,7 +69,6 @@ export default async function PlacementsAttendancePage({
 
   return (
     <>
-
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}

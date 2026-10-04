@@ -59,8 +59,10 @@ describe("placement UI-4 student journey", () => {
     expect(drives).toContain("REGISTERED");
     expect(drives).toContain("NOT_INTERESTED");
     expect(drives).toContain("StudentConfirmDialog");
+    expect(drives).toContain("is_eligible");
     expect(drives).toContain("Eligible");
-    expect(drives).toContain("Register");
+    expect(drives).toContain("Apply");
+    expect(drives).toContain("Applied");
     expect(drives).toContain("Not interested");
   });
 

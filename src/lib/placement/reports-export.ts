@@ -1,11 +1,16 @@
 import { escapeCsvCell, toCsv } from "@/lib/imports/csv";
+import { placementReportPeriodFileToken } from "@/lib/placement/reports-period";
 import type {
   PlacementCompanyReportRow,
   PlacementDriveReportRow,
   PlacementJourneyOfferSummary,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
-import type { PlacementReportType } from "@/lib/placement/reports-page-query";
+import type {
+  PlacementReportPeriod,
+  PlacementReportType,
+  PlacementReportsPageQuery,
+} from "@/lib/placement/reports-page-query";
 import {
   PLACEMENT_COMPANY_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUS_LABELS,
@@ -18,6 +23,8 @@ export const PLACEMENT_REPORT_CSV_MAX_ROWS = 10_000;
 
 export const PLACEMENT_REPORT_CSV_LIMIT_MESSAGE =
   "CSV export is limited to 10,000 rows. Narrow the report filters and try again.";
+
+export const PLACEMENT_REPORT_EMPTY_DOWNLOAD_MESSAGE = "No records to download.";
 
 export const PLACEMENT_REPORT_EXPORT_PATH = "/api/placements/reports/export";
 
@@ -84,6 +91,38 @@ function cell(value: string | number | null | undefined): string {
   return String(value);
 }
 
+/**
+ * Calendar date of an instant in the institution timezone.
+ * Date-only values are kept as written so a stored civil date is not shifted.
+ */
+export function placementReportLocalDate(value: string | null | undefined, timeZone: string): string {
+  if (!value) return "";
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return "";
+  let zone = "UTC";
+  const requested = timeZone.trim();
+  if (requested) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: requested }).format(new Date(ms));
+      zone = requested;
+    } catch {
+      zone = "UTC";
+    }
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(ms));
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const day = parts.find((part) => part.type === "day")?.value ?? "";
+  return year && month && day ? `${year}-${month}-${day}` : "";
+}
+
 /** Date-only YYYY-MM-DD from ISO/date strings; empty when missing/invalid. */
 export function placementReportCsvDate(value: string | null | undefined): string {
   if (!value) return "";
@@ -111,45 +150,64 @@ function assertExportRowLimit(rowCount: number) {
   }
 }
 
+export function placementCompanyReportValues(row: PlacementCompanyReportRow): (string | number)[] {
+  return [
+    row.company_name,
+    PLACEMENT_COMPANY_STATUS_LABELS[row.company_status] ?? row.company_status,
+    row.drive_count,
+    row.eligible_students,
+    row.registered_students,
+    row.present_students,
+    row.final_selected_students,
+    row.offers_issued,
+    row.offers_accepted,
+    row.awaiting_joining,
+    row.joined,
+    row.not_joined,
+  ];
+}
+
 export function formatPlacementCompanyReportCsv(rows: PlacementCompanyReportRow[]): string {
   assertExportRowLimit(rows.length);
-  const body = rows.map((row) => [
-    cell(row.company_name),
-    cell(PLACEMENT_COMPANY_STATUS_LABELS[row.company_status] ?? row.company_status),
-    cell(row.drive_count),
-    cell(row.eligible_students),
-    cell(row.registered_students),
-    cell(row.present_students),
-    cell(row.final_selected_students),
-    cell(row.offers_issued),
-    cell(row.offers_accepted),
-    cell(row.awaiting_joining),
-    cell(row.joined),
-    cell(row.not_joined),
-  ]);
+  const body = rows.map((row) => placementCompanyReportValues(row).map((value) => cell(value)));
   return `\uFEFF${toCsv([...COMPANY_HEADERS], body)}`;
+}
+
+export function placementCompanyReportHeaders(): string[] {
+  return [...COMPANY_HEADERS];
+}
+
+export function placementDriveReportValues(
+  row: PlacementDriveReportRow,
+  driveDate: (value: string | null) => string = placementReportCsvDate,
+): (string | number)[] {
+  return [
+    row.drive_title,
+    row.company_name,
+    row.job_role,
+    row.location,
+    PLACEMENT_DRIVE_STATUS_LABELS[row.drive_status] ?? row.drive_status,
+    driveDate(row.drive_start_at),
+    row.eligible_students,
+    row.registered_students,
+    row.present_students,
+    row.final_selected_students,
+    row.offers_issued,
+    row.offers_accepted,
+    row.awaiting_joining,
+    row.joined,
+    row.not_joined,
+  ];
 }
 
 export function formatPlacementDriveReportCsv(rows: PlacementDriveReportRow[]): string {
   assertExportRowLimit(rows.length);
-  const body = rows.map((row) => [
-    cell(row.drive_title),
-    cell(row.company_name),
-    cell(row.job_role),
-    cell(row.location),
-    cell(PLACEMENT_DRIVE_STATUS_LABELS[row.drive_status] ?? row.drive_status),
-    placementReportCsvDate(row.drive_start_at),
-    cell(row.eligible_students),
-    cell(row.registered_students),
-    cell(row.present_students),
-    cell(row.final_selected_students),
-    cell(row.offers_issued),
-    cell(row.offers_accepted),
-    cell(row.awaiting_joining),
-    cell(row.joined),
-    cell(row.not_joined),
-  ]);
+  const body = rows.map((row) => placementDriveReportValues(row).map((value) => cell(value)));
   return `\uFEFF${toCsv([...DRIVE_HEADERS], body)}`;
+}
+
+export function placementDriveReportHeaders(): string[] {
+  return [...DRIVE_HEADERS];
 }
 
 function journeyBaseCells(row: PlacementStudentJourneyRow): string[] {
@@ -221,7 +279,11 @@ export function formatPlacementStudentJourneyReportCsv(
   return `\uFEFF${toCsv([...STUDENT_HEADERS], body)}`;
 }
 
-/** Query string for Export CSV (active report filters only — never page/pageSize/institutionId). */
+export function placementStudentJourneyReportHeaders(): string[] {
+  return [...STUDENT_HEADERS];
+}
+
+/** Query string for the current report download (never page/pageSize/institutionId). */
 export function placementReportExportHref(query: {
   report: PlacementReportType;
   search?: string;
@@ -233,9 +295,14 @@ export function placementReportExportHref(query: {
   joiningStatus?: string;
   dateFrom?: string | null;
   dateTo?: string | null;
+  period?: string | null;
+  week?: string | null;
+  month?: string | null;
 }) {
   const params = new URLSearchParams();
   params.set("report", query.report);
+  const period = query.period && query.period !== "all" ? query.period : null;
+  const suppressDates = period === "week" || period === "month";
   const optional: [string, string | null | undefined][] = [
     ["search", query.search],
     ["companyStatus", query.companyStatus === "ALL" ? null : query.companyStatus],
@@ -244,8 +311,11 @@ export function placementReportExportHref(query: {
     ["driveStatus", query.driveStatus === "ALL" ? null : query.driveStatus],
     ["offerStatus", query.offerStatus === "ALL" ? null : query.offerStatus],
     ["joiningStatus", query.joiningStatus === "ALL" ? null : query.joiningStatus],
-    ["dateFrom", query.dateFrom],
-    ["dateTo", query.dateTo],
+    ["dateFrom", suppressDates ? null : query.dateFrom],
+    ["dateTo", suppressDates ? null : query.dateTo],
+    ["period", period],
+    ["week", period === "week" ? query.week : null],
+    ["month", period === "month" ? query.month : null],
   ];
   for (const [key, value] of optional) {
     if (value) params.set(key, value);
@@ -255,3 +325,49 @@ export function placementReportExportHref(query: {
 
 /** Re-export escape for tests that assert formula protection on Placement export path. */
 export { escapeCsvCell };
+
+export function placementReportDownloadFilename(input: {
+  kind: PlacementReportType | "all";
+  extension: "csv" | "xlsx";
+  query: Pick<PlacementReportsPageQuery, "period" | "week" | "month" | "dateFrom" | "dateTo">;
+}): string {
+  const token = placementReportPeriodFileToken(input.query);
+  if (input.kind === "all") {
+    if (input.query.period === "week") return `ISSM_Placement_Weekly_Report_${token}.xlsx`;
+    return `ISSM_Placement_Report_${token}.xlsx`;
+  }
+  const stem =
+    input.kind === "companies"
+      ? "ISSM_Placement_Company_Report"
+      : input.kind === "drives"
+        ? "ISSM_Placement_Drive_Report"
+        : "ISSM_Placement_Student_Journey";
+  return `${stem}_${token}.${input.extension}`;
+}
+
+export function formatPlacementReportGeneratedAt(now: Date, timeZone: string): string {
+  const zone = timeZone.trim() || "UTC";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(now);
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "UTC",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(now);
+  }
+}
+
+export type { PlacementReportPeriod };

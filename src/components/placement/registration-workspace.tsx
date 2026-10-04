@@ -89,7 +89,7 @@ export function RegistrationWorkspace({
       value: total,
     },
     {
-      label: "Registered (on this page)",
+      label: "Participating (this page)",
       value: registeredOnPage,
     },
     {
@@ -113,7 +113,7 @@ export function RegistrationWorkspace({
 
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <PlacementSectionHeading title="Students" />
+          <PlacementSectionHeading title="Participating" />
         </CardHeader>
         <CardContent className="space-y-4">
           {configured ? <CandidatePicker driveId={String(drive.id)} mode="participant" /> : null}
@@ -155,12 +155,7 @@ export function RegistrationWorkspace({
               title={
                 search || filter !== "ALL"
                   ? "No matching responses"
-                  : "No student responses yet"
-              }
-              description={
-                search || filter !== "ALL"
-                  ? "No records match this filter. Clear search or switch the response filter."
-                  : "No student responses have been recorded for this drive yet."
+                  : "No students participating yet."
               }
             />
           ) : null}

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { CandidatePicker } from "@/components/placement/candidate-picker";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import {
@@ -24,6 +25,13 @@ import {
 } from "@/lib/placement/drive-student-journey";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
+import {
+  emptyQualificationFilter,
+  matchesQualificationFilter,
+  qualificationFilterIsActive,
+  type ConsolidatedStudent,
+  type QualificationFilter,
+} from "@/lib/placement/student-dataset";
 import type { PlacementDriveStatus } from "@/types/placement";
 
 function studentsHref(
@@ -63,6 +71,7 @@ export function DriveStudentsPanel({
   search,
   metrics,
   loadError,
+  dataset = [],
   basePath = PLACEMENTS_DRIVES,
 }: {
   driveId: string;
@@ -77,9 +86,20 @@ export function DriveStudentsPanel({
   search: string;
   metrics?: { candidates: number; participating: number; present: number; selected: number };
   loadError?: string;
+  dataset?: ConsolidatedStudent[];
   basePath?: string;
 }) {
   const [adding, setAdding] = useState(false);
+  const [qualificationFilter, setQualificationFilter] = useState<QualificationFilter>(emptyQualificationFilter());
+  const visibleRows = useMemo(() => {
+    if (!qualificationFilterIsActive(qualificationFilter)) return rows;
+    const allowed = new Set(
+      dataset
+        .filter((student) => matchesQualificationFilter(student, qualificationFilter))
+        .map((student) => student.studentId),
+    );
+    return rows.filter((row) => allowed.has(row.student_id));
+  }, [dataset, qualificationFilter, rows]);
   const roundByStudent = new Map(rounds.map((round) => [round.studentId, round]));
   const canAdd = driveStatus === "OPEN";
   const hrefFor = (next: Partial<{ filter: DriveStudentFilter; q: string; page: number }>) =>
@@ -115,6 +135,10 @@ export function DriveStudentsPanel({
         </dl>
       ) : null}
       {adding ? <CandidatePicker driveId={driveId} mode="participant" /> : null}
+      <PlacementStudentFilters value={qualificationFilter} onChange={setQualificationFilter} />
+      <p className="text-xs text-[var(--issm-muted)]">
+        Applicant filters do not mark a student eligible.
+      </p>
       <form action={`${basePath}/${driveId}/registrations`} className="flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="students-search">
           Search students
@@ -157,11 +181,11 @@ export function DriveStudentsPanel({
 
       {loadError ? <p className="text-sm text-[var(--issm-muted)]">{loadError}</p> : null}
 
-      {!loadError && rows.length === 0 ? (
-        <p className="text-sm text-[var(--issm-muted)]">No students found.</p>
+      {!loadError && visibleRows.length === 0 ? (
+        <p className="text-sm text-[var(--issm-muted)]">No students participating yet.</p>
       ) : null}
 
-      {rows.length > 0 ? (
+      {visibleRows.length > 0 ? (
         <>
           <div className="hidden lg:block">
             <table className="w-full text-left text-sm">
@@ -178,7 +202,7 @@ export function DriveStudentsPanel({
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => {
+                {visibleRows.map((row) => {
                   const round = roundByStudent.get(row.student_id) ?? null;
                   const action = studentNextAction(row, { driveId, driveStatus, round, basePath });
                   return (
@@ -212,7 +236,7 @@ export function DriveStudentsPanel({
             </table>
           </div>
           <ul className="divide-y divide-[var(--issm-line)] border-y border-[var(--issm-line)] lg:hidden">
-            {rows.map((row) => {
+            {visibleRows.map((row) => {
               const round = roundByStudent.get(row.student_id) ?? null;
               const action = studentNextAction(row, { driveId, driveStatus, round, basePath });
               const fields = [

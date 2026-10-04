@@ -90,7 +90,6 @@ export default async function PlacementsAssessmentsPage({
 
   return (
     <>
-
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}

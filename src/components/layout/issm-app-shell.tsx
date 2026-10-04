@@ -1,10 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useId, useState } from "react";
+import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
 import { AcademicsSidebarScrollRegion } from "@/components/layout/academics-sidebar-scroll";
@@ -24,6 +24,8 @@ export type IssmBreadcrumb = {
 };
 
 const ADMISSIONS_SIDEBAR_COLLAPSED_KEY = "issm.admissions.sidebarCollapsed";
+const PLACEMENTS_SIDEBAR_COLLAPSED_KEY = "issm.placements.sidebarCollapsed";
+const PLACEMENTS_SIDEBAR_DESKTOP = "(min-width: 1025px)";
 
 function AdmissionsTopbarSearch() {
   const pathname = usePathname();
@@ -88,6 +90,60 @@ function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }
       </button>
     </form>
   );
+}
+
+function subscribePlacementsSidebar(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event: StorageEvent) => {
+    if (event.key === PLACEMENTS_SIDEBAR_COLLAPSED_KEY || event.key === null) {
+      onStoreChange();
+    }
+  };
+  const media = window.matchMedia(PLACEMENTS_SIDEBAR_DESKTOP);
+  window.addEventListener("storage", handler);
+  media.addEventListener("change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", handler);
+    media.removeEventListener("change", onStoreChange);
+  };
+}
+
+function getPlacementsSidebarCollapsedSnapshot() {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!window.matchMedia(PLACEMENTS_SIDEBAR_DESKTOP).matches) return false;
+    return window.localStorage.getItem(PLACEMENTS_SIDEBAR_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarCollapsedServerSnapshot() {
+  return false;
+}
+
+function usePlacementsSidebarCollapsed() {
+  const collapsed = useSyncExternalStore(
+    subscribePlacementsSidebar,
+    getPlacementsSidebarCollapsedSnapshot,
+    getSidebarCollapsedServerSnapshot,
+  );
+
+  function setCollapsed(next: boolean) {
+    try {
+      window.localStorage.setItem(PLACEMENTS_SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: PLACEMENTS_SIDEBAR_COLLAPSED_KEY,
+          newValue: next ? "1" : "0",
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  return [collapsed, setCollapsed] as const;
 }
 
 function useAdmissionsSidebarCollapsed() {
@@ -249,6 +305,8 @@ function IssmAppShellInner({
 
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useAdmissionsSidebarCollapsed();
+  const [placementsSidebarCollapsed, setPlacementsSidebarCollapsed] = usePlacementsSidebarCollapsed();
+  const placementsCollapsed = placementsShell && placementsSidebarCollapsed;
   const navId = useId();
   const pathname = usePathname();
   const [navPathname, setNavPathname] = useState(pathname);
@@ -325,7 +383,7 @@ function IssmAppShellInner({
     <div
       className={shellClass}
       data-nav-open={navOpen ? "true" : "false"}
-      data-sidebar-collapsed={effectiveCollapsed ? "true" : "false"}
+      data-sidebar-collapsed={effectiveCollapsed || placementsCollapsed ? "true" : "false"}
     >
       {admissionsShell && navOpen ? (
         <button
@@ -355,6 +413,19 @@ function IssmAppShellInner({
             </span>
           </button>
         ) : null}
+        {placementsShell ? (
+          <div className="issm-placements-sidebar-toggle-row">
+            <button
+              type="button"
+              className="issm-placements-sidebar-toggle"
+              aria-label={placementsCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={placementsCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setPlacementsSidebarCollapsed(!placementsSidebarCollapsed)}
+            >
+              {placementsCollapsed ? <ChevronRight aria-hidden /> : <ChevronLeft aria-hidden />}
+            </button>
+          </div>
+        ) : null}
         {academicsShell ? (
           <AcademicsSidebarScrollRegion>
             <Suspense fallback={null}>
@@ -367,19 +438,19 @@ function IssmAppShellInner({
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={effectiveCollapsed && !navOpen}
+                collapsed={placementsCollapsed || (effectiveCollapsed && !navOpen)}
                 onNavigate={() => setNavOpen(false)}
               />
             </Suspense>
           </div>
         )}
         <div className="issm-side-user">
-          {!(admissionsShell && effectiveCollapsed && !navOpen) ? (
+          {placementsCollapsed ? null : !(effectiveCollapsed && !navOpen) ? (
             <>
-              <b className="text-[11px]">{userName}</b>
-              <small className="mb-1 block text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
+              <b className="block truncate text-[11px]">{userName}</b>
+              <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
               {institutionText ? (
-                <small className="mb-2 block text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
+                <small className="mb-2 block truncate text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
               ) : null}
             </>
           ) : (
@@ -388,7 +459,9 @@ function IssmAppShellInner({
             </b>
           )}
           {academicAdminChrome || admissionsShell ? (
-            <SignOutButton compact={admissionsShell && effectiveCollapsed && !navOpen} />
+            <SignOutButton
+              compact={placementsCollapsed || (admissionsShell && effectiveCollapsed && !navOpen)}
+            />
           ) : null}
         </div>
       </aside>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
 import type { NavLink } from "@/lib/navigation/types";
+import { placementOperationalHref } from "@/lib/placement/operational-nav";
 import { cn } from "@/lib/utils";
 
 function matchesLink(link: NavLink, pathname: string, search: string) {
@@ -69,7 +70,14 @@ export function IssmSidebarNav({
           <span className="issm-nav-ico" aria-hidden>
             {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}
           </span>
-          {!collapsed ? (
+          {collapsed ? (
+            <>
+              <span className="sr-only">{link.label}</span>
+              <span className="issm-nav-tip" aria-hidden>
+                {link.label}
+              </span>
+            </>
+          ) : (
             <span className="min-w-0">
               <span className="block truncate">{link.label}</span>
               {link.disabledHint ? (
@@ -78,16 +86,15 @@ export function IssmSidebarNav({
                 </span>
               ) : null}
             </span>
-          ) : (
-            <span className="sr-only">{link.label}</span>
           )}
         </span>
       );
     }
+    const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
     return (
       <Link
         key={`${link.key}-${link.href}`}
-        href={link.href}
+        href={href}
         className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
         title={collapsed ? link.label : undefined}
@@ -96,7 +103,16 @@ export function IssmSidebarNav({
         <span className="issm-nav-ico" aria-hidden>
           {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}
         </span>
-        {!collapsed ? link.label : <span className="sr-only">{link.label}</span>}
+        {collapsed ? (
+          <>
+            <span className="sr-only">{link.label}</span>
+            <span className="issm-nav-tip" aria-hidden>
+              {link.label}
+            </span>
+          </>
+        ) : (
+          link.label
+        )}
       </Link>
     );
   }

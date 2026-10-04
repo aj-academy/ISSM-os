@@ -57,6 +57,10 @@ export function CompanyProfile({
               <dd>{text(company.contact_person_name)}</dd>
             </div>
             <div>
+              <dt className="text-[var(--issm-muted)]">Role</dt>
+              <dd>{text(company.contact_person_role)}</dd>
+            </div>
+            <div>
               <dt className="text-[var(--issm-muted)]">Email</dt>
               <dd>{text(company.contact_person_email)}</dd>
             </div>

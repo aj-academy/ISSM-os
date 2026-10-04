@@ -84,6 +84,53 @@ export type PlacementCandidatePoolStudent = {
   programme_name: string | null;
 };
 
+export async function listCandidateEntryMarks(driveId: string) {
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  assertCanViewPlacementRegistrations(session.roles);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+  const { data: generation, error: generationError } = await supabase
+    .from("placement_eligibility_generations")
+    .select("rule_version")
+    .eq("drive_id", driveId)
+    .eq("institution_id", institutionId)
+    .order("rule_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (generationError) {
+    logger.error("Placement candidate entry marks failed", { code: generationError.code });
+    return { eligibleIds: [] as string[], manualIds: [] as string[] };
+  }
+  const version = generation?.rule_version;
+  const [eligible, manual] = await Promise.all([
+    version == null
+      ? Promise.resolve({ data: [] as { student_id: string }[], error: null })
+      : supabase
+          .from("placement_eligibility_snapshots")
+          .select("student_id")
+          .eq("drive_id", driveId)
+          .eq("institution_id", institutionId)
+          .eq("rule_version", version)
+          .eq("eligible", true)
+          .limit(5000),
+    supabase
+      .from("placement_candidate_inclusions")
+      .select("student_id")
+      .eq("drive_id", driveId)
+      .eq("institution_id", institutionId)
+      .limit(5000),
+  ]);
+  if (eligible.error || manual.error) {
+    logger.error("Placement candidate entry marks failed");
+    return { eligibleIds: [] as string[], manualIds: [] as string[] };
+  }
+  return {
+    eligibleIds: (eligible.data ?? []).map((row) => row.student_id),
+    manualIds: (manual.data ?? []).map((row) => row.student_id),
+  };
+}
+
 export async function listPlacementCandidatePool(driveId: string) {
   requireConfigured();
   const session = await requirePlacementOperator();

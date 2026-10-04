@@ -12,7 +12,10 @@ export function SignOutButton({
   className?: string;
 } = {}) {
   return (
-    <form action={logoutAction} className={cn(compact && "flex justify-center", className)}>
+    <form
+      action={logoutAction}
+      className={cn(compact && "issm-sidebar-icon-tip flex justify-center", className)}
+    >
       {compact ? (
         <Button
           type="submit"
@@ -29,6 +32,11 @@ export function SignOutButton({
           Sign out
         </Button>
       )}
+      {compact ? (
+        <span className="issm-nav-tip" aria-hidden>
+          Sign out
+        </span>
+      ) : null}
     </form>
   );
 }

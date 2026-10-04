@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   PlacementAssessmentOutcomeBadge,
@@ -42,6 +42,7 @@ import {
   PLACEMENT_REPORT_DATE_RANGE_ERROR,
   PLACEMENT_REPORT_SEARCH_MAX_LENGTH,
   PLACEMENT_REPORT_TYPE_LABELS,
+  type PlacementReportPeriod,
   type PlacementReportsPageFilters,
   type PlacementReportsPageQuery,
   type PlacementReportType,
@@ -51,12 +52,20 @@ import {
   placementReportsHref,
   placementReportSwitchHref,
 } from "@/lib/placement/reports-page-query";
-import { placementReportExportHref } from "@/lib/placement/reports-export";
+import { placementReadableLabel } from "@/lib/placement/display-label";
+import {
+  PLACEMENT_REPORT_CSV_LIMIT_MESSAGE,
+  PLACEMENT_REPORT_EMPTY_DOWNLOAD_MESSAGE,
+  placementReportExportHref,
+} from "@/lib/placement/reports-export";
+import { formatPlacementPeriodLabel, shiftCivilMonth } from "@/lib/placement/reports-period";
+import { addCivilDays, mondayOfCivilWeek } from "@/lib/timetable/day-of-week";
 import type {
   PlacementCompanyReportRow,
   PlacementDriveReportRow,
   PlacementJourneyOfferSummary,
   PlacementReportFilterOptions,
+  PlacementReportPeriodSummary,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
 import {
@@ -93,6 +102,8 @@ export function ReportsWorkspace({
   configured,
   loadError,
   basePath,
+  summary,
+  todayCivil,
 }: {
   query: PlacementReportsPageQuery;
   total: number;
@@ -103,12 +114,14 @@ export function ReportsWorkspace({
   configured: boolean;
   loadError?: string;
   basePath: string;
+  summary: PlacementReportPeriodSummary | null;
+  todayCivil: string;
 }) {
-  const { report, page, pageSize } = query;
+  const { report, page, pageSize, period, week, month } = query;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const [offerDetail, setOfferDetail] = useState<PlacementStudentJourneyRow | null>(null);
-  const filtered = hasActivePlacementReportFilters(report, query);
-  const clearHref = placementReportClearHref({ report, pageSize, basePath });
+  const filtered = hasActivePlacementReportFilters(report, query, period);
+  const clearHref = placementReportClearHref({ report, pageSize, basePath, period, week, month });
   const canRender = configured && !loadError && !query.dateError;
   const exportHref =
     configured && !query.dateError
@@ -123,62 +136,65 @@ export function ReportsWorkspace({
           joiningStatus: query.joiningStatus,
           dateFrom: query.dateFrom,
           dateTo: query.dateTo,
+          period: query.period,
+          week: query.week,
+          month: query.month,
         })
       : null;
 
   function pageHref(nextPage: number) {
-    return placementReportsHref({ basePath, report, page: nextPage, pageSize, filters: query });
+    return placementReportsHref({
+      basePath,
+      report,
+      page: nextPage,
+      pageSize,
+      filters: query,
+      period,
+      week,
+      month,
+    });
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--issm-navy)]">Placement Reports</h2>
-          <p className="mt-1 text-sm text-[var(--issm-muted)]">
-            Review company, drive, and student placement outcomes.
-          </p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Report type"
+          className="flex flex-wrap gap-2"
+        >
+          {(Object.keys(PLACEMENT_REPORT_TYPE_LABELS) as PlacementReportType[]).map((key) => {
+            const selected = key === report;
+            return (
+              <Link
+                key={key}
+                role="tab"
+                aria-selected={selected}
+                href={placementReportSwitchHref({
+                  from: report,
+                  to: key,
+                  filters: query,
+                  pageSize,
+                  basePath,
+                  period,
+                  week,
+                  month,
+                })}
+                className={
+                  selected
+                    ? "inline-flex h-9 items-center rounded-md bg-[var(--issm-brand)] px-3 text-sm font-semibold text-white"
+                    : "inline-flex h-9 items-center rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm font-medium text-[var(--issm-navy)] hover:bg-[var(--issm-bg)]"
+                }
+              >
+                {PLACEMENT_REPORT_TYPE_LABELS[key]}
+              </Link>
+            );
+          })}
         </div>
-        {exportHref ? (
-          <Button asChild size="sm" variant="outline" className="h-9 shrink-0">
-            <a href={exportHref}>
-              <Download className="h-4 w-4" aria-hidden />
-              Export CSV
-            </a>
-          </Button>
-        ) : null}
+        <DownloadReportMenu exportHref={exportHref} />
       </div>
 
-      <div
-        role="tablist"
-        aria-label="Report type"
-        className="flex flex-wrap gap-2 border-b border-[var(--issm-line)] pb-3"
-      >
-        {(Object.keys(PLACEMENT_REPORT_TYPE_LABELS) as PlacementReportType[]).map((key) => {
-          const selected = key === report;
-          return (
-            <Link
-              key={key}
-              role="tab"
-              aria-selected={selected}
-              href={placementReportSwitchHref({
-                from: report,
-                to: key,
-                filters: query,
-                pageSize,
-                basePath,
-              })}
-              className={
-                selected
-                  ? "inline-flex h-9 items-center rounded-md bg-[var(--issm-brand)] px-3 text-sm font-semibold text-white"
-                  : "inline-flex h-9 items-center rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm font-medium text-[var(--issm-navy)] hover:bg-[var(--issm-bg)]"
-              }
-            >
-              {PLACEMENT_REPORT_TYPE_LABELS[key]}
-            </Link>
-          );
-        })}
-      </div>
+      <PeriodControls query={query} todayCivil={todayCivil} pageSize={pageSize} basePath={basePath} />
 
       {!configured ? (
         <Card>
@@ -201,6 +217,8 @@ export function ReportsWorkspace({
           basePath={basePath}
         />
       ) : null}
+
+      {canRender && summary ? <PeriodSummary summary={summary} /> : null}
 
       {configured && query.dateError ? (
         <Card role="alert">
@@ -234,6 +252,9 @@ export function ReportsWorkspace({
               dateFrom: query.dateFrom,
               dateTo: query.dateTo,
               pageSize,
+              period,
+              week,
+              month,
             })
           }
         />
@@ -247,6 +268,11 @@ export function ReportsWorkspace({
               driveId: row.drive_id,
               companyId: row.company_id,
               pageSize,
+              period,
+              week,
+              month,
+              dateFrom: query.dateFrom,
+              dateTo: query.dateTo,
             })
           }
         />
@@ -287,6 +313,240 @@ const SEARCH_PLACEHOLDERS: Record<PlacementReportType, string> = {
 function formValue(form: FormData, key: string) {
   const value = form.get(key);
   return typeof value === "string" ? value.trim() : "";
+}
+
+const PERIOD_OPTIONS: { id: PlacementReportPeriod; label: string }[] = [
+  { id: "all", label: "All Time" },
+  { id: "week", label: "This Week" },
+  { id: "month", label: "This Month" },
+  { id: "custom", label: "Custom" },
+];
+
+const SUMMARY_ITEMS: { label: string; key: keyof PlacementReportPeriodSummary }[] = [
+  { label: "Drives", key: "drives" },
+  { label: "Eligible", key: "eligible" },
+  { label: "Registered", key: "registered" },
+  { label: "Present", key: "present" },
+  { label: "Final Selected", key: "finalSelected" },
+  { label: "Offers Issued", key: "offersIssued" },
+  { label: "Accepted", key: "accepted" },
+  { label: "Joined", key: "joined" },
+];
+
+function periodHref(
+  query: PlacementReportsPageQuery,
+  period: PlacementReportPeriod,
+  todayCivil: string,
+  pageSize: number,
+  basePath: string,
+  anchor?: { week?: string; month?: string },
+) {
+  const currentMonday = mondayOfCivilWeek(todayCivil);
+  const currentMonth = todayCivil.slice(0, 7);
+  return placementReportsHref({
+    basePath,
+    report: query.report,
+    page: 1,
+    pageSize,
+    period,
+    week: period === "week" ? (anchor?.week ?? currentMonday) : null,
+    month: period === "month" ? (anchor?.month ?? currentMonth) : null,
+    filters: query,
+  });
+}
+
+function PeriodControls({
+  query,
+  todayCivil,
+  pageSize,
+  basePath,
+}: {
+  query: PlacementReportsPageQuery;
+  todayCivil: string;
+  pageSize: number;
+  basePath: string;
+}) {
+  const label = formatPlacementPeriodLabel(query);
+  const previous =
+    query.period === "week" && query.week
+      ? periodHref(query, "week", todayCivil, pageSize, basePath, { week: addCivilDays(query.week, -7) })
+      : query.period === "month" && query.month
+        ? periodHref(query, "month", todayCivil, pageSize, basePath, {
+            month: shiftCivilMonth(query.month, -1),
+          })
+        : null;
+  const next =
+    query.period === "week" && query.week
+      ? periodHref(query, "week", todayCivil, pageSize, basePath, { week: addCivilDays(query.week, 7) })
+      : query.period === "month" && query.month
+        ? periodHref(query, "month", todayCivil, pageSize, basePath, {
+            month: shiftCivilMonth(query.month, 1),
+          })
+        : null;
+  const previousLabel = query.period === "month" ? "Previous month" : "Previous week";
+  const nextLabel = query.period === "month" ? "Next month" : "Next week";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs font-medium text-[var(--issm-muted)]">Period</span>
+      <div className="inline-flex flex-wrap gap-1" role="group" aria-label="Reporting period">
+        {PERIOD_OPTIONS.map((option) => {
+          const selected = query.period === option.id;
+          return (
+            <Link
+              key={option.id}
+              href={periodHref(query, option.id, todayCivil, pageSize, basePath)}
+              aria-current={selected ? "true" : undefined}
+              className={
+                selected
+                  ? "inline-flex h-8 items-center rounded-md bg-[#EAF2F8] px-2.5 text-sm font-semibold text-[#173B67]"
+                  : "inline-flex h-8 items-center rounded-md px-2.5 text-sm font-medium text-[#64748B] hover:bg-[#F6F8FB]"
+              }
+            >
+              {option.label}
+            </Link>
+          );
+        })}
+      </div>
+      {previous && next ? (
+        <div className="inline-flex items-center gap-1">
+          <Link
+            href={previous}
+            aria-label={previousLabel}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E7EB] bg-white text-[#173B67] hover:bg-[#F6F8FB]"
+          >
+            ‹
+          </Link>
+          <span className="px-1 text-sm font-medium text-[#102A43]">{label}</span>
+          <Link
+            href={next}
+            aria-label={nextLabel}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E7EB] bg-white text-[#173B67] hover:bg-[#F6F8FB]"
+          >
+            ›
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PeriodSummary({ summary }: { summary: PlacementReportPeriodSummary }) {
+  return (
+    <div className="flex flex-wrap gap-2" aria-label="Placement summary">
+      {SUMMARY_ITEMS.map((item) => (
+        <div
+          key={item.key}
+          className="min-w-[92px] rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5"
+        >
+          <div className="text-[11px] font-medium text-[#64748B]">{item.label}</div>
+          <div className="text-sm font-semibold tabular-nums text-[#102A43]">{summary[item.key]}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DownloadReportMenu({ exportHref }: { exportHref: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function download(format: "xlsx" | "csv" | "all") {
+    if (!exportHref || pending) return;
+    setPending(true);
+    setMessage(null);
+    setOpen(false);
+    try {
+      const response = await fetch(`${exportHref}&format=${format}`);
+      if (!response.ok) {
+        let text = "";
+        try {
+          const body = (await response.json()) as { message?: unknown };
+          text = typeof body.message === "string" ? body.message : "";
+        } catch {
+          text = "";
+        }
+        if (text === PLACEMENT_REPORT_EMPTY_DOWNLOAD_MESSAGE || text === PLACEMENT_REPORT_CSV_LIMIT_MESSAGE) {
+          setMessage(text);
+        } else {
+          setMessage("Unable to generate report. Try again.");
+        }
+        return;
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") ?? "";
+      const match = /filename="([^"]+)"/.exec(disposition);
+      const filename = match?.[1] ?? "ISSM_Placement_Report.xlsx";
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      setMessage("Unable to generate report. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="relative shrink-0">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-9"
+        disabled={!exportHref || pending}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Download className="h-4 w-4" aria-hidden />
+        {pending ? "Preparing..." : "Download Report"}
+        <ChevronDown className="h-4 w-4" aria-hidden />
+      </Button>
+      {open && exportHref ? (
+        <div
+          role="menu"
+          className="absolute right-0 z-20 mt-1 w-52 rounded-md border border-[#E5E7EB] bg-white py-1 shadow-md"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left text-sm text-[#102A43] hover:bg-[#F6F8FB]"
+            onClick={() => void download("xlsx")}
+          >
+            Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left text-sm text-[#102A43] hover:bg-[#F6F8FB]"
+            onClick={() => void download("csv")}
+          >
+            CSV (.csv)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-2 text-left text-sm text-[#102A43] hover:bg-[#F6F8FB]"
+            onClick={() => void download("all")}
+          >
+            Download All Reports
+          </button>
+        </div>
+      ) : null}
+      {message ? (
+        <p role="status" className="absolute right-0 mt-1 w-56 text-right text-xs font-medium text-[#E31E24]">
+          {message}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function ReportFilterBar({
@@ -337,6 +597,9 @@ function ReportFilterBar({
         report,
         page: 1,
         pageSize: query.pageSize,
+        period: query.period,
+        week: query.week,
+        month: query.month,
         filters: {
           search: formValue(form, "search"),
           companyStatus: (formValue(form, "companyStatus") || "ALL") as PlacementReportsPageFilters["companyStatus"],
@@ -345,8 +608,8 @@ function ReportFilterBar({
           driveStatus: (formValue(form, "driveStatus") || "ALL") as PlacementReportsPageFilters["driveStatus"],
           offerStatus: (formValue(form, "offerStatus") || "ALL") as PlacementReportsPageFilters["offerStatus"],
           joiningStatus: (formValue(form, "joiningStatus") || "ALL") as PlacementReportsPageFilters["joiningStatus"],
-          dateFrom,
-          dateTo,
+          dateFrom: query.period === "custom" ? dateFrom : null,
+          dateTo: query.period === "custom" ? dateTo : null,
         },
       }),
     );
@@ -469,7 +732,7 @@ function ReportFilterBar({
           </>
         ) : null}
 
-        {report !== "students" ? (
+        {query.period === "custom" ? (
           <>
             <label className={FILTER_FIELD}>
               Drive date from
@@ -493,12 +756,7 @@ function ReportFilterBar({
         ) : null}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-[var(--issm-muted)]">
-          {report === "students"
-            ? "Offer and joining filters match a row when any of its offers match; all offers stay visible."
-            : "Drive date uses the drive start date, or the created date when no start date is set."}
-        </p>
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <div className="flex items-center gap-2">
           {filtered ? (
             <Link
@@ -572,10 +830,6 @@ function CompanyReportTable({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">Company-wise report</CardTitle>
-        <CardDescription>
-          Unique student counts across a company&apos;s drives; offer and joining columns are row
-          counts.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <PlacementTable minWidth={1220}>
@@ -600,7 +854,7 @@ function CompanyReportTable({
             {rows.map((row) => (
               <tr key={row.company_id} className={PLACEMENT_TR_BODY}>
                 <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{row.company_name}</p>
+                  <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.company_name)}</p>
                 </td>
                 <td className={PLACEMENT_TD}>
                   <PlacementStatusBadge
@@ -667,10 +921,6 @@ function DriveReportTable({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">Drive-wise report</CardTitle>
-        <CardDescription>
-          Student participation counts are unique within each drive; offers and joining are row
-          counts.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <PlacementTable minWidth={1400}>
@@ -697,10 +947,9 @@ function DriveReportTable({
             {rows.map((row) => (
               <tr key={row.drive_id} className={PLACEMENT_TR_BODY}>
                 <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{row.drive_title}</p>
-                  <p className="text-xs text-[var(--issm-muted)]">{row.drive_code}</p>
+                  <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.drive_title)}</p>
                 </td>
-                <td className={PLACEMENT_TD}>{row.company_name}</td>
+                <td className={PLACEMENT_TD}>{placementReadableLabel(row.company_name)}</td>
                 <td className={PLACEMENT_TD}>{row.job_role || "—"}</td>
                 <td className={PLACEMENT_TD}>{row.location || "—"}</td>
                 <td className={PLACEMENT_TD}>
@@ -779,10 +1028,9 @@ function StudentJourneyTable({
                 </td>
                 <td className={PLACEMENT_TD}>{row.register_number}</td>
                 <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{row.drive_title}</p>
-                  <p className="text-xs text-[var(--issm-muted)]">{row.drive_code}</p>
+                  <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.drive_title)}</p>
                 </td>
-                <td className={PLACEMENT_TD}>{row.company_name}</td>
+                <td className={PLACEMENT_TD}>{placementReadableLabel(row.company_name)}</td>
                 <td className={PLACEMENT_TD}>
                   <EligibilityBadge value={row.eligibility} />
                 </td>
@@ -883,7 +1131,7 @@ function OfferDetailModal({
   return (
     <PlacementModal
       title={`Offers · ${row.full_name}`}
-      description={`${row.drive_title} · ${row.company_name}. Multiple offers are preserved without selecting a winner.`}
+      description={`${placementReadableLabel(row.drive_title)} · ${placementReadableLabel(row.company_name)}. Multiple offers are preserved without selecting a winner.`}
       size="lg"
       onClose={onClose}
     >

@@ -12,33 +12,33 @@ function read(file: string) {
 }
 
 describe("placement visual foundation contracts", () => {
-  it("staff sidebar is Dashboard / Companies / Drives / Reports without role destinations", () => {
-    expect(placementsAdminNavLinks.map((l) => l.label)).toEqual([
+  it("staff sidebar is Dashboard / Companies / Drives / Students / Hiring Journey / Offers & Joining / Reports", () => {
+    const labels = [
       "Dashboard",
       "Companies",
       "Drives",
+      "Student Data",
+      "Students",
+      "Hiring Journey",
+      "Offers & Joining",
       "Reports",
-    ]);
-    expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual([
-      "Dashboard",
-      "Companies",
-      "Drives",
-      "Reports",
-    ]);
+    ];
+    const icons = [
+      "LayoutDashboard",
+      "Building2",
+      "BriefcaseBusiness",
+      "BookUser",
+      "Users",
+      "Workflow",
+      "BadgeCheck",
+      "ChartNoAxesCombined",
+    ];
+    expect(placementsAdminNavLinks.map((l) => l.label)).toEqual(labels);
+    expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual(labels);
     expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
     expect(placementsCoordinatorNavLinks.some((l) => /Coordinator/i.test(l.label))).toBe(false);
-    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual([
-      "LayoutDashboard",
-      "Building2",
-      "BriefcaseBusiness",
-      "ChartNoAxesCombined",
-    ]);
-    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual([
-      "LayoutDashboard",
-      "Building2",
-      "BriefcaseBusiness",
-      "ChartNoAxesCombined",
-    ]);
+    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual(icons);
+    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual(icons);
   });
 
   it("Head and Coordinator land on the Placement dashboard", () => {

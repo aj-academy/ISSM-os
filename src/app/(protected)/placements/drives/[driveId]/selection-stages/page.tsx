@@ -109,7 +109,6 @@ export default async function PlacementsSelectionStagesPage({
 
   return (
     <>
-
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}

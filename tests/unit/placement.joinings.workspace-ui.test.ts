@@ -47,7 +47,7 @@ describe("placement joinings staff workspace UI (Phase 11 Step 3)", () => {
     expect(existsSync(path.resolve(process.cwd(), workspacePath))).toBe(true);
   });
 
-  it("does not add Joining to global staff or student sidebar", () => {
+  it("keeps Joining inside staff Offers & Joining and off the student sidebar", () => {
     const moduleLinks = read("src/lib/navigation/module-links.ts");
     const adminBlock = moduleLinks.slice(
       moduleLinks.indexOf("placementsAdminNavLinks"),
@@ -58,8 +58,9 @@ describe("placement joinings staff workspace UI (Phase 11 Step 3)", () => {
       moduleLinks.indexOf("placementsStudentNavLinks"),
     );
     const studentBlock = moduleLinks.slice(moduleLinks.indexOf("placementsStudentNavLinks"));
-    expect(adminBlock).not.toMatch(/joining/i);
-    expect(coordinatorBlock).not.toMatch(/joining/i);
+    expect(adminBlock).toContain("Offers & Joining");
+    expect(coordinatorBlock).toContain("Offers & Joining");
+    expect(adminBlock).not.toMatch(/key: "joining"|My joining/i);
     expect(studentBlock).not.toMatch(/my-joining|My joining/i);
     expect(actions).toContain('placementDriveChildPaths(driveId, "joining")');
   });

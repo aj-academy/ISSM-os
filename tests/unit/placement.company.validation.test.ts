@@ -2,22 +2,24 @@ import { describe, expect, it } from "vitest";
 import { companyInputSchema, companyStatusSchema } from "@/lib/validation/placement";
 
 describe("placement company validation", () => {
-  it("accepts a valid company and normalizes the code", () => {
+  it("accepts a company without a user-entered code", () => {
     const result = companyInputSchema.safeParse({
-      companyCode: " acme-01 ",
       companyName: "  Acme Consulting  ",
       industry: " IT Services ",
       website: "https://acme.example",
       contactPersonName: " Priya Rao ",
+      contactPersonRole: " HR Manager ",
       contactPersonEmail: "  Priya.Rao@ACME.example  ",
       contactPersonMobile: " 9876543210 ",
       internalNotes: " Preferred recruiter. ",
+      companyCode: "SHOULD-BE-IGNORED",
     });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.companyCode).toBe("ACME-01");
+      expect(result.data).not.toHaveProperty("companyCode");
       expect(result.data.companyName).toBe("Acme Consulting");
       expect(result.data.industry).toBe("IT Services");
+      expect(result.data.contactPersonRole).toBe("HR Manager");
       expect(result.data.contactPersonEmail).toBe("priya.rao@acme.example");
       expect(result.data.status).toBe("ACTIVE");
     }
@@ -25,7 +27,6 @@ describe("placement company validation", () => {
 
   it("treats blank optional fields as null", () => {
     const result = companyInputSchema.safeParse({
-      companyCode: "ACME02",
       companyName: "Acme Two",
       industry: "   ",
       website: "",
@@ -41,26 +42,10 @@ describe("placement company validation", () => {
     }
   });
 
-  it("rejects a blank company code", () => {
+  it("rejects a blank company name", () => {
     expect(
       companyInputSchema.safeParse({
-        companyCode: "   ",
-        companyName: "Acme",
-      }).success,
-    ).toBe(false);
-  });
-
-  it("rejects a malformed company code", () => {
-    expect(
-      companyInputSchema.safeParse({
-        companyCode: "ACME 01",
-        companyName: "Acme",
-      }).success,
-    ).toBe(false);
-    expect(
-      companyInputSchema.safeParse({
-        companyCode: "-ACME",
-        companyName: "Acme",
+        companyName: "   ",
       }).success,
     ).toBe(false);
   });
@@ -68,26 +53,29 @@ describe("placement company validation", () => {
   it("rejects an invalid contact email", () => {
     expect(
       companyInputSchema.safeParse({
-        companyCode: "ACME03",
         companyName: "Acme Three",
         contactPersonEmail: "not-an-email",
       }).success,
     ).toBe(false);
   });
 
-  it("rejects an invalid website URL", () => {
+  it("accepts a hostname website without rewriting it, and rejects unsafe schemes", () => {
+    const host = companyInputSchema.safeParse({
+      companyName: "Acme Four",
+      website: "acme.example",
+    });
+    expect(host.success).toBe(true);
+    if (host.success) expect(host.data.website).toBe("acme.example");
     expect(
       companyInputSchema.safeParse({
-        companyCode: "ACME04",
-        companyName: "Acme Four",
-        website: "acme.example",
+        companyName: "Acme Five",
+        website: "javascript:alert(1)",
       }).success,
     ).toBe(false);
     expect(
       companyInputSchema.safeParse({
-        companyCode: "ACME05",
-        companyName: "Acme Five",
-        website: "javascript:alert(1)",
+        companyName: "Acme Data",
+        website: "data:text/html,hi",
       }).success,
     ).toBe(false);
   });
@@ -95,7 +83,6 @@ describe("placement company validation", () => {
   it("rejects an invalid status", () => {
     expect(
       companyInputSchema.safeParse({
-        companyCode: "ACME06",
         companyName: "Acme Six",
         status: "ARCHIVED",
       }).success,

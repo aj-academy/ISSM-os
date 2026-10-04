@@ -275,12 +275,12 @@ describe("placement report CSV authz and wiring", () => {
     expect(exportService).toContain("PLACEMENT_REPORT_CSV_LIMIT_MESSAGE");
   });
 
-  it("wires Export CSV in the reports workspace without PDF/XLSX or dashboard edits", () => {
-    expect(workspace).toContain("Export CSV");
+  it("wires Download Report in the reports workspace without PDF or dashboard edits", () => {
+    expect(workspace).toContain("Download Report");
+    expect(workspace).toContain("Excel (.xlsx)");
+    expect(workspace).toContain("CSV (.csv)");
     expect(workspace).toContain("placementReportExportHref");
     expect(workspace).not.toContain("Export PDF");
-    expect(workspace).not.toContain("Export Excel");
-    expect(workspace).not.toContain("XLSX");
     expect(page).not.toContain("Export CSV");
     expect(formatter).toContain("toCsv");
     expect(formatter).toContain("\\uFEFF");

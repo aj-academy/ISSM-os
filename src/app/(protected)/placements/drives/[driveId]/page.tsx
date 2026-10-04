@@ -36,7 +36,6 @@ export default async function PlacementsDriveOverviewPage({
   let timeZone: string | null = null;
   let loadError: string | undefined;
   let counts: DriveOverviewCounts | null = null;
-  let companyName: string | null = null;
   let currentRound: DriveOverviewRound | null = null;
   let signals: DriveOverviewSignals = EMPTY_DRIVE_OVERVIEW_SIGNALS;
 
@@ -73,7 +72,6 @@ export default async function PlacementsDriveOverviewPage({
             joined: report.joined,
             awaitingJoining: report.awaiting_joining,
           };
-          companyName = report.company_name || null;
         }
         signals = {
           rounds: stages
@@ -119,7 +117,6 @@ export default async function PlacementsDriveOverviewPage({
             timeZone={timeZone}
             basePath={PLACEMENTS_DRIVES}
             counts={counts}
-            companyName={companyName}
             currentRound={currentRound}
             signals={signals}
           />

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isAppError } from "@/lib/errors/app-error";
+import { safeWebsiteUrl } from "@/lib/placement/company-contact";
 import { assertDriveSchedule } from "@/lib/placement/drive-lifecycle";
 import {
   PLACEMENT_ASSESSMENT_MODES,
@@ -28,6 +29,7 @@ import {
   PLACEMENT_SELECTION_STAGE_MODES,
   PLACEMENT_SELECTION_STAGE_STATUSES,
   PLACEMENT_SELECTION_STAGE_TYPES,
+  PLACEMENT_APPLICATION_AUDIENCES,
   PLACEMENT_WORK_MODES,
 } from "@/types/placement";
 
@@ -49,16 +51,6 @@ const optionalTrimmed = (max: number) =>
     })
     .refine((value) => value === null || value.length <= max, `Must be at most ${max} characters.`);
 
-const companyCode = z
-  .string()
-  .transform((value) => value.trim().toUpperCase())
-  .refine((value) => value.length >= 2, "Must be at least 2 characters.")
-  .refine((value) => value.length <= 32, "Must be at most 32 characters.")
-  .refine(
-    (value) => /^[A-Z0-9][A-Z0-9._-]*$/.test(value),
-    "Use letters, numbers, dots, hyphens, or underscores. Do not start with punctuation.",
-  );
-
 const optionalEmail = z
   .string()
   .optional()
@@ -73,28 +65,18 @@ const optionalEmail = z
     "Enter a valid email.",
   );
 
-const optionalWebsite = optionalTrimmed(300)
-  .refine(
-    (value) => value === null || /^https?:\/\//i.test(value),
-    "Enter a valid website URL starting with http:// or https://.",
-  )
-  .refine((value) => {
-    if (value === null) return true;
-    try {
-      const parsed = new URL(value);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  }, "Enter a valid website URL.");
+const optionalWebsite = optionalTrimmed(300).refine(
+  (value) => value === null || safeWebsiteUrl(value) !== null,
+  "Enter a valid website URL.",
+);
 
 export const companyInputSchema = z.object({
-  companyCode,
   companyName: trimmed(2, 160),
   industry: optionalTrimmed(80),
   website: optionalWebsite,
   status: z.enum(PLACEMENT_COMPANY_STATUSES).default("ACTIVE"),
   contactPersonName: optionalTrimmed(160),
+  contactPersonRole: optionalTrimmed(80),
   contactPersonEmail: optionalEmail,
   contactPersonMobile: optionalTrimmed(20),
   internalNotes: optionalTrimmed(2000),
@@ -184,6 +166,7 @@ export const driveInputSchema = z
       .refine((value) => value === "INR", "Currency must be INR."),
     jobLocation: trimmed(2, 160),
     workMode: z.enum(PLACEMENT_WORK_MODES),
+    applicationAudience: z.enum(PLACEMENT_APPLICATION_AUDIENCES).default("RESTRICTED"),
     registrationOpensAt: optionalInstant,
     registrationDeadline: optionalInstant,
     driveStartAt: optionalInstant,

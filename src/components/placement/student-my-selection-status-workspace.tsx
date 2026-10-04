@@ -9,6 +9,7 @@ import {
   PlacementSelectionStatusBadge,
   PlacementStatusBadge,
 } from "@/components/placement/placement-status-badge";
+import { placementReadableLabel } from "@/lib/placement/display-label";
 import {
   StudentEmptyCopy,
   StudentJourneyNav,
@@ -368,7 +369,7 @@ export function StudentMySelectionStatusWorkspace({
                   { label: "Location", value: card.job_location },
                   {
                     label: "Participation",
-                    value: card.registration_status === "NOT_INTERESTED" ? "Not Interested" : "Participating",
+                    value: card.registration_status === "NOT_INTERESTED" ? "Not Interested" : "Applied",
                   },
                 ]}
               />
@@ -424,10 +425,12 @@ export function StudentMySelectionStatusWorkspace({
           <StudentSurface key={group.driveId} className="space-y-4">
             <div>
               {group.companyName ? (
-                <p className="text-xs font-medium text-[var(--issm-muted)]">{group.companyName}</p>
+                <p className="text-xs font-medium text-[var(--issm-muted)]">
+                  {placementReadableLabel(group.companyName)}
+                </p>
               ) : null}
               <h2 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">
-                {group.driveTitle || "Placement drive"}
+                {placementReadableLabel(group.driveTitle) || "Placement drive"}
               </h2>
             </div>
 

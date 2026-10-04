@@ -14,29 +14,22 @@ export function CompanyForm({
   const errors = result && !result.ok ? result.fieldErrors : undefined;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <TextField
-        name="companyCode"
-        label="Company code"
-        defaultValue={defaults?.companyCode}
-        error={errors?.companyCode}
-      />
+    <div className="grid gap-3 sm:grid-cols-2">
       <TextField
         name="companyName"
-        label="Company name"
+        label="Company Name"
         defaultValue={defaults?.companyName}
         error={errors?.companyName}
       />
       <TextField
         name="industry"
-        label="Industry (optional)"
+        label="Industry"
         defaultValue={defaults?.industry}
         error={errors?.industry}
       />
       <TextField
         name="website"
-        label="Website (optional)"
-        type="url"
+        label="Website"
         defaultValue={defaults?.website}
         error={errors?.website}
       />
@@ -54,34 +47,37 @@ export function CompanyForm({
           ))}
         </select>
       </Field>
-      <div className="sm:col-span-2 rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground">
-        Contact details and internal notes are Placement/Admin-private. They are not shown to students.
-      </div>
       <TextField
         name="contactPersonName"
-        label="Contact person (optional)"
+        label="Contact Person"
         defaultValue={defaults?.contactPersonName}
         error={errors?.contactPersonName}
       />
       <TextField
+        name="contactPersonRole"
+        label="Role"
+        defaultValue={defaults?.contactPersonRole}
+        error={errors?.contactPersonRole}
+      />
+      <TextField
         name="contactPersonEmail"
-        label="Contact email (optional)"
+        label="Email"
         type="email"
         defaultValue={defaults?.contactPersonEmail}
         error={errors?.contactPersonEmail}
       />
       <TextField
         name="contactPersonMobile"
-        label="Contact mobile (optional)"
+        label="Mobile Number"
         defaultValue={defaults?.contactPersonMobile}
         error={errors?.contactPersonMobile}
       />
       <div className="sm:col-span-2">
-        <Field name="internalNotes" label="Internal notes (optional)" error={errors?.internalNotes}>
+        <Field name="internalNotes" label="Notes" error={errors?.internalNotes}>
           <textarea
             id="internalNotes"
             name="internalNotes"
-            rows={4}
+            rows={2}
             defaultValue={defaults?.internalNotes}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />

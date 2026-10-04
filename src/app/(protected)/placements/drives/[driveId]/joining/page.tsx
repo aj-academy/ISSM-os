@@ -81,7 +81,6 @@ export default async function PlacementsJoiningPage({
 
   return (
     <>
-
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}

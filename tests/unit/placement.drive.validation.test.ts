@@ -26,6 +26,7 @@ describe("placement drive validation", () => {
       expect(result.data.jobRole).toBe("Analyst");
       expect(result.data.jobLocation).toBe("Bengaluru");
       expect(result.data.ctcCurrency).toBe("INR");
+      expect(result.data.applicationAudience).toBe("RESTRICTED");
       expect(result.data.jobDescription).toBeNull();
     }
   });
@@ -54,6 +55,8 @@ describe("placement drive validation", () => {
 
   it("rejects an invalid work mode", () => {
     expect(driveInputSchema.safeParse(validDraft({ workMode: "WFH" })).success).toBe(false);
+    expect(driveInputSchema.safeParse(validDraft({ applicationAudience: "OPEN" })).success).toBe(true);
+    expect(driveInputSchema.safeParse(validDraft({ applicationAudience: "PUBLIC" })).success).toBe(false);
   });
 
   it("rejects an invalid employment type", () => {

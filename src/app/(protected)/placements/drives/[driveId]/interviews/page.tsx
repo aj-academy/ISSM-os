@@ -123,7 +123,6 @@ export default async function PlacementsInterviewsPage({
 
   return (
     <>
-
       {drive ? (
         <DriveWorkspaceChrome
           drive={drive}
