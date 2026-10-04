@@ -2,8 +2,9 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsCallsWorkspace } from "@/components/admissions/calls-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { admissionWorkQueueQuerySchema } from "@/lib/validation/admissions";
+import { admissionCallsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
+import type { AdmissionCallsListResult } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
 import { listCalls } from "@/server/services/admissions/lead-calls";
@@ -28,26 +29,32 @@ export default async function AdmissionsCallsPage({
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
-  const query = admissionWorkQueueQuerySchema.parse({
+  const query = admissionCallsListQuerySchema.parse({
     scope: first(params.scope),
+    counsellorIds: first(params.counsellorIds) ?? first(params.counsellorId),
     counsellorId: first(params.counsellorId),
+    outcomes: first(params.outcomes) ?? first(params.status),
     status: first(params.status),
-    activityType: "ALL",
-    bucket: "TODAY",
+    datePreset: first(params.datePreset),
+    dateFrom: first(params.dateFrom),
+    dateTo: first(params.dateTo),
+    search: first(params.search),
+    page: first(params.page),
+    pageSize: first(params.pageSize),
   });
   const scope = query.scope === "TEAM" && !ctx.canManageLeadOps ? "MY" : query.scope;
 
   let loadError: string | undefined;
-  let calls: Awaited<ReturnType<typeof listCalls>> = [];
+  let result: AdmissionCallsListResult | null = null;
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
 
   if (configured) {
     try {
-      const [rows, staff] = await Promise.all([
+      const [listResult, staff] = await Promise.all([
         listCalls({ ...query, scope }),
         ctx.canManageLeadOps ? listAssignableLeadStaff() : Promise.resolve([]),
       ]);
-      calls = rows;
+      result = listResult;
       staffOptions = staff;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Calls could not be loaded.";
@@ -65,16 +72,21 @@ export default async function AdmissionsCallsPage({
     <>
       <ShellPageChrome
         pageTitle="Calls / Activities"
-        pageSubtitle="Logged call outcomes"
+        pageSubtitle="Track counsellor calls, outcomes and next actions"
       />
 
-
       <AdmissionsCallsWorkspace
-        calls={calls}
+        result={result}
         filters={{
           scope,
-          counsellorId: query.counsellorId,
-          status: query.status,
+          counsellorIds: scope === "MY" ? [] : query.counsellorIds,
+          outcomes: query.outcomes,
+          datePreset: query.datePreset,
+          dateFrom: query.dateFrom,
+          dateTo: query.dateTo,
+          search: query.search,
+          page: query.page,
+          pageSize: query.pageSize,
         }}
         staffOptions={staffOptions}
         canManageLeadOps={ctx.canManageLeadOps}
@@ -82,7 +94,6 @@ export default async function AdmissionsCallsPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    
     </>
   );
 }

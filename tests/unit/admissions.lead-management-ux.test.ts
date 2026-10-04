@@ -57,7 +57,7 @@ describe("admissions lead management UX upgrade contracts", () => {
     expect(work).toContain("You're clear for today");
     expect(work).toContain("Open Leads");
     expect(work).toContain("hrefFor({ bucket: bucket.key })");
-    expect(calls).toContain("No calls logged yet");
-    expect(calls).toContain("Open Lead Desk");
+    expect(calls).toContain("No calls have been logged yet");
+    expect(calls).toContain("Open Lead Command Desk");
   });
 });

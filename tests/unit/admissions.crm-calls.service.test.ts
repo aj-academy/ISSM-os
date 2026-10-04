@@ -41,6 +41,8 @@ describe("admissions CRM call logging contracts", () => {
     expect(service).toContain("export async function listCallsForLead");
     expect(service).toContain("export async function listCalls");
     expect(service).toContain("canManageLeadOps");
+    expect(service).toContain("admissionCallsListQuerySchema");
+    expect(service).toContain("buildCallsSummary");
   });
 
   it("wires the log-call server action", () => {

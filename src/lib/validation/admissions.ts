@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ADMISSION_DATE_RANGE_PRESETS } from "@/lib/admissions/date-range-presets";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
@@ -44,6 +45,7 @@ import {
   ADMISSIONS_STAFF_ROLES,
   normalizeAdmissionsCode,
   type AdmissionApplicationStatus,
+  type AdmissionLeadCallOutcome,
   type AdmissionLeadFollowupDueFilter,
   type AdmissionLeadSource,
   type AdmissionLeadStatus,
@@ -1632,6 +1634,96 @@ export const admissionCrmTaskListQuerySchema = z
         ? input.leadId
         : "";
     return { scope: scope as "MY" | "TEAM", status, leadId };
+  });
+
+function parseCsvList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((part) => String(part).split(",")).map((part) => part.trim()).filter(Boolean);
+  }
+  if (typeof value === "string") {
+    return value.split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+/** Dedicated Calls / Activities list query (multi counsellor + outcome + date + search). */
+export const admissionCallsListQuerySchema = z
+  .object({
+    scope: z.unknown().optional(),
+    counsellorIds: z.unknown().optional(),
+    counsellorId: z.unknown().optional(), // legacy single
+    outcomes: z.unknown().optional(),
+    status: z.unknown().optional(), // legacy single outcome
+    datePreset: z.unknown().optional(),
+    dateFrom: z.unknown().optional(),
+    dateTo: z.unknown().optional(),
+    search: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const scope =
+      typeof input.scope === "string" &&
+      (ADMISSION_WORK_QUEUE_SCOPES as readonly string[]).includes(input.scope)
+        ? (input.scope as "MY" | "TEAM")
+        : "MY";
+
+    const counsellorRaw = [
+      ...parseCsvList(input.counsellorIds),
+      ...(typeof input.counsellorId === "string" ? [input.counsellorId] : []),
+    ];
+    const counsellorIds = [...new Set(counsellorRaw)].filter(
+      (id) => z.string().uuid().safeParse(id).success,
+    );
+
+    const outcomeRaw = [
+      ...parseCsvList(input.outcomes),
+      ...(typeof input.status === "string" && input.status !== "ALL" ? [input.status] : []),
+    ];
+    const outcomes = [...new Set(outcomeRaw)].filter((value) =>
+      (ADMISSION_LEAD_CALL_OUTCOMES as readonly string[]).includes(value),
+    ) as AdmissionLeadCallOutcome[];
+
+    const datePreset =
+      typeof input.datePreset === "string" &&
+      (ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(input.datePreset)
+        ? (input.datePreset as (typeof ADMISSION_DATE_RANGE_PRESETS)[number])
+        : "LAST_30_DAYS";
+
+    const dateFrom =
+      typeof input.dateFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.dateFrom)
+        ? input.dateFrom
+        : "";
+    const dateTo =
+      typeof input.dateTo === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.dateTo)
+        ? input.dateTo
+        : "";
+
+    const search = typeof input.search === "string" ? input.search.trim().slice(0, 120) : "";
+    const programmeId =
+      typeof input.programmeId === "string" &&
+      z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+
+    const pageRaw = Number(input.page ?? 1);
+    const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
+    const pageSizeRaw = Number(input.pageSize ?? 25);
+    const pageSize = [25, 50].includes(pageSizeRaw) ? pageSizeRaw : 25;
+
+    return {
+      scope,
+      counsellorIds,
+      outcomes,
+      datePreset,
+      dateFrom,
+      dateTo,
+      search,
+      programmeId,
+      page,
+      pageSize,
+    };
   });
 
 export const admissionWorkQueueQuerySchema = z
