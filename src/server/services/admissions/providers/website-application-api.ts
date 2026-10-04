@@ -87,40 +87,59 @@ export async function processWebsiteApplicationApi(input: {
     String(input.payload.date_of_birth ?? input.payload.dob ?? "").trim() || null;
 
   let offeringId = String(input.payload.offering_id ?? "").trim();
+  const offeringCode = (mapped.offeringCode ?? "").trim();
+  const programmeCode = (mapped.programmeCode ?? "").trim();
 
-  if (!offeringId) {
-    const offeringCode = (mapped.offeringCode ?? "").trim();
-    const programmeCode = (mapped.programmeCode ?? "").trim();
+  // admission_program_offerings has no code column — reject offering_code mapping explicitly.
+  if (!offeringId && offeringCode) {
+    return {
+      ok: false,
+      result: "INVALID",
+      reason: "OFFERING_CODE_UNSUPPORTED",
+      status: 400,
+    };
+  }
+
+  if (!offeringId && programmeCode) {
     const service = createServiceRoleClient();
-    if (offeringCode) {
-      const { data } = await service
-        .from("admission_program_offerings")
-        .select("id")
-        .eq("institution_id", input.institutionId)
-        .eq("code", offeringCode)
-        .eq("status", "OPEN")
-        .maybeSingle();
-      offeringId = (data?.id as string) ?? "";
-    } else if (programmeCode) {
-      const { data: programme } = await service
-        .from("programmes")
-        .select("id")
-        .eq("institution_id", input.institutionId)
-        .eq("code", programmeCode)
-        .maybeSingle();
-      if (programme?.id) {
-        const { data: offering } = await service
-          .from("admission_program_offerings")
-          .select("id")
-          .eq("institution_id", input.institutionId)
-          .eq("programme_id", programme.id)
-          .eq("status", "OPEN")
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        offeringId = (offering?.id as string) ?? "";
-      }
+    const { data: programme } = await service
+      .from("programmes")
+      .select("id")
+      .eq("institution_id", input.institutionId)
+      .eq("code", programmeCode)
+      .maybeSingle();
+    if (!programme?.id) {
+      return {
+        ok: false,
+        result: "INVALID",
+        reason: "UNKNOWN_PROGRAMME",
+        status: 400,
+      };
     }
+    const { data: offerings } = await service
+      .from("admission_program_offerings")
+      .select("id")
+      .eq("institution_id", input.institutionId)
+      .eq("programme_id", programme.id)
+      .eq("status", "OPEN");
+    const open = offerings ?? [];
+    if (open.length === 0) {
+      return {
+        ok: false,
+        result: "INVALID",
+        reason: "UNKNOWN_OR_CLOSED_OFFERING",
+        status: 400,
+      };
+    }
+    if (open.length > 1) {
+      return {
+        ok: false,
+        result: "INVALID",
+        reason: "AMBIGUOUS_PROGRAMME_OFFERING",
+        status: 400,
+      };
+    }
+    offeringId = open[0]!.id as string;
   }
 
   const externalSubmissionId =

@@ -21,6 +21,7 @@ import { getApplicationHandoverPanel } from "@/server/services/admissions/studen
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
 import { listIntakeReceiptsForLead } from "@/server/services/admissions/crm-events";
 import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
@@ -170,6 +171,7 @@ export default async function AdmissionsApplicationDetailPage({
   };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let interviewInvitationTemplates: Array<{ id: string; name: string; channel: string }> = [];
   let sourceAttribution = buildSourceAttributionView({ lead: null });
 
   try {
@@ -210,6 +212,9 @@ export default async function AdmissionsApplicationDetailPage({
     ctx.canManageLeadOps
       ? listCommunicationJobs({ applicationId, limit: 20 })
       : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationJobs>>),
+    ctx.canManageLeadOps
+      ? listCommunicationTemplates({ channel: "EMAIL", activeOnly: true })
+      : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationTemplates>>),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -235,6 +240,13 @@ export default async function AdmissionsApplicationDetailPage({
   handoverPanel = take(8, handoverPanel);
   eligiblePanelMembers = take(9, eligiblePanelMembers);
   communicationJobs = take(10, communicationJobs);
+  interviewInvitationTemplates = take(11, [] as Awaited<ReturnType<typeof listCommunicationTemplates>>)
+    .filter((template) => /interview/i.test(template.name))
+    .map((template) => ({
+      id: template.id,
+      name: template.name,
+      channel: template.channel,
+    }));
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -286,6 +298,7 @@ export default async function AdmissionsApplicationDetailPage({
         confirmationPanel={confirmationPanel}
         handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
+        interviewInvitationTemplates={interviewInvitationTemplates}
         communicationJobs={communicationJobs}
         sourceAttribution={sourceAttribution}
         roleLabel={roleLabel}

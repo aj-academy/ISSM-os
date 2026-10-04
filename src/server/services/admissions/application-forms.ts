@@ -25,7 +25,6 @@ function requireServiceRole() {
 }
 
 function mapWriteError(error: { message?: string; code?: string } | null, conflict: string) {
-  const message = error?.message ?? "";
   if (error?.code === "23505") throw new AppError("CONFLICT", conflict);
   logger.error("Admissions form mutation failed", { code: error?.code ?? "UNKNOWN" });
   throw new AppError("INTERNAL_ERROR");

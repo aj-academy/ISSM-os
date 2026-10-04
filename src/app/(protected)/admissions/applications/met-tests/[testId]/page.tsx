@@ -28,28 +28,35 @@ export default async function AdmissionsMetTestDetailPage({
     );
   }
 
+  let test: Awaited<ReturnType<typeof getMetTestDetail>> | null = null;
+  let loadError: string | undefined;
   try {
-    const test = await getMetTestDetail(testId);
-    return (
-      <>
-        <ShellPageChrome pageTitle={test.title} pageSubtitle="MET builder" />
-        <AdmissionsMetTestEditor
-          test={test}
-          institutionId={ctx.session.user.institution_id}
-          canManage={ctx.canManageApplications}
-        />
-      </>
-    );
+    test = await getMetTestDetail(testId);
   } catch (error) {
     if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    loadError = isAppError(error) ? error.safeMessage : "MET test could not be loaded.";
+  }
+
+  if (!test) {
     return (
       <>
         <ShellPageChrome pageTitle="MET test" pageSubtitle="Assessments" />
         <AdmissionsErrorState
           title="Unable to load MET test"
-          description={isAppError(error) ? error.safeMessage : "MET test could not be loaded."}
+          description={loadError ?? "MET test could not be loaded."}
         />
       </>
     );
   }
+
+  return (
+    <>
+      <ShellPageChrome pageTitle={test.title} pageSubtitle="MET builder" />
+      <AdmissionsMetTestEditor
+        test={test}
+        institutionId={ctx.session.user.institution_id}
+        canManage={ctx.canManageApplications}
+      />
+    </>
+  );
 }

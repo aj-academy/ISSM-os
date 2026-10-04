@@ -20,7 +20,7 @@ import {
 import {
   MET_RUNNER_READY,
   type AdmissionMetTestListItem,
-} from "@/server/services/admissions/met-tests";
+} from "@/lib/admissions/met-tests";
 
 export function AdmissionsMetTestsWorkspace({
   tests,

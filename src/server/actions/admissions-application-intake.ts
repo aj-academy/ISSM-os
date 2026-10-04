@@ -30,7 +30,7 @@ const APPLICATIONS_PATH = "/admissions/applications";
 
 function mapIntakeOutcome(
   outcome: string,
-  reason: string | null,
+  _reason: string | null,
 ): ApplicationCsvImportRowResult["status"] {
   if (outcome === "CREATED" || outcome === "SUBMITTED") return "READY";
   if (outcome === "EXISTING_APPLICATION" || outcome === "DUPLICATE") return "EXISTING_APPLICATION";

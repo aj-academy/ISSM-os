@@ -280,7 +280,7 @@ export function AdmissionsApplicationsWorkspace({
             },
             {
               title: "Bulk import",
-              body: "CSV/XLSX rows converge on the same applicant/application tables.",
+              body: "CSV rows converge on the same applicant/application tables. XLSX is not yet supported.",
               href: `${BASE}/import`,
               cta: "Import",
             },
@@ -657,9 +657,9 @@ export function AdmissionsApplicationsWorkspace({
                               last_name: row.applicant_last_name,
                             })}
                           </Link>
-                          <span className="mt-0.5 block md:hidden">
+                          <div className="mt-0.5 md:hidden">
                             <StatusBadge status={row.status} />
-                          </span>
+                          </div>
                         </td>
                         <td className="font-mono text-[11px]">{row.application_number}</td>
                         <td className="hidden max-w-[10rem] truncate text-[11px] md:table-cell">
@@ -669,10 +669,10 @@ export function AdmissionsApplicationsWorkspace({
                           {channelLabel(row.application_channel)}
                         </td>
                         <td className="text-[11px] font-semibold">
-                          {stage.currentStage}
-                          <span className="mt-0.5 hidden text-[10px] font-normal text-[var(--issm-muted)] md:block">
+                          <div>{stage.currentStage}</div>
+                          <div className="mt-0.5 hidden text-[10px] font-normal md:block">
                             <StatusBadge status={row.status} />
-                          </span>
+                          </div>
                         </td>
                         <td className="hidden max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)] xl:table-cell">
                           {stage.nextAction}

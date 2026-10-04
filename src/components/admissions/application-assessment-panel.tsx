@@ -85,6 +85,10 @@ export function ApplicationAssessmentPanel({
         }
     >
       <div className="space-y-4">
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          Assessment scheduled — online test runner not enabled yet. Scheduling records an attempt for
+          journey/ops; do not send a student “Take Test” link until the MET runner is ready.
+        </p>
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (scheduleResult && !scheduleResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">

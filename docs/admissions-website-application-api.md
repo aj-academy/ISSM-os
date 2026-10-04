@@ -27,6 +27,8 @@ Replays return the original application without creating duplicates.
 
 ## Sample payload
 
+Preferred offering identification (`offering_id`):
+
 ```json
 {
   "external_submission_id": "web-2026-000123",
@@ -35,22 +37,27 @@ Replays return the original application without creating duplicates.
   "email": "asha.rao@example.com",
   "mobile": "9876543210",
   "date_of_birth": "2004-05-12",
-  "offering_code": "BBA-2026-MAIN",
-  "programme_code": "BBA"
+  "offering_id": "uuid-of-open-offering"
 }
 ```
 
-Alternate offering identification:
+Human-readable programme mapping (only when exactly one OPEN offering exists for that programme):
 
 ```json
 {
-  "offering_id": "uuid-of-open-offering",
+  "external_submission_id": "web-2026-000124",
   "first_name": "Asha",
   "last_name": "Rao",
   "mobile": "9876543210",
-  "email": "asha.rao@example.com"
+  "email": "asha.rao@example.com",
+  "programme_code": "TEST_PA"
 }
 ```
+
+Notes:
+
+- `offering_code` is **not supported** (offerings have no `code` column). Requests that send only `offering_code` return `OFFERING_CODE_UNSUPPORTED`.
+- If `programme_code` matches multiple OPEN offerings, the API returns `AMBIGUOUS_PROGRAMME_OFFERING` (no arbitrary pick).
 
 ## Success response
 

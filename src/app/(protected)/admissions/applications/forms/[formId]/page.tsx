@@ -30,28 +30,35 @@ export default async function AdmissionsApplicationFormDetailPage({
     );
   }
 
+  let form: Awaited<ReturnType<typeof getFormDetail>> | null = null;
+  let loadError: string | undefined;
   try {
-    const form = await getFormDetail(formId);
-    return (
-      <>
-        <ShellPageChrome pageTitle={form.title} pageSubtitle="Form builder" />
-        <AdmissionsApplicationFormEditor
-          form={form}
-          institutionId={ctx.session.user.institution_id}
-          canManage={ctx.canManageApplications}
-        />
-      </>
-    );
+    form = await getFormDetail(formId);
   } catch (error) {
     if (isAppError(error) && error.code === "NOT_FOUND") notFound();
+    loadError = isAppError(error) ? error.safeMessage : "Form could not be loaded.";
+  }
+
+  if (!form) {
     return (
       <>
         <ShellPageChrome pageTitle="Form" pageSubtitle="Admissions" />
         <AdmissionsErrorState
           title="Unable to load form"
-          description={isAppError(error) ? error.safeMessage : "Form could not be loaded."}
+          description={loadError ?? "Form could not be loaded."}
         />
       </>
     );
   }
+
+  return (
+    <>
+      <ShellPageChrome pageTitle={form.title} pageSubtitle="Form builder" />
+      <AdmissionsApplicationFormEditor
+        form={form}
+        institutionId={ctx.session.user.institution_id}
+        canManage={ctx.canManageApplications}
+      />
+    </>
+  );
 }

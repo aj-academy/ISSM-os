@@ -27,7 +27,7 @@ export function AdmissionsApplicationImportWorkspace({
     <div className="space-y-4">
       <AdmissionsPageHeader
         title="Import applications"
-        description="CSV rows pass through the canonical application intake service (BULK_IMPORT)."
+        description="CSV rows pass through the canonical application intake service (BULK_IMPORT). XLSX is not yet supported."
         actions={
           <Button asChild size="sm" variant="outline">
             <Link href="/admissions/applications">Back to Applications</Link>
@@ -37,7 +37,7 @@ export function AdmissionsApplicationImportWorkspace({
 
       <AdmissionsSectionCard
         title="Upload CSV"
-        description="Required headers: first_name, last_name, mobile, offering_id. Optional: email."
+        description="Required headers: first_name, last_name, mobile, offering_id. Optional: email. XLSX / XLS — NOT YET SUPPORTED."
       >
         {!canManage ? (
           <p className="text-sm text-[var(--issm-muted)]">

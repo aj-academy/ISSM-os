@@ -1,14 +1,26 @@
 import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import type {
+  AdmissionMetQuestion,
+  AdmissionMetQuestionType,
+  AdmissionMetTestDetail,
+  AdmissionMetTestListItem,
+} from "@/lib/admissions/met-tests";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsApplicationsWriter } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 
-/** Student-facing MET runner is not wired yet — builder APIs only. */
-export const MET_RUNNER_READY = false;
+export {
+  MET_RUNNER_READY,
+  type AdmissionMetQuestion,
+  type AdmissionMetQuestionType,
+  type AdmissionMetTestDetail,
+  type AdmissionMetTestListItem,
+  type AdmissionMetTestStatus,
+} from "@/lib/admissions/met-tests";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -17,51 +29,10 @@ function requireConfigured() {
 }
 
 function mapWriteError(error: { message?: string; code?: string } | null, conflict: string) {
-  const message = error?.message ?? "";
   if (error?.code === "23505") throw new AppError("CONFLICT", conflict);
   logger.error("Admissions MET test mutation failed", { code: error?.code ?? "UNKNOWN" });
   throw new AppError("INTERNAL_ERROR");
 }
-
-export type AdmissionMetTestStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
-
-export type AdmissionMetQuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "NUMBER" | "SHORT_TEXT";
-
-export type AdmissionMetQuestion = {
-  id?: string;
-  question_type: AdmissionMetQuestionType;
-  prompt: string;
-  options?: unknown[];
-  correct_answer?: unknown[];
-  marks?: number;
-  negative_marks?: number;
-  explanation?: string | null;
-  section_label?: string | null;
-  difficulty?: string | null;
-  sort_order?: number;
-};
-
-export type AdmissionMetTestListItem = {
-  id: string;
-  institution_id: string;
-  code: string;
-  title: string;
-  description: string | null;
-  status: AdmissionMetTestStatus;
-  duration_minutes: number;
-  pass_mark: number;
-  attempts_allowed: number;
-  available_from: string | null;
-  available_until: string | null;
-  auto_submit_on_timeout: boolean;
-  randomize_questions: boolean;
-  created_at: string;
-  updated_at: string;
-};
-
-export type AdmissionMetTestDetail = AdmissionMetTestListItem & {
-  questions: AdmissionMetQuestion[];
-};
 
 function mapQuestionRow(row: Record<string, unknown>): AdmissionMetQuestion {
   return {

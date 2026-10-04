@@ -23,7 +23,7 @@ import {
   type AdmissionMetQuestion,
   type AdmissionMetQuestionType,
   type AdmissionMetTestDetail,
-} from "@/server/services/admissions/met-tests";
+} from "@/lib/admissions/met-tests";
 
 const Q_TYPES: AdmissionMetQuestionType[] = [
   "SINGLE_CHOICE",

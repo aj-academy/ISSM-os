@@ -40,20 +40,25 @@ describe("admissions application intake orchestration", () => {
     expect(provider).toContain("processWebsiteApplicationApi");
     expect(provider).toContain("idempotencyKey");
     expect(provider).toContain("EXTERNAL_WEBSITE");
+    expect(provider).toContain("OFFERING_CODE_UNSUPPORTED");
+    expect(provider).toContain("AMBIGUOUS_PROGRAMME_OFFERING");
     expect(route).toContain("processWebsiteApplicationApi");
     expect(route).toContain("x-issm-application-key");
     expect(docs).toContain("external_submission_id");
+    expect(docs).toContain("OFFERING_CODE_UNSUPPORTED");
   });
 
   it("separates form engine from MET assessment engine", () => {
     const forms = read("src/server/services/admissions/application-forms.ts");
-    const met = read("src/server/services/admissions/met-tests.ts");
+    const metLib = read("src/lib/admissions/met-tests.ts");
+    const metService = read("src/server/services/admissions/met-tests.ts");
     const migration = read(
       "supabase/migrations/20261004210000_admissions_application_intake_orchestration.sql",
     );
     expect(forms).toContain("submitPublicForm");
     expect(forms).toContain("PUBLIC_FORM");
-    expect(met).toContain("MET_RUNNER_READY = false");
+    expect(metLib).toContain("MET_RUNNER_READY = false");
+    expect(metService).toContain('from "@/lib/admissions/met-tests"');
     expect(migration).toContain("admission_forms");
     expect(migration).toContain("admission_met_tests");
     expect(migration).toContain("admission_application_intake_receipts");
@@ -78,7 +83,11 @@ describe("admissions application intake orchestration", () => {
     const panel = read("src/components/admissions/application-interview-panel.tsx");
     expect(actions).toContain("scheduleInterviewAndSendAction");
     expect(actions).toContain("createManualJob");
+    expect(actions).toContain("resolveInterviewInvitationTemplateId");
+    expect(actions).toContain("ASSIGNED_COUNSELLOR");
     expect(actions).not.toContain("mailto:");
     expect(panel).toContain("Schedule & Send");
+    expect(panel).toContain('name="templateId"');
+    expect(panel).not.toContain("mailto:");
   });
 });

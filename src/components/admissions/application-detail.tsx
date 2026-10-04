@@ -103,6 +103,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel,
   handoverPanel,
   eligiblePanelMembers,
+  interviewInvitationTemplates = [],
   communicationJobs = [],
   sourceAttribution,
   roleLabel,
@@ -131,6 +132,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
+  interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
   sourceAttribution: SourceAttributionView;
   roleLabel: string;
@@ -534,6 +536,7 @@ export function AdmissionsApplicationDetail({
                 institutionId={institutionId}
                 panel={interviewPanel}
                 eligiblePanelMembers={eligiblePanelMembers}
+                interviewInvitationTemplates={interviewInvitationTemplates}
                 canSchedule={canScheduleInterviews}
                 canManage={canManageInterviews}
               />
