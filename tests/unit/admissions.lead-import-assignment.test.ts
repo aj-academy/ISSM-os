@@ -15,7 +15,7 @@ describe("admissions lead import assignment strategy", () => {
   const detail = read("src/components/admissions/lead-import-batch-detail.tsx");
   const engine = read("src/server/services/admissions/intake/engine.ts");
   const migration = read(
-    "supabase/migrations/20261003120000_admissions_import_assignment_strategy.sql",
+    "supabase/migrations/20261003120001_admissions_import_assignment_strategy.sql",
   );
   const access = read("src/lib/admissions/access.ts");
 
