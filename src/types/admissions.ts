@@ -2339,6 +2339,46 @@ export type AdmissionLeadCall = {
   lead_middle_name?: string | null;
   lead_last_name?: string;
   lead_number?: string;
+  lead_mobile?: string | null;
+  /** Earliest open follow-up due_at for this lead (loaded for Calls page). */
+  next_follow_up_at?: string | null;
+};
+
+export type AdmissionCallsOutcomeBreakdown = Record<AdmissionLeadCallOutcome, number>;
+
+export type AdmissionCallsCounsellorStat = {
+  staffUserId: string;
+  staffName: string;
+  calls: number;
+  connected: number;
+  callbackRequested: number;
+  uniqueLeads: number;
+};
+
+export type AdmissionCallsDailyPoint = {
+  date: string; // YYYY-MM-DD UTC
+  calls: number;
+};
+
+export type AdmissionCallsSummary = {
+  totalCalls: number;
+  connected: number;
+  connectedRate: number | null;
+  noAnswer: number;
+  callbackRequired: number;
+  uniqueLeads: number;
+  averageDurationSeconds: number | null;
+  outcomeBreakdown: AdmissionCallsOutcomeBreakdown;
+  counsellorStats: AdmissionCallsCounsellorStat[];
+  dailyTrend: AdmissionCallsDailyPoint[];
+};
+
+export type AdmissionCallsListResult = {
+  rows: AdmissionLeadCall[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: AdmissionCallsSummary;
 };
 
 export type AdmissionCrmTask = {
