@@ -409,6 +409,13 @@ export type AdmissionApplicant = {
   updated_by: string | null;
 };
 
+export type AdmissionApplicationChannel =
+  | "WEBSITE"
+  | "PUBLIC_FORM"
+  | "STAFF_ASSISTED"
+  | "BULK_IMPORT"
+  | "STUDENT_PORTAL";
+
 export type AdmissionApplication = {
   id: string;
   institution_id: string;
@@ -416,11 +423,24 @@ export type AdmissionApplication = {
   admission_program_offering_id: string;
   application_number: string;
   status: AdmissionApplicationStatus;
+  application_channel?: AdmissionApplicationChannel | null;
+  started_at?: string | null;
   submitted_at: string | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+};
+
+export const ADMISSION_APPLICATION_CHANNEL_LABELS: Record<
+  AdmissionApplicationChannel,
+  string
+> = {
+  WEBSITE: "Website",
+  PUBLIC_FORM: "Public form",
+  STAFF_ASSISTED: "Staff assisted",
+  BULK_IMPORT: "Bulk import",
+  STUDENT_PORTAL: "Student portal",
 };
 
 export type AdmissionApplicationListItem = AdmissionApplication & {
