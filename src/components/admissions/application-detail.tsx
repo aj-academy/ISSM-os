@@ -16,6 +16,8 @@ import {
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
+import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
+import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
@@ -105,6 +107,9 @@ export function AdmissionsApplicationDetail({
   eligiblePanelMembers,
   interviewInvitationTemplates = [],
   communicationJobs = [],
+  metPublishedTests = [],
+  metAttempts = [],
+  metEmailTemplates = [],
   sourceAttribution,
   roleLabel,
 }: {
@@ -134,6 +139,9 @@ export function AdmissionsApplicationDetail({
   eligiblePanelMembers: EligiblePanelMember[];
   interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
+  metPublishedTests?: MetPublishedTestOption[];
+  metAttempts?: MetAttemptStaffRow[];
+  metEmailTemplates?: Array<{ id: string; name: string }>;
   sourceAttribution: SourceAttributionView;
   roleLabel: string;
 }) {
@@ -518,13 +526,25 @@ export function AdmissionsApplicationDetail({
             id: "assessment",
             label: "Assessment",
             content: (
-              <ApplicationAssessmentPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={assessmentPanel}
-                canSchedule={canScheduleAssessments}
-                canEvaluate={canEvaluateAssessments}
-              />
+              <div className="space-y-4">
+                <ApplicationMetPanel
+                  applicationId={application.id}
+                  tests={metPublishedTests}
+                  attempts={metAttempts}
+                  emailTemplates={metEmailTemplates}
+                  canSend={canManageApplications && canScheduleAssessments}
+                  applicationReady={
+                    application.status !== "DRAFT" && application.status !== "CANCELLED"
+                  }
+                />
+                <ApplicationAssessmentPanel
+                  applicationId={application.id}
+                  institutionId={institutionId}
+                  panel={assessmentPanel}
+                  canSchedule={canScheduleAssessments}
+                  canEvaluate={canEvaluateAssessments}
+                />
+              </div>
             ),
           },
           {

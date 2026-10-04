@@ -1,7 +1,10 @@
 /** Client-safe MET builder constants/types (no server-only imports). */
 
-/** Student-facing MET runner is not wired yet — builder APIs only. */
-export const MET_RUNNER_READY = false;
+/**
+ * Student-facing MET runner is live: token page `/met/[token]`, server-side
+ * start/autosave/submit RPCs, and "Send MET" on the application Assessment tab.
+ */
+export const MET_RUNNER_READY = true;
 
 export type AdmissionMetTestStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 

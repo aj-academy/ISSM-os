@@ -7,6 +7,7 @@ import type {
   AdmissionMetTestDetail,
   AdmissionMetTestListItem,
 } from "@/lib/admissions/met-tests";
+import { sortMetAnswerKeyByOptions } from "@/lib/admissions/met-runner";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsApplicationsWriter } from "@/server/authz/admissions";
@@ -222,6 +223,40 @@ export async function saveMetQuestions(
       throw new AppError("VALIDATION_ERROR", "Each question needs a prompt.");
     }
   }
+
+  // Make auto-scored answer keys comparable with what the runner stores:
+  // choice keys must be real options; multi-choice keys follow option order.
+  questions = questions.map((q) => {
+    const options = q.options ?? [];
+    const key = q.correct_answer ?? [];
+    if (q.question_type === "SINGLE_CHOICE") {
+      if (options.length < 2) {
+        throw new AppError("VALIDATION_ERROR", "Single-choice questions need at least two options.");
+      }
+      if (key.length !== 1 || !options.some((o) => String(o) === String(key[0]))) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Single-choice questions need exactly one correct answer that matches an option.",
+        );
+      }
+    } else if (q.question_type === "MULTIPLE_CHOICE") {
+      if (options.length < 2) {
+        throw new AppError("VALIDATION_ERROR", "Multiple-choice questions need at least two options.");
+      }
+      if (key.length < 1 || !key.every((k) => options.some((o) => String(o) === String(k)))) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Multiple-choice correct answers must each match an option.",
+        );
+      }
+      return { ...q, correct_answer: sortMetAnswerKeyByOptions(options, Array.from(new Set(key.map(String)))) };
+    } else if (q.question_type === "NUMBER") {
+      if (key.length !== 1 || !Number.isFinite(Number(key[0])) || String(key[0]).trim() === "") {
+        throw new AppError("VALIDATION_ERROR", "Number questions need exactly one numeric correct answer.");
+      }
+    }
+    return q;
+  });
 
   const { error: deleteError } = await supabase
     .from("admission_met_questions")

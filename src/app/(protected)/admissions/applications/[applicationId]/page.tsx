@@ -23,6 +23,11 @@ import { getApplicationSelectionPanel } from "@/server/services/admissions/selec
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
 import { listIntakeReceiptsForLead } from "@/server/services/admissions/crm-events";
+import {
+  listMetAttemptsForApplication,
+  listPublishedMetTestsForSend,
+} from "@/server/services/admissions/met-runner";
+import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
 import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 
@@ -215,6 +220,12 @@ export default async function AdmissionsApplicationDetailPage({
     ctx.canManageLeadOps
       ? listCommunicationTemplates({ channel: "EMAIL", activeOnly: true })
       : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationTemplates>>),
+    ctx.canManageApplications
+      ? listMetAttemptsForApplication(applicationId)
+      : Promise.resolve([] as MetAttemptStaffRow[]),
+    ctx.canManageApplications
+      ? listPublishedMetTestsForSend()
+      : Promise.resolve([] as MetPublishedTestOption[]),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -240,13 +251,23 @@ export default async function AdmissionsApplicationDetailPage({
   handoverPanel = take(8, handoverPanel);
   eligiblePanelMembers = take(9, eligiblePanelMembers);
   communicationJobs = take(10, communicationJobs);
-  interviewInvitationTemplates = take(11, [] as Awaited<ReturnType<typeof listCommunicationTemplates>>)
+  const activeEmailTemplates = take(
+    11,
+    [] as Awaited<ReturnType<typeof listCommunicationTemplates>>,
+  );
+  interviewInvitationTemplates = activeEmailTemplates
     .filter((template) => /interview/i.test(template.name))
     .map((template) => ({
       id: template.id,
       name: template.name,
       channel: template.channel,
     }));
+  const metEmailTemplates = activeEmailTemplates.map((template) => ({
+    id: template.id,
+    name: template.name,
+  }));
+  const metAttempts = take(12, [] as MetAttemptStaffRow[]);
+  const metPublishedTests = take(13, [] as MetPublishedTestOption[]);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -300,6 +321,9 @@ export default async function AdmissionsApplicationDetailPage({
         eligiblePanelMembers={eligiblePanelMembers}
         interviewInvitationTemplates={interviewInvitationTemplates}
         communicationJobs={communicationJobs}
+        metAttempts={metAttempts}
+        metPublishedTests={metPublishedTests}
+        metEmailTemplates={metEmailTemplates}
         sourceAttribution={sourceAttribution}
         roleLabel={roleLabel}
       />

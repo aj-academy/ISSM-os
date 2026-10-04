@@ -24,6 +24,7 @@ import {
   type AdmissionMetQuestionType,
   type AdmissionMetTestDetail,
 } from "@/lib/admissions/met-tests";
+import { MET_SHORT_TEXT_WARNING } from "@/lib/admissions/met-runner";
 
 const Q_TYPES: AdmissionMetQuestionType[] = [
   "SINGLE_CHOICE",
@@ -59,6 +60,7 @@ export function AdmissionsMetTestEditor({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const hasShortText = questions.some((q) => q.question_type === "SHORT_TEXT");
 
   const run = async (
     action: (formData: FormData) => Promise<AdmissionsMetTestActionResult>,
@@ -100,6 +102,20 @@ export function AdmissionsMetTestEditor({
         <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Student MET runner is not ready. Builder and publish are available; do not expect timed
           attempts from this screen yet.
+        </p>
+      ) : (
+        <p className="rounded border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+          Published tests can be sent from an application&apos;s Assessment tab (Send MET). Answer
+          keys are never shown to students.
+        </p>
+      )}
+
+      {hasShortText ? (
+        <p
+          className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+          role="alert"
+        >
+          <strong>This test contains SHORT_TEXT questions.</strong> {MET_SHORT_TEXT_WARNING}
         </p>
       ) : null}
 
@@ -146,7 +162,7 @@ export function AdmissionsMetTestEditor({
         </AdmissionsSectionCard>
       ) : null}
 
-      <AdmissionsSectionCard title="Question bank" description="Auto-scorable types first.">
+      <AdmissionsSectionCard title="Question bank" description="Prefer auto-scorable types (single choice, multiple choice, number). Correct answers must match an option exactly.">
         <div className="space-y-3">
           {questions.map((question, index) => (
             <div
@@ -180,11 +196,17 @@ export function AdmissionsMetTestEditor({
                 >
                   {Q_TYPES.map((type) => (
                     <option key={type} value={type}>
-                      {type}
+                      {type === "SHORT_TEXT" ? "SHORT_TEXT (manual review — not recommended)" : type}
                     </option>
                   ))}
                 </select>
               </AdmissionsField>
+              {question.question_type === "SHORT_TEXT" ? (
+                <p className="text-xs text-amber-900 md:col-span-2" role="note">
+                  SHORT_TEXT forces PENDING_REVIEW for every attempt. Use SINGLE_CHOICE,
+                  MULTIPLE_CHOICE or NUMBER for production tests.
+                </p>
+              ) : null}
               <AdmissionsField id={`marks-${index}`} label="Marks">
                 <Input
                   id={`marks-${index}`}

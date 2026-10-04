@@ -50,7 +50,7 @@ export function AdmissionsMetTestsWorkspace({
     <div className="space-y-4">
       <AdmissionsPageHeader
         title="MET tests"
-        description="Assessment test bank (separate from application forms)."
+        description="Assessment test bank (separate from application forms). Publish a test, then use Send MET on an application. Prefer auto-scorable question types; SHORT_TEXT forces manual PENDING_REVIEW."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline">
