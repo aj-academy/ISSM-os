@@ -7,10 +7,39 @@ import {
   resolveApplicationInvitationByToken,
   type ResolvedApplicationInvitation,
 } from "@/server/services/admissions/application-invitations";
+import {
+  ADMISSION_APPLICATION_TRANSITIONS,
+  type AdmissionApplicationStatus,
+} from "@/types/admissions";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+/**
+ * Draft/save/submit require the invitation to already be linked to this application.
+ * Prevents a valid token from mutating another institution-scoped application id.
+ */
+function assertInvitationOwnsApplication(
+  invitation: ResolvedApplicationInvitation,
+  applicationId: string,
+  applicantId: string,
+) {
+  if (!invitation.applicationId || invitation.applicationId !== applicationId) {
+    throw new AppError("FORBIDDEN", "Invitation is not valid.");
+  }
+  if (invitation.applicantId && invitation.applicantId !== applicantId) {
+    throw new AppError("FORBIDDEN", "Invitation is not valid.");
+  }
+}
+
+/** Same transition graph as staff submitApplication (DRAFT → SUBMITTED). */
+function assertStudentCanSubmitStatus(status: string) {
+  const current = status as AdmissionApplicationStatus;
+  if (!ADMISSION_APPLICATION_TRANSITIONS[current]?.includes("SUBMITTED")) {
+    throw new AppError("VALIDATION_ERROR", "This application cannot be submitted.");
   }
 }
 
@@ -381,6 +410,7 @@ export async function saveStudentApplicationDraft(input: {
     .eq("institution_id", invitation.institutionId)
     .maybeSingle();
   if (!app) throw new AppError("NOT_FOUND", "Application was not found.");
+  assertInvitationOwnsApplication(invitation, app.id as string, app.applicant_id as string);
   if (app.status !== "DRAFT") {
     return {
       invitation,
@@ -432,6 +462,13 @@ export async function saveStudentApplicationDraft(input: {
   };
 }
 
+/**
+ * Student submit intentionally does not call staff-only `submit_admission_application`
+ * (writer-role gated). It preserves the same business rules via:
+ * invitation-token authorization + invitation ownership + institution scope +
+ * ADMISSION_APPLICATION_TRANSITIONS (DRAFT→SUBMITTED) + conditional DRAFT update +
+ * submitted_at + APPLICATION_SUBMITTED domain event + idempotent re-submit.
+ */
 export async function submitStudentApplication(input: {
   token: string;
   applicationId: string;
@@ -449,6 +486,7 @@ export async function submitStudentApplication(input: {
     .eq("institution_id", invitation.institutionId)
     .maybeSingle();
   if (!app) throw new AppError("NOT_FOUND", "Application was not found.");
+  assertInvitationOwnsApplication(invitation, app.id as string, app.applicant_id as string);
 
   if (app.status === "SUBMITTED") {
     return {
@@ -463,9 +501,7 @@ export async function submitStudentApplication(input: {
       readOnly: true,
     };
   }
-  if (app.status !== "DRAFT") {
-    throw new AppError("VALIDATION_ERROR", "This application cannot be submitted.");
-  }
+  assertStudentCanSubmitStatus(app.status as string);
 
   const now = new Date().toISOString();
   const { data: updated, error } = await service

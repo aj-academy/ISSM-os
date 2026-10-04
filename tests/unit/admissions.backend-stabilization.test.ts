@@ -283,6 +283,9 @@ describe("student self-application foundation", () => {
     expect(student).toContain("APPLICATION_SUBMITTED");
     expect(student).toContain('p_aggregate_type: "ADMISSION_APPLICATION"');
     expect(student).not.toContain('p_aggregate_type: "APPLICATION"');
+    expect(student).toContain("assertInvitationOwnsApplication");
+    expect(student).toContain("ADMISSION_APPLICATION_TRANSITIONS");
+    expect(student).toContain("submit_admission_application");
     const invite = read("src/server/services/admissions/application-invitations.ts");
     expect(invite).not.toContain('p_aggregate_type: "APPLICATION"');
   });
