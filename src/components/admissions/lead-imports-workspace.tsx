@@ -163,8 +163,7 @@ export function AdmissionsLeadImportsWorkspace({
   }, [staffOptions, staffSearch]);
 
   const requiredMapped =
-    usedTargets.has("student_name") ||
-    (usedTargets.has("first_name") && usedTargets.has("last_name"));
+    usedTargets.has("student_name") || usedTargets.has("first_name");
   const mobileMapped = usedTargets.has("mobile");
   const assignmentReady =
     assignmentStrategy !== "FIXED_STAFF" || Boolean(fixedAssigneeUserId);
@@ -308,7 +307,7 @@ export function AdmissionsLeadImportsWorkspace({
                 Column mapping
               </h4>
               <p className="m-0 text-xs text-[var(--issm-muted)]">
-                Required: Lead Name (or First + Last) and Mobile. Auto-suggestions can be corrected.
+                Mandatory: Name and Mobile Number. All other fields are optional for college uploads.
               </p>
               <div className="grid gap-2">
                 <div className="hidden grid-cols-[1fr_auto_1fr] gap-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:grid">
@@ -321,7 +320,6 @@ export function AdmissionsLeadImportsWorkspace({
                   const requiredHint =
                     mapped === "student_name" ||
                     mapped === "first_name" ||
-                    mapped === "last_name" ||
                     mapped === "mobile";
                   return (
                     <div
@@ -353,7 +351,6 @@ export function AdmissionsLeadImportsWorkspace({
                               {ADMISSION_IMPORT_TARGET_FIELD_LABELS[target]}
                               {target === "student_name" ||
                               target === "first_name" ||
-                              target === "last_name" ||
                               target === "mobile"
                                 ? " *"
                                 : ""}
@@ -380,7 +377,7 @@ export function AdmissionsLeadImportsWorkspace({
               </div>
               {!requiredMapped || !mobileMapped ? (
                 <p className="m-0 text-xs text-[var(--issm-amber)]" role="status">
-                  Map Lead Name (or First + Last) and Mobile before continuing.
+                  Map Name and Mobile Number before continuing.
                 </p>
               ) : null}
             </div>
