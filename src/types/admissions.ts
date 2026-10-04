@@ -656,6 +656,30 @@ export type AdmissionLead = {
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+  /** Soft-delete timestamp when removed from Command Desk (retained for Super Admin). */
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+};
+
+/** Retention row for Super Admin after CRM soft-delete. */
+export type AdmissionDeletedLead = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  lead_number: string;
+  display_name: string;
+  mobile: string | null;
+  email: string | null;
+  source: string | null;
+  status_before: string;
+  assigned_to_user_id: string | null;
+  assigned_to_name: string | null;
+  programme_id: string | null;
+  admission_program_offering_id: string | null;
+  snapshot: Record<string, unknown>;
+  deleted_by: string | null;
+  deleted_by_name: string | null;
+  deleted_at: string;
 };
 
 export type AdmissionLeadListItem = AdmissionLead & {

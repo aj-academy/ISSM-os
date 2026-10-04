@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import {
   admissionLeadAssignSchema,
+  admissionLeadBulkDeleteSchema,
   admissionLeadConvertSchema,
   admissionLeadDuplicateSearchSchema,
   admissionLeadFollowupInputSchema,
@@ -22,13 +23,16 @@ import {
   requireAdmissionsUser,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
+import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
+  admissionLeadDisplayName,
   type AdmissionApplicant,
+  type AdmissionDeletedLead,
   type AdmissionLead,
   type AdmissionLeadFollowup,
   type AdmissionLeadFollowupRecord,
@@ -262,6 +266,7 @@ export async function listLeads(input: unknown) {
     .from("admission_leads")
     .select(LEAD_LIST_SELECT, { count: "exact" })
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
 
@@ -414,6 +419,7 @@ export async function getLead(leadId: string) {
     .select(LEAD_LIST_SELECT)
     .eq("id", leadId)
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -487,6 +493,7 @@ export async function searchLeadDuplicates(input: unknown) {
           .from("admission_leads")
           .select("id, lead_number, first_name, middle_name, last_name, email, mobile, status")
           .eq("institution_id", institutionId)
+          .is("deleted_at", null)
           .not("status", "in", "(CLOSED,NOT_INTERESTED)")
           .or(leadFilters.join(","))
           .order("created_at", { ascending: false })
@@ -692,6 +699,7 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     .select("*")
     .eq("id", data.id)
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
   if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -713,6 +721,142 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     admissionLeadAuditSnapshot(row as AdmissionLead),
   );
   return row as AdmissionLead;
+}
+
+export type DeleteLeadsResult = {
+  deleted: number;
+  skipped: Array<{ leadId: string; reason: string }>;
+};
+
+/**
+ * Soft-delete leads from Command Desk and retain a Super Admin archive snapshot.
+ * Converted / already-deleted leads are skipped.
+ */
+export async function deleteLeads(input: unknown, clientInstitutionId: string): Promise<DeleteLeadsResult> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadBulkDeleteSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const nowIso = new Date().toISOString();
+  const actorName = ctx.session.user.full_name ?? ctx.session.user.email ?? null;
+
+  const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
+
+  for (const leadId of data.leadIds) {
+    const { data: lead, error: leadError } = await supabase
+      .from("admission_leads")
+      .select(
+        "*, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+      )
+      .eq("id", leadId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (leadError) {
+      result.skipped.push({ leadId, reason: "Unable to load lead." });
+      continue;
+    }
+    if (!lead) {
+      result.skipped.push({ leadId, reason: "Lead not found." });
+      continue;
+    }
+    if (lead.deleted_at) {
+      result.skipped.push({ leadId, reason: "Lead is already deleted." });
+      continue;
+    }
+    if (lead.status === "CONVERTED") {
+      result.skipped.push({ leadId, reason: "Converted leads cannot be deleted." });
+      continue;
+    }
+
+    const assignee = one(
+      lead.users as { full_name: string } | { full_name: string }[] | null,
+    );
+    const displayName = admissionLeadDisplayName({
+      first_name: lead.first_name as string,
+      middle_name: (lead.middle_name as string | null) ?? null,
+      last_name: lead.last_name as string,
+    });
+    const { users: _users, ...leadSnapshot } = lead as Record<string, unknown>;
+
+    const { error: archiveError } = await supabase.from("admission_deleted_leads").upsert(
+      {
+        institution_id: institutionId,
+        lead_id: leadId,
+        lead_number: lead.lead_number,
+        display_name: displayName,
+        mobile: lead.mobile ?? null,
+        email: lead.email ?? null,
+        source: lead.source ?? null,
+        status_before: lead.status,
+        assigned_to_user_id: lead.assigned_to_user_id ?? null,
+        assigned_to_name: assignee?.full_name ?? null,
+        programme_id: lead.programme_id ?? null,
+        admission_program_offering_id: lead.admission_program_offering_id ?? null,
+        snapshot: leadSnapshot,
+        deleted_by: ctx.session.user.id,
+        deleted_by_name: actorName,
+        deleted_at: nowIso,
+      },
+      { onConflict: "lead_id" },
+    );
+    if (archiveError) {
+      logger.error("Lead delete archive failed", {
+        code: archiveError.code,
+        message: archiveError.message,
+      });
+      result.skipped.push({ leadId, reason: "Unable to archive lead for Super Admin." });
+      continue;
+    }
+
+    const nextStatus =
+      lead.status === "CLOSED" || !ADMISSION_LEAD_TRANSITIONS[lead.status as AdmissionLeadStatus]?.includes("CLOSED")
+        ? (lead.status as string)
+        : "CLOSED";
+
+    const { error: updateError } = await supabase
+      .from("admission_leads")
+      .update({
+        status: nextStatus,
+        deleted_at: nowIso,
+        deleted_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      })
+      .eq("id", leadId)
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null);
+    if (updateError) {
+      result.skipped.push({ leadId, reason: "Unable to delete lead." });
+      continue;
+    }
+
+    await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(lead as AdmissionLead), {
+      deleted_at: nowIso,
+      status: nextStatus,
+      archived: true,
+    });
+    result.deleted += 1;
+  }
+
+  return result;
+}
+
+/** Super Admin retention list of CRM leads deleted from Command Desk. */
+export async function listDeletedLeadsForSuperAdmin(limit = 200): Promise<AdmissionDeletedLead[]> {
+  requireConfigured();
+  await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_deleted_leads")
+    .select("*")
+    .order("deleted_at", { ascending: false })
+    .limit(Math.min(Math.max(limit, 1), 500));
+  if (error) {
+    logger.error("Deleted leads list failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []) as AdmissionDeletedLead[];
 }
 
 export async function assignLead(input: unknown, clientInstitutionId: string) {

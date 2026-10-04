@@ -10,11 +10,19 @@ import {
   changeLeadStatus,
   convertLead,
   createLead,
+  deleteLeads,
   updateLead,
 } from "@/server/services/admissions/leads";
 
 export type AdmissionsLeadsActionResult =
-  | { ok: true; message: string; id?: string; convertedApplicationId?: string }
+  | {
+      ok: true;
+      message: string;
+      id?: string;
+      convertedApplicationId?: string;
+      deleted?: number;
+      skipped?: number;
+    }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 const LEADS_PATH = "/admissions/leads";
@@ -77,6 +85,71 @@ export async function changeLeadStatusAction(formData: FormData) {
     () => changeLeadStatus(formObject(formData), String(formData.get("institutionId") ?? "")),
     id ? [`${LEADS_PATH}/${id}`] : [],
   );
+}
+
+/** Soft-delete one lead and retain Super Admin archive snapshot. */
+export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  const id = String(formData.get("id") ?? "");
+  const institutionId = String(formData.get("institutionId") ?? "");
+  try {
+    const result = await deleteLeads({ leadIds: [id] }, institutionId);
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    revalidatePath("/super-admin/deleted-leads");
+    if (result.deleted === 0) {
+      return {
+        ok: false,
+        message: result.skipped[0]?.reason ?? "Lead could not be deleted.",
+      };
+    }
+    return {
+      ok: true,
+      message: "Lead deleted and retained for Super Admin.",
+      id,
+      deleted: result.deleted,
+      skipped: result.skipped.length,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead delete action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+/** Soft-delete selected leads and retain Super Admin archive snapshots. */
+export async function bulkDeleteLeadsAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  const institutionId = String(formData.get("institutionId") ?? "");
+  const leadIds = String(formData.get("leadIds") ?? "");
+  try {
+    const result = await deleteLeads({ leadIds }, institutionId);
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    revalidatePath("/super-admin/deleted-leads");
+    if (result.deleted === 0) {
+      return {
+        ok: false,
+        message:
+          result.skipped[0]?.reason ??
+          "No leads were deleted. Converted or already-deleted leads are skipped.",
+      };
+    }
+    const skippedNote =
+      result.skipped.length > 0 ? ` ${result.skipped.length} skipped.` : "";
+    return {
+      ok: true,
+      message: `Deleted ${result.deleted} lead(s) and retained for Super Admin.${skippedNote}`,
+      deleted: result.deleted,
+      skipped: result.skipped.length,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions bulk lead delete action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function assignLeadAction(formData: FormData) {

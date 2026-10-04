@@ -818,21 +818,29 @@ export const admissionLeadReassignSchema = z
   })
   .strict();
 
+const admissionLeadIdListSchema = z
+  .union([z.array(z.string().uuid()), z.string()])
+  .transform((value) => {
+    const list = Array.isArray(value)
+      ? value
+      : String(value)
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+    return list.filter((id) => z.string().uuid().safeParse(id).success);
+  })
+  .refine((value) => value.length > 0, "Select at least one lead.")
+  .refine((value) => value.length <= 500, "You can select at most 500 leads at a time.");
+
+export const admissionLeadBulkDeleteSchema = z
+  .object({
+    leadIds: admissionLeadIdListSchema,
+  })
+  .strict();
+
 export const admissionLeadBulkAssignSchema = z
   .object({
-    leadIds: z
-      .union([z.array(z.string().uuid()), z.string()])
-      .transform((value) => {
-        const list = Array.isArray(value)
-          ? value
-          : String(value)
-              .split(",")
-              .map((part) => part.trim())
-              .filter(Boolean);
-        return list.filter((id) => z.string().uuid().safeParse(id).success);
-      })
-      .refine((value) => value.length > 0, "Select at least one lead.")
-      .refine((value) => value.length <= 500, "You can assign at most 500 leads at a time."),
+    leadIds: admissionLeadIdListSchema,
     assigneeUserId: optionalUuid,
     useEngine: z
       .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
