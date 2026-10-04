@@ -330,6 +330,24 @@ async function resolveOrCreateApplicant(input: {
       .eq("mobile", input.mobile)
       .limit(1);
     if (byBoth?.[0]?.id) return { id: byBoth[0].id as string, placeholderEmail: false };
+
+    // Unique email match covers legacy rows stored with non-canonical mobiles.
+    const { data: byEmail } = await service
+      .from("admission_applicants")
+      .select("id")
+      .eq("institution_id", input.institutionId)
+      .eq("status", "ACTIVE")
+      .ilike("email", input.email)
+      .limit(2);
+    if ((byEmail ?? []).length === 1) {
+      return { id: byEmail![0]!.id as string, placeholderEmail: false };
+    }
+    if ((byEmail ?? []).length > 1) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Multiple applicant records match this email. Resolve in Applicants before continuing.",
+      );
+    }
   }
 
   const { data: byMobile } = await service
