@@ -95,19 +95,27 @@ export async function createApplicationInvitation(
 
   try {
     const service = createServiceRoleClient();
-    await service.rpc("admissions_emit_domain_event", {
-      p_institution_id: institutionId,
-      p_event_type: "APPLICATION_INVITED",
-      p_aggregate_type: "APPLICATION",
-      p_aggregate_id: input.applicationId ?? input.leadId ?? row.id,
-      p_event_key: `APPLICATION_INVITED:${row.id}`,
-      p_payload: {
-        invitation_id: row.id,
-        lead_id: input.leadId ?? null,
-        applicant_id: input.applicantId ?? null,
-        application_id: input.applicationId ?? null,
-      },
-    });
+    const aggregateType = input.applicationId
+      ? "ADMISSION_APPLICATION"
+      : input.leadId
+        ? "ADMISSION_LEAD"
+        : "ADMISSION_APPLICATION";
+    const aggregateId = input.applicationId ?? input.leadId ?? input.applicantId;
+    if (aggregateId) {
+      await service.rpc("admissions_emit_domain_event", {
+        p_institution_id: institutionId,
+        p_event_type: "APPLICATION_INVITED",
+        p_aggregate_type: aggregateType,
+        p_aggregate_id: aggregateId,
+        p_event_key: `APPLICATION_INVITED:${row.id}`,
+        p_payload: {
+          invitation_id: row.id,
+          lead_id: input.leadId ?? null,
+          applicant_id: input.applicantId ?? null,
+          application_id: input.applicationId ?? null,
+        },
+      });
+    }
   } catch {
     // Domain event optional if RPC/check not yet migrated.
   }

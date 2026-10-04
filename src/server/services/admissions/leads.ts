@@ -437,16 +437,28 @@ export async function getLead(leadId: string) {
     .eq("id", leadId)
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
-  if (!closingError && closing) {
-    return {
-      ...mapped,
-      closing_source_id: (closing.closing_source_id as string | null) ?? null,
-      closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
-      closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
-      closing_source_note: (closing.closing_source_note as string | null) ?? null,
-    };
-  }
-  return mapped;
+  const withClosing = !closingError && closing
+    ? {
+        ...mapped,
+        closing_source_id: (closing.closing_source_id as string | null) ?? null,
+        closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
+        closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
+        closing_source_note: (closing.closing_source_note as string | null) ?? null,
+      }
+    : mapped;
+
+  if (!withClosing.converted_application_id) return withClosing;
+  const { data: linkedApp } = await supabase
+    .from("admission_applications")
+    .select("status")
+    .eq("id", withClosing.converted_application_id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  return {
+    ...withClosing,
+    linked_application_status:
+      (linkedApp?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,
+  };
 }
 
 /**
