@@ -18,7 +18,6 @@ import {
   PlacementTablePagination,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
-  PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -56,6 +55,11 @@ import {
 } from "@/types/placement";
 
 type Row = Record<string, unknown>;
+
+const DRIVE_FILTER_CONTROL = cn(PLACEMENT_FILTER_SELECT, "h-10 w-full min-w-0 rounded-[10px]");
+const DRIVE_ICON_ACTION = "h-8 w-8 shrink-0 rounded-md p-0";
+const DRIVE_ROW_ACTIONS =
+  "flex flex-nowrap items-center justify-end gap-1.5 [&_summary]:h-8 [&_summary]:w-8 [&_summary]:shrink-0 [&_summary]:rounded-md";
 
 export function DriveWorkspace({
   rows,
@@ -137,7 +141,7 @@ export function DriveWorkspace({
       ) : null}
 
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
           <CardTitle className="text-lg">Drives</CardTitle>
           {configured ? (
             <Button
@@ -160,7 +164,7 @@ export function DriveWorkspace({
             </p>
           ) : null}
           <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_1fr_auto]"
+            className="grid grid-cols-1 items-center gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.5fr)_minmax(7.5rem,1fr)_minmax(10rem,2.45fr)_auto]"
             onSubmit={(event) => {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
@@ -174,7 +178,7 @@ export function DriveWorkspace({
               );
             }}
           >
-            <div className="relative">
+            <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
                 aria-hidden
@@ -189,7 +193,7 @@ export function DriveWorkspace({
             <select
               name="status"
               defaultValue={status}
-              className={PLACEMENT_FILTER_SELECT}
+              className={DRIVE_FILTER_CONTROL}
             >
               <option value="ALL">All statuses</option>
               {PLACEMENT_DRIVE_STATUSES.map((item) => (
@@ -201,7 +205,7 @@ export function DriveWorkspace({
             <select
               name="companyId"
               defaultValue={companyId}
-              className={PLACEMENT_FILTER_SELECT}
+              className={DRIVE_FILTER_CONTROL}
             >
               <option value="">All companies</option>
               {companies.map((company) => (
@@ -210,7 +214,7 @@ export function DriveWorkspace({
                 </option>
               ))}
             </select>
-            <Button type="submit" variant="secondary">
+            <Button type="submit" variant="secondary" className="h-10 w-fit rounded-[10px] px-4">
               Apply
             </Button>
           </form>
@@ -226,16 +230,27 @@ export function DriveWorkspace({
           ) : null}
 
           {rows.length > 0 ? (
-            <PlacementTable minWidth={960}>
+            <PlacementTable minWidth={1424} className="[&_table]:table-fixed">
+              <colgroup>
+                <col className="w-[11rem]" />
+                <col className="w-[13rem]" />
+                <col className="w-[11rem]" />
+                <col className="w-[12rem]" />
+                <col className="w-[11rem]" />
+                <col className="w-[9rem]" />
+                <col className="w-[22rem]" />
+              </colgroup>
               <thead>
                 <tr className={PLACEMENT_TR_HEAD}>
                   <th className={PLACEMENT_TH}>Company</th>
                   <th className={PLACEMENT_TH}>Drive title</th>
                   <th className={PLACEMENT_TH}>Job role</th>
-                  <th className={PLACEMENT_TH}>Registration deadline</th>
-                  <th className={PLACEMENT_TH}>Drive date</th>
-                  <th className={PLACEMENT_TH}>Status</th>
-                  <th className={PLACEMENT_TH_LAST}>Actions</th>
+                  <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Registration deadline</th>
+                  <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Drive date</th>
+                  <th className={cn(PLACEMENT_TH, "w-[9rem] whitespace-nowrap")}>Status</th>
+                  <th className={cn(PLACEMENT_TH_LAST, "academic-col-actions w-[22rem] whitespace-nowrap")}>
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -246,16 +261,16 @@ export function DriveWorkspace({
                       <td className={PLACEMENT_TD}>{companyLabel(row)}</td>
                       <td className={PLACEMENT_TD}>{placementReadableLabel(String(row.title))}</td>
                       <td className={PLACEMENT_TD}>{String(row.job_role)}</td>
-                      <td className={PLACEMENT_TD}>
+                      <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
                         {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
                       </td>
-                      <td className={PLACEMENT_TD}>
+                      <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
                         {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
                       </td>
-                      <td className={PLACEMENT_TD}>
-                        <PlacementDriveStatusBadge status={driveStatus} />
+                      <td className={cn(PLACEMENT_TD, "w-[9rem] whitespace-nowrap")}>
+                        <PlacementDriveStatusBadge status={driveStatus} className="whitespace-nowrap" />
                       </td>
-                      <td className={PLACEMENT_TD_LAST}>
+                      <td className={cn(PLACEMENT_TD_LAST, "academic-col-actions w-[22rem] whitespace-nowrap")}>
                         <DriveActions
                           row={row}
                           basePath={basePath}
@@ -276,6 +291,7 @@ export function DriveWorkspace({
             </PlacementTable>
           ) : null}
 
+          <div className="px-3">
           <PlacementTablePagination
             total={total}
             page={page}
@@ -283,6 +299,7 @@ export function DriveWorkspace({
             prevHref={hrefFor({ page: Math.max(1, page - 1) })}
             nextHref={hrefFor({ page: page + 1 })}
           />
+          </div>
         </CardContent>
       </Card>
 
@@ -372,7 +389,7 @@ function DriveActions({
   const id = String(row.id);
 
   return (
-    <div className={PLACEMENT_ROW_ACTIONS_CELL}>
+    <div className={DRIVE_ROW_ACTIONS}>
       <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
         <Link href={`${basePath}/${id}`}>Manage</Link>
       </Button>
@@ -380,7 +397,7 @@ function DriveActions({
         <Button
           size="sm"
           variant="outline"
-          className="h-9 w-9 p-0"
+          className={DRIVE_ICON_ACTION}
           onClick={onEdit}
           title="Edit"
           aria-label={`Edit ${String(row.title ?? "drive")}`}
