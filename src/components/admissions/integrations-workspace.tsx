@@ -350,6 +350,20 @@ function IntegrationCard({
           ) : null}
 
           {provider === "WEBSITE_API" ? (
+            <div className="space-y-2 rounded border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3 text-xs text-[var(--issm-muted)]">
+              <p className="m-0 font-semibold text-[var(--issm-ink)]">Application Intake API</p>
+              <p className="m-0">
+                Same API key authenticates{" "}
+                <code className="text-[11px]">
+                  POST /api/public/admissions/applications/&#123;institutionId&#125;
+                </code>
+                . See <code className="text-[11px]">docs/admissions-website-application-api.md</code>.
+                Channel is stored as WEBSITE (not acquisition source).
+              </p>
+            </div>
+          ) : null}
+
+          {provider === "WEBSITE_API" ? (
             <form action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" disabled={keyPending}>

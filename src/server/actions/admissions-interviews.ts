@@ -23,6 +23,8 @@ import {
   scheduleInterview,
   startInterview,
 } from "@/server/services/admissions/interviews";
+import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import type { AdmissionCommunicationChannel } from "@/types/admissions";
 
 export type AdmissionsInterviewActionResult =
   | { ok: true; message: string; id?: string }
@@ -112,6 +114,61 @@ export async function scheduleInterviewAction(formData: FormData) {
     () => scheduleInterview(formObject(formData), String(formData.get("institutionId") ?? "")),
     interviewPaths(formData),
   );
+}
+
+/**
+ * Schedule interview and optionally queue invitation via communications engine.
+ * Does not use mailto. When templateId is absent, schedules only and reports
+ * that communication setup is required.
+ */
+export async function scheduleInterviewAndSendAction(
+  formData: FormData,
+): Promise<AdmissionsInterviewActionResult> {
+  try {
+    const interview = await scheduleInterview(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    for (const path of interviewPaths(formData)) revalidatePath(path);
+    revalidatePath("/admissions/interviews");
+
+    const templateId = String(formData.get("templateId") ?? "").trim();
+    const channel = String(formData.get("channel") ?? "EMAIL") as AdmissionCommunicationChannel;
+    if (!templateId) {
+      return {
+        ok: true,
+        message:
+          "Interview scheduled. Configure an interview invitation template (templateId) to queue Send.",
+        id: interview.id,
+      };
+    }
+    try {
+      await createManualJob({
+        templateId,
+        channel,
+        recipientType: "APPLICANT",
+        applicationId: String(formData.get("applicationId") ?? "") || null,
+      });
+      return {
+        ok: true,
+        message: "Interview scheduled and invitation queued.",
+        id: interview.id,
+      };
+    } catch {
+      return {
+        ok: true,
+        message:
+          "Interview scheduled. Invitation could not be queued — check communication templates/channels.",
+        id: interview.id,
+      };
+    }
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions interview schedule-and-send failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function rescheduleInterviewAction(formData: FormData) {

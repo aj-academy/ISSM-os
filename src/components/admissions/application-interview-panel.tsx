@@ -10,6 +10,7 @@ import {
   markInterviewNoShowAction,
   rescheduleInterviewAction,
   scheduleInterviewAction,
+  scheduleInterviewAndSendAction,
   startInterviewAction,
   type AdmissionsInterviewActionResult,
 } from "@/server/actions/admissions-interviews";
@@ -97,6 +98,12 @@ export function ApplicationInterviewPanel({
   const [scheduleResult, scheduleAction, schedulePending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) =>
       refreshOnOk(scheduleInterviewAction, formData),
+    null,
+  );
+
+  const [scheduleSendResult, scheduleSendAction, scheduleSendPending] = useActionState(
+    async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) =>
+      refreshOnOk(scheduleInterviewAndSendAction, formData),
     null,
   );
 
@@ -243,9 +250,25 @@ export function ApplicationInterviewPanel({
               )}
             </div>
 
-            <Button type="submit" disabled={schedulePending || selectedPanel.length === 0}>
-              {schedulePending ? "Scheduling…" : "Schedule interview"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={schedulePending || selectedPanel.length === 0}>
+                {schedulePending ? "Scheduling…" : "Schedule interview"}
+              </Button>
+              <Button
+                type="submit"
+                formAction={scheduleSendAction}
+                disabled={scheduleSendPending || selectedPanel.length === 0}
+              >
+                {scheduleSendPending ? "Scheduling…" : "Schedule & Send"}
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--issm-muted)]">
+              Schedule &amp; Send queues an invitation through the communications engine when an
+              interview template is configured (templateId). It never opens mailto.
+            </p>
+            {scheduleSendResult && !scheduleSendResult.ok ? (
+              <p className="text-sm text-red-700">{scheduleSendResult.message}</p>
+            ) : null}
           </form>
         ) : null}
 
