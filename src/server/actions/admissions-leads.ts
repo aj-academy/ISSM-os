@@ -22,8 +22,11 @@ export type AdmissionsLeadsActionResult =
       convertedApplicationId?: string;
       deleted?: number;
       skipped?: number;
+      outcome?: "CREATED" | "EXISTING_LEAD" | "AMBIGUOUS_DUPLICATE";
+      existingLeadId?: string | null;
+      emailMatchLeadId?: string | null;
     }
-  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+  | { ok: false; message: string; fieldErrors?: Record<string, string>; outcome?: string };
 
 const LEADS_PATH = "/admissions/leads";
 
@@ -63,10 +66,50 @@ async function run(
   }
 }
 
-export async function createLeadAction(formData: FormData) {
-  return run("Lead created.", () =>
-    createLead(formObject(formData), String(formData.get("institutionId") ?? "")),
-  );
+export async function createLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  try {
+    const result = await createLead(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    revalidatePath(LEADS_PATH);
+    revalidatePath("/admissions/dashboard");
+    if (result.outcome === "CREATED" && result.lead) {
+      return {
+        ok: true,
+        message: "Lead created.",
+        id: result.lead.id,
+        outcome: "CREATED",
+      };
+    }
+    if (result.outcome === "EXISTING_LEAD") {
+      return {
+        ok: true,
+        message: "Lead already exists.",
+        id: result.existingLeadId ?? result.lead?.id,
+        outcome: "EXISTING_LEAD",
+        existingLeadId: result.existingLeadId,
+      };
+    }
+    return {
+      ok: false,
+      message:
+        "Mobile and email match different existing leads. Resolve the duplicate in Duplicate Inbox before creating.",
+      outcome: "AMBIGUOUS_DUPLICATE",
+      fieldErrors: { mobile: "Ambiguous duplicate", email: "Ambiguous duplicate" },
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions leads action failed", { label: "createLead" });
+    }
+    return {
+      ok: false,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+      outcome: "VALIDATION_ERROR",
+    };
+  }
 }
 
 export async function updateLeadAction(formData: FormData) {

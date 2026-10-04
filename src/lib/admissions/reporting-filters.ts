@@ -4,13 +4,11 @@
  * Every report (and the Command Center dashboard) resolves the same filter
  * shape so date-range and dimension filtering behave identically everywhere.
  *
- * IMPORTANT — timezone note: date presets are resolved using UTC day
- * boundaries (00:00:00.000Z .. 23:59:59.999Z). The product does not yet store
- * a per-institution timezone, so "Today" means "today in UTC", not the
- * institution's local calendar day. When an institution timezone is added,
- * update `resolveReportingDateRange` to shift the UTC day boundaries by that
- * offset before converting back to ISO strings — no caller needs to change.
+ * Date presets use institution timezone when provided (via
+ * `resolveInstitutionDateRange`), falling back to UTC when timezone is missing.
  */
+
+import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 
 export const ADMISSIONS_REPORT_DATE_PRESETS = [
   "TODAY",
@@ -69,100 +67,33 @@ export type AdmissionsResolvedDateRange = {
   fromIso: string;
   toIso: string;
   label: string;
+  timeZone?: string;
+  usedFallbackUtc?: boolean;
 };
-
-function startOfUtcDay(date: Date): Date {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
-function endOfUtcDay(date: Date): Date {
-  return new Date(startOfUtcDay(date).getTime() + 24 * 60 * 60 * 1000 - 1);
-}
-
-function addUtcDays(date: Date, days: number): Date {
-  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
-}
-
-function parseCustomDate(value: string | null): Date | null {
-  if (!value) return null;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.getTime()) ? parsed : null;
-}
-
-function formatUtcDateLabel(date: Date): string {
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 /**
  * Resolves a filter's date preset into a concrete UTC [fromIso, toIso] range
- * (inclusive of the whole UTC day at both ends) plus a human-readable label.
- *
- * CUSTOM ranges fall back to LAST_30_DAYS if `from`/`to` are missing or
- * invalid, and swap from/to if they were provided in reverse order.
+ * using the institution timezone when provided (UTC fallback).
  */
 export function resolveReportingDateRange(
   filters: Pick<AdmissionsReportFilters, "datePreset" | "from" | "to">,
   now: Date = new Date(),
+  timeZone?: string | null,
 ): AdmissionsResolvedDateRange {
-  const today = startOfUtcDay(now);
-
-  switch (filters.datePreset) {
-    case "TODAY": {
-      return {
-        fromIso: today.toISOString(),
-        toIso: endOfUtcDay(today).toISOString(),
-        label: "Today",
-      };
-    }
-    case "LAST_7_DAYS": {
-      const from = addUtcDays(today, -6);
-      return {
-        fromIso: from.toISOString(),
-        toIso: endOfUtcDay(today).toISOString(),
-        label: `${formatUtcDateLabel(from)} – ${formatUtcDateLabel(today)}`,
-      };
-    }
-    case "LAST_30_DAYS": {
-      const from = addUtcDays(today, -29);
-      return {
-        fromIso: from.toISOString(),
-        toIso: endOfUtcDay(today).toISOString(),
-        label: `${formatUtcDateLabel(from)} – ${formatUtcDateLabel(today)}`,
-      };
-    }
-    case "THIS_MONTH": {
-      const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
-      return {
-        fromIso: from.toISOString(),
-        toIso: endOfUtcDay(today).toISOString(),
-        label: `${formatUtcDateLabel(from)} – ${formatUtcDateLabel(today)}`,
-      };
-    }
-    case "PREVIOUS_MONTH": {
-      const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
-      const to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0));
-      return {
-        fromIso: from.toISOString(),
-        toIso: endOfUtcDay(to).toISOString(),
-        label: `${formatUtcDateLabel(from)} – ${formatUtcDateLabel(to)}`,
-      };
-    }
-    case "CUSTOM": {
-      const from = parseCustomDate(filters.from);
-      const to = parseCustomDate(filters.to);
-      if (!from || !to) {
-        return resolveReportingDateRange({ datePreset: "LAST_30_DAYS", from: null, to: null }, now);
-      }
-      const [rangeStart, rangeEnd] = from.getTime() <= to.getTime() ? [from, to] : [to, from];
-      return {
-        fromIso: startOfUtcDay(rangeStart).toISOString(),
-        toIso: endOfUtcDay(rangeEnd).toISOString(),
-        label: `${formatUtcDateLabel(rangeStart)} – ${formatUtcDateLabel(rangeEnd)}`,
-      };
-    }
-    default:
-      return resolveReportingDateRange({ datePreset: "LAST_30_DAYS", from: null, to: null }, now);
-  }
+  const range = resolveInstitutionDateRange({
+    preset: filters.datePreset,
+    customFrom: filters.from,
+    customTo: filters.to,
+    timeZone,
+    now,
+  });
+  return {
+    fromIso: range.fromIso ?? new Date(0).toISOString(),
+    toIso: range.toIso ?? new Date().toISOString(),
+    label: range.label,
+    timeZone: range.timeZone,
+    usedFallbackUtc: range.usedFallbackUtc,
+  };
 }
 
 function readString(value: unknown): string | null {

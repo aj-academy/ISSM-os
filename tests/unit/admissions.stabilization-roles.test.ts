@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
 vi.mock("@/server/db/authenticated-client", () => ({
   createAuthenticatedServerClient: async () => h.client,
 }));
+vi.mock("@/server/db/service-role-client", () => ({
+  createServiceRoleClient: () => h.client,
+}));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),
   isPublicSupabaseConfigured: () => true,
@@ -174,7 +177,10 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
 
   it("counsellor cannot create a lead pre-assigned to someone else", async () => {
     const rpc = vi.fn();
-    h.client = createMemorySupabase({ tables: {}, rpc: { create_admission_lead: rpc } });
+    h.client = createMemorySupabase({
+      tables: {},
+      rpc: { admissions_intake_resolve_and_create_lead: rpc },
+    });
     h.ctx = ctxFor(COUNSELLOR, false);
     const { createLead } = await leads();
     await expect(createLead({ ...leadInput, assignedToUserId: OTHER_COUNSELLOR }, INST)).rejects.toMatchObject({
