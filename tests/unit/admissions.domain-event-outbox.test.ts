@@ -64,7 +64,11 @@ describe("outbox SQL contract", () => {
     const expandedTypes =
       EXPANSION_SQL.match(/admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/)?.[1] ?? "";
     expect(expandedTypes.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
-      [...ADMISSION_DOMAIN_EVENT_TYPES].sort(),
+      // APPLICATION_INVITED / APPLICATION_STARTED are added by the self-apply migration
+      // (asserted in admissions.backend-stabilization.test.ts).
+      [...ADMISSION_DOMAIN_EVENT_TYPES]
+        .filter((t) => t !== "APPLICATION_INVITED" && t !== "APPLICATION_STARTED")
+        .sort(),
     );
   });
 

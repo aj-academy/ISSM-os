@@ -1932,7 +1932,14 @@ export function LeadCrmWorkspace({
                         {[
                           { label: "Lead", done: true },
                           { label: "Applicant created", done: Boolean(lead.converted_applicant_id) },
-                          { label: "Application started", done: true },
+                          {
+                            label: "Application started",
+                            done: Boolean(lead.converted_application_id),
+                          },
+                          {
+                            label: "Application submitted",
+                            done: lead.linked_application_status === "SUBMITTED",
+                          },
                           {
                             label: "Converted",
                             done: lead.status === "CONVERTED",

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { ADMISSION_DOMAIN_EVENT_TYPES } from "@/lib/admissions/domain-event-policy";
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import {
   ADMISSION_LEAD_CONVERTIBLE_STATUSES,
@@ -240,5 +241,61 @@ describe("application journey derivation", () => {
     expect(journey.admissionConfirmed).toBe(false);
     expect(journey.completedStages).toContain("OFFER");
     expect(journey.completedStages).not.toContain("CONFIRMATION");
+  });
+});
+
+describe("student self-application foundation", () => {
+  it("stores invitation token hash only and exposes public /apply route", () => {
+    const migration = read(
+      "supabase/migrations/20261004120000_admissions_self_apply_foundation.sql",
+    );
+    expect(migration).toContain("admission_application_invitations");
+    expect(migration).toContain("token_hash");
+    expect(migration).toContain("started_at");
+    expect(migration).toContain("application_channel");
+    expect(migration).toContain("APPLICATION_INVITED");
+    expect(migration).toContain("APPLICATION_STARTED");
+
+    const typeList =
+      migration.match(
+        /admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/,
+      )?.[1] ?? "";
+    expect(typeList.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
+      [...ADMISSION_DOMAIN_EVENT_TYPES].sort(),
+    );
+
+    const invite = read("src/server/services/admissions/application-invitations.ts");
+    expect(invite).toContain("sha256");
+    expect(invite).toContain("token_hash");
+    expect(invite).toContain("token_hash: tokenHash");
+    expect(invite).not.toContain("token_hash: rawToken");
+
+    const page = read("src/app/apply/[token]/page.tsx");
+    expect(page).toContain("StudentApplyWorkspace");
+    expect(page).not.toContain("AdmissionsChrome");
+  });
+
+  it("preserves application channel separately from acquisition source", () => {
+    const student = read("src/server/services/admissions/student-application.ts");
+    expect(student).toContain('application_channel: "WEBSITE"');
+    expect(student).toContain("Do not force CONVERTED");
+    expect(student).toContain("converted_application_id");
+    expect(student).toContain("APPLICATION_SUBMITTED");
+    expect(student).toContain('p_aggregate_type: "ADMISSION_APPLICATION"');
+    expect(student).not.toContain('p_aggregate_type: "APPLICATION"');
+    expect(student).toContain("assertInvitationOwnsApplication");
+    expect(student).toContain("ADMISSION_APPLICATION_TRANSITIONS");
+    expect(student).toContain("submit_admission_application");
+    const invite = read("src/server/services/admissions/application-invitations.ts");
+    expect(invite).not.toContain('p_aggregate_type: "APPLICATION"');
+  });
+
+  it("allows self-apply lead linkage without forcing CONVERTED", () => {
+    const migration = read(
+      "supabase/migrations/20261004133000_admissions_self_apply_lead_linkage.sql",
+    );
+    expect(migration).toContain("admission_leads_converted_consistency_check");
+    expect(migration).toContain("converted_at is null");
+    expect(migration).toContain("status is distinct from 'CONVERTED'");
   });
 });

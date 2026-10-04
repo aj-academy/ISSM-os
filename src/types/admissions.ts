@@ -753,6 +753,8 @@ export type AdmissionLeadListItem = AdmissionLead & {
   offering_label: string | null;
   assigned_to_name: string | null;
   assigned_to_email: string | null;
+  /** Status of linked application when converted_application_id is set (Lead Desk). */
+  linked_application_status?: "DRAFT" | "SUBMITTED" | "CANCELLED" | null;
 };
 
 export type AdmissionLeadFollowup = {
