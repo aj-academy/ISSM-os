@@ -40,6 +40,8 @@ export type PlacementCompanyListItem = Pick<
   | "company_name"
   | "industry"
   | "website"
+  | "contact_person_email"
+  | "contact_person_mobile"
   | "status"
   | "created_at"
   | "updated_at"

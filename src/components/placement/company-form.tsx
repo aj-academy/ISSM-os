@@ -68,7 +68,7 @@ export function CompanyForm({
       />
       <TextField
         name="contactPersonMobile"
-        label="Mobile Number"
+        label="Mobile / WhatsApp"
         defaultValue={defaults?.contactPersonMobile}
         error={errors?.contactPersonMobile}
       />
