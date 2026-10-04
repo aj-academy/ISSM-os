@@ -19,7 +19,7 @@ const service = read("src/server/services/admissions/lead-import.ts");
 const actions = read("src/server/actions/admissions-lead-import.ts");
 
 const FRIENDLY_TEMPLATE_HEADERS = [
-  "Student Name",
+  "Name",
   "Mobile Number",
   "Email",
   "Programme",
@@ -35,22 +35,12 @@ describe("admissions bulk lead import service", () => {
       expect(service).toContain(`"${header}"`);
     }
     const csv = toCsv(FRIENDLY_TEMPLATE_HEADERS, [
-      [
-        "Riya Shah",
-        "9876543210",
-        "riya.sample@example.com",
-        "MBA",
-        "FALL26:MBA",
-        "MANUAL_IMPORT",
-        "counsellor@example.com",
-        "SAMPLE DATA",
-      ],
+      ["Ravi", "9361489738", "", "", "", "", "", ""],
     ]);
     const rows = parseCsv(csv);
     expect(rows).toHaveLength(1);
-    expect(rows[0].student_name).toBe("Riya Shah");
-    expect(rows[0].mobile_number).toBe("9876543210");
-    expect(rows[0].lead_source).toBe("MANUAL_IMPORT");
+    expect(rows[0].name).toBe("Ravi");
+    expect(rows[0].mobile_number).toBe("9361489738");
   });
 
   it("declares the documented import row and batch statuses", () => {
@@ -65,6 +55,7 @@ describe("admissions bulk lead import service", () => {
     expect(ADMISSION_LEAD_IMPORT_ROW_STATUSES).toEqual([
       "VALID",
       "DUPLICATE",
+      "NEEDS_REVIEW",
       "INVALID",
       "ACCEPTED",
       "SKIPPED",
@@ -77,25 +68,31 @@ describe("admissions bulk lead import service", () => {
     expect(service).toContain('from "@/server/services/imports/parse-file"');
   });
 
-  it("validates required fields, mobile digit length, email format, and enum sources", () => {
-    expect(service).toContain("First name is required.");
-    expect(service).toContain("Last name is required.");
-    expect(service).toContain("Mobile number is required.");
-    expect(service).toContain("Mobile number must have 10 to 15 digits.");
-    expect(service).toContain("MOBILE_DIGITS_MIN = 10");
-    expect(service).toContain("MOBILE_DIGITS_MAX = 15");
-    expect(service).toContain("Email is invalid.");
-    expect(service).toContain("is not recognized");
+  it("delegates college validation to Name + Mobile rules with optional NEEDS_REVIEW", () => {
+    expect(service).toContain("validateLeadImportRow");
+    expect(service).toContain("discardLeadImportOptionalWarnings");
+    expect(service).toContain("LEAD_IMPORT_DEFAULT_SOURCE");
+    const validation = read("src/lib/admissions/lead-import-validation.ts");
+    expect(validation).toContain("Name is required.");
+    expect(validation).toContain("Mobile number is required.");
+    expect(validation).toContain("NEEDS_REVIEW");
+    expect(validation).toContain("needs mapping");
+    expect(validation).not.toContain("Last name is required.");
   });
 
-  it("supports student_name as an alternate to first/last name via split-on-first-space", () => {
-    expect(service).toContain("splitStudentName");
-    expect(service).toContain("row.student_name");
+  it("supports student_name / Name as a single full-name field", () => {
+    expect(service).toContain("validateLeadImportRow");
+    const validation = read("src/lib/admissions/lead-import-validation.ts");
+    expect(validation).toContain("splitStudentName");
+    expect(validation).toContain("student_name");
   });
 
-  it("flags unknown programme/offering codes and ineligible counsellor emails as INVALID", () => {
-    expect(service).toContain("was not found");
-    expect(service).toContain("is not an active Admissions staff member");
+  it("flags unknown programme/offering/counsellor as NEEDS_REVIEW, not INVALID", () => {
+    expect(service).toContain("NEEDS_REVIEW");
+    expect(service).toContain("discardLeadImportOptionalFields");
+    const validation = read("src/lib/admissions/lead-import-validation.ts");
+    expect(validation).toContain("needs mapping");
+    expect(validation).toContain("Counsellor not found");
   });
 
   it("detects duplicates against existing open leads and within the same file, never auto-creating", () => {
