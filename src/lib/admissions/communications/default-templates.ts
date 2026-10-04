@@ -56,7 +56,7 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     name: "Documents Required",
     subject: "Documents required for application {{application_number}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nTo continue processing application {{application_number}} for {{programme_name}}, please submit the following documents: {{missing_documents}}.\n\nReply to this email or contact the admissions office to share them." +
+      "Dear {{applicant_name}},\n\nTo continue processing application {{application_number}} for {{programme_name}}, please submit the following documents: {{missing_documents}}.\n\nUpload them securely using your personal link:\n{{documents_url}}\n\nDo not forward this link. It is unique to you and expires." +
       SIGN_OFF,
   },
   {

@@ -103,7 +103,8 @@ async function audit(
   });
 }
 
-function buildStoragePath(input: {
+/** Institution-scoped private storage path; shared with the student document portal. */
+export function buildAdmissionDocumentStoragePath(input: {
   institutionId: string;
   applicationId: string;
   documentTypeId: string;
@@ -112,6 +113,13 @@ function buildStoragePath(input: {
 }) {
   const safeName = sanitizeFileName(input.fileName);
   return `${input.institutionId}/applications/${input.applicationId}/${input.documentTypeId}/${input.version}-${randomUUID()}-${safeName}`;
+}
+
+const buildStoragePath = buildAdmissionDocumentStoragePath;
+
+/** Best-effort orphan cleanup (service role preferred); shared with the student document portal. */
+export async function removeOrphanAdmissionDocumentObject(bucket: string, path: string) {
+  return removeOrphanObject(bucket, path);
 }
 
 async function removeOrphanObject(bucket: string, path: string) {

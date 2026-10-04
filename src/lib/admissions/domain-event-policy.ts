@@ -230,6 +230,7 @@ export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
   "assessment_url",
   "meeting_link",
   "missing_documents",
+  "documents_url",
   "counsellor_name",
   "institution_name",
   "status",

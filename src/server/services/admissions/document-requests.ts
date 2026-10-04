@@ -7,6 +7,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import { createDocumentUploadAccess } from "@/server/services/admissions/document-upload-portal";
 import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import type { RoleCode } from "@/types/roles";
 
@@ -93,9 +94,9 @@ export type RequestDocumentsResult = {
  * The message lists the required documents still missing/rejected at send
  * time; the staff selection is validated against that list and audited.
  *
- * The email cannot embed a secret student link: invitation/MET raw tokens are
- * never persisted and the student apply workspace has no document step, so
- * the email asks the student to reply / contact admissions.
+ * A secure, expiring upload link (`/documents/<token>`) is minted per request;
+ * only its hash is stored, and the raw URL is passed to the template as the
+ * one-time `documents_url` variable override.
  */
 export async function requestApplicationDocuments(input: {
   applicationId: string;
@@ -144,11 +145,18 @@ export async function requestApplicationDocuments(input: {
   let jobId: string | null = null;
   let queueFailure: string | null = null;
   try {
+    // Mint a hashed, expiring portal link scoped to the requested documents;
+    // the raw URL travels only inside the queued job's variable overrides.
+    const access = await createDocumentUploadAccess({
+      applicationId: input.applicationId,
+      documentTypeIds: requested.map((doc) => doc.documentTypeId),
+    });
     const job = await createManualJob({
       templateId,
       channel: "EMAIL",
       recipientType: "APPLICANT",
       applicationId: input.applicationId,
+      variableOverrides: { documents_url: access.documentsUrl },
     });
     jobId = job.id;
   } catch (error) {
