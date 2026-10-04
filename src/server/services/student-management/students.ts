@@ -31,7 +31,10 @@ export async function listStudents(query: ListQuery) {
   const from = listOffset(query);
   let request = supabase
     .from("student_profiles")
-    .select("*", { count: "exact" })
+    .select(
+      "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
+      { count: "exact" },
+    )
     .eq("institution_id", session.user.institution_id)
     .order("updated_at", { ascending: false })
     .range(from, from + query.pageSize - 1);

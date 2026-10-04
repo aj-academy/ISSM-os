@@ -60,19 +60,18 @@ type FacultyContext = { access: FacultyAssessmentAccess; timeZone: string | null
  */
 async function loadFacultyContext(session: SessionUser): Promise<FacultyContext> {
   const supabase = await createAuthenticatedServerClient();
-  const { data: profile, error: profileError } = await supabase
+  const profilePromise = supabase
     .from("faculty_profiles")
     .select("id, institution_id, status")
     .eq("user_id", session.user.id)
     .maybeSingle();
-  if (profileError) throw new AppError("INTERNAL_ERROR");
+  const timeZonePromise = getInstitutionTimezone(session.user.institution_id).catch(() => null);
 
-  let timeZone: string | null = null;
-  try {
-    timeZone = await getInstitutionTimezone(session.user.institution_id);
-  } catch {
-    timeZone = null;
-  }
+  const [{ data: profile, error: profileError }, timeZone] = await Promise.all([
+    profilePromise,
+    timeZonePromise,
+  ]);
+  if (profileError) throw new AppError("INTERNAL_ERROR");
 
   if (!profile || profile.status !== "ACTIVE") {
     return {
@@ -86,7 +85,8 @@ async function loadFacultyContext(session: SessionUser): Promise<FacultyContext>
     .select(ASSIGNMENT_LABEL_SELECT)
     .eq("faculty_profile_id", profile.id)
     .eq("status", "ACTIVE")
-    .eq("institution_id", session.user.institution_id);
+    .eq("institution_id", session.user.institution_id)
+    .limit(200);
   if (error) throw new AppError("INTERNAL_ERROR");
 
   const today = timeZone ? civilTodayInTimeZone(timeZone) : null;

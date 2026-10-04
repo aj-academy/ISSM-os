@@ -154,7 +154,20 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
   if (filter.sectionId) query = query.eq("academic_attendance_sessions.section_id", filter.sectionId);
   if (filter.subjectId) query = query.eq("academic_attendance_sessions.subject_id", filter.subjectId);
 
-  const { data, error } = await query;
+  // Prefer DB section filter when coordinator scope is section-bounded.
+  if (scopes?.length) {
+    const sectionIds = [
+      ...new Set(scopes.map((scope) => scope.sectionId).filter((id): id is string => Boolean(id))),
+    ];
+    if (sectionIds.length > 0 && sectionIds.length <= 50 && !filter.sectionId) {
+      query = query.in("academic_attendance_sessions.section_id", sectionIds);
+    }
+  }
+
+  const [{ data, error }, threshold] = await Promise.all([
+    query,
+    getAttendanceThresholdPercent(session.user.institution_id),
+  ]);
   if (error) throw new AppError("INTERNAL_ERROR");
 
   const rows = ((data ?? []) as unknown as EntryRow[]).filter((row) => {
@@ -168,7 +181,89 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
     });
   });
 
-  return { rows, session, threshold: normalizeThresholdPercent(await getAttendanceThresholdPercent()) };
+  return { rows, session, threshold: normalizeThresholdPercent(threshold) };
+}
+
+/** Lightweight shortage counters for overview cards — no name joins / pagination. */
+async function loadShortageOverviewCounts(filter: AttendanceReportFilter) {
+  requireConfigured();
+  const session = await requireReportViewer();
+  const scopes = await scopeGuard(session);
+  const supabase = await createAuthenticatedServerClient();
+
+  let query = supabase
+    .from("academic_attendance_entries")
+    .select(
+      `
+      status,
+      student_profile_id,
+      academic_attendance_sessions!inner(
+        conduct_status,
+        programme_id,
+        batch_id,
+        semester_id,
+        section_id
+      )
+    `,
+    )
+    .gte("academic_attendance_sessions.attendance_date", filter.fromDate)
+    .lte("academic_attendance_sessions.attendance_date", filter.toDate)
+    .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
+    .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
+    .limit(10_000);
+
+  if (filter.programmeId) query = query.eq("academic_attendance_sessions.programme_id", filter.programmeId);
+  if (filter.batchId) query = query.eq("academic_attendance_sessions.batch_id", filter.batchId);
+  if (filter.semesterId) query = query.eq("academic_attendance_sessions.semester_id", filter.semesterId);
+  if (filter.sectionId) query = query.eq("academic_attendance_sessions.section_id", filter.sectionId);
+  if (filter.subjectId) query = query.eq("academic_attendance_sessions.subject_id", filter.subjectId);
+
+  if (scopes?.length) {
+    const sectionIds = [
+      ...new Set(scopes.map((scope) => scope.sectionId).filter((id): id is string => Boolean(id))),
+    ];
+    if (sectionIds.length > 0 && sectionIds.length <= 50 && !filter.sectionId) {
+      query = query.in("academic_attendance_sessions.section_id", sectionIds);
+    }
+  }
+
+  const [{ data, error }, threshold] = await Promise.all([
+    query,
+    getAttendanceThresholdPercent(session.user.institution_id),
+  ]);
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  const byStudent = new Map<string, AttendanceStatus[]>();
+  for (const row of (data ?? []) as unknown as EntryRow[]) {
+    const sess = unwrapSession(row);
+    if (!sess || !isConductedForCalculation(sess.conduct_status as never)) continue;
+    if (
+      !inScope(scopes, {
+        programmeId: String(sess.programme_id),
+        batchId: String(sess.batch_id),
+        semesterId: String(sess.semester_id),
+        sectionId: String(sess.section_id),
+      })
+    ) {
+      continue;
+    }
+    const id = String(row.student_profile_id);
+    const statuses = byStudent.get(id) ?? [];
+    statuses.push(row.status);
+    byStudent.set(id, statuses);
+  }
+
+  let studentsBelow75 = 0;
+  let noAttendanceData = 0;
+  for (const statuses of byStudent.values()) {
+    const summary = calculateAttendancePercentage(statuses, threshold);
+    if (!summary.ok || summary.countedSessions === 0) {
+      noAttendanceData += 1;
+      continue;
+    }
+    if (!summary.meetsThreshold) studentsBelow75 += 1;
+  }
+  return { studentsBelow75, noAttendanceData };
 }
 
 export type ShortageReportRow = {
@@ -854,7 +949,7 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
   const actor = await requireReportViewer();
   const scopes = await scopeGuard(actor);
 
-  const { data: sessions, error } = await supabase
+  let sessionsQuery = supabase
     .from("academic_attendance_sessions")
     .select(
       "id, mode, status, conduct_status, programme_id, batch_id, semester_id, section_id",
@@ -862,6 +957,20 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
     .gte("attendance_date", filter.fromDate)
     .lte("attendance_date", filter.toDate)
     .limit(5000);
+
+  if (scopes?.length) {
+    const sectionIds = [
+      ...new Set(scopes.map((scope) => scope.sectionId).filter((id): id is string => Boolean(id))),
+    ];
+    if (sectionIds.length > 0 && sectionIds.length <= 50) {
+      sessionsQuery = sessionsQuery.in("section_id", sectionIds);
+    }
+  }
+
+  const [{ data: sessions, error }, shortage] = await Promise.all([
+    sessionsQuery,
+    loadShortageOverviewCounts(filter),
+  ]);
   if (error) throw new AppError("INTERNAL_ERROR");
 
   let submitted = 0;
@@ -895,12 +1004,6 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
     else if (row.status === "SUBMITTED" || row.status === "LOCKED") submitted += 1;
   }
 
-  const shortage = await listAttendanceShortageReport({
-    ...filter,
-    page: 1,
-    pageSize: 100,
-  });
-
   return {
     conductedPeriods,
     submittedSessions: submitted,
@@ -909,8 +1012,8 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
     facultyLeave,
     collegeLeave,
     cancelled,
-    studentsBelow75: shortage.total,
-    noAttendanceData: shortage.noDataCount,
+    studentsBelow75: shortage.studentsBelow75,
+    noAttendanceData: shortage.noAttendanceData,
   };
 }
 

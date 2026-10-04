@@ -437,8 +437,55 @@ export async function listStudentPublishedResults(): Promise<StudentPublishedRes
 export async function getStudentPublishedResult(
   assessmentId: string,
 ): Promise<StudentPublishedResult | null> {
-  const rows = await listStudentPublishedResults();
-  return rows.find((row) => row.assessmentId === assessmentId) ?? null;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_assessment_marks")
+    .select(
+      `
+      entry_status,
+      marks_obtained,
+      remarks,
+      assessment_id,
+      academic_assessments!inner(
+        id,
+        title,
+        assessment_type,
+        starts_at,
+        maximum_marks,
+        results_published_at,
+        subjects(name, code),
+        sections(name, code)
+      )
+    `,
+    )
+    .eq("assessment_id", assessmentId)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Published result could not be loaded.");
+  }
+  if (!data) return null;
+
+  const assessmentRaw = data.academic_assessments as
+    | AssessmentMarksRow
+    | AssessmentMarksRow[]
+    | null;
+  const assessment = Array.isArray(assessmentRaw) ? assessmentRaw[0] : assessmentRaw;
+  if (!assessment?.results_published_at) return null;
+  const status = String(data.entry_status);
+  return {
+    assessmentId: String(assessment.id),
+    title: String(assessment.title),
+    assessmentType: String(assessment.assessment_type),
+    subjectLabel: labelOf(assessment.subjects),
+    sectionLabel: labelOf(assessment.sections),
+    startsAt: String(assessment.starts_at),
+    maximumMarks: Number(assessment.maximum_marks),
+    entryStatus: isEntryStatus(status) ? status : "NOT_EVALUATED",
+    marksObtained: data.marks_obtained == null ? null : Number(data.marks_obtained),
+    remarks: data.remarks == null ? null : String(data.remarks),
+    resultsPublishedAt: String(assessment.results_published_at),
+  };
 }
 
 export async function listMarksReportSheetRows(options?: {

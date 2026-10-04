@@ -91,10 +91,13 @@ export async function loadMarksDetailPage(
   }
   try {
     data.assessment = await getMarksWorkspaceAssessment(assessmentId);
-    const roster = await loadMarksRoster(data.assessment);
+    const [roster, corrections] = await Promise.all([
+      loadMarksRoster(data.assessment),
+      listMarksCorrections(assessmentId),
+    ]);
     data.roster = roster.roster;
     data.materialized = roster.materialized;
-    data.corrections = await listMarksCorrections(assessmentId);
+    data.corrections = corrections;
   } catch (error) {
     data.loadError = safeMessage(error, "Marks workspace could not be loaded.");
   }
@@ -198,10 +201,13 @@ export async function loadMarksReportsPage(
   if (!data.configured) return data;
 
   try {
-    data.assessments = await listEligibleMarksAssessments();
-    const sheetRows = await listMarksReportSheetRows({
-      assessmentId: assessmentId ?? undefined,
-    });
+    const [assessments, sheetRows] = await Promise.all([
+      listEligibleMarksAssessments(),
+      listMarksReportSheetRows({
+        assessmentId: assessmentId ?? undefined,
+      }),
+    ]);
+    data.assessments = assessments;
     data.rows =
       kind === "student_wise"
         ? [...sheetRows].sort(

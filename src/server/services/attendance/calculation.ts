@@ -49,16 +49,17 @@ export async function calculateStudentAcademicAttendance(input: {
   thresholdPercent?: number;
 }): Promise<AttendancePercentageSummary> {
   requireConfigured();
-  const threshold =
-    input.thresholdPercent ??
-    normalizeThresholdPercent(await getAttendanceThresholdPercent()) ??
-    DEFAULT_ATTENDANCE_THRESHOLD_PERCENT;
-
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("academic_attendance_entries")
-    .select(
-      `
+  const thresholdPromise =
+    input.thresholdPercent != null
+      ? Promise.resolve(normalizeThresholdPercent(input.thresholdPercent))
+      : getAttendanceThresholdPercent().then(normalizeThresholdPercent);
+
+  const [{ data, error }, thresholdRaw] = await Promise.all([
+    supabase
+      .from("academic_attendance_entries")
+      .select(
+        `
       status,
       academic_attendance_sessions!inner(
         mode,
@@ -66,8 +67,14 @@ export async function calculateStudentAcademicAttendance(input: {
         attendance_date
       )
     `,
-    )
-    .eq("student_profile_id", input.studentProfileId);
+      )
+      .eq("student_profile_id", input.studentProfileId)
+      .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
+      .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
+      .limit(5000),
+    thresholdPromise,
+  ]);
+  const threshold = thresholdRaw ?? DEFAULT_ATTENDANCE_THRESHOLD_PERCENT;
 
   if (error) {
     // Pre-9D: conduct_status may be missing — fall back without it (treat as CONDUCTED).
@@ -82,7 +89,9 @@ export async function calculateStudentAcademicAttendance(input: {
         )
       `,
       )
-      .eq("student_profile_id", input.studentProfileId);
+      .eq("student_profile_id", input.studentProfileId)
+      .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
+      .limit(5000);
     if (fallback.error) throw new AppError("INTERNAL_ERROR");
     const statuses: AttendanceStatus[] = [];
     for (const row of fallback.data ?? []) {
@@ -114,16 +123,17 @@ export async function listStudentSubjectAttendance(input: {
   thresholdPercent?: number;
 }): Promise<StudentSubjectAttendanceRow[]> {
   requireConfigured();
-  const threshold =
-    input.thresholdPercent ??
-    normalizeThresholdPercent(await getAttendanceThresholdPercent()) ??
-    DEFAULT_ATTENDANCE_THRESHOLD_PERCENT;
-
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("academic_attendance_entries")
-    .select(
-      `
+  const thresholdPromise =
+    input.thresholdPercent != null
+      ? Promise.resolve(normalizeThresholdPercent(input.thresholdPercent))
+      : getAttendanceThresholdPercent().then(normalizeThresholdPercent);
+
+  const [{ data, error }, thresholdRaw] = await Promise.all([
+    supabase
+      .from("academic_attendance_entries")
+      .select(
+        `
       status,
       academic_attendance_sessions!inner(
         mode,
@@ -132,8 +142,14 @@ export async function listStudentSubjectAttendance(input: {
         subjects(name)
       )
     `,
-    )
-    .eq("student_profile_id", input.studentProfileId);
+      )
+      .eq("student_profile_id", input.studentProfileId)
+      .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
+      .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
+      .limit(5000),
+    thresholdPromise,
+  ]);
+  const threshold = thresholdRaw ?? DEFAULT_ATTENDANCE_THRESHOLD_PERCENT;
 
   if (error) throw new AppError("INTERNAL_ERROR");
 

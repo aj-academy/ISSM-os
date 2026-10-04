@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { assertAssignmentHierarchy } from "@/lib/academic/hierarchy";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
@@ -21,6 +22,9 @@ import {
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 import type { FacultyAssignment, MappingListQuery } from "@/types/academic-mapping";
 import { hasAnyRole } from "@/types/roles";
+
+const OWN_ASSIGNMENT_LABEL_SELECT =
+  "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -76,7 +80,8 @@ export async function listOwnFacultyAssignments() {
   return getFacultyAssignmentsFromSession();
 }
 
-export async function listOwnFacultyAssignmentsLabeled() {
+/** Request-scoped memoization of the caller's labeled ACTIVE assignments. */
+export const listOwnFacultyAssignmentsLabeled = cache(async () => {
   requireConfigured();
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
@@ -88,15 +93,15 @@ export async function listOwnFacultyAssignmentsLabeled() {
   if (!profile) return [];
   const { data, error } = await supabase
     .from("faculty_assignments")
-    .select(
-      "*, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)",
-    )
+    .select(OWN_ASSIGNMENT_LABEL_SELECT)
     .eq("faculty_profile_id", profile.id)
+    .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false })
+    .limit(200);
   if (error) throw new AppError("INTERNAL_ERROR");
   return data ?? [];
-}
+});
 
 export async function createFacultyAssignment(input: unknown, requestedInstitutionId?: string) {
   requireConfigured();
