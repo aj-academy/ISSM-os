@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { AnnouncementsPageData } from "@/server/services/academic-announcements/workspace";
@@ -15,8 +15,15 @@ import {
   publishAcademicAnnouncementAction,
 } from "@/server/actions/academic-announcements";
 
+const SCOPE_REQUIRED = new Set(["PROGRAMME", "BATCH", "SEMESTER", "SECTION"]);
+
 export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
   const [pending, startTransition] = useTransition();
+  const [audience, setAudience] = useState<AcademicAnnouncementAudience>("ALL_ACADEMICS");
+  const [scopeId, setScopeId] = useState("");
+  const [composeMessage, setComposeMessage] = useState<string | null>(null);
+  const needsScope = SCOPE_REQUIRED.has(audience);
+  const scopeOptions = (data.scopeOptions ?? []).filter((row) => row.audience === audience);
 
   return (
     <div className="space-y-4">
@@ -49,8 +56,16 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
           className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]"
           action={(formData) => {
             formData.set("role", data.role);
+            formData.set("audience", audience);
+            if (!needsScope) formData.set("audienceScopeId", "");
             startTransition(async () => {
-              await createAcademicAnnouncementDraftAction(formData);
+              setComposeMessage(null);
+              const result = await createAcademicAnnouncementDraftAction(formData);
+              setComposeMessage(
+                result?.ok === false
+                  ? result.message || "Draft could not be saved."
+                  : "Draft saved. Review it in the list, then publish when ready.",
+              );
             });
           }}
         >
@@ -66,26 +81,66 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="grid gap-1">
               <span>Audience</span>
-              <select name="audience" required className="rounded border px-2 py-1" defaultValue="ALL_ACADEMICS">
-                {data.audiences.map((audience) => (
-                  <option key={audience.value} value={audience.value}>
-                    {audience.label}
+              <select
+                name="audience"
+                required
+                className="rounded border px-2 py-1"
+                value={audience}
+                onChange={(event) => {
+                  setAudience(event.target.value as AcademicAnnouncementAudience);
+                  setScopeId("");
+                }}
+              >
+                {data.audiences.map((row) => (
+                  <option key={row.value} value={row.value}>
+                    {row.label}
                   </option>
                 ))}
               </select>
             </label>
-            <label className="grid gap-1">
-              <span>Audience scope ID (optional)</span>
-              <input
-                name="audienceScopeId"
-                className="rounded border px-2 py-1"
-                placeholder="Leave blank for institution-wide"
-              />
-              <span className="text-[11px] text-[var(--issm-muted)]">
-                Only needed for programme/batch/section audiences. Leave blank for All Academics.
-              </span>
-            </label>
+            {needsScope ? (
+              <label className="grid gap-1">
+                <span>Audience scope</span>
+                <select
+                  name="audienceScopeId"
+                  required
+                  className="rounded border px-2 py-1"
+                  value={scopeId}
+                  onChange={(event) => setScopeId(event.target.value)}
+                  data-audience-scope="picker"
+                >
+                  <option value="" disabled>
+                    Select {ACADEMIC_ANNOUNCEMENT_AUDIENCE_LABELS[audience].toLowerCase()}
+                  </option>
+                  {scopeOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {scopeOptions.length === 0 ? (
+                  <span className="text-[11px] text-[var(--issm-muted)]">
+                    No active {ACADEMIC_ANNOUNCEMENT_AUDIENCE_LABELS[audience].toLowerCase()} options are
+                    available. Choose an institution-wide audience, or finish Academic Setup first.
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[var(--issm-muted)]">
+                    Required for {ACADEMIC_ANNOUNCEMENT_AUDIENCE_LABELS[audience]}. Prefer All academics /
+                    Faculty / Students when the message is institution-wide.
+                  </span>
+                )}
+              </label>
+            ) : (
+              <p className="text-[12px] text-[var(--issm-muted)] self-end pb-1">
+                This audience does not need an extra scope selection.
+              </p>
+            )}
           </div>
+          {composeMessage ? (
+            <p role="status" className="text-[13px] text-[var(--issm-muted)]">
+              {composeMessage}
+            </p>
+          ) : null}
           <div className="flex justify-end">
             <Button type="submit" disabled={pending}>
               {pending ? "Saving…" : "Save draft"}

@@ -58,14 +58,39 @@ describe("Academics user-friendly workflow UX", () => {
     const announcements = read("src/components/academic-announcements/announcements-workspace.tsx");
     expect(announcements).toContain("No academic announcements yet");
     expect(announcements).toContain("Save a draft above");
+    expect(announcements).toContain('data-audience-scope="picker"');
+    expect(announcements).not.toMatch(/Audience scope ID|placeholder=\"Programme \/ batch/);
 
     const documents = read("src/components/academic-documents/documents-workspace.tsx");
     expect(documents).toContain("No academic documents yet");
+    expect(documents).toContain('data-owner-mode="picker"');
+    expect(documents).toContain("Select student or faculty");
+
+    const docsWorkspace = read("src/server/services/academic-documents/workspace.ts");
+    expect(docsWorkspace).toContain("ownerOptions");
+    expect(docsWorkspace).toContain("loadOwnerOptions");
+
+    const annWorkspace = read("src/server/services/academic-announcements/workspace.ts");
+    expect(annWorkspace).toContain("scopeOptions");
+    expect(annWorkspace).toContain("loadAnnouncementScopeOptions");
 
     const corrections = read(
       "src/components/attendance/coordinator-attendance-corrections-queue.tsx",
     );
     expect(corrections).toContain('data-empty-state="no-corrections"');
+  });
+
+  it("academic setup and mapping forms explain Programme→Section order without raw master IDs", () => {
+    const academic = read("src/components/academic/academic-workspace.tsx");
+    expect(academic).toContain("Programme → Academic Year → Batch → Semester → Section");
+    const placement = read("src/components/academic-mapping/placement-form.tsx");
+    expect(placement).toContain("Choose Programme first");
+    expect(placement).toContain("CascadingSelect");
+    const academicPage = read(
+      "src/app/(protected)/academics/admin/students/[id]/academic/page.tsx",
+    );
+    expect(academicPage).toContain("Assign programme, batch, semester, and section below");
+    expect(academicPage).not.toContain("using master IDs only");
   });
 
   it("does not change authz or introduce migrations in this UX pass", () => {
@@ -75,5 +100,16 @@ describe("Academics user-friendly workflow UX", () => {
     expect(faculty).toContain('guardRoleRoute(["FACULTY"])');
     const student = read("src/app/(protected)/student/page.tsx");
     expect(student).toContain('guardRoleRoute(["STUDENT"])');
+  });
+
+  it("disambiguates attendance entry↔session embeds for student percentage queries", () => {
+    const calculation = read("src/server/services/attendance/calculation.ts");
+    expect(calculation).toContain("academic_attendance_sessions!attendance_session_id!inner(");
+    expect(calculation).toContain("academic_attendance_entries!attendance_session_id(");
+    expect(calculation).not.toMatch(/academic_attendance_sessions!inner\(/);
+    const sessionPage = read("src/app/(protected)/faculty/attendance/session/[sessionId]/page.tsx");
+    expect(sessionPage).toContain("workspace?.allowCorrections");
+    const studentAttendance = read("src/app/(protected)/student/attendance/page.tsx");
+    expect(studentAttendance).toContain("Promise.allSettled");
   });
 });

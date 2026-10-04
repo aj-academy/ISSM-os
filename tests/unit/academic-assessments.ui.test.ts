@@ -420,7 +420,8 @@ describe("Status action area", () => {
   it("AUIR-21 complete dialog explains read-only and Marks separation", () => {
     const html = actions("SCHEDULED", "COMPLETE");
     expect(html).toContain("assessment definition becomes read-only");
-    expect(html).toContain("Marks module");
+    expect(html).toContain("Next step: enter marks for this assessment in Marks.");
+    expect(html).toContain("Open marks entry");
   });
 
   it("AUIR-22 reschedule dialog shows the current schedule and new fields", () => {

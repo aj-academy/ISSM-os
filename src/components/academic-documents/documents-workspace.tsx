@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { DocumentsPageData } from "@/server/services/academic-documents/workspace";
@@ -18,9 +18,16 @@ import {
 
 export function DocumentsWorkspace(data: DocumentsPageData) {
   const [pending, startTransition] = useTransition();
+  const [uploadMessage, setUploadMessage] = useState<string | null>(null);
+  const [ownerKey, setOwnerKey] = useState("");
   const unavailable = data.persistence !== "READY";
   const selfOwner = data.selfOwner;
   const selfUpload = Boolean(selfOwner);
+  const ownerOptions = useMemo(() => data.ownerOptions ?? [], [data.ownerOptions]);
+  const selectedOwner = useMemo(
+    () => ownerOptions.find((row) => `${row.ownerType}:${row.ownerProfileId}` === ownerKey) ?? null,
+    [ownerKey, ownerOptions],
+  );
 
   return (
     <div className="space-y-4">
@@ -49,7 +56,13 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
           className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]"
           action={(formData) => {
             startTransition(async () => {
-              await uploadAcademicDocumentAction(formData);
+              setUploadMessage(null);
+              if (!selfUpload && selectedOwner) {
+                formData.set("ownerType", selectedOwner.ownerType);
+                formData.set("ownerProfileId", selectedOwner.ownerProfileId);
+              }
+              const result = await uploadAcademicDocumentAction(formData);
+              setUploadMessage(result.ok ? "Document uploaded." : result.message || "Upload failed.");
             });
           }}
         >
@@ -81,36 +94,53 @@ export function DocumentsWorkspace(data: DocumentsPageData) {
                 </p>
               </>
             ) : (
-              <>
-                <label className="grid gap-1">
-                  <span>Owner type</span>
-                  <select name="ownerType" required className="rounded border px-2 py-1" defaultValue="STUDENT">
-                    <option value="STUDENT">Student</option>
-                    <option value="FACULTY">Faculty</option>
-                  </select>
-                </label>
-                <label className="grid gap-1">
-                  <span>Owner profile ID</span>
-                  <input
-                    name="ownerProfileId"
-                    required
-                    className="rounded border px-2 py-1"
-                    placeholder="Paste student or faculty profile ID"
-                    autoComplete="off"
-                  />
+              <label className="grid gap-1 sm:col-span-2">
+                <span>Owner</span>
+                <select
+                  required
+                  className="rounded border px-2 py-1"
+                  value={ownerKey}
+                  onChange={(event) => setOwnerKey(event.target.value)}
+                  data-owner-mode="picker"
+                >
+                  <option value="" disabled>
+                    Select student or faculty
+                  </option>
+                  {ownerOptions.map((option) => (
+                    <option
+                      key={`${option.ownerType}:${option.ownerProfileId}`}
+                      value={`${option.ownerType}:${option.ownerProfileId}`}
+                    >
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {ownerOptions.length === 0 ? (
                   <span className="text-[11px] text-[var(--issm-muted)]">
-                    Use the profile ID from Students / Faculty detail (not the login email).
+                    No active student/faculty profiles are available to attach a document.
                   </span>
-                </label>
-              </>
+                ) : null}
+              </label>
             )}
             <label className="grid gap-1 sm:col-span-2">
               <span>File</span>
               <input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" required />
             </label>
           </div>
+          {uploadMessage ? (
+            <p role="status" className="text-[13px] text-[var(--issm-muted)]">
+              {uploadMessage}
+            </p>
+          ) : null}
           <div className="flex justify-end">
-            <Button type="submit" disabled={pending || (selfUpload && !selfOwner)}>
+            <Button
+              type="submit"
+              disabled={
+                pending ||
+                (selfUpload && !selfOwner) ||
+                (!selfUpload && (!selectedOwner || ownerOptions.length === 0))
+              }
+            >
               {pending ? "Uploading…" : "Upload document"}
             </Button>
           </div>

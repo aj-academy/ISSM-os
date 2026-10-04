@@ -27,14 +27,20 @@ export default async function FacultyAttendanceSessionPage({
   if (configured) {
     try {
       workspace = await getAttendanceWorkspace(sessionId);
-      if (workspace.allowCorrections) {
+    } catch (error) {
+      loadError = isAppError(error) ? error.safeMessage : "This attendance session is not available.";
+    }
+
+    if (workspace?.allowCorrections) {
+      try {
         const corrections = await listAttendanceCorrectionsForSession(sessionId);
         pendingCorrectionEntryIds = corrections
           .filter((row) => row.status === "PENDING")
           .map((row) => row.attendanceEntryId);
+      } catch {
+        // Session marking remains usable even if correction metadata fails to load.
+        pendingCorrectionEntryIds = [];
       }
-    } catch (error) {
-      loadError = isAppError(error) ? error.safeMessage : "This attendance session is not available.";
     }
   }
 

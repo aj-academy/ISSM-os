@@ -37,8 +37,9 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
     expect(workspace).toContain("/academics/admin/academic?");
     expect(workspace).not.toContain("/academics-admin/");
     expect(workspace).not.toContain("/academics/super-admin/");
-    expect(workspace).toContain("No programmes found.");
+    expect(workspace).toContain("No programmes yet. Create a programme first");
     expect(workspace).toContain("Add Programme");
+    expect(workspace).toContain("Programme → Academic Year → Batch → Semester → Section");
     expect(workspace).not.toContain("Manage programmes offered by the institution.");
   });
 });

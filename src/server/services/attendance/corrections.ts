@@ -39,7 +39,7 @@ export async function requestAttendanceCorrection(
 
   const { data: entry, error: entryError } = await supabase
     .from("academic_attendance_entries")
-    .select("*, academic_attendance_sessions!inner(id, status, programme_id, batch_id, semester_id, section_id)")
+    .select("*, academic_attendance_sessions!attendance_session_id!inner(id, status, programme_id, batch_id, semester_id, section_id)")
     .eq("id", parsed.data.entryId)
     .maybeSingle();
 

@@ -123,7 +123,7 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
       status,
       student_profile_id,
       student_profiles(full_name, register_number),
-      academic_attendance_sessions!inner(
+      academic_attendance_sessions!attendance_session_id!inner(
         mode,
         conduct_status,
         attendance_date,
@@ -197,7 +197,7 @@ async function loadShortageOverviewCounts(filter: AttendanceReportFilter) {
       `
       status,
       student_profile_id,
-      academic_attendance_sessions!inner(
+      academic_attendance_sessions!attendance_session_id!inner(
         conduct_status,
         programme_id,
         batch_id,
@@ -606,7 +606,7 @@ export async function listDailyPresenceReport(filter: AttendanceReportFilter) {
       status,
       student_profile_id,
       student_profiles(full_name, register_number),
-      academic_attendance_sessions!inner(
+      academic_attendance_sessions!attendance_session_id!inner(
         mode, daily_slot, attendance_date, conduct_status,
         programme_id, batch_id, semester_id, section_id
       )
@@ -759,7 +759,7 @@ export async function listAttendanceCorrectionsReport(filter: AttendanceReportFi
       reviewer:profiles!academic_attendance_correction_requests_reviewed_by_fkey(full_name),
       academic_attendance_entries!inner(
         student_profiles(full_name, register_number),
-        academic_attendance_sessions!inner(
+        academic_attendance_sessions!attendance_session_id!inner(
           attendance_date, mode, daily_slot, subject_id,
           programme_id, batch_id, semester_id, section_id,
           subjects(name)

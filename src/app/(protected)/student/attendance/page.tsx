@@ -28,16 +28,30 @@ export default async function StudentAttendancePage() {
     try {
       const profile = await getOwnStudentProfile();
       const studentProfileId = profile.id;
-      const [academic, subjectRows, dailyRows, historyRows] = await Promise.all([
+      const [academicResult, subjectResult, dailyResult, historyResult] = await Promise.allSettled([
         calculateStudentAcademicAttendance({ studentProfileId }),
         listStudentSubjectAttendance({ studentProfileId }),
         listStudentDailyPresence({ studentProfileId }),
         listStudentAttendanceHistory({ studentProfileId, limit: 40 }),
       ]);
-      summary = academic;
-      subjects = subjectRows;
-      daily = dailyRows;
-      history = historyRows;
+      if (academicResult.status === "fulfilled") summary = academicResult.value;
+      if (subjectResult.status === "fulfilled") subjects = subjectResult.value;
+      if (dailyResult.status === "fulfilled") daily = dailyResult.value;
+      if (historyResult.status === "fulfilled") history = historyResult.value;
+      if (
+        academicResult.status === "rejected" &&
+        subjectResult.status === "rejected" &&
+        dailyResult.status === "rejected" &&
+        historyResult.status === "rejected"
+      ) {
+        const first = academicResult.reason;
+        loadError = isAppError(first) ? first.safeMessage : "Your attendance could not be loaded.";
+      } else if (academicResult.status === "rejected") {
+        const reason = academicResult.reason;
+        loadError = isAppError(reason)
+          ? reason.safeMessage
+          : "Academic attendance percentage could not be loaded.";
+      }
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Your attendance could not be loaded.";
     }

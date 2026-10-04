@@ -61,7 +61,7 @@ export async function calculateStudentAcademicAttendance(input: {
       .select(
         `
       status,
-      academic_attendance_sessions!inner(
+      academic_attendance_sessions!attendance_session_id!inner(
         mode,
         conduct_status,
         attendance_date
@@ -83,7 +83,7 @@ export async function calculateStudentAcademicAttendance(input: {
       .select(
         `
         status,
-        academic_attendance_sessions!inner(
+        academic_attendance_sessions!attendance_session_id!inner(
           mode,
           attendance_date
         )
@@ -135,7 +135,7 @@ export async function listStudentSubjectAttendance(input: {
       .select(
         `
       status,
-      academic_attendance_sessions!inner(
+      academic_attendance_sessions!attendance_session_id!inner(
         mode,
         conduct_status,
         subject_id,
@@ -201,7 +201,7 @@ export async function listStudentAttendanceHistory(input: {
       daily_slot,
       conduct_status,
       subjects(name),
-      academic_attendance_entries(
+      academic_attendance_entries!attendance_session_id(
         status,
         student_profile_id
       )
@@ -269,7 +269,7 @@ export async function listStudentDailyPresence(input: {
     .select(
       `
       status,
-      academic_attendance_sessions!inner(
+      academic_attendance_sessions!attendance_session_id!inner(
         attendance_date,
         mode,
         daily_slot,
