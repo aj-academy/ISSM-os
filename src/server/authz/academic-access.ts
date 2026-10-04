@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { assertCanManageAcademicMapping } from "@/lib/academic/authz";
 import {
   findFacultySubjectAssignment,
@@ -19,6 +20,9 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { institutionCivilToday } from "@/server/services/timetable/timezone";
 import { hasAnyRole, isGlobalSuperAdminRole, hasModuleAdminFor } from "@/types/roles";
 import type { CoordinatorScope, FacultyAssignment, StudentAcademicEnrolment } from "@/types/academic-mapping";
+
+const FACULTY_ASSIGNMENT_SELECT =
+  "id, institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, effective_from, effective_to, change_reason, created_at, updated_at";
 
 export function isAcademicAdminSession(session: SessionUser) {
   return (
@@ -49,7 +53,8 @@ export async function assertStudentHasActiveEnrolment(studentProfileId: string) 
   return enrolment;
 }
 
-export async function getFacultyAssignmentsFromSession() {
+/** Request-scoped memoization of the caller's ACTIVE faculty assignments. */
+export const getFacultyAssignmentsFromSession = cache(async () => {
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
   const { data: profile } = await supabase
@@ -62,15 +67,17 @@ export async function getFacultyAssignmentsFromSession() {
   }
   const { data, error } = await supabase
     .from("faculty_assignments")
-    .select("*")
+    .select(FACULTY_ASSIGNMENT_SELECT)
     .eq("faculty_profile_id", profile.id)
+    .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false })
+    .limit(200);
   if (error) {
     throw new AppError("INTERNAL_ERROR");
   }
   return (data ?? []) as FacultyAssignment[];
-}
+});
 
 export async function assertFacultyAssignmentAccess(assignmentId: string) {
   const session = await requireActiveUser();

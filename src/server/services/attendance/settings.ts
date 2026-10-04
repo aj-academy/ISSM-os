@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import {
   ATTENDANCE_THRESHOLD_SETTING_KEY,
   DEFAULT_ATTENDANCE_THRESHOLD_PERCENT,
@@ -17,16 +18,12 @@ function requireConfigured() {
   }
 }
 
-/** Reads institution threshold from app_settings; falls back to 75. */
-export async function getAttendanceThresholdPercent(institutionId?: string): Promise<number> {
-  requireConfigured();
-  const session = await requireActiveUser();
-  const id = institutionId ?? session.user.institution_id;
+const loadAttendanceThresholdPercent = cache(async (institutionId: string): Promise<number> => {
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("app_settings")
     .select("value")
-    .eq("institution_id", id)
+    .eq("institution_id", institutionId)
     .eq("key", ATTENDANCE_THRESHOLD_SETTING_KEY)
     .maybeSingle();
   if (error) {
@@ -38,4 +35,12 @@ export async function getAttendanceThresholdPercent(institutionId?: string): Pro
     return normalizeThresholdPercent((raw as { percent: unknown }).percent);
   }
   return normalizeThresholdPercent(raw);
+});
+
+/** Reads institution threshold from app_settings; falls back to 75. Request-scoped memoization. */
+export async function getAttendanceThresholdPercent(institutionId?: string): Promise<number> {
+  requireConfigured();
+  const session = await requireActiveUser();
+  const id = institutionId ?? session.user.institution_id;
+  return loadAttendanceThresholdPercent(id);
 }

@@ -102,16 +102,14 @@ export async function loadAssessmentReportsPage(
   };
   if (!data.configured) return data;
   try {
-    let timeZone: string | null = null;
-    try {
-      timeZone = (await getInstitutionTimezone(session.user.institution_id)) ?? null;
-    } catch {
-      timeZone = null;
-    }
+    const [timeZone, scopeOptions, list] = await Promise.all([
+      getInstitutionTimezone(session.user.institution_id).catch(() => null),
+      listAssessmentScopeOptions(role),
+      filterError ? Promise.resolve(null) : listAssessmentsForReport(filters),
+    ]);
     data.timeZone = timeZone;
-    data.scopeOptions = await listAssessmentScopeOptions(role);
-    if (filterError) return data;
-    const list = await listAssessmentsForReport(filters);
+    data.scopeOptions = scopeOptions;
+    if (filterError || !list) return data;
     data.persistence = list.persistence;
     // Service already returns institution/coordinator-scoped rows when wired; never invent rows.
     data.report = buildAssessmentReportViewModel({
