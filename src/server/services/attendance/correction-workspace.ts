@@ -77,7 +77,7 @@ const CORRECTION_SELECT = `
     attendance_session_id,
     status,
     student_profiles(full_name, register_number),
-    academic_attendance_sessions!inner(
+    academic_attendance_sessions!attendance_session_id!inner(
       id,
       attendance_date,
       mode,
@@ -121,7 +121,10 @@ export async function listAttendanceCorrectionsForSession(sessionId: string) {
     .from("academic_attendance_entries")
     .select("id")
     .eq("attendance_session_id", sessionId);
-  if (entryError) throw new AppError("INTERNAL_ERROR");
+  if (entryError) {
+    // Faculty can still mark/view the session; correction badges degrade gracefully.
+    return [] as AttendanceCorrectionListItem[];
+  }
   const entryIds = (entries ?? []).map((row) => String(row.id));
   if (entryIds.length === 0) return [] as AttendanceCorrectionListItem[];
 
@@ -130,7 +133,9 @@ export async function listAttendanceCorrectionsForSession(sessionId: string) {
     .select(CORRECTION_SELECT)
     .in("attendance_entry_id", entryIds)
     .order("requested_at", { ascending: false });
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) {
+    return [] as AttendanceCorrectionListItem[];
+  }
   return (data ?? []).map((row) => mapCorrectionRow(row as Record<string, unknown>));
 }
 

@@ -46,14 +46,17 @@ const TAB_LABELS: Record<AcademicTab, string> = {
 };
 
 const EMPTY_MESSAGES: Record<AcademicTab, string> = {
-  programmes: "No programmes found.",
-  "academic-years": "No academic years found.",
-  batches: "No batches found.",
-  semesters: "No semesters found.",
-  sections: "No sections found.",
-  subjects: "No subjects found.",
-  specializations: "No specializations found.",
+  programmes: "No programmes yet. Create a programme first — everything else hangs from it.",
+  "academic-years": "No academic years yet. Create a year before adding batches.",
+  batches: "No batches yet. Create a programme and academic year first, then add a batch.",
+  semesters: "No semesters yet. Create a programme first, then add semesters.",
+  sections: "No sections yet. Create batch and semester first, then add a section.",
+  subjects: "No subjects yet. Create a programme first, then add subjects.",
+  specializations: "No specializations yet. Create a programme first if your college uses them.",
 };
+
+const SETUP_ORDER =
+  "Setup order: Programme → Academic Year → Batch → Semester → Section → Subjects";
 
 const ADD_LABELS: Record<AcademicTab, string> = {
   programmes: "Add Programme",
@@ -149,7 +152,11 @@ export function AcademicWorkspace({
 
   return (
     <div className="space-y-3">
-      <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2">
+      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Academic Setup</h1>
+        <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_ORDER}</p>
+      </div>
+      <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2" aria-label="Academic masters">
         {ACADEMIC_TABS.map((item) => (
           <Link
             key={item}

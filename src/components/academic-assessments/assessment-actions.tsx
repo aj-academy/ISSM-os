@@ -35,6 +35,7 @@ import {
   type AssessmentDialogAction,
   type AssessmentWorkspaceRole,
 } from "@/lib/academic/assessment-ui";
+import { marksBasePathForRole } from "@/lib/academic/marks-ui";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
 import type { RescheduleAcademicAssessmentInput } from "@/lib/validation/academic-assessments";
 
@@ -175,8 +176,11 @@ export function AssessmentActions({
               edited, rescheduled or cancelled.
             </p>
             <p className="text-[var(--issm-muted)]">
-              Marks entry is handled separately in the Marks module and is not part of this step.
+              Next step: enter marks for this assessment in Marks.
             </p>
+            <Button asChild size="compact" variant="outline">
+              <Link href={`${marksBasePathForRole(role)}/${assessment.id}`}>Open marks entry</Link>
+            </Button>
           </div>
         </ConfirmDialog>
       ) : null}

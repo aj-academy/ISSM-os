@@ -64,7 +64,7 @@ export default async function StudentAcademicPage({
               {current ? (
                 <CurrentPlacement row={current} />
               ) : (
-                <p>No active enrolment. Assign initial academic placement using master IDs only.</p>
+                <p>No active enrolment. Assign programme, batch, semester, and section below.</p>
               )}
             </CardContent>
           </Card>
