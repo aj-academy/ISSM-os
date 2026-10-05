@@ -25,7 +25,9 @@ export type IssmBreadcrumb = {
 
 const ADMISSIONS_SIDEBAR_COLLAPSED_KEY = "issm.admissions.sidebarCollapsed";
 const PLACEMENTS_SIDEBAR_COLLAPSED_KEY = "issm.placements.sidebarCollapsed";
+const ACADEMICS_SIDEBAR_COLLAPSED_KEY = "issm.academics.sidebarCollapsed";
 const PLACEMENTS_SIDEBAR_DESKTOP = "(min-width: 1025px)";
+const ACADEMICS_SIDEBAR_DESKTOP = "(min-width: 1025px)";
 
 function AdmissionsTopbarSearch() {
   const pathname = usePathname();
@@ -118,6 +120,32 @@ function getPlacementsSidebarCollapsedSnapshot() {
   }
 }
 
+function subscribeAcademicsSidebar(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event: StorageEvent) => {
+    if (event.key === ACADEMICS_SIDEBAR_COLLAPSED_KEY || event.key === null) {
+      onStoreChange();
+    }
+  };
+  const media = window.matchMedia(ACADEMICS_SIDEBAR_DESKTOP);
+  window.addEventListener("storage", handler);
+  media.addEventListener("change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", handler);
+    media.removeEventListener("change", onStoreChange);
+  };
+}
+
+function getAcademicsSidebarCollapsedSnapshot() {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!window.matchMedia(ACADEMICS_SIDEBAR_DESKTOP).matches) return false;
+    return window.localStorage.getItem(ACADEMICS_SIDEBAR_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function getSidebarCollapsedServerSnapshot() {
   return false;
 }
@@ -135,6 +163,30 @@ function usePlacementsSidebarCollapsed() {
       window.dispatchEvent(
         new StorageEvent("storage", {
           key: PLACEMENTS_SIDEBAR_COLLAPSED_KEY,
+          newValue: next ? "1" : "0",
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  return [collapsed, setCollapsed] as const;
+}
+
+function useAcademicsSidebarCollapsed() {
+  const collapsed = useSyncExternalStore(
+    subscribeAcademicsSidebar,
+    getAcademicsSidebarCollapsedSnapshot,
+    getSidebarCollapsedServerSnapshot,
+  );
+
+  function setCollapsed(next: boolean) {
+    try {
+      window.localStorage.setItem(ACADEMICS_SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: ACADEMICS_SIDEBAR_COLLAPSED_KEY,
           newValue: next ? "1" : "0",
         }),
       );
@@ -306,7 +358,9 @@ function IssmAppShellInner({
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useAdmissionsSidebarCollapsed();
   const [placementsSidebarCollapsed, setPlacementsSidebarCollapsed] = usePlacementsSidebarCollapsed();
+  const [academicsSidebarCollapsed, setAcademicsSidebarCollapsed] = useAcademicsSidebarCollapsed();
   const placementsCollapsed = placementsShell && placementsSidebarCollapsed;
+  const academicsCollapsed = academicsShell && academicsSidebarCollapsed;
   const navId = useId();
   const pathname = usePathname();
   const [navPathname, setNavPathname] = useState(pathname);
@@ -383,7 +437,9 @@ function IssmAppShellInner({
     <div
       className={shellClass}
       data-nav-open={navOpen ? "true" : "false"}
-      data-sidebar-collapsed={effectiveCollapsed || placementsCollapsed ? "true" : "false"}
+      data-sidebar-collapsed={
+        effectiveCollapsed || placementsCollapsed || academicsCollapsed ? "true" : "false"
+      }
     >
       {admissionsShell && navOpen ? (
         <button
@@ -427,9 +483,27 @@ function IssmAppShellInner({
           </div>
         ) : null}
         {academicsShell ? (
+          <div className="issm-academics-sidebar-toggle-row">
+            <button
+              type="button"
+              className="issm-academics-sidebar-toggle"
+              aria-label={academicsCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={academicsCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setAcademicsSidebarCollapsed(!academicsSidebarCollapsed)}
+            >
+              {academicsCollapsed ? <ChevronRight aria-hidden /> : <ChevronLeft aria-hidden />}
+            </button>
+          </div>
+        ) : null}
+        {academicsShell ? (
           <AcademicsSidebarScrollRegion>
             <Suspense fallback={null}>
-              <IssmSidebarNav links={sidebarLinks} current={sidebarCurrent} collapsed={false} />
+              <IssmSidebarNav
+                links={sidebarLinks}
+                current={sidebarCurrent}
+                collapsed={academicsCollapsed}
+                accordionGroups
+              />
             </Suspense>
           </AcademicsSidebarScrollRegion>
         ) : (
@@ -439,13 +513,14 @@ function IssmAppShellInner({
                 links={sidebarLinks}
                 current={sidebarCurrent}
                 collapsed={placementsCollapsed || (effectiveCollapsed && !navOpen)}
+                accordionGroups={admissionsShell || placementsShell}
                 onNavigate={() => setNavOpen(false)}
               />
             </Suspense>
           </div>
         )}
         <div className="issm-side-user">
-          {placementsCollapsed ? null : !(effectiveCollapsed && !navOpen) ? (
+          {placementsCollapsed || academicsCollapsed ? null : !(effectiveCollapsed && !navOpen) ? (
             <>
               <b className="block truncate text-[11px]">{userName}</b>
               <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
@@ -460,7 +535,11 @@ function IssmAppShellInner({
           )}
           {academicAdminChrome || admissionsShell ? (
             <SignOutButton
-              compact={placementsCollapsed || (admissionsShell && effectiveCollapsed && !navOpen)}
+              compact={
+                placementsCollapsed ||
+                academicsCollapsed ||
+                (admissionsShell && effectiveCollapsed && !navOpen)
+              }
             />
           ) : null}
         </div>

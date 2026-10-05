@@ -37,10 +37,12 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-03 Row buttons are compact", () => {
+    const iconActions = read("src/components/academic/academic-icon-action.tsx");
     expect(button).toContain('row: "h-7');
     expect(button).toContain("text-[12px]");
-    expect(people).toContain('size="row"');
-    expect(masters).toContain('size="row"');
+    expect(iconActions).toContain('size="row"');
+    expect(people).toContain("AcademicIconActions");
+    expect(masters).toContain("AcademicIconActions");
   });
 
   it("ACADEMIC-COMPACT-04 Page action buttons are compact", () => {

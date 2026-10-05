@@ -1,11 +1,11 @@
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
+import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bars";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesPanel } from "@/components/dashboard/todays-classes-panel";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -39,40 +39,7 @@ export default async function AcademicAdminDashboardPage() {
       {data ? (
         <>
           <section className="space-y-2.5">
-            <SectionHeader title="Do next" />
-            <div className="flex flex-wrap gap-2">
-              {data.pendingImportMappings > 0 ? (
-                <QuickAction
-                  href="/academics/admin/pending-mappings"
-                  label={`Pending mappings (${data.pendingImportMappings})`}
-                />
-              ) : null}
-              <QuickAction href="/academics/admin/students" label="Add Student" />
-              <QuickAction href="/academics/admin/faculty" label="Add Faculty" variant="outline" />
-              <QuickAction href="/academics/admin/timetable" label="Create Timetable" variant="outline" />
-              <QuickAction href="/academics/admin/assessments/new" label="Create Assessment" variant="outline" />
-              <QuickAction href="/academics/admin/marks" label="Marks" variant="outline" />
-              <QuickAction href="/academics/admin/attendance" label="Attendance" variant="outline" />
-              <QuickAction
-                href="/academics/admin/announcements"
-                label="Publish Announcement"
-                variant="outline"
-              />
-            </div>
-          </section>
-
-          <AcademicOpsPanel
-            ops={data.academicOps}
-            roleVariant="admin"
-            assessmentsHref="/academics/admin/assessments"
-            marksHref="/academics/admin/marks"
-            notificationsHref="/academics/admin/notifications"
-            announcementsHref="/academics/admin/announcements"
-            documentsHref="/academics/admin/documents"
-          />
-
-          <section className="space-y-2.5">
-            <SectionHeader title="People & Academic Operations" />
+            <SectionHeader title="Overview" />
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <MetricCard
                 compact
@@ -101,61 +68,96 @@ export default async function AcademicAdminDashboardPage() {
             </div>
           </section>
 
+          <section className="grid gap-3 lg:grid-cols-2">
+            <DashboardMetricBars
+              title="Academic Structure"
+              items={[
+                {
+                  label: "Programmes",
+                  value: data.structure.programmes,
+                  href: "/academics/admin/academic?tab=programmes",
+                },
+                {
+                  label: "Batches",
+                  value: data.structure.batches,
+                  href: "/academics/admin/academic?tab=batches",
+                },
+                {
+                  label: "Semesters",
+                  value: data.structure.semesters,
+                  href: "/academics/admin/academic?tab=semesters",
+                },
+                {
+                  label: "Sections",
+                  value: data.structure.sections,
+                  href: "/academics/admin/academic?tab=sections",
+                },
+                {
+                  label: "Subjects",
+                  value: data.structure.subjects,
+                  href: "/academics/admin/academic?tab=subjects",
+                },
+              ]}
+            />
+            <DashboardMetricBars
+              title="Marks workflow"
+              items={[
+                {
+                  label: "Not started",
+                  value: data.academicOps.marks.notStarted,
+                  href: "/academics/admin/marks",
+                },
+                {
+                  label: "Draft",
+                  value: data.academicOps.marks.draft,
+                  href: "/academics/admin/marks",
+                },
+                {
+                  label: "Submitted",
+                  value: data.academicOps.marks.submitted,
+                  href: "/academics/admin/marks",
+                },
+                {
+                  label: "Locked",
+                  value: data.academicOps.marks.locked,
+                  href: "/academics/admin/marks",
+                },
+                {
+                  label: "Published",
+                  value: data.academicOps.marks.published,
+                  href: "/academics/admin/marks",
+                },
+              ]}
+            />
+          </section>
+
+          <AcademicOpsPanel
+            ops={data.academicOps}
+            roleVariant="admin"
+            assessmentsHref="/academics/admin/assessments"
+            marksHref="/academics/admin/marks"
+            notificationsHref="/academics/admin/notifications"
+            announcementsHref="/academics/admin/announcements"
+            documentsHref="/academics/admin/documents"
+            showQuickActions={false}
+          />
+
           <section className="space-y-2.5">
-            <SectionHeader title="Academic Structure" />
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              <MetricCard
-                compact
-                label="Programmes"
-                value={data.structure.programmes}
-                href="/academics/admin/academic?tab=programmes"
-              />
-              <MetricCard
-                compact
-                label="Batches"
-                value={data.structure.batches}
-                href="/academics/admin/academic?tab=batches"
-              />
-              <MetricCard
-                compact
-                label="Semesters"
-                value={data.structure.semesters}
-                href="/academics/admin/academic?tab=semesters"
-              />
-              <MetricCard
-                compact
-                label="Sections"
-                value={data.structure.sections}
-                href="/academics/admin/academic?tab=sections"
-              />
-              <MetricCard
-                compact
-                label="Subjects"
-                value={data.structure.subjects}
-                href="/academics/admin/academic?tab=subjects"
-              />
+            <SectionHeader title="Priority actions" />
+            <div className="flex flex-wrap gap-2">
+              {data.pendingImportMappings > 0 ? (
+                <QuickAction
+                  href="/academics/admin/pending-mappings"
+                  label={`Pending mappings (${data.pendingImportMappings})`}
+                />
+              ) : null}
+              <QuickAction href="/academics/admin/students" label="Add Student" />
+              <QuickAction href="/academics/admin/timetable" label="Timetable" variant="outline" />
+              <QuickAction href="/academics/admin/marks" label="Marks" variant="outline" />
             </div>
           </section>
 
-          <section className="grid gap-4 lg:grid-cols-2">
-            <Card className="h-full shadow-none">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Latest Records</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                {data.recent.length === 0 ? (
-                  <p className="text-muted-foreground">No recent academic activity yet.</p>
-                ) : (
-                  data.recent.map((item) => (
-                    <p key={`${item.kind}-${item.at}-${item.label}`} className="text-[var(--issm-ink)]">
-                      {item.label}
-                    </p>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-            <TodaysClassesPanel metric={data.todaysClasses} />
-          </section>
+          <TodaysClassesPanel metric={data.todaysClasses} />
         </>
       ) : null}
     </div>

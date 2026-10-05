@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { AcademicIconLink } from "@/components/academic/academic-icon-action";
 import {
   STUDENT_RESULTS_PATH,
   formatStudentResultDisplay,
@@ -107,9 +107,11 @@ export function StudentResultsListView({
                   )}
                 </td>
                 <td className="px-3 py-2">
-                  <Button asChild size="compact" variant="outline">
-                    <Link href={`${STUDENT_RESULTS_PATH}/${item.assessmentId}`}>View</Link>
-                  </Button>
+                  <AcademicIconLink
+                    label={`View ${item.title}`}
+                    icon="view"
+                    href={`${STUDENT_RESULTS_PATH}/${item.assessmentId}`}
+                  />
                 </td>
               </tr>
             ))}

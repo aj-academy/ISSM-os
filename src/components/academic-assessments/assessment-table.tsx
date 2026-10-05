@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { AssessmentStatusBadge } from "@/components/academic-assessments/assessment-status-badge";
-import { Button } from "@/components/ui/button";
+import {
+  AcademicIconActions,
+  AcademicIconLink,
+  type AcademicActionIcon,
+} from "@/components/academic/academic-icon-action";
 import {
   ASSESSMENT_ACTION_LABELS,
   assessmentActionHref,
@@ -8,6 +12,7 @@ import {
   assessmentTypeLabel,
   formatAssessmentMaximumMarks,
   type AssessmentListItem,
+  type AssessmentRowAction,
   type AssessmentWorkspaceRole,
 } from "@/lib/academic/assessment-ui";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
@@ -17,6 +22,15 @@ type TableProps = {
   basePath: string;
   role: AssessmentWorkspaceRole;
   timeZone: string | null;
+};
+
+const ASSESSMENT_ACTION_ICONS: Record<AssessmentRowAction, AcademicActionIcon> = {
+  VIEW: "view",
+  UPDATE_DRAFT: "edit",
+  SCHEDULE: "publish",
+  RESCHEDULE: "edit",
+  COMPLETE: "submit",
+  CANCEL: "archive",
 };
 
 function AssessmentRowActions({
@@ -29,25 +43,19 @@ function AssessmentRowActions({
   role: AssessmentWorkspaceRole;
 }) {
   return (
-    <div className="inline-flex flex-wrap justify-end gap-1">
+    <AcademicIconActions className="flex-wrap">
       {assessmentRowActions(item.status, role).map((action) => (
-        <Button
+        <AcademicIconLink
           key={action}
-          asChild
-          size="row"
+          label={`${ASSESSMENT_ACTION_LABELS[action]} ${item.title}`}
+          icon={ASSESSMENT_ACTION_ICONS[action]}
+          href={assessmentActionHref(basePath, item.id, action)}
+          data-action={action}
           variant={action === "VIEW" ? "outline" : "ghost"}
           className={action === "CANCEL" ? "text-destructive hover:text-destructive" : undefined}
-        >
-          <Link
-            href={assessmentActionHref(basePath, item.id, action)}
-            aria-label={`${ASSESSMENT_ACTION_LABELS[action]} ${item.title}`}
-            data-action={action}
-          >
-            {ASSESSMENT_ACTION_LABELS[action]}
-          </Link>
-        </Button>
+        />
       ))}
-    </div>
+    </AcademicIconActions>
   );
 }
 

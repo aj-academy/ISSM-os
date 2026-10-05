@@ -7,29 +7,31 @@ function read(file: string) {
 }
 
 describe("Academics user-friendly workflow UX", () => {
-  it("task-first dashboards expose Do next + role quick actions", () => {
+  it("task-first dashboards expose priority actions + role quick actions", () => {
     const admin = read("src/app/(protected)/academics/admin/page.tsx");
-    expect(admin).toContain('title="Do next"');
+    expect(admin).toContain('title="Priority actions"');
     expect(admin).toContain('label="Add Student"');
-    expect(admin).toContain('href="/academics/admin/assessments/new"');
-    expect(admin).toContain('label="Create Assessment"');
-    expect(admin).toContain('label="Publish Announcement"');
+    expect(admin).toContain("DashboardMetricBars");
+    expect(admin).toContain('label="Marks"');
 
     const coordinator = read("src/app/(protected)/coordinator/page.tsx");
-    expect(coordinator).toContain('title="Do next"');
+    expect(coordinator).toContain('title="Priority actions"');
     expect(coordinator).toContain('href="/academics/coordinator/attendance?tab=ops"');
     expect(coordinator).toContain('label="Review marks"');
+    expect(coordinator).toContain("DashboardMetricBars");
 
     const faculty = read("src/app/(protected)/faculty/page.tsx");
-    expect(faculty).toContain('title="Do next"');
+    expect(faculty).toContain('title="Priority actions"');
     expect(faculty).toContain('label="Take Attendance"');
     expect(faculty).toContain('href="/academics/faculty/assessments/new"');
     expect(faculty).toContain('label="Enter Marks"');
+    expect(faculty).toContain("DashboardMetricBars");
 
     const student = read("src/app/(protected)/student/page.tsx");
-    expect(student).toContain('title="Do next"');
-    expect(student).toContain('label="View Timetable"');
-    expect(student).toContain('label="View Results"');
+    expect(student).toContain('title="Quick links"');
+    expect(student).toContain('label="Timetable"');
+    expect(student).toContain('label="Results"');
+    expect(student).toContain("DashboardMetricBars");
   });
 
   it("marks list surfaces workflow filters and status-aware primary actions", () => {

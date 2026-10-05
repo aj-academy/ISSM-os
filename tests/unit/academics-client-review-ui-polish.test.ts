@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Academics final client-review UI polish", () => {
+  it("removes client-review cleanup messaging from Setup", () => {
+    const workspace = read("src/components/academic/academic-workspace.tsx");
+    expect(workspace).not.toContain("ArchiveDummyProgrammesButton");
+    expect(workspace).not.toContain("Client review cleanup");
+    expect(workspace).toContain("ISSM currently offers MBA and PGPM");
+  });
+
+  it("supports collapsible academics sidebar + accordion groups", () => {
+    const shell = read("src/components/layout/issm-app-shell.tsx");
+    expect(shell).toContain("issm.academics.sidebarCollapsed");
+    expect(shell).toContain("issm-academics-sidebar-toggle");
+    expect(shell).toContain("accordionGroups");
+
+    const nav = read("src/components/layout/issm-sidebar-nav.tsx");
+    expect(nav).toContain("issm-nav-group-toggle");
+    expect(nav).toContain("aria-expanded");
+  });
+
+  it("uses icon actions helpers across Academics lists", () => {
+    const icons = read("src/components/academic/academic-icon-action.tsx");
+    expect(icons).toContain("AcademicIconAction");
+    expect(icons).toContain("AcademicIconLink");
+    expect(icons).toContain("aria-label");
+
+    expect(read("src/components/people/people-workspace.tsx")).toContain("AcademicIconActions");
+    expect(read("src/components/academic/academic-workspace.tsx")).toContain("AcademicIconAction");
+    expect(read("src/components/academic-marks/marks-list-view.tsx")).toContain("AcademicIconLink");
+  });
+
+  it("role dashboards use metric bars and fewer clutter actions", () => {
+    for (const file of [
+      "src/app/(protected)/academics/admin/page.tsx",
+      "src/app/(protected)/coordinator/page.tsx",
+      "src/app/(protected)/faculty/page.tsx",
+      "src/app/(protected)/student/page.tsx",
+    ]) {
+      const src = read(file);
+      expect(src).toContain("DashboardMetricBars");
+      expect(src).not.toContain('title="Do next"');
+    }
+  });
+});

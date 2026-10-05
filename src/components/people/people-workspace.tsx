@@ -4,6 +4,11 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+  AcademicIconLink,
+} from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
@@ -270,33 +275,38 @@ export function PeopleWorkspace({
                       <td className="max-w-[240px] truncate">{String(row.official_email)}</td>
                       <td>{String(row.status)}</td>
                       <td className="academic-col-actions">
-                        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
-                          <Button asChild size="row" variant="outline">
-                            <Link href={`${base}/${row.id}`}>View</Link>
-                          </Button>
+                        <AcademicIconActions>
+                          <AcademicIconLink
+                            label={`View ${String(row.full_name)}`}
+                            icon="view"
+                            href={`${base}/${row.id}`}
+                          />
                           {kind === "students" ? (
-                            <Button asChild size="row" variant="outline">
-                              <Link href={`${base}/${row.id}/academic`}>Academic</Link>
-                            </Button>
+                            <AcademicIconLink
+                              label={`Academic record for ${String(row.full_name)}`}
+                              icon="academic"
+                              href={`${base}/${row.id}/academic`}
+                            />
                           ) : null}
-                          <Button
-                            size="row"
-                            variant="outline"
+                          <AcademicIconAction
+                            label={`Edit ${String(row.full_name)}`}
+                            icon="edit"
                             onClick={() => {
                               setEditing(row);
                               setMode("edit");
                             }}
-                          >
-                            Edit
-                          </Button>
+                          />
                           {String(row.status) === "ACTIVE" ? (
-                            <Button size="row" variant="ghost" onClick={() => setConfirmDelete(row)}>
-                              Delete
-                            </Button>
+                            <AcademicIconAction
+                              label={`Delete ${String(row.full_name)}`}
+                              icon="delete"
+                              variant="ghost"
+                              onClick={() => setConfirmDelete(row)}
+                            />
                           ) : (
                             <StatusButton kind={kind} id={id} current={String(row.status)} />
                           )}
-                        </div>
+                        </AcademicIconActions>
                       </td>
                     </tr>
                   );
@@ -519,13 +529,19 @@ function StatusButton({
     null,
   );
 
+  const label = nextStatus === "INACTIVE" ? "Deactivate" : "Reactivate";
+
   return (
     <form action={formAction} className="inline">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={nextStatus} />
-      <Button size="row" variant="ghost" type="submit" disabled={pending}>
-        {pending ? "Working..." : nextStatus === "INACTIVE" ? "Deactivate" : "Activate"}
-      </Button>
+      <AcademicIconAction
+        type="submit"
+        label={label}
+        icon={nextStatus === "INACTIVE" ? "archive" : "restore"}
+        variant="ghost"
+        disabled={pending}
+      />
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
     </form>
   );

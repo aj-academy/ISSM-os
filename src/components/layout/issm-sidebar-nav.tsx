@@ -2,10 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
 import type { NavLink } from "@/lib/navigation/types";
 import { placementOperationalHref } from "@/lib/placement/operational-nav";
 import { cn } from "@/lib/utils";
+
+const GROUP_STATE_KEY = "issm.academics.sidebarGroups";
 
 function matchesLink(link: NavLink, pathname: string, search: string) {
   const [linkPath, linkQuery = ""] = link.href.split("?");
@@ -22,8 +26,7 @@ function matchesLink(link: NavLink, pathname: string, search: string) {
 }
 
 function resolveActiveKey(links: NavLink[], current: string, pathname: string, search: string) {
-  // Prefer URL match so a persistent layout shell can keep a stable sidebarCurrent prop
-  // while the highlighted item follows navigation.
+  // Prefer URL match (pathname + query) over layout sidebarCurrent so nested routes stay accurate.
   const queryMatch = links.find(
     (l) => l.href.includes("?") && matchesLink(l, pathname, search),
   );
@@ -39,16 +42,39 @@ function resolveActiveKey(links: NavLink[], current: string, pathname: string, s
   return current;
 }
 
+function readGroupState(): Record<string, boolean> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(GROUP_STATE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, boolean>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGroupState(next: Record<string, boolean>) {
+  try {
+    window.localStorage.setItem(GROUP_STATE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
 export function IssmSidebarNav({
   links,
   current,
   collapsed = false,
   onNavigate,
+  accordionGroups = false,
 }: {
   links: NavLink[];
   current: string;
   collapsed?: boolean;
   onNavigate?: () => void;
+  /** When true, group headings expand/collapse their child links. */
+  accordionGroups?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -56,6 +82,41 @@ export function IssmSidebarNav({
   const activeKey = resolveActiveKey(links, current, pathname, search);
   const hasGroups = links.some((link) => link.group);
   const useLucide = links.some((l) => Boolean(l.icon && l.icon.length > 2));
+
+  const groups = useMemo(() => {
+    const next: { label: string; items: NavLink[] }[] = [];
+    for (const link of links) {
+      const label = link.group ?? "Menu";
+      const existing = next.find((g) => g.label === label);
+      if (existing) existing.items.push(link);
+      else next.push({ label, items: [link] });
+    }
+    return next;
+  }, [links]);
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!accordionGroups || !hasGroups) return;
+    const stored = readGroupState();
+    const initial: Record<string, boolean> = {};
+    for (const group of groups) {
+      const hasActive = group.items.some((item) => item.key === activeKey);
+      if (hasActive) initial[group.label] = true;
+      else if (group.label in stored) initial[group.label] = stored[group.label]!;
+      else initial[group.label] = true;
+    }
+    const timeoutId = window.setTimeout(() => setOpenGroups(initial), 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [accordionGroups, hasGroups, groups, activeKey]);
+
+  function toggleGroup(label: string) {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [label]: !(prev[label] ?? true) };
+      writeGroupState(next);
+      return next;
+    });
+  }
 
   function renderLink(link: NavLink) {
     const active = link.key === activeKey;
@@ -125,22 +186,43 @@ export function IssmSidebarNav({
     );
   }
 
-  const groups: { label: string; items: NavLink[] }[] = [];
-  for (const link of links) {
-    const label = link.group ?? "Menu";
-    const existing = groups.find((g) => g.label === label);
-    if (existing) existing.items.push(link);
-    else groups.push({ label, items: [link] });
-  }
-
   return (
-    <nav className="mt-2 flex flex-col gap-3" aria-label="Module navigation">
-      {groups.map((group) => (
-        <div key={group.label} className="issm-nav-group">
-          {!collapsed ? <p className="issm-nav-group-label">{group.label}</p> : null}
-          <div className="flex flex-col">{group.items.map(renderLink)}</div>
-        </div>
-      ))}
+    <nav className="mt-2 flex flex-col gap-2" aria-label="Module navigation">
+      {groups.map((group) => {
+        const open = collapsed ? true : (openGroups[group.label] ?? true);
+        const panelId = `issm-nav-group-${group.label.replace(/\s+/g, "-").toLowerCase()}`;
+        return (
+          <div key={group.label} className="issm-nav-group">
+            {!collapsed ? (
+              accordionGroups ? (
+                <button
+                  type="button"
+                  className="issm-nav-group-toggle"
+                  aria-expanded={open}
+                  aria-controls={panelId}
+                  onClick={() => toggleGroup(group.label)}
+                >
+                  <span>{group.label}</span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 transition-transform",
+                      open ? "rotate-0" : "-rotate-90",
+                    )}
+                    aria-hidden
+                  />
+                </button>
+              ) : (
+                <p className="issm-nav-group-label">{group.label}</p>
+              )
+            ) : null}
+            {open ? (
+              <div id={panelId} className="flex flex-col">
+                {group.items.map(renderLink)}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </nav>
   );
 }

@@ -2,6 +2,10 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import type { DocumentsPageData } from "@/server/services/academic-documents/workspace";
 import {
@@ -200,11 +204,10 @@ export function DocumentsWorkspace(
                   </td>
                   <td className="px-3 py-2">{ACADEMIC_DOCUMENT_STATUS_LABELS[item.status]}</td>
                   <td className="px-3 py-2 text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
+                    <AcademicIconActions>
+                      <AcademicIconAction
+                        label={`Download ${item.title}`}
+                        icon="download"
                         disabled={unavailable || pending}
                         onClick={() => {
                           startTransition(async () => {
@@ -214,25 +217,20 @@ export function DocumentsWorkspace(
                             }
                           });
                         }}
-                      >
-                        Download
-                      </Button>
+                      />
                       {data.canArchive && item.status === "ACTIVE" ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
+                        <AcademicIconAction
+                          label={`Archive ${item.title}`}
+                          icon="archive"
                           disabled={pending}
                           onClick={() => {
                             startTransition(async () => {
                               await archiveAcademicDocumentAction(item.id);
                             });
                           }}
-                        >
-                          Archive
-                        </Button>
+                        />
                       ) : null}
-                    </div>
+                    </AcademicIconActions>
                   </td>
                 </tr>
               ))

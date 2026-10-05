@@ -1,6 +1,7 @@
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { AcademicPlacementCard } from "@/components/dashboard/academic-placement-card";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
+import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bars";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
@@ -25,100 +26,113 @@ export default async function StudentDashboardPage() {
     : null;
 
   return (
-    <>
-      <div className="space-y-5">
-        {!configured ? <DashboardUnconfigured /> : null}
-        {loadError ? <DashboardError message={loadError} /> : null}
-        {data ? (
-          <>
-            <Card>
-              <CardHeader className="space-y-1 p-4 pb-2">
-                <CardTitle className="text-lg">Welcome, {data.studentName}</CardTitle>
-              </CardHeader>
-              <CardContent className="grid gap-3 p-4 pt-0 sm:grid-cols-2">
-                <p>
-                  <span className="text-muted-foreground">Register number</span>
-                  <br />
-                  {data.registerNumber ?? "—"}
-                </p>
-                <p>
-                  <span className="text-muted-foreground">Academic status</span>
-                  <br />
-                  {data.profileStatus}
-                </p>
-              </CardContent>
-            </Card>
+    <div className="space-y-5">
+      {!configured ? <DashboardUnconfigured /> : null}
+      {loadError ? <DashboardError message={loadError} /> : null}
+      {data ? (
+        <>
+          <Card>
+            <CardHeader className="space-y-1 p-4 pb-2">
+              <CardTitle className="text-lg">Welcome, {data.studentName}</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3 p-4 pt-0 sm:grid-cols-2">
+              <p>
+                <span className="text-muted-foreground">Register number</span>
+                <br />
+                {data.registerNumber ?? "—"}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Academic status</span>
+                <br />
+                {data.profileStatus}
+              </p>
+            </CardContent>
+          </Card>
 
-            <section className="space-y-2.5">
-              <SectionHeader title="Do next" />
-              <div className="flex flex-wrap gap-2">
-                <QuickAction href="/academics/student/timetable" label="View Timetable" />
-                <QuickAction href="/academics/student/attendance" label="View Attendance" variant="outline" />
-                <QuickAction href="/academics/student/assessments" label="Assessments" variant="outline" />
-                <QuickAction href="/academics/student/results" label="View Results" variant="outline" />
-                <QuickAction href="/academics/student/announcements" label="Announcements" variant="outline" />
-              </div>
-              <TodaysClassesCard
-                metric={data.todaysClasses}
-                href="/academics/student/timetable"
-                label="Open timetable"
-              />
-            </section>
+          <AcademicPlacementCard
+            placement={data.currentAcademicPlacement}
+            emptyTitle="Your academic placement has not been assigned yet."
+            emptyDescription="Contact your coordinator if you expect an active enrolment."
+          />
 
-            <AcademicOpsPanel
-              ops={data.academicOps}
-              roleVariant="student"
-              assessmentsHref="/academics/student/assessments"
-              marksHref="/academics/student/results"
-              resultsHref="/academics/student/results"
-              notificationsHref="/academics/student/notifications"
-              announcementsHref="/academics/student/announcements"
-              documentsHref="/academics/student/documents"
-              showMarksWorkflow={false}
-              showPublishedResults
-            />
-
-            <AcademicPlacementCard
-              placement={data.currentAcademicPlacement}
-              emptyTitle="Your academic placement has not been assigned yet."
-              emptyDescription="Contact your coordinator if you expect an active enrolment."
-            />
-
-            {data.currentAcademicPlacement ? (
-              <section className="space-y-2.5">
-                <SectionHeader title="Academic structure" />
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <MetricCard
-                    compact
-                    label="Current Programme"
-                    value={data.currentAcademicPlacement.programmeName}
-                  />
-                  <MetricCard
-                    compact
-                    label="Current Semester"
-                    value={data.currentAcademicPlacement.semesterName}
-                  />
-                  <MetricCard
-                    compact
-                    label="Current Section"
-                    value={data.currentAcademicPlacement.sectionName}
-                  />
-                </div>
-              </section>
-            ) : null}
-
-            <div className="grid gap-3 sm:grid-cols-2">
+          {data.currentAcademicPlacement ? (
+            <section className="grid gap-3 sm:grid-cols-3">
               <MetricCard
                 compact
-                label="Academic history"
-                value={data.previousEnrolmentCount}
-                hint="Previous closed enrolments"
+                label="Programme"
+                value={data.currentAcademicPlacement.programmeName}
               />
-              <QuickAction href="/academics/student/profile" label="Open my profile" variant="outline" />
+              <MetricCard
+                compact
+                label="Semester"
+                value={data.currentAcademicPlacement.semesterName}
+              />
+              <MetricCard
+                compact
+                label="Section"
+                value={data.currentAcademicPlacement.sectionName}
+              />
+            </section>
+          ) : null}
+
+          <section className="grid gap-3 lg:grid-cols-2">
+            <DashboardMetricBars
+              title="My academics"
+              items={[
+                {
+                  label: "Upcoming assessments",
+                  value: data.academicOps.upcomingAssessments,
+                  href: "/academics/student/assessments",
+                },
+                {
+                  label: "Published results",
+                  value: data.academicOps.publishedResults ?? 0,
+                  href: "/academics/student/results",
+                },
+                {
+                  label: "Unread notifications",
+                  value: data.academicOps.unreadNotifications,
+                  href: "/academics/student/notifications",
+                },
+                {
+                  label: "Past enrolments",
+                  value: data.previousEnrolmentCount,
+                  href: "/academics/student/profile",
+                },
+              ]}
+            />
+            <TodaysClassesCard
+              metric={data.todaysClasses}
+              href="/academics/student/timetable"
+              label="Open timetable"
+            />
+          </section>
+
+          <AcademicOpsPanel
+            ops={data.academicOps}
+            roleVariant="student"
+            assessmentsHref="/academics/student/assessments"
+            marksHref="/academics/student/results"
+            resultsHref="/academics/student/results"
+            notificationsHref="/academics/student/notifications"
+            announcementsHref="/academics/student/announcements"
+            documentsHref="/academics/student/documents"
+            showMarksWorkflow={false}
+            showPublishedResults
+            showQuickActions={false}
+          />
+
+          <section className="space-y-2.5">
+            <SectionHeader title="Quick links" />
+            <div className="flex flex-wrap gap-2">
+              <QuickAction href="/academics/student/timetable" label="Timetable" />
+              <QuickAction href="/academics/student/attendance" label="Attendance" variant="outline" />
+              <QuickAction href="/academics/student/results" label="Results" variant="outline" />
+              <QuickAction href="/academics/student/documents" label="Documents" variant="outline" />
             </div>
-          </>
-        ) : null}
-      </div>
-    </>
+          </section>
+        </>
+      ) : null}
+    </div>
   );
 }

@@ -2,6 +2,10 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import type { AnnouncementsPageData } from "@/server/services/academic-announcements/workspace";
 import {
@@ -197,7 +201,7 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
                   <td className="px-3 py-2">{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "—"}</td>
                   <td className="px-3 py-2 text-right">
                     {data.canPublish ? (
-                      <div className="flex justify-end gap-2">
+                      <AcademicIconActions>
                         {item.status === "DRAFT" ? (
                           <form
                             action={(formData) => {
@@ -208,9 +212,12 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
                               });
                             }}
                           >
-                            <Button type="submit" size="sm" disabled={pending}>
-                              Publish
-                            </Button>
+                            <AcademicIconAction
+                              type="submit"
+                              label={`Publish ${item.title}`}
+                              icon="publish"
+                              disabled={pending}
+                            />
                           </form>
                         ) : null}
                         {item.status !== "ARCHIVED" ? (
@@ -223,12 +230,16 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
                               });
                             }}
                           >
-                            <Button type="submit" size="sm" variant="outline" disabled={pending}>
-                              Archive
-                            </Button>
+                            <AcademicIconAction
+                              type="submit"
+                              label={`Archive ${item.title}`}
+                              icon="archive"
+                              variant="outline"
+                              disabled={pending}
+                            />
                           </form>
                         ) : null}
-                      </div>
+                      </AcademicIconActions>
                     ) : (
                       <span className="text-[var(--issm-muted)]">View only</span>
                     )}

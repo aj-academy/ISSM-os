@@ -112,7 +112,8 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
     expect(globals).toContain("text-align: right");
     expect(people).toContain("academic-col-actions");
     expect(masters).toContain("academic-col-actions");
-    expect(people).toContain("flex-nowrap");
+    expect(people).toContain("AcademicIconActions");
+    expect(masters).toContain("AcademicIconActions");
   });
 
   it("ACADEMIC-UX-12 Admin sidebar labels are user friendly", () => {

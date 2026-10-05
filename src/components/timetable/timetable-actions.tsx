@@ -2,6 +2,10 @@
 
 import type { ReactNode } from "react";
 import { useActionState } from "react";
+import {
+  AcademicIconAction,
+  type AcademicActionIcon,
+} from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import {
   archiveTimetableAction,
@@ -16,11 +20,13 @@ function ActionForm({
   hidden,
   label,
   extra,
+  icon,
 }: {
   action: (formData: FormData) => Promise<TimetableActionResult>;
   hidden: Record<string, string>;
   label: string;
   extra?: ReactNode;
+  icon?: AcademicActionIcon;
 }) {
   const [result, formAction, pending] = useActionState(
     async (_prev: TimetableActionResult | null, formData: FormData) => action(formData),
@@ -32,9 +38,13 @@ function ActionForm({
         <input key={name} type="hidden" name={name} value={value} />
       ))}
       {extra}
-      <Button type="submit" size="sm" variant="outline" disabled={pending}>
-        {pending ? "Saving..." : label}
-      </Button>
+      {icon ? (
+        <AcademicIconAction type="submit" label={label} icon={icon} disabled={pending} />
+      ) : (
+        <Button type="submit" size="sm" variant="outline" disabled={pending}>
+          {pending ? "Saving..." : label}
+        </Button>
+      )}
       {result ? <p className={`text-xs ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p> : null}
     </form>
   );
@@ -63,7 +73,8 @@ export function PublishArchiveButtons({
           <ActionForm
             action={publishTimetableAction}
             hidden={{ id, expectedVersion: String(version) }}
-            label="Publish"
+            label="Publish timetable"
+            icon="publish"
           />
         </div>
       ) : null}
@@ -71,7 +82,8 @@ export function PublishArchiveButtons({
         <ActionForm
           action={archiveTimetableAction}
           hidden={{ id, expectedVersion: String(version) }}
-          label="Archive"
+          label="Archive timetable"
+          icon="archive"
         />
       ) : null}
     </div>
