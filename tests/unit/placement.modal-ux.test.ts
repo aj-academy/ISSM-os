@@ -32,6 +32,8 @@ describe("placement modal/popup UX standard", () => {
     expect(modal).toContain('aria-label="Close"');
     expect(modal).toContain("PlacementModalFooter");
     expect(modal).toContain("PlacementConfirmActionButton");
+    expect(modal).toContain("overflow-y-auto scrollbar-hidden");
+    expect(modal).toContain("max-h-[calc(100dvh-2rem)]");
     // Shared UI primitives were not modified/created for this.
     expect(existsSync(path.resolve(process.cwd(), "src/components/ui/dialog.tsx"))).toBe(false);
   });

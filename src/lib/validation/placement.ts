@@ -87,16 +87,6 @@ export const companyStatusSchema = z.object({
   status: z.enum(PLACEMENT_COMPANY_STATUSES),
 });
 
-const driveCode = z
-  .string()
-  .transform((value) => value.trim().toUpperCase())
-  .refine((value) => value.length >= 2, "Must be at least 2 characters.")
-  .refine((value) => value.length <= 32, "Must be at most 32 characters.")
-  .refine(
-    (value) => /^[A-Z0-9][A-Z0-9._-]*$/.test(value),
-    "Use letters, numbers, dots, hyphens, or underscores. Do not start with punctuation.",
-  );
-
 const optionalInstant = z
   .string()
   .optional()
@@ -148,7 +138,6 @@ const optionalMoney = z
 export const driveInputSchema = z
   .object({
     companyId: z.string().uuid("Select a company."),
-    driveCode,
     title: trimmed(2, 160),
     jobRole: trimmed(2, 160),
     jobDescription: optionalTrimmed(4000),
