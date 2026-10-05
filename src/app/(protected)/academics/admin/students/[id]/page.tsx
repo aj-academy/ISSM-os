@@ -59,9 +59,14 @@ export default async function StudentProfilePage({
               <p><span className="text-muted-foreground">Official email</span><br />{student.official_email}</p>
               <p><span className="text-muted-foreground">Mobile</span><br />{student.mobile ?? "—"}</p>
               <p><span className="text-muted-foreground">Status</span><br />{student.status}</p>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 flex flex-wrap gap-2">
                 <Button asChild variant="outline">
-                  <Link href={`/academics/admin/students/${student.id}/academic`}>Academic placement</Link>
+                  <Link href={`/academics/admin/students/${student.id}/academic`}>Academic details</Link>
+                </Button>
+                <Button asChild>
+                  <Link href={`/academics/admin/documents?owner=STUDENT:${student.id}`}>
+                    Upload Documents
+                  </Link>
                 </Button>
               </div>
             </CardContent>

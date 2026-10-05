@@ -2,6 +2,7 @@ import "server-only";
 
 import { sameAcademicPlacement } from "@/lib/academic/scope";
 import { assertEnrolmentHierarchy } from "@/lib/academic/hierarchy";
+import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -30,7 +31,7 @@ export async function listStudentEnrolments(studentProfileId: string) {
   const { data, error } = await supabase
     .from("student_academic_enrolments")
     .select(
-      "*, programmes(name, code), batches(name), semesters(name), sections(name), specializations(name)",
+      "*, programmes(name, code), batches(name), semesters(name, sequence_no), sections(name), specializations(name)",
     )
     .eq("student_profile_id", studentProfileId)
     .eq("institution_id", session.user.institution_id)
@@ -78,7 +79,7 @@ export async function listOwnStudentEnrolments() {
   const { data, error } = await supabase
     .from("student_academic_enrolments")
     .select(
-      "*, programmes(name, code), batches(name), semesters(name), sections(name), specializations(name)",
+      "*, programmes(name, code), batches(name), semesters(name, sequence_no), sections(name), specializations(name)",
     )
     .eq("student_profile_id", profile.id)
     .order("effective_from", { ascending: false });
@@ -126,6 +127,13 @@ export async function createInitialEnrolment(input: unknown, requestedInstitutio
 
   const refs = await loadPlacementRefs(parsed.data);
   assertEnrolmentHierarchy(institutionId, refs);
+  const specializationRequired = specializationAppliesForSemesterSequence(refs.semester?.sequence_no);
+  if (specializationRequired && !parsed.data.specializationId) {
+    throw new AppError("VALIDATION_ERROR", "Specialization is required from Semester 3 onward.", {
+      fieldErrors: { specializationId: "Select a specialization." },
+    });
+  }
+  const specializationId = specializationRequired ? parsed.data.specializationId : null;
 
   const { data, error } = await supabase
     .from("student_academic_enrolments")
@@ -136,7 +144,7 @@ export async function createInitialEnrolment(input: unknown, requestedInstitutio
       batch_id: parsed.data.batchId,
       semester_id: parsed.data.semesterId,
       section_id: parsed.data.sectionId,
-      specialization_id: parsed.data.specializationId,
+      specialization_id: specializationId,
       status: "ACTIVE",
       effective_from: parsed.data.effectiveFrom,
       change_reason: parsed.data.changeReason,
@@ -234,6 +242,13 @@ export async function progressStudentEnrolment(input: unknown) {
 
   const refs = await loadPlacementRefs(parsed.data);
   assertEnrolmentHierarchy(session.user.institution_id, refs);
+  const specializationRequired = specializationAppliesForSemesterSequence(refs.semester?.sequence_no);
+  if (specializationRequired && !parsed.data.specializationId) {
+    throw new AppError("VALIDATION_ERROR", "Specialization is required from Semester 3 onward.", {
+      fieldErrors: { specializationId: "Select a specialization." },
+    });
+  }
+  const specializationId = specializationRequired ? parsed.data.specializationId : null;
 
   const { data: newId, error } = await supabase.rpc("progress_student_enrolment", {
     p_student_profile_id: parsed.data.studentProfileId,
@@ -241,7 +256,7 @@ export async function progressStudentEnrolment(input: unknown) {
     p_batch_id: parsed.data.batchId,
     p_semester_id: parsed.data.semesterId,
     p_section_id: parsed.data.sectionId,
-    p_specialization_id: parsed.data.specializationId,
+    p_specialization_id: specializationId,
     p_effective_from: parsed.data.effectiveFrom,
     p_change_reason: parsed.data.changeReason,
   });

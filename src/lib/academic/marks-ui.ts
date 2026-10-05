@@ -50,6 +50,7 @@ export type MarksEligibleAssessmentRow = {
   subjectLabel: string;
   sectionLabel: string;
   programmeLabel: string;
+  programmeCode: string;
   batchLabel: string;
   semesterLabel: string;
   startsAt: string;
@@ -57,6 +58,29 @@ export type MarksEligibleAssessmentRow = {
   marksStatus: AcademicMarksWorkflowStatusOrNone;
   resultsPublishedAt: string | null;
 };
+
+export type MarksBucket = "internal" | "pgpm" | "assessment";
+
+const INTERNAL_MARKS_TYPES = new Set(["INTERNAL_TEST", "MODEL_EXAM", "SEMESTER_EXAM"]);
+const ASSESSMENT_MARKS_TYPES = new Set(["ASSIGNMENT", "QUIZ", "PRACTICAL", "PROJECT"]);
+
+export function isPgpmProgramme(codeOrLabel: string | null | undefined) {
+  const value = String(codeOrLabel ?? "").trim().toUpperCase();
+  return value === "PGPM" || value.includes("PGPM");
+}
+
+export function marksBucketForRow(row: Pick<MarksEligibleAssessmentRow, "assessmentType" | "programmeCode" | "programmeLabel">): MarksBucket {
+  if (isPgpmProgramme(row.programmeCode) || isPgpmProgramme(row.programmeLabel)) {
+    return "pgpm";
+  }
+  if (INTERNAL_MARKS_TYPES.has(row.assessmentType)) return "internal";
+  if (ASSESSMENT_MARKS_TYPES.has(row.assessmentType)) return "assessment";
+  return "assessment";
+}
+
+export function filterMarksByBucket(items: MarksEligibleAssessmentRow[], bucket: MarksBucket) {
+  return items.filter((item) => marksBucketForRow(item) === bucket);
+}
 
 export type MarksWorkspaceAssessment = MarksEligibleAssessmentRow & {
   marksStartedAt: string | null;

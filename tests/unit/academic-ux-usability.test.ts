@@ -116,35 +116,37 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   });
 
   it("ACADEMIC-UX-12 Admin sidebar labels are user friendly", () => {
-    expect(adminLinks).toContain('label: "Academic Setup"');
-    expect(adminLinks).toContain('label: "Faculty & Subject Mapping"');
-    expect(adminLinks).toContain('label: "Pending Assignments"');
-    expect(adminLinks).toContain('label: "Access Scope"');
+    expect(adminLinks).toContain('label: "Setup"');
+    expect(adminLinks).toContain('label: "Faculty Mapping"');
+    expect(adminLinks).toContain('label: "Assignments"');
+    expect(adminLinks).toContain('label: "Staff Access"');
+    expect(adminLinks).toContain('label: "Placement Data"');
     expect(adminLinks).toContain('label: "Attendance"');
-    expect(adminLinks).toContain('label: "Notification Delivery"');
+    expect(adminLinks).toContain('label: "Delivery"');
     expect(adminLinks).toContain('label: "Email Status"');
     expect(adminLinks).not.toContain('label: "Academic Masters"');
+    expect(adminLinks).not.toContain('label: "Access Scope"');
   });
 
   it("ACADEMIC-UX-13 Coordinator sidebar labels are user friendly", () => {
     expect(roleLinks).toContain('label: "Students"');
-    expect(roleLinks).toContain('label: "Academic Mapping"');
+    expect(roleLinks).toContain('label: "Faculty Mapping"');
     expect(roleLinks).toContain('label: "Attendance"');
     expect(roleLinks).not.toContain('label: "Enrolments"');
   });
 
   it("ACADEMIC-UX-14 Faculty sidebar labels are user friendly", () => {
-    expect(roleLinks).toContain('label: "My Classes"');
-    expect(roleLinks).toContain('label: "My Timetable"');
-    expect(roleLinks).toContain('label: "My Attendance"');
-    expect(roleLinks).toContain('label: "My Profile"');
+    expect(roleLinks).toContain('label: "Classes"');
+    expect(roleLinks).toContain('label: "Timetable"');
+    expect(roleLinks).toContain('label: "Attendance"');
+    expect(roleLinks).toContain('label: "Profile"');
   });
 
   it("ACADEMIC-UX-15 Student sidebar labels are user friendly", () => {
     expect(roleLinks).toContain('label: "Home"');
-    expect(roleLinks).toContain('label: "My Timetable"');
-    expect(roleLinks).toContain('label: "My Attendance"');
-    expect(roleLinks).toContain('label: "My Profile"');
+    expect(roleLinks).toContain('label: "Timetable"');
+    expect(roleLinks).toContain('label: "Attendance"');
+    expect(roleLinks).toContain('label: "Profile"');
   });
 
   it("ACADEMIC-UX-16 Visible sidebar scrollbar hidden", () => {

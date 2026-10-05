@@ -45,6 +45,9 @@ export function MasterForm({
     <div className="grid gap-4 sm:grid-cols-2">
       {tab === "programmes" ? (
         <>
+          <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+            ISSM currently offers MBA and PGPM.
+          </p>
           <TextField name="code" label="Code" defaultValue={defaults?.code} error={errors?.code} />
           <TextField name="name" label="Name" defaultValue={defaults?.name} error={errors?.name} />
           <div className="sm:col-span-2">
@@ -174,6 +177,9 @@ export function MasterForm({
 
       {tab === "specializations" ? (
         <>
+          <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+            Applicable from Semester 3 onward. Students in Semesters 1–2 do not select a specialization.
+          </p>
           <SelectField
             name="programmeId"
             label="Programme"

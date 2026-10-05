@@ -29,10 +29,10 @@ const sidebarScroll = read("src/components/layout/academics-sidebar-scroll.tsx")
 
 describe("ATT-MARK Faculty Attendance marking", () => {
   it("ATT-MARK-01 Faculty sees My Attendance navigation", () => {
-    expect(facultyNavLinks.some((link) => link.key === "attendance" && link.label === "My Attendance")).toBe(
+    expect(facultyNavLinks.some((link) => link.key === "attendance" && link.label === "Attendance")).toBe(
       true,
     );
-    expect(nav).toContain('label: "My Attendance"');
+    expect(nav).toContain('label: "Attendance"');
     expect(nav).toContain("/academics/faculty/attendance");
   });
 
@@ -177,7 +177,7 @@ describe("ATT-MARK Faculty Attendance marking", () => {
   it("ATT-MARK-26 Faculty attendance route remains Faculty-guarded", () => {
     expect(page).toContain('guardRoleRoute(["FACULTY"])');
     expect(sessionPage).toContain('guardRoleRoute(["FACULTY"])');
-    expect(studentNavLinks.some((link) => link.key === "attendance" && link.label === "My Attendance")).toBe(
+    expect(studentNavLinks.some((link) => link.key === "attendance" && link.label === "Attendance")).toBe(
       true,
     );
   });

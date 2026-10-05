@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
+import { ArchiveDummyProgrammesButton } from "@/components/academic/archive-dummy-programmes-button";
 import { MasterForm } from "@/components/academic/master-forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,7 @@ import type { AcademicTab, MasterOption } from "@/types/academic-masters";
 import { ACADEMIC_TABS } from "@/types/academic-masters";
 
 const TAB_LABELS: Record<AcademicTab, string> = {
-  programmes: "Programmes",
+  programmes: "Academic Programmes",
   "academic-years": "Academic Years",
   batches: "Batches",
   semesters: "Semesters",
@@ -46,20 +47,26 @@ const TAB_LABELS: Record<AcademicTab, string> = {
 };
 
 const EMPTY_MESSAGES: Record<AcademicTab, string> = {
-  programmes: "No programmes yet. Create a programme first — everything else hangs from it.",
+  programmes: "No academic programmes yet. Create MBA or PGPM first — everything else hangs from it.",
   "academic-years": "No academic years yet. Create a year before adding batches.",
   batches: "No batches yet. Create a programme and academic year first, then add a batch.",
   semesters: "No semesters yet. Create a programme first, then add semesters.",
   sections: "No sections yet. Create batch and semester first, then add a section.",
   subjects: "No subjects yet. Create a programme first, then add subjects.",
-  specializations: "No specializations yet. Create a programme first if your college uses them.",
+  specializations:
+    "No specializations yet. Create college-configured specializations for Semester 3 onward.",
 };
 
 const SETUP_ORDER =
-  "Setup order: Programme → Academic Year → Batch → Semester → Section → Subjects";
+  "Setup order: Academic Programme → Academic Year → Batch → Semester → Section → Subjects → Specializations";
+
+const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
+  programmes: "ISSM currently offers MBA and PGPM.",
+  specializations: "Applicable from Semester 3 onward. Not required for Semesters 1–2.",
+};
 
 const ADD_LABELS: Record<AcademicTab, string> = {
-  programmes: "Add Programme",
+  programmes: "Add Academic Programme",
   "academic-years": "Add Academic Year",
   batches: "Add Batch",
   semesters: "Add Semester",
@@ -153,8 +160,22 @@ export function AcademicWorkspace({
   return (
     <div className="space-y-3">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Academic Setup</h1>
+        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Setup</h1>
         <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_ORDER}</p>
+        <ol className="mt-2 flex flex-wrap gap-1.5 text-[12px] text-[var(--issm-muted)]">
+          {ACADEMIC_TABS.map((item, index) => (
+            <li
+              key={item}
+              className={
+                item === tab
+                  ? "rounded-md bg-white px-2 py-0.5 font-semibold text-[var(--issm-ink)]"
+                  : "rounded-md px-2 py-0.5"
+              }
+            >
+              {index + 1}. {TAB_LABELS[item]}
+            </li>
+          ))}
+        </ol>
       </div>
       <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2" aria-label="Academic masters">
         {ACADEMIC_TABS.map((item) => (
@@ -171,6 +192,10 @@ export function AcademicWorkspace({
           </Link>
         ))}
       </nav>
+      {TAB_HELPERS[tab] ? (
+        <p className="text-[13px] text-[var(--issm-muted)]">{TAB_HELPERS[tab]}</p>
+      ) : null}
+      {tab === "programmes" ? <ArchiveDummyProgrammesButton /> : null}
 
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] p-4">

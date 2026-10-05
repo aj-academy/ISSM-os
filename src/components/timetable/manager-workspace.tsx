@@ -9,6 +9,9 @@ export function TimetableManagerWorkspace({
   assignments,
   week,
   weekStart,
+  programmes = [],
+  semesters = [],
+  sections = [],
 }: {
   items: Array<TimetableEntry & { label?: TimetableClassLabel }>;
   assignments: Array<{
@@ -21,6 +24,9 @@ export function TimetableManagerWorkspace({
   }>;
   week: EffectiveOccurrence[];
   weekStart: string | null;
+  programmes?: Array<{ id: string; label: string }>;
+  semesters?: Array<{ id: string; label: string; programmeId?: string }>;
+  sections?: Array<{ id: string; label: string; batchId?: string; semesterId?: string }>;
 }) {
   return (
     <div className="space-y-6">
@@ -28,13 +34,18 @@ export function TimetableManagerWorkspace({
         <CardHeader>
           <CardTitle>Published week</CardTitle>
           <CardDescription>
-            Effective timetable for the selected week.
-            {weekStart ? ` Week of ${weekStart}.` : " Select a week date to resolve published classes."}
+            Today / Week view of published classes.
+            {weekStart ? ` Week of ${weekStart}.` : " Choose a week date to resolve published classes."}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form className="mb-4 flex flex-wrap gap-2">
-            <input name="week" type="date" defaultValue={weekStart ?? undefined} className="h-[34px] rounded-md border border-input px-3 text-[13px]" />
+            <input
+              name="week"
+              type="date"
+              defaultValue={weekStart ?? undefined}
+              className="h-[34px] rounded-md border border-input px-3 text-[13px]"
+            />
             <button type="submit" className="h-8 rounded-md border border-input px-3 text-[13px] font-semibold">
               Show week
             </button>
@@ -45,22 +56,29 @@ export function TimetableManagerWorkspace({
 
       <Card>
         <CardHeader>
-          <CardTitle>Schedules</CardTitle>
-          <CardDescription>Drafts are hidden from faculty and students until published.</CardDescription>
+          <CardTitle>Existing classes</CardTitle>
+          <CardDescription>
+            Section schedules already created. Drafts stay hidden from faculty and students until published.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {items.length === 0 ? <p className="text-sm text-muted-foreground">No timetable entries match the current filters.</p> : null}
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No timetable entries match the current filters.</p>
+          ) : null}
           {items.map((row) => (
             <div key={row.id} className="space-y-2 border-b border-border pb-4">
               <p className="text-sm font-medium">
-                {row.label?.subjectName ?? "Subject"} · {row.schedule_type} · {row.start_time.slice(0, 5)}–{row.end_time.slice(0, 5)} · {row.status}
+                {row.label?.subjectName ?? "Subject"} · {row.schedule_type} · {row.start_time.slice(0, 5)}–
+                {row.end_time.slice(0, 5)} · {row.status}
               </p>
               <p className="text-xs text-muted-foreground">
                 {row.label?.programmeName} · {row.label?.sectionName} · {row.label?.facultyName}
                 {row.room ? ` · ${row.room}` : ""} · v{row.version}
               </p>
               <PublishArchiveButtons id={row.id} version={row.version} status={row.status} />
-              {row.status === "PUBLISHED" && row.schedule_type === "WEEKLY" ? <ExceptionForms entryId={row.id} /> : null}
+              {row.status === "PUBLISHED" && row.schedule_type === "WEEKLY" ? (
+                <ExceptionForms entryId={row.id} />
+              ) : null}
             </div>
           ))}
         </CardContent>
@@ -68,10 +86,18 @@ export function TimetableManagerWorkspace({
 
       <Card>
         <CardHeader>
-          <CardTitle>Create draft</CardTitle>
+          <CardTitle>Add class</CardTitle>
+          <CardDescription>
+            Guided flow: Programme → Semester → Section → Day/Week → Subject & Faculty → Time/Room → Save.
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <TimetableCreateForm assignments={assignments} />
+          <TimetableCreateForm
+            assignments={assignments}
+            programmes={programmes}
+            semesters={semesters}
+            sections={sections}
+          />
         </CardContent>
       </Card>
     </div>

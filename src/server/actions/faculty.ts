@@ -6,7 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import { createFaculty, setFacultyStatus, updateFaculty } from "@/server/services/faculty-management/faculty";
 
 export type PeopleActionResult =
-  | { ok: true; message: string }
+  | { ok: true; message: string; id?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 function formObject(formData: FormData) {

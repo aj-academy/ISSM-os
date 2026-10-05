@@ -22,6 +22,12 @@ export default async function PendingMappingsPage() {
 
   return (
       <div className="space-y-3">
+        <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Assignments</h1>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Pending academic placements from student imports waiting to be applied.
+          </p>
+        </div>
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && rows.length === 0 && !loadError ? (
