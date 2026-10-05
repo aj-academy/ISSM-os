@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
+import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bars";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { ScopeSummary } from "@/components/dashboard/scope-summary";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -27,107 +27,133 @@ export default async function CoordinatorDashboardPage() {
     : null;
 
   return (
-    <>
-      <div className="space-y-5">
-        {!configured ? <DashboardUnconfigured /> : null}
-        {loadError ? <DashboardError message={loadError} /> : null}
-        {data && !data.hasScope ? (
-          <EmptyDashboardState
-            title="No academic scope has been assigned to your account."
-            description="Ask an administrator to assign coordinator scope before using enrolments and mappings."
-          />
-        ) : null}
-        {data?.hasScope ? (
-          <>
-            <section className="space-y-2.5">
-              <SectionHeader title="Do next" />
-              <div className="flex flex-wrap gap-2">
-                <QuickAction
-                  href="/academics/coordinator/attendance?tab=ops"
-                  label="Review attendance corrections"
-                />
-                <QuickAction href="/academics/coordinator/timetable" label="Today's classes" variant="outline" />
-                <QuickAction href="/academics/coordinator/marks" label="Review marks" variant="outline" />
-                <QuickAction href="/academics/coordinator/assessments" label="Assessments" variant="outline" />
-                <QuickAction href="/academics/coordinator/enrolments" label="Students" variant="outline" />
-                <QuickAction href="/academics/coordinator/mappings" label="Mappings" variant="outline" />
-              </div>
-              <TodaysClassesCard
-                metric={data.todaysClasses}
-                href="/academics/coordinator/timetable"
-                label="Open timetable"
+    <div className="space-y-5">
+      {!configured ? <DashboardUnconfigured /> : null}
+      {loadError ? <DashboardError message={loadError} /> : null}
+      {data && !data.hasScope ? (
+        <EmptyDashboardState
+          title="No academic scope has been assigned to your account."
+          description="Ask an administrator to assign coordinator scope before using enrolments and mappings."
+        />
+      ) : null}
+      {data?.hasScope ? (
+        <>
+          <section className="space-y-2.5">
+            <SectionHeader title="Overview" />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <MetricCard
+                compact
+                label="Students"
+                value={data.studentsInScope}
+                href="/academics/coordinator/enrolments"
               />
-            </section>
+              <MetricCard
+                compact
+                label="Faculty assignments"
+                value={data.assignmentsInScope}
+                href="/academics/coordinator/mappings"
+              />
+              <MetricCard compact label="Sections" value={data.sectionsInScope} />
+              <MetricCard compact label="Faculty teaching" value={data.facultyTeachingInScope} />
+            </div>
+          </section>
 
-            <AcademicOpsPanel
-              ops={data.academicOps}
-              roleVariant="coordinator"
-              assessmentsHref="/academics/coordinator/assessments"
-              marksHref="/academics/coordinator/marks"
-              notificationsHref="/academics/coordinator/notifications"
-              announcementsHref="/academics/coordinator/announcements"
-              documentsHref="/academics/coordinator/documents"
+          <section className="grid gap-3 lg:grid-cols-2">
+            <DashboardMetricBars
+              title="Scope workload"
+              items={[
+                {
+                  label: "Students",
+                  value: data.studentsInScope,
+                  href: "/academics/coordinator/enrolments",
+                },
+                {
+                  label: "Assignments",
+                  value: data.assignmentsInScope,
+                  href: "/academics/coordinator/mappings",
+                },
+                { label: "Subjects assigned", value: data.subjectsAssignedInScope },
+                { label: "Sections", value: data.sectionsInScope },
+              ]}
             />
+            <DashboardMetricBars
+              title="Marks to review"
+              items={[
+                {
+                  label: "Not started",
+                  value: data.academicOps.marks.notStarted,
+                  href: "/academics/coordinator/marks",
+                },
+                {
+                  label: "Draft",
+                  value: data.academicOps.marks.draft,
+                  href: "/academics/coordinator/marks",
+                },
+                {
+                  label: "Submitted",
+                  value: data.academicOps.marks.submitted,
+                  href: "/academics/coordinator/marks",
+                },
+                {
+                  label: "Locked",
+                  value: data.academicOps.marks.locked,
+                  href: "/academics/coordinator/marks",
+                },
+              ]}
+            />
+          </section>
 
-            <ScopeSummary scopes={data.scopes} />
+          <TodaysClassesCard
+            metric={data.todaysClasses}
+            href="/academics/coordinator/timetable"
+            label="Open timetable"
+          />
 
+          <AcademicOpsPanel
+            ops={data.academicOps}
+            roleVariant="coordinator"
+            assessmentsHref="/academics/coordinator/assessments"
+            marksHref="/academics/coordinator/marks"
+            notificationsHref="/academics/coordinator/notifications"
+            announcementsHref="/academics/coordinator/announcements"
+            documentsHref="/academics/coordinator/documents"
+            showQuickActions={false}
+          />
+
+          <ScopeSummary scopes={data.scopes} />
+
+          <section className="space-y-2.5">
+            <SectionHeader title="Priority actions" />
+            <div className="flex flex-wrap gap-2">
+              <QuickAction
+                href="/academics/coordinator/attendance?tab=ops"
+                label="Attendance corrections"
+              />
+              <QuickAction href="/academics/coordinator/marks" label="Review marks" variant="outline" />
+              <QuickAction href="/academics/coordinator/timetable" label="Timetable" variant="outline" />
+            </div>
+          </section>
+
+          {data.recentAssignments.length > 0 ? (
             <section className="space-y-2.5">
-              <SectionHeader title="Work in my scope" />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <MetricCard
-                  compact
-                  label="Students in My Scope"
-                  value={data.studentsInScope}
-                  href="/academics/coordinator/enrolments"
-                />
-                <MetricCard
-                  compact
-                  label="Active Faculty Assignments in My Scope"
-                  value={data.assignmentsInScope}
+              <SectionHeader title="Recent mappings" />
+              <div className="rounded-md border border-[var(--issm-line)] bg-white p-3 text-sm">
+                {data.recentAssignments.slice(0, 5).map((item) => (
+                  <p key={`${item.at}-${item.label}`} className="text-[var(--issm-ink)]">
+                    {item.label}
+                  </p>
+                ))}
+                <Link
+                  className="mt-2 inline-block text-[12px] font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
                   href="/academics/coordinator/mappings"
-                />
-                <MetricCard
-                  compact
-                  label="Faculty Teaching in My Scope"
-                  value={data.facultyTeachingInScope}
-                />
-                <MetricCard compact label="Sections in My Scope" value={data.sectionsInScope} />
-                <MetricCard
-                  compact
-                  label="Subjects Currently Assigned in My Scope"
-                  value={data.subjectsAssignedInScope}
-                />
+                >
+                  Open mappings
+                </Link>
               </div>
             </section>
-
-            <section className="space-y-2.5">
-              <SectionHeader title="Recent mapping activity" />
-              {data.recentAssignments.length === 0 ? (
-                <p className="text-muted-foreground">
-                  No recent mappings in your scope.{" "}
-                  <Link
-                    className="font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
-                    href="/academics/coordinator/mappings"
-                  >
-                    Open mappings
-                  </Link>
-                </p>
-              ) : (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Latest mappings</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    {data.recentAssignments.map((item) => (
-                      <p key={`${item.at}-${item.label}`}>{item.label}</p>
-                    ))}
-                  </CardContent>
-                </Card>
-              )}
-            </section>
-          </>
-        ) : null}
-      </div>
-    </>
+          ) : null}
+        </>
+      ) : null}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
+import { AcademicIconAction } from "@/components/academic/academic-icon-action";
 import { applyPendingMappingAction, type MappingActionResult } from "@/server/actions/academic-mapping";
 
 export function ApplyPendingButton({ rowId }: { rowId: string }) {
@@ -12,9 +12,12 @@ export function ApplyPendingButton({ rowId }: { rowId: string }) {
   return (
     <form action={formAction}>
       <input type="hidden" name="importJobRowId" value={rowId} />
-      <Button size="row" type="submit" disabled={pending}>
-        {pending ? "Applying..." : "Apply pending mapping"}
-      </Button>
+      <AcademicIconAction
+        type="submit"
+        label="Apply pending mapping"
+        icon="submit"
+        disabled={pending}
+      />
       {result ? <p className={`mt-1 text-xs ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p> : null}
     </form>
   );

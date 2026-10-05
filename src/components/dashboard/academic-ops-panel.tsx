@@ -15,6 +15,7 @@ export function AcademicOpsPanel({
   resultsHref,
   showMarksWorkflow = true,
   showPublishedResults = false,
+  showQuickActions = true,
   roleVariant = "admin",
 }: {
   ops: AcademicOpsSummaryDto;
@@ -26,6 +27,7 @@ export function AcademicOpsPanel({
   resultsHref?: string;
   showMarksWorkflow?: boolean;
   showPublishedResults?: boolean;
+  showQuickActions?: boolean;
   roleVariant?: AcademicOpsRoleVariant;
 }) {
   const marksPrimaryHref = marksHref;
@@ -99,21 +101,19 @@ export function AcademicOpsPanel({
           <MetricCard compact label="Results Published" value={ops.marks.published} href={marksPrimaryHref} />
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <QuickAction href={assessmentsHref} label="Assessments" />
-        <QuickAction
-          href={showPublishedResults ? (resultsHref ?? marksHref) : marksHref}
-          label={showPublishedResults ? "Results" : "Marks"}
-          variant="outline"
-        />
-        <QuickAction href={announcementsHref} label="Announcements" variant="outline" />
-        <QuickAction href={documentsHref} label="Documents" variant="outline" />
-        {ops.unreadNotifications > 0 ? (
+      {showQuickActions ? (
+        <div className="flex flex-wrap gap-2">
+          <QuickAction href={assessmentsHref} label="Assessments" />
+          <QuickAction
+            href={showPublishedResults ? (resultsHref ?? marksHref) : marksHref}
+            label={showPublishedResults ? "Results" : "Marks"}
+            variant="outline"
+          />
+          <QuickAction href={announcementsHref} label="Announcements" variant="outline" />
+          <QuickAction href={documentsHref} label="Documents" variant="outline" />
           <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
-        ) : (
-          <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
-        )}
-      </div>
+        </div>
+      ) : null}
     </section>
   );
 }

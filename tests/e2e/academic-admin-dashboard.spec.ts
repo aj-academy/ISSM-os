@@ -48,8 +48,8 @@ test.describe("Academic Admin dashboard chrome + routes", () => {
     await expect(page.getByRole("heading", { name: "Academic Structure" })).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByRole("heading", { name: "People & Academic Operations" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Latest Records" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Marks workflow" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Today's Classes" })).toBeVisible();
 
     await page.getByRole("link", { name: "Programmes" }).first().click();

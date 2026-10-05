@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import {
+  AcademicIconLink,
+  type AcademicActionIcon,
+} from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import {
   ADMIN_ASSESSMENTS_PATH,
@@ -68,6 +72,12 @@ function primaryActionLabel(role: MarksWorkspaceRole, status: MarksListDisplaySt
   if (status === "LOCKED") return "Publish";
   if (status === "SUBMITTED") return "Review";
   return "Open";
+}
+
+function primaryActionIcon(role: MarksWorkspaceRole, status: MarksListDisplayStatus): AcademicActionIcon {
+  if (role === "ACADEMIC_ADMIN" && status === "LOCKED") return "publish";
+  if (status === "NOT_STARTED" || status === "DRAFT") return "edit";
+  return "open";
 }
 
 function assessmentsHrefForRole(role: MarksWorkspaceRole) {
@@ -212,9 +222,12 @@ export function MarksListView({
                     </td>
                     <td className="px-3 py-2">{marksPublishedLabel(item.resultsPublishedAt)}</td>
                     <td className="px-3 py-2">
-                      <Button asChild size="compact" variant={display === "NOT_STARTED" || display === "DRAFT" ? "default" : "outline"}>
-                        <Link href={`${basePath}/${item.id}`}>{primaryActionLabel(role, display)}</Link>
-                      </Button>
+                      <AcademicIconLink
+                        label={primaryActionLabel(role, display)}
+                        icon={primaryActionIcon(role, display)}
+                        href={`${basePath}/${item.id}`}
+                        variant={display === "NOT_STARTED" || display === "DRAFT" ? "default" : "outline"}
+                      />
                     </td>
                   </tr>
                 );

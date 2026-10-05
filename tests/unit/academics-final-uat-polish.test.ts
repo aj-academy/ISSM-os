@@ -22,12 +22,16 @@ describe("Academics final UAT polish", () => {
   });
 
   it("Create Assessment quick actions land on /new", () => {
-    expect(read("src/app/(protected)/academics/admin/page.tsx")).toContain(
+    // Admin dashboard was decluttered; creation stays on Assessments workspace + Faculty priority.
+    expect(read("src/app/(protected)/academics/admin/page.tsx")).not.toContain(
       'href="/academics/admin/assessments/new"',
     );
     expect(read("src/app/(protected)/faculty/page.tsx")).toContain(
       'href="/academics/faculty/assessments/new"',
     );
+    const views = read("src/components/academic-assessments/assessment-views.tsx");
+    expect(views).toContain("Create Assessment");
+    expect(views).toContain("createHref");
   });
 
   it("marks empty state offers Open assessments CTA", () => {

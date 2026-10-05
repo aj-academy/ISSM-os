@@ -10,6 +10,7 @@ import {
 } from "@/components/academic-assessments/assessment-states";
 import { AssessmentStatusBadge } from "@/components/academic-assessments/assessment-status-badge";
 import { AssessmentMetricCards } from "@/components/academic-assessments/assessment-summary-cards";
+import { AcademicIconLink } from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import {
   EMPTY_ASSESSMENT_SCOPE_OPTIONS,
@@ -59,11 +60,12 @@ function detailHref(id: string) {
 
 function ViewLink({ item }: { item: Pick<StudentAssessmentListItem, "id" | "title"> }) {
   return (
-    <Button asChild size="row" variant="outline">
-      <Link href={detailHref(item.id)} aria-label={`View ${item.title}`} data-action="VIEW">
-        View
-      </Link>
-    </Button>
+    <AcademicIconLink
+      label={`View ${item.title}`}
+      icon="view"
+      href={detailHref(item.id)}
+      data-action="VIEW"
+    />
   );
 }
 

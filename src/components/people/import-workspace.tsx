@@ -1,6 +1,7 @@
 "use client";
 
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicIconLink } from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,7 +17,6 @@ import {
 } from "@/server/actions/imports";
 import type { ImportJob, ImportJobRow, ImportJobType } from "@/types/people";
 import { useActionState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export function ImportWorkspace({
@@ -191,9 +191,11 @@ export function ImportWorkspace({
                         {job.imported_rows}/{job.total_rows}
                       </td>
                       <td className="academic-col-actions">
-                        <Button asChild size="row" variant="outline">
-                          <Link href={`${base}/import?jobId=${job.id}`}>View</Link>
-                        </Button>
+                        <AcademicIconLink
+                          label={`View import ${job.source_filename}`}
+                          icon="view"
+                          href={`${base}/import?jobId=${job.id}`}
+                        />
                       </td>
                     </tr>
                   ))}

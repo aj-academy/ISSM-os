@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { MarksListView } from "@/components/academic-marks/marks-list-view";
 import {
   filterMarksByBucket,
@@ -54,23 +55,12 @@ export function MarksHubView({
     const meta = BUCKETS.find((row) => row.key === active)!;
     return (
       <div className="space-y-4">
+        <AcademicBackLink href={basePath} label="Back to Marks" />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[12px] text-[var(--issm-muted)]">
-              <Link href={basePath} className="underline-offset-2 hover:underline">
-                Marks
-              </Link>{" "}
-              / {meta.title}
-            </p>
             <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">{meta.title}</h1>
             <p className="text-[13px] text-[var(--issm-muted)]">{meta.description}</p>
           </div>
-          <Link
-            href={basePath}
-            className="rounded-md border border-[var(--issm-line)] px-3 py-1.5 text-[13px] font-semibold"
-          >
-            All mark types
-          </Link>
         </div>
         <MarksListView role={role} items={filtered} configured={configured} loadError={loadError} />
       </div>

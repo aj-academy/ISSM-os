@@ -27,8 +27,9 @@ describe("Academics UI density standardization contracts", () => {
   it("ACADEMIC-UI-02 Students actions use compact button sizing", () => {
     expect(button).toContain('row: "h-7');
     expect(button).toContain('compact: "h-8');
-    expect(people).toContain('size="row"');
+    expect(people).toContain("AcademicIconActions");
     expect(people).toContain('size="compact"');
+    expect(read("src/components/academic/academic-icon-action.tsx")).toContain('size="row"');
   });
 
   it("ACADEMIC-UI-03 Table header background is white", () => {
@@ -89,8 +90,8 @@ describe("Academics UI density standardization contracts", () => {
   it("ACADEMIC-UI-14 Academic Admin dashboard content structure unchanged", () => {
     const layout = read("src/app/(protected)/academics/admin/layout.tsx");
     expect(adminDash).toContain("Academic Structure");
-    expect(adminDash).toContain("People & Academic Operations");
-    expect(adminDash).toContain("Latest Records");
+    expect(adminDash).toContain("Overview");
+    expect(adminDash).toContain("DashboardMetricBars");
     expect(adminDash).toContain("TodaysClassesPanel");
     expect(layout).toContain("suppressPageTitle");
   });

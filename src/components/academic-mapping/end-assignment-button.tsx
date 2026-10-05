@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
+import { AcademicIconAction } from "@/components/academic/academic-icon-action";
 import { endAssignmentAction, type MappingActionResult } from "@/server/actions/academic-mapping";
 
 export function EndAssignmentButton({ id }: { id: string }) {
@@ -21,9 +21,13 @@ export function EndAssignmentButton({ id }: { id: string }) {
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="effectiveTo" value={today} />
-      <Button size="row" variant="ghost" type="submit" disabled={pending}>
-        {pending ? "Ending..." : "End"}
-      </Button>
+      <AcademicIconAction
+        type="submit"
+        label="End assignment"
+        icon="archive"
+        variant="ghost"
+        disabled={pending}
+      />
       {result && !result.ok ? <p className="text-xs text-destructive">{result.message}</p> : null}
     </form>
   );

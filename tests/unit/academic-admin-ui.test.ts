@@ -16,10 +16,11 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
     const layout = read("src/app/(protected)/academics/admin/layout.tsx");
     expect(layout).toContain("suppressPageTitle");
     expect(dashboard).toContain("Academic Structure");
-    expect(dashboard).toContain("People & Academic Operations");
+    expect(dashboard).toContain("Overview");
     expect(dashboard).toContain("Active Enrolments");
     expect(dashboard).toContain("Pending Mappings");
-    expect(dashboard).toContain('href="/academics/admin/academic?tab=programmes"');
+    expect(dashboard).toContain('href: "/academics/admin/academic?tab=programmes"');
+    expect(dashboard).toContain("DashboardMetricBars");
   });
 
   it("academic-admin chrome removes sidebar product title text", () => {

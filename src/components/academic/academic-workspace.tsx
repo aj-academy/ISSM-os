@@ -4,8 +4,11 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
-import { ArchiveDummyProgrammesButton } from "@/components/academic/archive-dummy-programmes-button";
 import { MasterForm } from "@/components/academic/master-forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -195,7 +198,6 @@ export function AcademicWorkspace({
       {TAB_HELPERS[tab] ? (
         <p className="text-[13px] text-[var(--issm-muted)]">{TAB_HELPERS[tab]}</p>
       ) : null}
-      {tab === "programmes" ? <ArchiveDummyProgrammesButton /> : null}
 
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] p-4">
@@ -291,23 +293,21 @@ export function AcademicWorkspace({
                     <td>{String(row.code ?? "—")}</td>
                     <td>{String(row.status)}</td>
                     <td className="academic-col-actions">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                        <Button
-                          size="row"
-                          variant="outline"
+                      <AcademicIconActions>
+                        <AcademicIconAction
+                          label={`Edit ${String(row.name ?? "record")}`}
+                          icon="edit"
                           onClick={() => {
                             setEditing(row);
                             setMode("edit");
                           }}
-                        >
-                          Edit
-                        </Button>
+                        />
                         <StatusButton
                           tab={tab}
                           id={String(row.id)}
                           nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
                         />
-                      </div>
+                      </AcademicIconActions>
                     </td>
                   </tr>
                 ))}
@@ -428,9 +428,13 @@ function StatusButton({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="nextStatus" value={nextStatus} />
-      <Button size="row" variant="ghost" type="submit" disabled={pending}>
-        {pending ? "Working..." : label}
-      </Button>
+      <AcademicIconAction
+        type="submit"
+        label={label}
+        icon={nextStatus === "ARCHIVED" ? "archive" : "restore"}
+        variant="ghost"
+        disabled={pending}
+      />
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
     </form>
   );
