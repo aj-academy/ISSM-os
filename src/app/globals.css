@@ -505,23 +505,25 @@ body:has(.issm-shell-admissions) {
 
 .issm-brand-admissions {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 6px 12px;
+  padding: 10px 8px 14px;
 }
 
 .issm-brand-main {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .issm-brand-logo {
-  width: 64px !important;
+  width: 48px !important;
   height: auto !important;
-  max-width: 64px;
+  max-width: 48px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .issm-drawer-close {
@@ -560,6 +562,23 @@ body:has(.issm-shell-admissions) {
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar-collapse-label,
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main > div {
   display: none;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-admissions {
+  justify-content: center;
+  align-items: center;
+  padding: 10px 4px 12px;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main {
+  justify-content: center;
+  width: 100%;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo {
+  width: 40px !important;
+  max-width: 40px;
+  height: auto !important;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-nav-btn {
