@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -30,20 +30,38 @@ function formatDateTime(value: string) {
   });
 }
 
+type RetrySuccess = {
+  receiptId: string;
+  applicationId: string;
+  applicationNumber?: string;
+  message: string;
+};
+
 function InboxRow({
   item,
   offerings,
   canManage,
+  onRetrySuccess,
 }: {
   item: ApplicationIntakeInboxItem;
   offerings: Array<{ id: string; label: string }>;
   canManage: boolean;
+  onRetrySuccess: (success: RetrySuccess) => void;
 }) {
   const router = useRouter();
   const [result, action, pending] = useActionState(
     async (_prev: AdmissionsIntakeActionResult | null, formData: FormData) => {
       const outcome = await retryApplicationIntakeReceiptAction(formData);
-      if (outcome.ok) router.refresh();
+      if (outcome.ok && outcome.applicationId) {
+        onRetrySuccess({
+          receiptId: String(formData.get("receiptId") ?? item.id),
+          applicationId: outcome.applicationId,
+          applicationNumber: outcome.applicationNumber,
+          message: outcome.message,
+        });
+        // Defer refresh so the success banner / Open application affordance can render.
+        queueMicrotask(() => router.refresh());
+      }
       return outcome;
     },
     null,
@@ -52,11 +70,15 @@ function InboxRow({
   const name = [identity.firstName, identity.lastName].filter(Boolean).join(" ") || "—";
   const hint =
     identity.offeringId || identity.offeringCode || identity.programmeCode || "—";
+  const submissionRef = item.externalSubmissionId?.trim() || item.id.slice(0, 8);
 
   return (
     <tr>
       <td className="whitespace-nowrap text-[11px]">{formatDateTime(item.createdAt)}</td>
       <td className="text-[11px]">{item.channel}</td>
+      <td className="font-mono text-[11px]" title={item.id}>
+        {submissionRef}
+      </td>
       <td className="text-[11px] font-semibold">{item.result}</td>
       <td className="font-mono text-[11px]">{item.reason ?? "—"}</td>
       <td>
@@ -68,33 +90,33 @@ function InboxRow({
       <td className="font-mono text-[11px]">{hint}</td>
       <td>
         {canManage ? (
-          <form action={action} className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="receiptId" value={item.id} />
-            <select
-              name="offeringId"
-              required
-              defaultValue=""
-              aria-label="Offering for retry"
-              className={admissionsControlClassName}
-            >
-              <option value="" disabled>
-                Select OPEN offering
-              </option>
-              {offerings.map((offering) => (
-                <option key={offering.id} value={offering.id}>
-                  {offering.label}
+          <div className="space-y-1">
+            <form action={action} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="receiptId" value={item.id} />
+              <select
+                name="offeringId"
+                required
+                defaultValue=""
+                aria-label="Offering for retry"
+                className={admissionsControlClassName}
+              >
+                <option value="" disabled>
+                  Select OPEN offering
                 </option>
-              ))}
-            </select>
-            <Button type="submit" size="sm" disabled={pending || offerings.length === 0}>
-              {pending ? "Retrying…" : "Retry"}
-            </Button>
-            {result ? (
-              <span className={`text-xs ${result.ok ? "text-emerald-800" : "text-red-700"}`}>
-                {result.message}
-              </span>
+                {offerings.map((offering) => (
+                  <option key={offering.id} value={offering.id}>
+                    {offering.label}
+                  </option>
+                ))}
+              </select>
+              <Button type="submit" size="sm" disabled={pending || offerings.length === 0}>
+                {pending ? "Retrying…" : "Retry"}
+              </Button>
+            </form>
+            {result && !result.ok ? (
+              <span className="text-xs text-red-700">{result.message}</span>
             ) : null}
-          </form>
+          </div>
         ) : (
           <span className="text-xs text-[var(--issm-muted)]">Read only</span>
         )}
@@ -116,6 +138,8 @@ export function AdmissionsApplicationIntakeInbox({
   configured: boolean;
   loadError?: string;
 }) {
+  const [lastSuccess, setLastSuccess] = useState<RetrySuccess | null>(null);
+
   return (
     <div className="space-y-4">
       <AdmissionsPageHeader
@@ -143,6 +167,25 @@ export function AdmissionsApplicationIntakeInbox({
         </p>
       ) : null}
 
+      {lastSuccess ? (
+        <AdmissionsSectionCard
+          title="Retry succeeded"
+          description="The intake receipt was processed. Open the application to continue review."
+        >
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-emerald-800">
+              {lastSuccess.message}
+              {lastSuccess.applicationNumber ? ` · ${lastSuccess.applicationNumber}` : ""}
+            </span>
+            <Button asChild size="sm">
+              <Link href={`/admissions/applications/${lastSuccess.applicationId}`}>
+                Open application
+              </Link>
+            </Button>
+          </div>
+        </AdmissionsSectionCard>
+      ) : null}
+
       {canManage && !loadError ? (
         <AdmissionsSectionCard
           title="Needs attention"
@@ -159,6 +202,7 @@ export function AdmissionsApplicationIntakeInbox({
                 <tr>
                   <th>Received</th>
                   <th>Channel</th>
+                  <th>Submission ref</th>
                   <th>Result</th>
                   <th>Reason</th>
                   <th>Applicant</th>
@@ -168,7 +212,13 @@ export function AdmissionsApplicationIntakeInbox({
               </thead>
               <tbody>
                 {items.map((item) => (
-                  <InboxRow key={item.id} item={item} offerings={offerings} canManage={canManage} />
+                  <InboxRow
+                    key={item.id}
+                    item={item}
+                    offerings={offerings}
+                    canManage={canManage}
+                    onRetrySuccess={setLastSuccess}
+                  />
                 ))}
               </tbody>
             </AdmissionsDataTable>

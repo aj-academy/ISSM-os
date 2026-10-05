@@ -32,6 +32,8 @@ import {
   listPublishedMetTestsForSend,
 } from "@/server/services/admissions/met-runner";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
+import { getApplicationTimeline } from "@/server/services/admissions/application-timeline";
 import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 
@@ -231,6 +233,7 @@ export default async function AdmissionsApplicationDetailPage({
       ? listPublishedMetTestsForSend()
       : Promise.resolve([] as MetPublishedTestOption[]),
     listFormAttachmentsForApplication(applicationId),
+    getApplicationTimeline(applicationId),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -279,6 +282,7 @@ export default async function AdmissionsApplicationDetailPage({
   const metAttempts = take(12, [] as MetAttemptStaffRow[]);
   const metPublishedTests = take(13, [] as MetPublishedTestOption[]);
   const formAttachments = take(14, [] as AdmissionFormAttachment[]);
+  const timelineItems = take(15, [] as ApplicationTimelineItem[]);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -334,10 +338,12 @@ export default async function AdmissionsApplicationDetailPage({
         eligiblePanelMembers={eligiblePanelMembers}
         interviewInvitationTemplates={interviewInvitationTemplates}
         communicationJobs={communicationJobs}
+        canRetryCommunications={ctx.canManageLeadOps}
         metAttempts={metAttempts}
         metPublishedTests={metPublishedTests}
         metEmailTemplates={metEmailTemplates}
         sourceAttribution={sourceAttribution}
+        timelineItems={timelineItems}
         roleLabel={roleLabel}
       />
     
