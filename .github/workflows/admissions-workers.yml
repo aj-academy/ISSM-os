@@ -1,0 +1,50 @@
+# Invoke Admissions internal workers on a 5-minute cadence.
+# Vercel Hobby rejects sub-daily cron in vercel.json; GitHub Actions covers that gap.
+#
+# Required repository secrets:
+#   ADMISSIONS_APP_URL  — production app origin (e.g. https://os.example.com)
+#   CRON_SECRET         — same value as the app's CRON_SECRET (>= 16 chars)
+name: Admissions workers
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run-workers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Guard secrets
+        id: guard
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "ADMISSIONS_APP_URL / CRON_SECRET not configured — skipping worker invoke."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Domain-event worker
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${APP_URL%/}/api/internal/admissions-domain-event-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
+
+      - name: Communication worker
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${APP_URL%/}/api/internal/admissions-communication-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"

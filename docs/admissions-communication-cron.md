@@ -1,10 +1,16 @@
 # Admissions communication cron setup
 
 Admissions reminders and outbound messages only progress when something calls
-the two internal workers on a schedule. The repo does **not** register any
-schedule (`vercel.json` has no `crons`): until a scheduler is configured and
-verified for an environment, treat reminders and queued communications as
-**not live** there.
+the two internal workers on a schedule.
+
+**Vercel Hobby** only allows cron expressions that run at most once per day, so
+this repo does **not** put `*/5` schedules in `vercel.json` (that rejects the
+deployment). Use the GitHub Actions workflow below (or any external HTTPS cron)
+for the 5-minute cadence. On **Vercel Pro+**, you may optionally add Vercel Cron
+to `vercel.json` instead.
+
+Until a scheduler is configured and verified for an environment, treat
+reminders and queued communications as **not live** there.
 
 ## Workers
 
@@ -24,7 +30,21 @@ enqueues a job; the communication worker sends it. Reminder timing precision is
 therefore bounded by the domain-event worker cadence (5 min) plus the
 communication worker cadence.
 
-## External scheduler (any host, GitHub Actions, cron-job.org, ...)
+## GitHub Actions (recommended on Vercel Hobby)
+
+Workflow: `.github/workflows/admissions-workers.yml` (`*/5 * * * *` + manual
+`workflow_dispatch`).
+
+Repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `ADMISSIONS_APP_URL` | Production origin, e.g. `https://your-app.vercel.app` (no trailing slash required) |
+| `CRON_SECRET` | Same as the app env `CRON_SECRET` (≥ 16 chars) |
+
+If either secret is missing, the workflow skips the HTTP calls (so forks stay green).
+
+## External scheduler (any host, cron-job.org, ...)
 
 ```bash
 # every 5 minutes
@@ -43,30 +63,26 @@ Crontab equivalent:
 */2 * * * * curl -fsS -X POST https://<app>/api/internal/admissions-communication-worker -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-## Vercel Cron
+## Vercel Cron (Pro plan or higher)
 
-Set `CRON_SECRET` (>= 16 chars) in the Vercel project's environment variables;
-Vercel Cron then sends `Authorization: Bearer $CRON_SECRET` automatically on its
-`GET` invocations. Add to `vercel.json` (kept alongside the existing keys):
+Set `CRON_SECRET` (≥ 16 chars) in the Vercel project env; Vercel Cron sends
+`Authorization: Bearer $CRON_SECRET` on its `GET` invocations. Example
+`vercel.json` fragment (do **not** commit this on Hobby — deploy will fail):
 
 ```json
 {
   "crons": [
     { "path": "/api/internal/admissions-domain-event-worker", "schedule": "*/5 * * * *" },
-    { "path": "/api/internal/admissions-communication-worker", "schedule": "*/2 * * * *" }
+    { "path": "/api/internal/admissions-communication-worker", "schedule": "*/5 * * * *" }
   ]
 }
 ```
 
 Notes:
 
-- Sub-daily schedules need a Vercel plan that allows them (Hobby is limited to
-  once per day and rejects the deployment otherwise) — use an external
-  scheduler on Hobby.
+- Sub-daily schedules require Vercel Pro (or higher). Hobby is once/day only.
 - Cron runs only on the production deployment, not previews.
-- `vercel.json` in this repo intentionally does not contain this block yet;
-  add it only for environments where the schedule is approved and
-  `CRON_SECRET` is set.
+- Prefer one scheduler (Actions **or** Vercel Cron), not both, to avoid double work.
 
 ## Default reminder rules
 
