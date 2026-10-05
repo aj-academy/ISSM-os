@@ -467,7 +467,21 @@ export async function createApplication(input: unknown, clientInstitutionId: str
     p_admission_program_offering_id: data.admissionProgramOfferingId,
   });
   if (error) mapRpcError(error);
-  return row as AdmissionApplication;
+  const created = row as AdmissionApplication;
+  // Staff CRM create is an intake channel (does not overwrite lead acquisition source).
+  if (created?.id) {
+    await supabase
+      .from("admission_applications")
+      .update({
+        application_channel: "STAFF_ASSISTED",
+        started_at: new Date().toISOString(),
+        updated_by: ctx.session.user.id,
+      })
+      .eq("id", created.id)
+      .eq("institution_id", institutionId)
+      .is("application_channel", null);
+  }
+  return created;
 }
 
 export async function updateDraftApplication(input: unknown, clientInstitutionId: string) {

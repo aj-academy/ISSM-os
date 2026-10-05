@@ -9,20 +9,32 @@ import {
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import {
+  installDefaultAdmissionsTemplatesAction,
   saveCommunicationTemplateAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
+import { ADMISSION_DEFAULT_TEMPLATE_CODES } from "@/lib/admissions/communications/default-templates";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
 export function AutomationTemplatesWorkspace({
   templates,
   canManage,
+  institutionId,
 }: {
   templates: AdmissionCommunicationTemplate[];
   canManage: boolean;
+  institutionId?: string;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = templates.find((t) => t.id === editingId) ?? null;
+  const installedCodes = new Set(templates.map((t) => t.code).filter(Boolean));
+  const missingDefaults = ADMISSION_DEFAULT_TEMPLATE_CODES.filter((code) => !installedCodes.has(code));
+
+  const [installResult, installAction, installPending] = useActionState(
+    async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) =>
+      installDefaultAdmissionsTemplatesAction(formData),
+    null,
+  );
 
   const [result, action, pending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -35,6 +47,30 @@ export function AutomationTemplatesWorkspace({
 
   return (
     <div className="space-y-5">
+      {canManage ? (
+        <AdmissionsSectionCard
+          title="Default templates and reminder rules"
+          description={
+            (missingDefaults.length === 0
+              ? "All default admissions templates are installed."
+              : `${missingDefaults.length} of ${ADMISSION_DEFAULT_TEMPLATE_CODES.length} default templates are not installed yet. Existing templates are never overwritten.`) +
+            " Also installs the default MET and interview reminder rules (24 hours and 2 hours before) if missing."
+          }
+        >
+          <form action={installAction} className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="institutionId" value={institutionId ?? ""} />
+            <Button type="submit" disabled={installPending}>
+              {installPending ? "Installing…" : "Install defaults"}
+            </Button>
+            {installResult ? (
+              <p className={`text-sm ${installResult.ok ? "text-green-700" : "text-red-700"}`}>
+                {installResult.message}
+              </p>
+            ) : null}
+          </form>
+        </AdmissionsSectionCard>
+      ) : null}
+
       {canManage ? (
         <AdmissionsSectionCard
           title={editing ? `Edit ${editing.name}` : "New template"}
@@ -125,7 +161,12 @@ export function AutomationTemplatesWorkspace({
             {templates.map((template) => (
               <li key={template.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                 <div>
-                  <p className="m-0 font-medium">{template.name}</p>
+                  <p className="m-0 font-medium">
+                    {template.name}
+                    {template.code ? (
+                      <span className="ml-2 font-mono text-xs text-[var(--issm-muted)]">{template.code}</span>
+                    ) : null}
+                  </p>
                   <p className="m-0 text-[var(--issm-muted)]">
                     {template.channel}
                     {template.whatsapp_template_name ? ` · ${template.whatsapp_template_name}` : ""}

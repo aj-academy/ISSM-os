@@ -85,6 +85,10 @@ export function ApplicationAssessmentPanel({
         }
     >
       <div className="space-y-4">
+        <p className="rounded border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-950">
+          Programme assessments below are recorded manually (schedule, no-show, enter result). To
+          deliver an online timed test, use <strong>Send MET</strong> in the Online MET section above.
+        </p>
         {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
         {error || (scheduleResult && !scheduleResult.ok) ? (
           <p className="text-sm text-red-700" role="alert">

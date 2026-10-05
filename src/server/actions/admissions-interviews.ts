@@ -18,11 +18,51 @@ import {
 import {
   cancelInterview,
   finalizeInterview,
+  listEligiblePanelMembers,
   markInterviewNoShow,
   rescheduleInterview,
   scheduleInterview,
   startInterview,
 } from "@/server/services/admissions/interviews";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
+import type { AdmissionCommunicationChannel } from "@/types/admissions";
+
+async function resolveInterviewInvitationTemplateId(
+  institutionId: string,
+  preferredTemplateId: string,
+): Promise<string | null> {
+  if (preferredTemplateId) return preferredTemplateId;
+  // Exact default code first (installs defaults when missing); never matches on QA-named templates.
+  const byCode = await resolveDefaultTemplateId(institutionId, "INTERVIEW_INVITATION_STUDENT");
+  if (byCode) return byCode;
+  // Legacy fallback for institutions with custom, uncoded interview templates.
+  const service = createServiceRoleClient();
+  const { data } = await service
+    .from("admission_communication_templates")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("channel", "EMAIL")
+    .eq("active", true)
+    .is("code", null)
+    .ilike("name", "%interview%")
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data?.id ?? null;
+}
+
+async function resolveInterviewPanelTemplateId(
+  institutionId: string,
+  fallbackTemplateId: string,
+): Promise<string> {
+  const panelTemplateId = await resolveDefaultTemplateId(
+    institutionId,
+    "INTERVIEW_ASSIGNMENT_PANEL",
+  );
+  return panelTemplateId ?? fallbackTemplateId;
+}
 
 export type AdmissionsInterviewActionResult =
   | { ok: true; message: string; id?: string }
@@ -112,6 +152,116 @@ export async function scheduleInterviewAction(formData: FormData) {
     () => scheduleInterview(formObject(formData), String(formData.get("institutionId") ?? "")),
     interviewPaths(formData),
   );
+}
+
+/**
+ * Schedule interview and optionally queue invitation via communications engine.
+ * Does not use mailto. When templateId is absent, schedules only and reports
+ * that communication setup is required.
+ */
+export async function scheduleInterviewAndSendAction(
+  formData: FormData,
+): Promise<AdmissionsInterviewActionResult> {
+  try {
+    const institutionId = String(formData.get("institutionId") ?? "");
+    const applicationId = String(formData.get("applicationId") ?? "") || null;
+    const interview = await scheduleInterview(formObject(formData), institutionId);
+    for (const path of interviewPaths(formData)) revalidatePath(path);
+    revalidatePath("/admissions/interviews");
+
+    const preferredTemplateId = String(formData.get("templateId") ?? "").trim();
+    const channel = String(formData.get("channel") ?? "EMAIL") as AdmissionCommunicationChannel;
+    const templateId = await resolveInterviewInvitationTemplateId(
+      institutionId,
+      preferredTemplateId,
+    );
+    if (!templateId) {
+      return {
+        ok: true,
+        message:
+          "Interview scheduled. Configure an active EMAIL interview invitation template to queue Send.",
+        id: interview.id,
+      };
+    }
+
+    const meetingLink = String(formData.get("meetingLink") ?? formData.get("meeting_link") ?? "").trim();
+    const interviewOverrides = meetingLink ? { meeting_link: meetingLink } : undefined;
+
+    const queuedFor: string[] = [];
+    try {
+      await createManualJob({
+        templateId,
+        channel,
+        recipientType: "APPLICANT",
+        applicationId,
+        variableOverrides: interviewOverrides,
+      });
+      queuedFor.push("student");
+    } catch {
+      return {
+        ok: true,
+        message:
+          "Interview scheduled. Invitation could not be queued — check communication templates/channels and Lead Ops permission.",
+        id: interview.id,
+      };
+    }
+
+    // Panel / counsellor notifications use the panel-assignment template (student template as fallback).
+    const panelTemplateId = await resolveInterviewPanelTemplateId(institutionId, templateId);
+
+    const selectedPanel = String(formData.get("panelUserIds") ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (selectedPanel.length > 0) {
+      try {
+        const members = await listEligiblePanelMembers();
+        for (const member of members) {
+          if (!selectedPanel.includes(member.userId) || !member.email) continue;
+          try {
+            await createManualJob({
+              templateId: panelTemplateId,
+              channel: "EMAIL",
+              recipientType: "CUSTOM_EMAIL",
+              applicationId,
+              customEmail: member.email,
+              variableOverrides: interviewOverrides,
+            });
+            queuedFor.push(`panel:${member.fullName}`);
+          } catch {
+            // Keep student queue success; panel invite is best-effort.
+          }
+        }
+      } catch {
+        // Panel fan-out is optional when membership listing is unavailable.
+      }
+    }
+
+    try {
+      await createManualJob({
+        templateId: panelTemplateId,
+        channel: "EMAIL",
+        recipientType: "ASSIGNED_COUNSELLOR",
+        applicationId,
+        variableOverrides: interviewOverrides,
+      });
+      queuedFor.push("counsellor");
+    } catch {
+      // Counsellor invite only when a linked lead has an assigned counsellor.
+    }
+
+    return {
+      ok: true,
+      message: `Interview scheduled and invitation queued (${queuedFor.join(", ")}).`,
+      id: interview.id,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions interview schedule-and-send failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function rescheduleInterviewAction(formData: FormData) {

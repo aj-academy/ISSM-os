@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { canonicalIntakeMobile, normalizeIntakeEmail } from "@/lib/admissions/lead-intake-helpers";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import {
@@ -169,15 +170,39 @@ export async function findDuplicateApplicant(input: {
   return rows[0] ?? null;
 }
 
+function normalizeApplicantContact(data: {
+  email: string;
+  mobile: string;
+  alternateMobile?: string | null;
+}) {
+  const email = normalizeIntakeEmail(data.email);
+  const mobile = canonicalIntakeMobile(data.mobile);
+  if (!email) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { email: "Enter a valid email address." },
+    });
+  }
+  if (!mobile || mobile.length < 8) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { mobile: "Enter a valid mobile number." },
+    });
+  }
+  const alternateMobile = data.alternateMobile
+    ? canonicalIntakeMobile(data.alternateMobile) || null
+    : null;
+  return { email, mobile, alternateMobile };
+}
+
 export async function createApplicant(input: unknown, clientInstitutionId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionApplicantInputSchema, input);
+  const contact = normalizeApplicantContact(data);
 
   const duplicate = await findDuplicateApplicant({
-    email: data.email,
-    mobile: data.mobile,
+    email: contact.email,
+    mobile: contact.mobile,
   });
   if (duplicate) {
     throw new AppError(
@@ -195,9 +220,9 @@ export async function createApplicant(input: unknown, clientInstitutionId: strin
       first_name: data.firstName,
       middle_name: data.middleName,
       last_name: data.lastName,
-      email: data.email,
-      mobile: data.mobile,
-      alternate_mobile: data.alternateMobile,
+      email: contact.email,
+      mobile: contact.mobile,
+      alternate_mobile: contact.alternateMobile,
       date_of_birth: data.dateOfBirth,
       status: "ACTIVE",
       created_by: ctx.session.user.id,
@@ -226,6 +251,7 @@ export async function updateApplicant(input: unknown, clientInstitutionId: strin
   const ctx = await requireAdmissionsApplicationsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionApplicantUpdateSchema, input);
+  const contact = normalizeApplicantContact(data);
   const supabase = await createAuthenticatedServerClient();
   const { data: before, error: beforeError } = await supabase
     .from("admission_applicants")
@@ -240,8 +266,8 @@ export async function updateApplicant(input: unknown, clientInstitutionId: strin
   }
 
   const duplicate = await findDuplicateApplicant({
-    email: data.email,
-    mobile: data.mobile,
+    email: contact.email,
+    mobile: contact.mobile,
     excludeId: data.id,
   });
   if (duplicate) {
@@ -258,9 +284,9 @@ export async function updateApplicant(input: unknown, clientInstitutionId: strin
       first_name: data.firstName,
       middle_name: data.middleName,
       last_name: data.lastName,
-      email: data.email,
-      mobile: data.mobile,
-      alternate_mobile: data.alternateMobile,
+      email: contact.email,
+      mobile: contact.mobile,
+      alternate_mobile: contact.alternateMobile,
       date_of_birth: data.dateOfBirth,
       updated_by: ctx.session.user.id,
     })

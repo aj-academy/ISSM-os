@@ -1,0 +1,206 @@
+import "server-only";
+
+import {
+  applyFieldMappings,
+  canonicalIntakeMobile,
+  normalizeIntakeEmail,
+} from "@/lib/admissions/lead-intake-helpers";
+import {
+  loadFieldMappingsForIntake,
+  loadIntegrationForWebhook,
+  loadIntegrationSecrets,
+  safeTimingEqual,
+} from "@/server/services/admissions/integrations";
+import {
+  processAdmissionApplicationIntake,
+  saveAdmissionApplicationIntakeReceipt,
+} from "@/server/services/admissions/application-intake";
+import { resolveOfferingForInstitution } from "@/server/services/admissions/application-offering-resolver";
+import {
+  consumeAdmissionApiRateLimit,
+  websiteLeadRateBucketKey,
+} from "@/server/services/admissions/rate-limit";
+
+const MAX_BODY_BYTES = 48 * 1024;
+
+const DEFAULT_APPLICATION_MAPPINGS = [
+  { external_field: "first_name", issm_field: "first_name" },
+  { external_field: "last_name", issm_field: "last_name" },
+  { external_field: "full_name", issm_field: "full_name" },
+  { external_field: "name", issm_field: "full_name" },
+  { external_field: "mobile", issm_field: "mobile" },
+  { external_field: "phone", issm_field: "mobile" },
+  { external_field: "email", issm_field: "email" },
+  { external_field: "offering_code", issm_field: "offering_code" },
+  { external_field: "programme_code", issm_field: "programme_code" },
+];
+
+export type WebsiteApplicationApiResponse = {
+  ok: boolean;
+  result?: string;
+  applicationId?: string | null;
+  applicationNumber?: string | null;
+  applicantId?: string | null;
+  reason?: string | null;
+  status: number;
+};
+
+/**
+ * Admin mappings win. Built-in defaults still apply for ISSM fields the admin has not
+ * mapped and external fields the admin has not configured, so a partial mapping
+ * (e.g. only `student_phone` → mobile) does not silently drop offering/programme codes.
+ */
+export function mergeWithDefaultMappings(
+  configured: Array<{ external_field: string; issm_field: string }>,
+): Array<{ external_field: string; issm_field: string }> {
+  if (configured.length === 0) return DEFAULT_APPLICATION_MAPPINGS;
+  const mappedIssm = new Set(
+    configured.filter((m) => m.issm_field !== "ignore").map((m) => m.issm_field),
+  );
+  const mappedExternal = new Set(configured.map((m) => m.external_field));
+  return [
+    ...configured,
+    ...DEFAULT_APPLICATION_MAPPINGS.filter(
+      (m) => !mappedIssm.has(m.issm_field) && !mappedExternal.has(m.external_field),
+    ),
+  ];
+}
+
+function statusForFailure(result: "INVALID" | "FAILED_MAPPING" | "AMBIGUOUS"): number {
+  if (result === "AMBIGUOUS") return 409;
+  if (result === "FAILED_MAPPING") return 422;
+  return 400;
+}
+
+export async function processWebsiteApplicationApi(input: {
+  institutionId: string;
+  apiKey: string | null;
+  clientIp: string | null;
+  contentLength: number | null;
+  idempotencyKey: string | null;
+  payload: Record<string, unknown>;
+}): Promise<WebsiteApplicationApiResponse> {
+  if (input.contentLength !== null && input.contentLength > MAX_BODY_BYTES) {
+    return { ok: false, reason: "PAYLOAD_TOO_LARGE", status: 413 };
+  }
+
+  const allowed = await consumeAdmissionApiRateLimit({
+    bucketKey: `app:${websiteLeadRateBucketKey(input.institutionId, input.clientIp)}`,
+  });
+  if (!allowed) return { ok: false, reason: "RATE_LIMITED", status: 429 };
+
+  const integration = await loadIntegrationForWebhook({
+    institutionId: input.institutionId,
+    provider: "WEBSITE_API",
+  });
+  if (!integration) return { ok: false, reason: "NOT_FOUND", status: 404 };
+
+  const secrets = await loadIntegrationSecrets(input.institutionId, integration.id);
+  const expected = secrets.api_key ?? secrets.API_KEY ?? "";
+  if (!expected || !input.apiKey || !safeTimingEqual(input.apiKey, expected)) {
+    return { ok: false, reason: "UNAUTHORIZED", status: 401 };
+  }
+
+  const mappingsConfigured = await loadFieldMappingsForIntake(
+    input.institutionId,
+    integration.id,
+  );
+  const mappings = mergeWithDefaultMappings(mappingsConfigured);
+  const mapped = applyFieldMappings(input.payload, mappings);
+
+  const firstName = (mapped.firstName ?? "").trim();
+  const lastName = (mapped.lastName ?? "").trim();
+  const mobile = canonicalIntakeMobile(mapped.mobile ?? "");
+  const email = normalizeIntakeEmail(mapped.email);
+  const dateOfBirth =
+    String(input.payload.date_of_birth ?? input.payload.dob ?? "").trim() || null;
+
+  const offeringReference = {
+    offeringId: String(input.payload.offering_id ?? "").trim(),
+    offeringCode: (mapped.offeringCode ?? "").trim(),
+    programmeCode: (mapped.programmeCode ?? "").trim(),
+  };
+
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const externalSubmissionId =
+    String(input.payload.external_submission_id ?? input.payload.request_id ?? "").trim() ||
+    idempotencyKey ||
+    null;
+
+  // Failure receipts keep the normalized identity so the intake inbox can retry
+  // after an admin chooses an offering (without re-running field mappings).
+  const failurePayload: Record<string, unknown> = {
+    ...input.payload,
+    _normalized: {
+      firstName,
+      lastName,
+      mobile,
+      email,
+      dateOfBirth,
+      offeringId: offeringReference.offeringId || null,
+      offeringCode: offeringReference.offeringCode || null,
+      programmeCode: offeringReference.programmeCode || null,
+    },
+  };
+
+  const recordFailure = (
+    result: "INVALID" | "FAILED_MAPPING" | "AMBIGUOUS",
+    reason: string,
+  ) =>
+    saveAdmissionApplicationIntakeReceipt({
+      institutionId: input.institutionId,
+      channel: "EXTERNAL_WEBSITE",
+      idempotencyKey,
+      externalSubmissionId,
+      payload: failurePayload,
+      result,
+      reason,
+    });
+
+  const resolution = await resolveOfferingForInstitution({
+    institutionId: input.institutionId,
+    integrationId: integration.id,
+    reference: offeringReference,
+  });
+  if (!resolution.ok) {
+    await recordFailure(resolution.result, resolution.reason);
+    return {
+      ok: false,
+      result: resolution.result,
+      reason: resolution.reason,
+      status: statusForFailure(resolution.result),
+    };
+  }
+
+  const result = await processAdmissionApplicationIntake({
+    institutionId: input.institutionId,
+    channel: "EXTERNAL_WEBSITE",
+    firstName,
+    lastName,
+    email,
+    mobile,
+    dateOfBirth,
+    admissionProgramOfferingId: resolution.offeringId,
+    externalSubmissionId,
+    idempotencyKey,
+    payload: input.payload,
+    submit: true,
+  });
+
+  if (result.outcome === "INVALID") {
+    await recordFailure("INVALID", result.reason ?? "INVALID");
+    return { ok: false, result: result.outcome, reason: result.reason, status: 400 };
+  }
+
+  return {
+    ok: true,
+    result: result.outcome,
+    applicationId: result.applicationId,
+    applicationNumber: result.applicationNumber,
+    applicantId: result.applicantId,
+    reason: result.reason,
+    status: 200,
+  };
+}
+
+export const WEBSITE_APPLICATION_API_MAX_BYTES = MAX_BODY_BYTES;

@@ -1,0 +1,138 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { toSafeClientError, type AppErrorCode } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import type {
+  MetCreateAttemptResult,
+  MetResolveResult,
+  MetResultSummary,
+} from "@/lib/admissions/met-runner";
+import {
+  cancelMetAttempt,
+  createMetAttemptAndInvite,
+  getMetResultSummary,
+  resolveMetAttemptByToken,
+  saveMetAnswer,
+  submitMetAttempt,
+  type SaveMetAnswerResult,
+  type SubmitMetAttemptResult,
+} from "@/server/services/admissions/met-runner";
+
+type Failure = {
+  ok: false;
+  message: string;
+  code: AppErrorCode;
+  fieldErrors?: Record<string, string>;
+};
+
+function failure(error: unknown, label: string): Failure {
+  const safe = toSafeClientError(error);
+  if (safe.code === "INTERNAL_ERROR") {
+    logger.error("Admissions MET runner action failed", { label });
+  }
+  return { ok: false, message: safe.message, code: safe.code, fieldErrors: safe.fieldErrors };
+}
+
+// ---------------------------------------------------------------------------
+// Staff
+// ---------------------------------------------------------------------------
+
+export type SendMetAttemptActionResult =
+  | { ok: true; message: string; result: MetCreateAttemptResult }
+  | Failure;
+
+export async function sendMetAttemptAction(formData: FormData): Promise<SendMetAttemptActionResult> {
+  try {
+    const applicationId = String(formData.get("applicationId") ?? "");
+    const result = await createMetAttemptAndInvite({
+      applicationId,
+      metTestId: String(formData.get("metTestId") ?? ""),
+      availableFrom: String(formData.get("availableFrom") ?? "") || null,
+      availableUntil: String(formData.get("availableUntil") ?? "") || null,
+      templateId: String(formData.get("templateId") ?? "") || null,
+      sendNow: String(formData.get("sendNow") ?? "") === "true",
+    });
+    if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    return { ok: true, message: "MET attempt created.", result };
+  } catch (error) {
+    return failure(error, "sendMetAttempt");
+  }
+}
+
+export type CancelMetAttemptActionResult =
+  | { ok: true; message: string }
+  | Failure;
+
+export async function cancelMetAttemptAction(
+  formData: FormData,
+): Promise<CancelMetAttemptActionResult> {
+  try {
+    await cancelMetAttempt(String(formData.get("attemptId") ?? ""));
+    const applicationId = String(formData.get("applicationId") ?? "");
+    if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    return { ok: true, message: "MET attempt cancelled." };
+  } catch (error) {
+    return failure(error, "cancelMetAttempt");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Public (token holder). No staff session; the token is the credential.
+// ---------------------------------------------------------------------------
+
+export type StartMetAttemptActionResult =
+  | { ok: true; result: MetResolveResult }
+  | Failure;
+
+export async function startMetAttemptAction(token: string): Promise<StartMetAttemptActionResult> {
+  try {
+    return { ok: true, result: await resolveMetAttemptByToken(token) };
+  } catch (error) {
+    return failure(error, "startMetAttempt");
+  }
+}
+
+export type SaveMetAnswerActionResult =
+  | ({ ok: true } & SaveMetAnswerResult)
+  | Failure;
+
+export async function saveMetAnswerAction(
+  token: string,
+  questionId: string,
+  answer: string[],
+): Promise<SaveMetAnswerActionResult> {
+  try {
+    return { ok: true, ...(await saveMetAnswer(token, questionId, answer)) };
+  } catch (error) {
+    return failure(error, "saveMetAnswer");
+  }
+}
+
+export type SubmitMetAttemptActionResult =
+  | ({ ok: true } & SubmitMetAttemptResult)
+  | Failure;
+
+export async function submitMetAttemptAction(
+  token: string,
+  auto = false,
+): Promise<SubmitMetAttemptActionResult> {
+  try {
+    const result = await submitMetAttempt(token, { auto: auto === true });
+    return { ok: true, ...result };
+  } catch (error) {
+    return failure(error, "submitMetAttempt");
+  }
+}
+
+export type MetResultActionResult =
+  | { ok: true; summary: MetResultSummary }
+  | Failure;
+
+export async function getMetResultSummaryAction(token: string): Promise<MetResultActionResult> {
+  try {
+    return { ok: true, summary: await getMetResultSummary(token) };
+  } catch (error) {
+    return failure(error, "getMetResultSummary");
+  }
+}

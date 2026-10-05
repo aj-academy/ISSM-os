@@ -10,6 +10,7 @@ import {
   markInterviewNoShowAction,
   rescheduleInterviewAction,
   scheduleInterviewAction,
+  scheduleInterviewAndSendAction,
   startInterviewAction,
   type AdmissionsInterviewActionResult,
 } from "@/server/actions/admissions-interviews";
@@ -54,6 +55,7 @@ export function ApplicationInterviewPanel({
   institutionId,
   panel,
   eligiblePanelMembers,
+  interviewInvitationTemplates = [],
   canSchedule,
   canManage,
 }: {
@@ -61,15 +63,17 @@ export function ApplicationInterviewPanel({
   institutionId: string;
   panel: AdmissionApplicationInterviewPanel;
   eligiblePanelMembers: EligiblePanelMember[];
+  interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   canSchedule: boolean;
   canManage: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<"OFFLINE" | "ONLINE">("OFFLINE");
+  const [mode, setMode] = useState<"OFFLINE" | "ONLINE">("ONLINE");
   const [selectedPanel, setSelectedPanel] = useState<string[]>([]);
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const defaultTemplateId = interviewInvitationTemplates[0]?.id ?? "";
   const canLifecycle = canSchedule || canManage;
 
   const roundById = useMemo(() => {
@@ -97,6 +101,12 @@ export function ApplicationInterviewPanel({
   const [scheduleResult, scheduleAction, schedulePending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) =>
       refreshOnOk(scheduleInterviewAction, formData),
+    null,
+  );
+
+  const [scheduleSendResult, scheduleSendAction, scheduleSendPending] = useActionState(
+    async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) =>
+      refreshOnOk(scheduleInterviewAndSendAction, formData),
     null,
   );
 
@@ -243,9 +253,48 @@ export function ApplicationInterviewPanel({
               )}
             </div>
 
-            <Button type="submit" disabled={schedulePending || selectedPanel.length === 0}>
-              {schedulePending ? "Scheduling…" : "Schedule interview"}
-            </Button>
+            {interviewInvitationTemplates.length > 0 ? (
+              <label className="block text-xs font-semibold uppercase">
+                Invitation template
+                <select
+                  name="templateId"
+                  defaultValue={defaultTemplateId}
+                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm normal-case"
+                >
+                  {interviewInvitationTemplates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} ({template.channel})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="text-sm text-amber-800">
+                No active interview EMAIL template is configured. Schedule still works; Schedule
+                &amp; Send will require a communications template named with “interview”.
+              </p>
+            )}
+            <input type="hidden" name="channel" value="EMAIL" />
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={schedulePending || selectedPanel.length === 0}>
+                {schedulePending ? "Scheduling…" : "Schedule interview"}
+              </Button>
+              <Button
+                type="submit"
+                formAction={scheduleSendAction}
+                disabled={scheduleSendPending || selectedPanel.length === 0}
+              >
+                {scheduleSendPending ? "Scheduling…" : "Schedule & Send"}
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--issm-muted)]">
+              Schedule &amp; Send queues invitations through the communications engine (student,
+              selected panel emails, assigned counsellor when available). It never opens mailto.
+            </p>
+            {scheduleSendResult && !scheduleSendResult.ok ? (
+              <p className="text-sm text-red-700">{scheduleSendResult.message}</p>
+            ) : null}
           </form>
         ) : null}
 

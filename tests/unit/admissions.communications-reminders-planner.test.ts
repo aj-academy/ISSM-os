@@ -128,6 +128,90 @@ describe("planReminders — timing comes from the rule (no hardcoded 24h / 48h)"
     });
   }
 
+  describe("ASSESSMENT reminders include MET attempts (deadline_at, else available_until)", () => {
+    const addMetAttempt = (overrides: Record<string, unknown> = {}) => {
+      const row = {
+        id: memoryId("met"),
+        institution_id: INST_A,
+        application_id: "app-a",
+        status: "SCHEDULED",
+        available_from: "2026-10-01T00:00:00.000Z",
+        available_until: IN_2_DAYS,
+        deadline_at: null,
+        ...overrides,
+      };
+      h.client.db.tables.admission_met_attempts!.push(row);
+      return row;
+    };
+    beforeEach(() => {
+      h.client.db.tables.admission_met_attempts = [];
+    });
+
+    it("anchors a scheduled MET attempt to available_until, with the positive offset before it", async () => {
+      const rule = addRule("ASSESSMENT", 1440);
+      const met = addMetAttempt();
+      const { planReminders } = await load();
+      expect(await planReminders({ now: NOW })).toEqual({ created: 1, cancelled: 0 });
+      expect(reminders()[0]).toMatchObject({
+        rule_id: rule.id,
+        anchor_type: "ASSESSMENT",
+        anchor_id: met.id,
+        anchor_at: IN_2_DAYS,
+        due_at: "2026-10-02T00:00:00.000Z",
+        aggregate_type: "ADMISSION_ASSESSMENT",
+      });
+    });
+
+    it("prefers deadline_at over available_until when both are set", async () => {
+      addRule("ASSESSMENT", 120);
+      addMetAttempt({ deadline_at: "2026-10-02T12:00:00.000Z" });
+      const { planReminders } = await load();
+      await planReminders({ now: NOW });
+      expect(reminders()[0]).toMatchObject({
+        anchor_at: "2026-10-02T12:00:00.000Z",
+        due_at: "2026-10-02T10:00:00.000Z",
+      });
+    });
+
+    it("ignores MET attempts without a window end or that are no longer scheduled", async () => {
+      addRule("ASSESSMENT", 120);
+      addMetAttempt({ available_until: null });
+      addMetAttempt({ status: "SUBMITTED" });
+      addMetAttempt({ status: "CANCELLED" });
+      addMetAttempt({ institution_id: INST_B });
+      const { planReminders } = await load();
+      expect((await planReminders({ now: NOW })).created).toBe(0);
+    });
+
+    it("fires with met_attempt_id, is idempotent, and cancels when the attempt is cancelled", async () => {
+      addRule("ASSESSMENT", 60);
+      const met = addMetAttempt();
+      const { planReminders, fireDueReminders } = await load();
+      await planReminders({ now: NOW });
+      expect(await planReminders({ now: NOW })).toEqual({ created: 0, cancelled: 0 });
+      expect(await fireDueReminders({ now: new Date("2026-10-02T23:30:00.000Z") })).toBe(1);
+      expect(events()[0]).toMatchObject({
+        event_type: "REMINDER_DUE",
+        aggregate_type: "ADMISSION_ASSESSMENT",
+        aggregate_id: met.id,
+        payload: expect.objectContaining({
+          reminder_kind: "ASSESSMENT",
+          application_id: "app-a",
+          met_attempt_id: met.id,
+        }),
+      });
+
+      const second = addMetAttempt();
+      await planReminders({ now: NOW });
+      second.status = "CANCELLED";
+      expect(await fireDueReminders({ now: new Date("2026-10-02T23:30:00.000Z") })).toBe(0);
+      expect(reminders().find((r) => r.anchor_id === second.id)).toMatchObject({
+        status: "CANCELLED",
+        cancelled_reason: "STALE_AT_FIRE",
+      });
+    });
+  });
+
   it("re-running is idempotent (no duplicate reminders)", async () => {
     addRule("INTERVIEW", 60);
     addInterview();

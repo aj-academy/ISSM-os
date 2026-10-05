@@ -21,7 +21,19 @@ import { getApplicationHandoverPanel } from "@/server/services/admissions/studen
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
+import {
+  listFormAttachmentsForApplication,
+  type AdmissionFormAttachment,
+} from "@/server/services/admissions/application-forms";
 import { listIntakeReceiptsForLead } from "@/server/services/admissions/crm-events";
+import {
+  listMetAttemptsForApplication,
+  listPublishedMetTestsForSend,
+} from "@/server/services/admissions/met-runner";
+import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
+import { getApplicationTimeline } from "@/server/services/admissions/application-timeline";
 import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
 
@@ -170,6 +182,7 @@ export default async function AdmissionsApplicationDetailPage({
   };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let interviewInvitationTemplates: Array<{ id: string; name: string; channel: string }> = [];
   let sourceAttribution = buildSourceAttributionView({ lead: null });
 
   try {
@@ -210,6 +223,17 @@ export default async function AdmissionsApplicationDetailPage({
     ctx.canManageLeadOps
       ? listCommunicationJobs({ applicationId, limit: 20 })
       : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationJobs>>),
+    ctx.canManageLeadOps
+      ? listCommunicationTemplates({ channel: "EMAIL", activeOnly: true })
+      : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationTemplates>>),
+    ctx.canManageApplications
+      ? listMetAttemptsForApplication(applicationId)
+      : Promise.resolve([] as MetAttemptStaffRow[]),
+    ctx.canManageApplications
+      ? listPublishedMetTestsForSend()
+      : Promise.resolve([] as MetPublishedTestOption[]),
+    listFormAttachmentsForApplication(applicationId),
+    getApplicationTimeline(applicationId),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -235,6 +259,30 @@ export default async function AdmissionsApplicationDetailPage({
   handoverPanel = take(8, handoverPanel);
   eligiblePanelMembers = take(9, eligiblePanelMembers);
   communicationJobs = take(10, communicationJobs);
+  const activeEmailTemplates = take(
+    11,
+    [] as Awaited<ReturnType<typeof listCommunicationTemplates>>,
+  );
+  interviewInvitationTemplates = activeEmailTemplates
+    .filter(
+      (template) =>
+        /interview/i.test(template.name) &&
+        template.code !== "INTERVIEW_ASSIGNMENT_PANEL" &&
+        template.code !== "INTERVIEW_REMINDER",
+    )
+    .map((template) => ({
+      id: template.id,
+      name: template.name,
+      channel: template.channel,
+    }));
+  const metEmailTemplates = activeEmailTemplates.map((template) => ({
+    id: template.id,
+    name: template.name,
+  }));
+  const metAttempts = take(12, [] as MetAttemptStaffRow[]);
+  const metPublishedTests = take(13, [] as MetPublishedTestOption[]);
+  const formAttachments = take(14, [] as AdmissionFormAttachment[]);
+  const timelineItems = take(15, [] as ApplicationTimelineItem[]);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -268,6 +316,8 @@ export default async function AdmissionsApplicationDetailPage({
         canManageApplications={ctx.canManageApplications}
         canUploadDocuments={ctx.canUploadDocuments}
         canVerifyDocuments={ctx.canVerifyDocuments}
+        canRequestDocuments={ctx.canManageLeadOps}
+        formAttachments={formAttachments}
         canReviewEligibility={ctx.canReviewEligibility}
         canScheduleAssessments={ctx.canScheduleAssessments}
         canEvaluateAssessments={ctx.canEvaluateAssessments}
@@ -286,8 +336,14 @@ export default async function AdmissionsApplicationDetailPage({
         confirmationPanel={confirmationPanel}
         handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
+        interviewInvitationTemplates={interviewInvitationTemplates}
         communicationJobs={communicationJobs}
+        canRetryCommunications={ctx.canManageLeadOps}
+        metAttempts={metAttempts}
+        metPublishedTests={metPublishedTests}
+        metEmailTemplates={metEmailTemplates}
         sourceAttribution={sourceAttribution}
+        timelineItems={timelineItems}
         roleLabel={roleLabel}
       />
     

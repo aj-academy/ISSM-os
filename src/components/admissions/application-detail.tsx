@@ -16,6 +16,10 @@ import {
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
+import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
+import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
+import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
@@ -85,6 +89,8 @@ export function AdmissionsApplicationDetail({
   canManageApplications,
   canUploadDocuments,
   canVerifyDocuments,
+  canRequestDocuments = false,
+  formAttachments = [],
   canReviewEligibility,
   canScheduleAssessments,
   canEvaluateAssessments,
@@ -103,8 +109,14 @@ export function AdmissionsApplicationDetail({
   confirmationPanel,
   handoverPanel,
   eligiblePanelMembers,
+  interviewInvitationTemplates = [],
   communicationJobs = [],
+  canRetryCommunications = false,
+  metPublishedTests = [],
+  metAttempts = [],
+  metEmailTemplates = [],
   sourceAttribution,
+  timelineItems = [],
   roleLabel,
 }: {
   application: AdmissionApplicationDetail;
@@ -113,6 +125,8 @@ export function AdmissionsApplicationDetail({
   canManageApplications: boolean;
   canUploadDocuments: boolean;
   canVerifyDocuments: boolean;
+  canRequestDocuments?: boolean;
+  formAttachments?: AdmissionFormAttachment[];
   canReviewEligibility: boolean;
   canScheduleAssessments: boolean;
   canEvaluateAssessments: boolean;
@@ -131,8 +145,14 @@ export function AdmissionsApplicationDetail({
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
+  interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
+  canRetryCommunications?: boolean;
+  metPublishedTests?: MetPublishedTestOption[];
+  metAttempts?: MetAttemptStaffRow[];
+  metEmailTemplates?: Array<{ id: string; name: string }>;
   sourceAttribution: SourceAttributionView;
+  timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -190,47 +210,15 @@ export function AdmissionsApplicationDetail({
     null,
   );
 
-  const historyItems = [
-    {
-      id: "created",
-      title: "Application created",
-      meta: formatDateTime(application.created_at),
-    },
-    ...(application.submitted_at
-      ? [
-          {
-            id: "submitted",
-            title: "Application submitted",
-            meta: formatDateTime(application.submitted_at),
-            tone: "success" as const,
-          },
-        ]
-      : []),
-    ...eligibilityDetail.events.slice(0, 5).map((event) => ({
-      id: `elig-${event.id}`,
-      title: `Eligibility: ${event.to_status}`,
-      detail: event.remarks ?? event.reason ?? undefined,
-      meta: formatDateTime(event.performed_at),
-    })),
-    ...selectionPanel.events.slice(0, 5).map((event) => ({
-      id: `sel-${event.id}`,
-      title: `Selection: ${event.to_decision ?? event.event_type}`,
-      detail: event.remarks ?? event.reason ?? undefined,
-      meta: formatDateTime(event.performed_at),
-    })),
-    ...confirmationPanel.events.slice(0, 5).map((event) => ({
-      id: `conf-${event.id}`,
-      title: `Confirmation: ${event.event_type}`,
-      detail: event.remarks ?? event.reason ?? undefined,
-      meta: formatDateTime(event.performed_at),
-    })),
-    ...handoverPanel.events.slice(0, 5).map((event) => ({
-      id: `hand-${event.id}`,
-      title: `Handover: ${event.event_type}`,
-      detail: event.remarks ?? event.reason ?? undefined,
-      meta: formatDateTime(event.performed_at),
-    })),
-  ];
+  const historyItems = timelineItems.map((item) => ({
+    id: item.id,
+    title: item.title,
+    detail: item.detail,
+    meta: [formatDateTime(item.occurredAt), item.actorLabel, item.status]
+      .filter(Boolean)
+      .join(" · "),
+    tone: item.tone,
+  }));
 
   const overview = (
     <div className="grid gap-3 md:grid-cols-2">
@@ -497,6 +485,8 @@ export function AdmissionsApplicationDetail({
                 completeness={documentCompleteness}
                 canUpload={canUploadDocuments}
                 canVerify={canVerifyDocuments}
+                canRequestDocuments={canRequestDocuments}
+                formAttachments={formAttachments}
               />
             ),
           },
@@ -516,13 +506,25 @@ export function AdmissionsApplicationDetail({
             id: "assessment",
             label: "Assessment",
             content: (
-              <ApplicationAssessmentPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={assessmentPanel}
-                canSchedule={canScheduleAssessments}
-                canEvaluate={canEvaluateAssessments}
-              />
+              <div className="space-y-4">
+                <ApplicationMetPanel
+                  applicationId={application.id}
+                  tests={metPublishedTests}
+                  attempts={metAttempts}
+                  emailTemplates={metEmailTemplates}
+                  canSend={canManageApplications && canScheduleAssessments}
+                  applicationReady={
+                    application.status !== "DRAFT" && application.status !== "CANCELLED"
+                  }
+                />
+                <ApplicationAssessmentPanel
+                  applicationId={application.id}
+                  institutionId={institutionId}
+                  panel={assessmentPanel}
+                  canSchedule={canScheduleAssessments}
+                  canEvaluate={canEvaluateAssessments}
+                />
+              </div>
             ),
           },
           {
@@ -534,6 +536,7 @@ export function AdmissionsApplicationDetail({
                 institutionId={institutionId}
                 panel={interviewPanel}
                 eligiblePanelMembers={eligiblePanelMembers}
+                interviewInvitationTemplates={interviewInvitationTemplates}
                 canSchedule={canScheduleInterviews}
                 canManage={canManageInterviews}
               />
@@ -590,13 +593,21 @@ export function AdmissionsApplicationDetail({
           {
             id: "communications",
             label: "Communications",
-            content: <CommunicationsHistorySection jobs={communicationJobs} />,
+            content: (
+              <CommunicationsHistorySection
+                jobs={communicationJobs}
+                canRetry={canRetryCommunications}
+              />
+            ),
           },
           {
             id: "history",
             label: "History",
             content: (
-              <AdmissionsSectionCard title="History">
+              <AdmissionsSectionCard
+                title="Activity timeline"
+                description="Authoritative stage events for this application (newest first)."
+              >
                 <AdmissionsTimeline
                   items={historyItems}
                   empty="No recorded history events for this application yet."

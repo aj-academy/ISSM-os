@@ -5,7 +5,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { listIntegrations } from "@/server/services/admissions/integrations";
+import { listFieldMappings, listIntegrations } from "@/server/services/admissions/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +15,22 @@ export default async function AdmissionsIntegrationsPage() {
 
   let loadError: string | undefined;
   let integrations: Awaited<ReturnType<typeof listIntegrations>> = [];
+  const fieldMappings: Record<string, Array<{ external_field: string; issm_field: string }>> = {};
 
   if (configured && ctx.canManageLeadOps) {
     try {
       integrations = await listIntegrations();
+      await Promise.all(
+        integrations
+          .filter((integration) => integration.provider === "WEBSITE_API")
+          .map(async (integration) => {
+            const rows = await listFieldMappings(integration.id);
+            fieldMappings[integration.id] = rows.map((row) => ({
+              external_field: row.external_field as string,
+              issm_field: row.issm_field as string,
+            }));
+          }),
+      );
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Integrations could not be loaded.";
     }
@@ -48,6 +60,7 @@ export default async function AdmissionsIntegrationsPage() {
         />
         <AdmissionsIntegrationsWorkspace
           integrations={integrations}
+          fieldMappings={fieldMappings}
           canConfigure={ctx.canManageLeadOps}
           configured={configured}
           loadError={loadError}

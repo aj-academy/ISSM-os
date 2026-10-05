@@ -18,6 +18,8 @@ export type ReminderAnchor = {
   at: string;
   leadId: string | null;
   applicationId: string | null;
+  /** Domain-event payload key that carries the anchor id (differs per source table). */
+  payloadKey: string;
 };
 
 type ReminderRow = {
@@ -44,59 +46,89 @@ type RuleRow = {
 
 const ANCHOR_BATCH = 500;
 
-const ANCHOR_SOURCES: Record<
-  AdmissionReminderKind,
-  {
-    table: string;
-    atColumn: string;
-    statusColumn: string;
-    activeStatus: string;
-    select: string;
-    aggregateType: string;
-    payloadKey: string;
-  }
-> = {
-  FOLLOW_UP: {
-    table: "admission_lead_followups",
-    atColumn: "due_at",
-    statusColumn: "status",
-    activeStatus: "OPEN",
-    select: "id, institution_id, lead_id, due_at, status",
-    aggregateType: "ADMISSION_LEAD",
-    payloadKey: "followup_id",
-  },
-  ASSESSMENT: {
-    table: "admission_assessment_attempts",
-    atColumn: "scheduled_at",
-    statusColumn: "attempt_status",
-    activeStatus: "SCHEDULED",
-    select: "id, institution_id, application_id, scheduled_at, attempt_status",
-    aggregateType: "ADMISSION_ASSESSMENT",
-    payloadKey: "assessment_attempt_id",
-  },
-  INTERVIEW: {
-    table: "admission_interviews",
-    atColumn: "scheduled_at",
-    statusColumn: "status",
-    activeStatus: "SCHEDULED",
-    select: "id, institution_id, application_id, scheduled_at, status",
-    aggregateType: "ADMISSION_INTERVIEW",
-    payloadKey: "interview_id",
-  },
-  OFFER_EXPIRY: {
-    table: "admission_offers",
-    atColumn: "valid_until",
-    statusColumn: "status",
-    activeStatus: "ISSUED",
-    select: "id, institution_id, application_id, valid_until, status",
-    aggregateType: "ADMISSION_OFFER",
-    payloadKey: "offer_id",
-  },
+type AnchorSource = {
+  table: string;
+  /** Column used to find upcoming anchors (and the anchor time unless `preferColumn` is set on the row). */
+  atColumn: string;
+  /** Optional column that overrides `atColumn` as the anchor time when present on the row. */
+  preferColumn?: string;
+  statusColumn: string;
+  activeStatus: string;
+  select: string;
+  aggregateType: string;
+  payloadKey: string;
 };
 
-function toAnchor(kind: AdmissionReminderKind, row: Record<string, unknown>): ReminderAnchor | null {
-  const source = ANCHOR_SOURCES[kind];
-  const at = row[source.atColumn];
+/**
+ * A reminder kind may be anchored to several tables. ASSESSMENT covers the
+ * Phase 5 assessment attempts (`scheduled_at`) and MET attempts, which are
+ * anchored to their deadline (`deadline_at`, else the window end
+ * `available_until`) — the moment the student can no longer take the test.
+ */
+const ANCHOR_SOURCES: Record<AdmissionReminderKind, AnchorSource[]> = {
+  FOLLOW_UP: [
+    {
+      table: "admission_lead_followups",
+      atColumn: "due_at",
+      statusColumn: "status",
+      activeStatus: "OPEN",
+      select: "id, institution_id, lead_id, due_at, status",
+      aggregateType: "ADMISSION_LEAD",
+      payloadKey: "followup_id",
+    },
+  ],
+  ASSESSMENT: [
+    {
+      table: "admission_assessment_attempts",
+      atColumn: "scheduled_at",
+      statusColumn: "attempt_status",
+      activeStatus: "SCHEDULED",
+      select: "id, institution_id, application_id, scheduled_at, attempt_status",
+      aggregateType: "ADMISSION_ASSESSMENT",
+      payloadKey: "assessment_attempt_id",
+    },
+    {
+      table: "admission_met_attempts",
+      atColumn: "available_until",
+      preferColumn: "deadline_at",
+      statusColumn: "status",
+      activeStatus: "SCHEDULED",
+      select: "id, institution_id, application_id, available_until, deadline_at, status",
+      aggregateType: "ADMISSION_ASSESSMENT",
+      payloadKey: "met_attempt_id",
+    },
+  ],
+  INTERVIEW: [
+    {
+      table: "admission_interviews",
+      atColumn: "scheduled_at",
+      statusColumn: "status",
+      activeStatus: "SCHEDULED",
+      select: "id, institution_id, application_id, scheduled_at, status",
+      aggregateType: "ADMISSION_INTERVIEW",
+      payloadKey: "interview_id",
+    },
+  ],
+  OFFER_EXPIRY: [
+    {
+      table: "admission_offers",
+      atColumn: "valid_until",
+      statusColumn: "status",
+      activeStatus: "ISSUED",
+      select: "id, institution_id, application_id, valid_until, status",
+      aggregateType: "ADMISSION_OFFER",
+      payloadKey: "offer_id",
+    },
+  ],
+};
+
+function toAnchor(
+  kind: AdmissionReminderKind,
+  source: AnchorSource,
+  row: Record<string, unknown>,
+): ReminderAnchor | null {
+  const preferred = source.preferColumn ? row[source.preferColumn] : null;
+  const at = typeof preferred === "string" ? preferred : row[source.atColumn];
   if (typeof at !== "string" || row[source.statusColumn] !== source.activeStatus) return null;
   return {
     kind,
@@ -105,6 +137,7 @@ function toAnchor(kind: AdmissionReminderKind, row: Record<string, unknown>): Re
     at,
     leadId: typeof row.lead_id === "string" ? row.lead_id : null,
     applicationId: typeof row.application_id === "string" ? row.application_id : null,
+    payloadKey: source.payloadKey,
   };
 }
 
@@ -123,30 +156,33 @@ async function loadActiveAnchors(
   now: Date,
   extraIds: string[],
 ): Promise<Map<string, ReminderAnchor>> {
-  const source = ANCHOR_SOURCES[kind];
   const anchors = new Map<string, ReminderAnchor>();
-  const { data: upcoming } = await service
-    .from(source.table)
-    .select(source.select)
-    .eq("institution_id", rule.institution_id)
-    .eq(source.statusColumn, source.activeStatus)
-    .gt(source.atColumn, now.toISOString())
-    .order(source.atColumn, { ascending: true })
-    .limit(ANCHOR_BATCH);
-  for (const row of (upcoming ?? []) as unknown as Record<string, unknown>[]) {
-    const anchor = toAnchor(kind, row);
-    if (anchor) anchors.set(anchor.id, anchor);
-  }
-  const missing = extraIds.filter((id) => !anchors.has(id));
-  if (missing.length > 0) {
-    const { data: rows } = await service
+  for (const source of ANCHOR_SOURCES[kind]) {
+    const { data: upcoming } = await service
       .from(source.table)
       .select(source.select)
       .eq("institution_id", rule.institution_id)
-      .in("id", missing);
-    for (const row of (rows ?? []) as unknown as Record<string, unknown>[]) {
-      const anchor = toAnchor(kind, row);
+      .eq(source.statusColumn, source.activeStatus)
+      .gt(source.atColumn, now.toISOString())
+      .order(source.atColumn, { ascending: true })
+      .limit(ANCHOR_BATCH);
+    for (const row of (upcoming ?? []) as unknown as Record<string, unknown>[]) {
+      const anchor = toAnchor(kind, source, row);
       if (anchor && Date.parse(anchor.at) > now.getTime()) anchors.set(anchor.id, anchor);
+    }
+  }
+  const missing = extraIds.filter((id) => !anchors.has(id));
+  if (missing.length > 0) {
+    for (const source of ANCHOR_SOURCES[kind]) {
+      const { data: rows } = await service
+        .from(source.table)
+        .select(source.select)
+        .eq("institution_id", rule.institution_id)
+        .in("id", missing);
+      for (const row of (rows ?? []) as unknown as Record<string, unknown>[]) {
+        const anchor = toAnchor(kind, source, row);
+        if (anchor && Date.parse(anchor.at) > now.getTime()) anchors.set(anchor.id, anchor);
+      }
     }
   }
   return anchors;
@@ -167,7 +203,7 @@ async function planRuleReminders(
   config: AdmissionReminderRuleConfig,
   now: Date,
 ) {
-  const source = ANCHOR_SOURCES[config.kind];
+  const aggregateType = ANCHOR_SOURCES[config.kind][0]!.aggregateType;
   const { data: existingRows } = await service
     .from("admission_communication_reminders")
     .select("*")
@@ -218,7 +254,7 @@ async function planRuleReminders(
     const { error } = await service.from("admission_communication_reminders").insert({
       institution_id: anchor.institutionId,
       event_type: "REMINDER_DUE",
-      aggregate_type: source.aggregateType,
+      aggregate_type: aggregateType,
       aggregate_id: config.kind === "FOLLOW_UP" && anchor.leadId ? anchor.leadId : anchor.id,
       application_id: anchor.applicationId,
       lead_id: anchor.leadId,
@@ -279,9 +315,14 @@ export async function planReminders(options: { now?: Date } = {}) {
   return { created, cancelled };
 }
 
-async function isReminderStillValid(service: ServiceClient, reminder: ReminderRow, now: Date) {
+/** Returns the live anchor when the reminder is still valid to fire, else null. */
+async function resolveValidAnchor(
+  service: ServiceClient,
+  reminder: ReminderRow,
+  now: Date,
+): Promise<ReminderAnchor | null> {
   if (!reminder.rule_id || !reminder.anchor_type || !reminder.anchor_id || !reminder.anchor_at) {
-    return false;
+    return null;
   }
   const { data: rule } = await service
     .from("admission_automation_rules")
@@ -290,18 +331,22 @@ async function isReminderStillValid(service: ServiceClient, reminder: ReminderRo
     .eq("institution_id", reminder.institution_id)
     .maybeSingle();
   const config = rule ? reminderRuleConfig((rule as RuleRow).conditions) : null;
-  if (!rule || !(rule as RuleRow).enabled || !config || config.kind !== reminder.anchor_type) return false;
-  const source = ANCHOR_SOURCES[reminder.anchor_type];
-  const { data: row } = await service
-    .from(source.table)
-    .select(source.select)
-    .eq("id", reminder.anchor_id)
-    .eq("institution_id", reminder.institution_id)
-    .maybeSingle();
-  const anchor = row ? toAnchor(reminder.anchor_type, row as unknown as Record<string, unknown>) : null;
-  if (!anchor) return false;
-  if (Date.parse(anchor.at) !== Date.parse(reminder.anchor_at)) return false;
-  return Date.parse(anchor.at) > now.getTime();
+  if (!rule || !(rule as RuleRow).enabled || !config || config.kind !== reminder.anchor_type) return null;
+  for (const source of ANCHOR_SOURCES[reminder.anchor_type]) {
+    const { data: row } = await service
+      .from(source.table)
+      .select(source.select)
+      .eq("id", reminder.anchor_id)
+      .eq("institution_id", reminder.institution_id)
+      .maybeSingle();
+    const anchor = row
+      ? toAnchor(reminder.anchor_type, source, row as unknown as Record<string, unknown>)
+      : null;
+    if (!anchor) continue;
+    if (Date.parse(anchor.at) !== Date.parse(reminder.anchor_at)) return null;
+    return Date.parse(anchor.at) > now.getTime() ? anchor : null;
+  }
+  return null;
 }
 
 /**
@@ -323,16 +368,16 @@ export async function fireDueReminders(options: { limit?: number; now?: Date } =
 
   let fired = 0;
   for (const reminder of (due ?? []) as ReminderRow[]) {
-    if (!(await isReminderStillValid(service, reminder, now))) {
+    const anchor = await resolveValidAnchor(service, reminder, now);
+    if (!anchor) {
       await cancelReminder(service, reminder, "STALE_AT_FIRE");
       continue;
     }
-    const source = ANCHOR_SOURCES[reminder.anchor_type as AdmissionReminderKind];
     const eventKey = `REMINDER_DUE:${reminder.id}`;
     const { error: emitError } = await service.rpc("admissions_emit_domain_event", {
       p_institution_id: reminder.institution_id,
       p_event_type: "REMINDER_DUE",
-      p_aggregate_type: reminder.aggregate_type ?? source.aggregateType,
+      p_aggregate_type: reminder.aggregate_type,
       p_aggregate_id: reminder.aggregate_id,
       p_event_key: eventKey,
       p_payload: {
@@ -341,7 +386,7 @@ export async function fireDueReminders(options: { limit?: number; now?: Date } =
         application_id: reminder.application_id,
         lead_id: reminder.lead_id,
         rule_id: reminder.rule_id,
-        [source.payloadKey]: reminder.anchor_id,
+        [anchor.payloadKey]: reminder.anchor_id,
       },
     });
     if (emitError) continue;

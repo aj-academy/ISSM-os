@@ -6,6 +6,10 @@ import { isServiceRoleConfigured } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  sanitizeAdmissionFileName as sanitizeFileName,
+  validateAdmissionUpload,
+} from "@/lib/admissions/document-file-policy";
+import {
   admissionDocumentUploadMetaSchema,
   admissionDocumentVerifySchema,
   zodFieldErrors,
@@ -35,11 +39,6 @@ import {
 import type { RoleCode } from "@/types/roles";
 
 const SIGNED_URL_TTL_SECONDS = 120;
-const SAFE_EXTENSIONS: Record<string, string[]> = {
-  "application/pdf": [".pdf"],
-  "image/jpeg": [".jpg", ".jpeg"],
-  "image/png": [".png"],
-};
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -104,92 +103,8 @@ async function audit(
   });
 }
 
-function sanitizeFileName(name: string) {
-  const base = name.replace(/[/\\]/g, "_").replace(/[^\w.\- ()[\]]+/g, "_").trim();
-  const cleaned = base.replace(/^\.+/, "") || "document";
-  return cleaned.slice(0, 180);
-}
-
-function extensionFor(fileName: string) {
-  const idx = fileName.lastIndexOf(".");
-  if (idx < 0) return "";
-  return fileName.slice(idx).toLowerCase();
-}
-
-function sniffMime(bytes: Uint8Array): string | null {
-  if (bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
-    return "application/pdf";
-  }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return "image/jpeg";
-  }
-  if (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return "image/png";
-  }
-  return null;
-}
-
-function validateUploadFile(
-  file: File,
-  allowedMimeTypes: string[],
-  maxFileSizeMb: number,
-  buffer: ArrayBuffer,
-) {
-  const allowed =
-    allowedMimeTypes.length > 0
-      ? allowedMimeTypes
-      : [...ADMISSION_DEFAULT_ALLOWED_MIME_TYPES];
-  const maxBytes = Math.max(1, maxFileSizeMb || ADMISSION_DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024;
-  if (file.size <= 0 || buffer.byteLength <= 0) {
-    throw new AppError("VALIDATION_ERROR", "Uploaded file is empty.");
-  }
-  if (file.size > maxBytes || buffer.byteLength > maxBytes) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `File exceeds the maximum size of ${maxFileSizeMb || ADMISSION_DEFAULT_MAX_FILE_SIZE_MB} MB.`,
-    );
-  }
-
-  const sniffed = sniffMime(new Uint8Array(buffer.slice(0, 16)));
-  const declared = (file.type || "").toLowerCase();
-  const mime = sniffed ?? (allowed.includes(declared) ? declared : null);
-  if (!mime || !allowed.includes(mime)) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Only PDF, JPEG, and PNG files configured for this document type are allowed.",
-    );
-  }
-  if (
-    declared &&
-    declared !== mime &&
-    !(mime === "image/jpeg" && (declared === "image/jpg" || declared === "image/pjpeg"))
-  ) {
-    throw new AppError("VALIDATION_ERROR", "Declared file type does not match file contents.");
-  }
-
-  const ext = extensionFor(file.name);
-  const allowedExt = SAFE_EXTENSIONS[mime] ?? [];
-  if (!allowedExt.includes(ext)) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `File extension must be one of: ${allowedExt.join(", ")}.`,
-    );
-  }
-
-  return mime;
-}
-
-function buildStoragePath(input: {
+/** Institution-scoped private storage path; shared with the student document portal. */
+export function buildAdmissionDocumentStoragePath(input: {
   institutionId: string;
   applicationId: string;
   documentTypeId: string;
@@ -198,6 +113,13 @@ function buildStoragePath(input: {
 }) {
   const safeName = sanitizeFileName(input.fileName);
   return `${input.institutionId}/applications/${input.applicationId}/${input.documentTypeId}/${input.version}-${randomUUID()}-${safeName}`;
+}
+
+const buildStoragePath = buildAdmissionDocumentStoragePath;
+
+/** Best-effort orphan cleanup (service role preferred); shared with the student document portal. */
+export async function removeOrphanAdmissionDocumentObject(bucket: string, path: string) {
+  return removeOrphanObject(bucket, path);
 }
 
 async function removeOrphanObject(bucket: string, path: string) {
@@ -400,12 +322,14 @@ export async function uploadApplicationDocument(
   }
 
   const buffer = await file.arrayBuffer();
-  const mime = validateUploadFile(
-    file,
-    docType.allowed_mime_types ?? [...ADMISSION_DEFAULT_ALLOWED_MIME_TYPES],
-    docType.max_file_size_mb ?? ADMISSION_DEFAULT_MAX_FILE_SIZE_MB,
+  const mime = validateAdmissionUpload({
+    fileName: file.name,
+    declaredType: file.type,
+    fileSize: file.size,
     buffer,
-  );
+    allowedMimeTypes: docType.allowed_mime_types ?? [...ADMISSION_DEFAULT_ALLOWED_MIME_TYPES],
+    maxFileSizeMb: docType.max_file_size_mb ?? ADMISSION_DEFAULT_MAX_FILE_SIZE_MB,
+  });
 
   const { data: existingCurrent } = await supabase
     .from("admission_application_documents")

@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  cancelApplicationAction,
   createApplicantAction,
-  createApplicationAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-applications";
+import {
+  createManualApplicationIntakeAction,
+  type AdmissionsIntakeActionResult,
+} from "@/server/actions/admissions-application-intake";
 import { listStagePresentation } from "@/lib/admissions/application-next-action";
 import {
   AdmissionsDataTable,
@@ -19,20 +21,24 @@ import {
   AdmissionsField,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
+  AdmissionsStatCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
 import {
+  ADMISSION_APPLICATION_CHANNEL_LABELS,
   ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_STATUSES,
   admissionApplicantDisplayName,
   type AdmissionApplicant,
+  type AdmissionApplicationChannel,
   type AdmissionApplicationListItem,
   type AdmissionApplicationStatus,
   type AdmissionCycle,
   type AdmissionIntake,
 } from "@/types/admissions";
+import type { ApplicationsCommandMetrics } from "@/server/services/admissions/application-operations";
 
 const BASE = "/admissions/applications";
 
@@ -65,6 +71,11 @@ function formatDate(value: string | null) {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+function channelLabel(channel: AdmissionApplicationChannel | null | undefined) {
+  if (!channel) return "—";
+  return ADMISSION_APPLICATION_CHANNEL_LABELS[channel] ?? channel;
+}
+
 export function AdmissionsApplicationsWorkspace({
   applications,
   total,
@@ -81,6 +92,8 @@ export function AdmissionsApplicationsWorkspace({
   configured,
   loadError,
   roleLabel,
+  metrics,
+  initialMode = "list",
 }: {
   applications: AdmissionApplicationListItem[];
   total: number;
@@ -104,9 +117,13 @@ export function AdmissionsApplicationsWorkspace({
   configured: boolean;
   loadError?: string;
   roleLabel: string;
+  metrics?: ApplicationsCommandMetrics | null;
+  initialMode?: "list" | "new";
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"list" | "new">("list");
+  const [mode, setMode] = useState<"list" | "new">(
+    initialMode === "new" && canManageApplications ? "new" : "list",
+  );
   const [selectedApplicant, setSelectedApplicant] = useState<AdmissionApplicant | null>(null);
   const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
 
@@ -147,10 +164,10 @@ export function AdmissionsApplicationsWorkspace({
   );
 
   const [createAppResult, createAppFormAction, createAppPending] = useActionState(
-    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
-      const result = await createApplicationAction(formData);
-      if (result.ok && result.id) {
-        router.push(`${BASE}/${result.id}`);
+    async (_prev: AdmissionsIntakeActionResult | null, formData: FormData) => {
+      const result = await createManualApplicationIntakeAction(formData);
+      if (result.ok && result.applicationId) {
+        router.push(`${BASE}/${result.applicationId}`);
       }
       return result;
     },
@@ -178,21 +195,35 @@ export function AdmissionsApplicationsWorkspace({
     <div className="space-y-4">
       <AdmissionsPageHeader
         title="Applications"
-        description={`Operational application desk · ${roleLabel}`}
+        description={`Unified application intake · ${roleLabel}`}
         actions={
           canManageApplications ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={creating ? "outline" : "default"}
-              onClick={() => {
-                setMode(creating ? "list" : "new");
-                setSelectedApplicant(null);
-                setCreateApplicantOpen(false);
-              }}
-            >
-              {creating ? "Back to list" : "New application"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={creating ? "outline" : "default"}
+                onClick={() => {
+                  setMode(creating ? "list" : "new");
+                  setSelectedApplicant(null);
+                  setCreateApplicantOpen(false);
+                }}
+              >
+                {creating ? "Back to list" : "+ New Application"}
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`${BASE}/forms`}>Create Form</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`${BASE}/import`}>Import Applications</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`${BASE}/met-tests`}>MET Tests</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/admissions/integrations">Integrations</Link>
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -210,6 +241,93 @@ export function AdmissionsApplicationsWorkspace({
           description="Applications could not be loaded. Check your connection and try again."
           onRetry={() => router.refresh()}
         />
+      ) : null}
+
+      {!creating && metrics ? (
+        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-7">
+          <AdmissionsStatCard
+            label="New / Submitted"
+            value={metrics.draftCount + metrics.submittedCount}
+            hint={`${metrics.draftCount} draft · ${metrics.submittedCount} submitted (7d)`}
+            tone="brand"
+          />
+          <AdmissionsStatCard label="Documents Pending" value={metrics.pendingDocuments} tone="warning" />
+          <AdmissionsStatCard label="Eligibility Pending" value={metrics.pendingEligibility} />
+          <AdmissionsStatCard label="MET Pending" value={metrics.pendingAssessments} />
+          <AdmissionsStatCard label="Interview Pending" value={metrics.pendingInterviews} />
+          <AdmissionsStatCard label="Offers Pending" value={metrics.pendingOffers} tone="warning" />
+          <AdmissionsStatCard label="Confirmed" value={metrics.confirmedCount} tone="success" />
+        </div>
+      ) : null}
+
+      {!creating ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+          {[
+            {
+              title: "External website",
+              body: "Secure Application Intake API for the ISSM website.",
+              href: "/admissions/integrations",
+              cta: "Configure",
+            },
+            {
+              title: "Public form builder",
+              body: "Publish APPLICATION / ENQUIRY forms with a public link.",
+              href: `${BASE}/forms`,
+              cta: "Open forms",
+            },
+            {
+              title: "Manual staff entry",
+              body: "Create draft or submit through canonical intake.",
+              href: `${BASE}?mode=new`,
+              cta: "New application",
+            },
+            {
+              title: "Bulk import",
+              body: "CSV and XLSX rows converge on the same applicant/application tables via canonical intake.",
+              href: `${BASE}/import`,
+              cta: "Import",
+            },
+            {
+              title: "Intake inbox",
+              body: "Review website and import rows that failed offering mapping, then retry.",
+              href: `${BASE}/intake-inbox`,
+              cta: "Open inbox",
+            },
+          ].map((card) => (
+            <AdmissionsSectionCard key={card.title} title={card.title} description={card.body}>
+              <Button asChild size="sm" variant="outline">
+                <Link href={card.href}>{card.cta}</Link>
+              </Button>
+            </AdmissionsSectionCard>
+          ))}
+        </div>
+      ) : null}
+
+      {!creating ? (
+        <AdmissionsSectionCard
+          title="Application pipeline"
+          description="Derived stages via getApplicationJourney — not stored application status."
+        >
+          <p className="m-0 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            {[
+              "SUBMITTED",
+              "DOCUMENTS",
+              "ELIGIBILITY",
+              "MET",
+              "INTERVIEW",
+              "SELECTION",
+              "OFFER",
+              "CONFIRMATION",
+            ].map((stage, index) => (
+              <span key={stage} className="inline-flex items-center gap-2">
+                {index > 0 ? <span aria-hidden>→</span> : null}
+                <span className="rounded border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2 py-1 text-[var(--issm-ink)]">
+                  {stage}
+                </span>
+              </span>
+            ))}
+          </p>
+        </AdmissionsSectionCard>
       ) : null}
 
       {creating && canManageApplications ? (
@@ -356,6 +474,11 @@ export function AdmissionsApplicationsWorkspace({
               >
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="applicantId" value={selectedApplicant.id} />
+                <input type="hidden" name="firstName" value={selectedApplicant.first_name} />
+                <input type="hidden" name="lastName" value={selectedApplicant.last_name} />
+                <input type="hidden" name="mobile" value={selectedApplicant.mobile} />
+                <input type="hidden" name="email" value={selectedApplicant.email} />
+                <input type="hidden" name="submit" value="false" />
                 <p className="m-0 font-semibold">
                   Create draft for {admissionApplicantDisplayName(selectedApplicant)}
                 </p>
@@ -522,14 +645,13 @@ export function AdmissionsApplicationsWorkspace({
               <AdmissionsDataTable stickyHeader>
                 <thead>
                   <tr>
-                    <th>Application</th>
                     <th>Applicant</th>
+                    <th>Application ID</th>
                     <th className="hidden md:table-cell">Programme</th>
-                    <th className="hidden lg:table-cell">Intake</th>
-                    <th>Status</th>
-                    <th>Stage</th>
-                    <th className="hidden xl:table-cell">Next</th>
-                    <th className="hidden sm:table-cell">Updated</th>
+                    <th className="hidden lg:table-cell">Channel</th>
+                    <th>Journey stage</th>
+                    <th className="hidden xl:table-cell">Blocker / Next</th>
+                    <th className="hidden sm:table-cell">Submitted</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -538,7 +660,6 @@ export function AdmissionsApplicationsWorkspace({
                     const stage = listStagePresentation(row.status);
                     return (
                       <tr key={row.id}>
-                        <td className="font-mono text-[11px]">{row.application_number}</td>
                         <td>
                           <Link
                             href={`/admissions/applicants/${row.applicant_id}`}
@@ -550,47 +671,49 @@ export function AdmissionsApplicationsWorkspace({
                               last_name: row.applicant_last_name,
                             })}
                           </Link>
-                          <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)] md:hidden">
-                            {row.programme_code}
-                          </span>
+                          <div className="mt-0.5 md:hidden">
+                            <StatusBadge status={row.status} />
+                          </div>
                         </td>
+                        <td className="font-mono text-[11px]">{row.application_number}</td>
                         <td className="hidden max-w-[10rem] truncate text-[11px] md:table-cell">
                           {row.programme_code} — {row.programme_name}
                         </td>
                         <td className="hidden text-[11px] lg:table-cell">
-                          {row.intake_name}
-                          <div className="text-[10px] text-[var(--issm-muted)]">{row.cycle_name}</div>
+                          {channelLabel(row.application_channel)}
                         </td>
-                        <td>
-                          <StatusBadge status={row.status} />
+                        <td className="text-[11px] font-semibold">
+                          <div>{stage.currentStage}</div>
+                          <div className="mt-0.5 hidden text-[10px] font-normal md:block">
+                            <StatusBadge status={row.status} />
+                          </div>
                         </td>
-                        <td className="text-[11px] font-semibold">{stage.currentStage}</td>
-                        <td className="hidden max-w-[9rem] truncate text-[11px] text-[var(--issm-muted)] xl:table-cell">
+                        <td className="hidden max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)] xl:table-cell">
                           {stage.nextAction}
                         </td>
                         <td className="hidden whitespace-nowrap text-[11px] sm:table-cell">
-                          {row.status === "SUBMITTED"
-                            ? formatDate(row.submitted_at)
-                            : formatDate(row.updated_at ?? row.created_at)}
+                          {formatDate(row.submitted_at ?? row.updated_at ?? row.created_at)}
                         </td>
                         <td>
                           <div className="flex flex-nowrap items-center gap-1">
                             <Button asChild size="sm" variant="outline">
                               <Link href={`${BASE}/${row.id}`}>Open</Link>
                             </Button>
-                            {canManageApplications && row.status !== "CANCELLED" ? (
-                              <form
-                                action={async (formData) => {
-                                  await cancelApplicationAction(formData);
-                                }}
-                              >
-                                <input type="hidden" name="institutionId" value={institutionId} />
-                                <input type="hidden" name="id" value={row.id} />
-                                <Button type="submit" size="sm" variant="ghost">
-                                  Cancel
+                            {row.status === "SUBMITTED" ? (
+                              <>
+                                <Button asChild size="sm" variant="ghost">
+                                  <Link href={`${BASE}/${row.id}?tab=assessment`}>Send MET</Link>
                                 </Button>
-                              </form>
+                                <Button asChild size="sm" variant="ghost">
+                                  <Link href={`${BASE}/${row.id}?tab=interview`}>
+                                    Schedule Interview
+                                  </Link>
+                                </Button>
+                              </>
                             ) : null}
+                            <Button asChild size="sm" variant="ghost">
+                              <Link href={`${BASE}/${row.id}?tab=overview`}>More</Link>
+                            </Button>
                           </div>
                         </td>
                       </tr>
