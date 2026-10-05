@@ -116,7 +116,7 @@ describe("documents_url template variable", () => {
 });
 
 describe("document portal security wiring", () => {
-  const migration = read("supabase/migrations/20261005120000_admissions_document_upload_tokens.sql");
+  const migration = read("supabase/migrations/20261005120100_admissions_document_upload_tokens.sql");
   const service = read("src/server/services/admissions/document-upload-portal.ts");
   const requests = read("src/server/services/admissions/document-requests.ts");
   const actions = read("src/server/actions/admissions-document-portal.ts");
