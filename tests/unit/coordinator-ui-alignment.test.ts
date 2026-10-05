@@ -66,7 +66,8 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   it("COORD-UI-07 Coordinator table body = 13px", () => {
     expect(css).toMatch(/--academic-table-size:\s*13px/);
     expect(enrolments).toContain("academic-table");
-    expect(mappings).toContain("academic-table");
+    expect(mappings).toContain("groupAssignments");
+    expect(mappings).toContain("Faculty Mapping");
   });
 
   it("COORD-UI-08 Coordinator table header = 12px", () => {

@@ -98,6 +98,7 @@ function parseMarksStatus(value: string | null): AcademicMarksWorkflowStatusOrNo
 }
 
 function toListRow(row: AssessmentMarksRow): MarksEligibleAssessmentRow {
+  const programme = embedOne(row.programmes);
   return {
     id: row.id,
     title: row.title,
@@ -105,6 +106,7 @@ function toListRow(row: AssessmentMarksRow): MarksEligibleAssessmentRow {
     subjectLabel: labelOf(row.subjects),
     sectionLabel: labelOf(row.sections),
     programmeLabel: labelOf(row.programmes),
+    programmeCode: String(programme?.code ?? "").trim(),
     batchLabel: labelOf(row.batches),
     semesterLabel: labelOf(row.semesters),
     startsAt: row.starts_at,

@@ -6,18 +6,26 @@ import { logger } from "@/lib/logger/logger";
 import { createStudent, setStudentStatus, updateStudent } from "@/server/services/student-management/students";
 
 export type PeopleActionResult =
-  | { ok: true; message: string }
+  | { ok: true; message: string; id?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 function formObject(formData: FormData) {
   return Object.fromEntries(formData.entries());
 }
 
-async function run(label: string, work: () => Promise<unknown>): Promise<PeopleActionResult> {
+async function run(
+  label: string,
+  work: () => Promise<unknown>,
+  options?: { includeId?: boolean },
+): Promise<PeopleActionResult> {
   try {
-    await work();
+    const result = await work();
     revalidatePath("/academics/admin/students");
-    return { ok: true, message: label };
+    const id =
+      options?.includeId && result && typeof result === "object" && "id" in result
+        ? String((result as { id: string }).id)
+        : undefined;
+    return { ok: true, message: label, id };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
@@ -28,8 +36,10 @@ async function run(label: string, work: () => Promise<unknown>): Promise<PeopleA
 }
 
 export async function createStudentAction(formData: FormData) {
-  return run("Student created.", () =>
-    createStudent(formObject(formData), String(formData.get("institutionId") ?? "")),
+  return run(
+    "Student created.",
+    () => createStudent(formObject(formData), String(formData.get("institutionId") ?? "")),
+    { includeId: true },
   );
 }
 

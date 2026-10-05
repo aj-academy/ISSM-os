@@ -16,14 +16,18 @@ import {
   uploadAcademicDocumentAction,
 } from "@/server/actions/academic-documents";
 
-export function DocumentsWorkspace(data: DocumentsPageData) {
+export function DocumentsWorkspace(
+  data: DocumentsPageData & {
+    initialOwnerKey?: string;
+  },
+) {
   const [pending, startTransition] = useTransition();
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
-  const [ownerKey, setOwnerKey] = useState("");
+  const ownerOptions = useMemo(() => data.ownerOptions ?? [], [data.ownerOptions]);
+  const [ownerKey, setOwnerKey] = useState(String(data.initialOwnerKey ?? "").trim());
   const unavailable = data.persistence !== "READY";
   const selfOwner = data.selfOwner;
   const selfUpload = Boolean(selfOwner);
-  const ownerOptions = useMemo(() => data.ownerOptions ?? [], [data.ownerOptions]);
   const selectedOwner = useMemo(
     () => ownerOptions.find((row) => `${row.ownerType}:${row.ownerProfileId}` === ownerKey) ?? null,
     [ownerKey, ownerOptions],

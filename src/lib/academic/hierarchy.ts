@@ -7,7 +7,13 @@ import {
 export type PlacementRefs = {
   programme: { id: string; institution_id: string; status: string } | null;
   batch: { id: string; institution_id: string; programme_id: string; status: string } | null;
-  semester: { id: string; institution_id: string; programme_id: string; status: string } | null;
+  semester: {
+    id: string;
+    institution_id: string;
+    programme_id: string;
+    status: string;
+    sequence_no?: number;
+  } | null;
   section: {
     id: string;
     institution_id: string;

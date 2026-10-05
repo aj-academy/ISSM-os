@@ -35,11 +35,13 @@ export async function loadPlacementRefs(input: {
       input.batchId,
       "id, institution_id, programme_id, status",
     ),
-    maybeGet<{ id: string; institution_id: string; programme_id: string; status: string }>(
-      "semesters",
-      input.semesterId,
-      "id, institution_id, programme_id, status",
-    ),
+    maybeGet<{
+      id: string;
+      institution_id: string;
+      programme_id: string;
+      status: string;
+      sequence_no: number;
+    }>("semesters", input.semesterId, "id, institution_id, programme_id, status, sequence_no"),
     maybeGet<{ id: string; institution_id: string; batch_id: string; semester_id: string; status: string }>(
       "sections",
       input.sectionId,

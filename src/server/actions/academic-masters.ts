@@ -26,6 +26,7 @@ import {
   updateSpecialization,
   updateSubject,
 } from "@/server/services/academic-masters/write";
+import { archiveProvenDummyProgrammes } from "@/server/services/academic-masters/client-programme-cleanup";
 
 export type MasterActionResult =
   | { ok: true; message: string }
@@ -163,4 +164,21 @@ export async function setSpecializationStatusAction(formData: FormData) {
   return run("Specialization status updated.", () =>
     setSpecializationStatus(formObject(formData)),
   );
+}
+
+export async function archiveProvenDummyProgrammesAction() {
+  try {
+    const result = await archiveProvenDummyProgrammes();
+    revalidatePath("/academics/admin/academic");
+    const message =
+      result.archived.length > 0
+        ? `Archived ${result.archived.length} development programme${result.archived.length === 1 ? "" : "s"}.`
+        : result.blocked.length > 0
+          ? "No programmes archived. Archive dependent batches/semesters/subjects first."
+          : "No proven development programmes needed archiving.";
+    return { ok: true as const, message, result };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message };
+  }
 }

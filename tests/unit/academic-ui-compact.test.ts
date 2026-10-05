@@ -92,7 +92,8 @@ describe("Academics strict compact UI contracts", () => {
   it("ACADEMIC-COMPACT-11 Admin operational pages consistent", () => {
     expect(people).toContain("issm-table-wrap");
     expect(masters).toContain("academic-table");
-    expect(mappings).toContain("academic-table");
+    expect(mappings).toContain("groupAssignments");
+    expect(mappings).toContain("Faculty Mapping");
     expect(pending).toContain("academic-table");
     expect(pending).not.toContain("Imported students with pending placement");
   });

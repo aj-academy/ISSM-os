@@ -48,7 +48,12 @@ describe("Academics Lucide sidebar icon alignment", () => {
   it("Academics Admin nav does not deep-link into Placements Companies/Drives", () => {
     expect(academicsAdminNavLinks.some((l) => l.key === "placement-companies")).toBe(false);
     expect(academicsAdminNavLinks.some((l) => l.key === "placement-drives")).toBe(false);
-    expect(academicsAdminNavLinks.some((l) => /placement/i.test(l.href))).toBe(false);
+    expect(academicsAdminNavLinks.some((l) => l.key === "placement-data")).toBe(true);
+    expect(
+      academicsAdminNavLinks.some(
+        (l) => /placement/i.test(l.href) && !l.href.includes("/placement-data"),
+      ),
+    ).toBe(false);
   });
 
   it("shared renderer uses h-4 w-4 and strokeWidth 1.75", () => {

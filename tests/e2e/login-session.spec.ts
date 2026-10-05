@@ -37,7 +37,7 @@ test.describe("Academic Admin login session stability", () => {
     await expect(page).toHaveURL(/\/academics\/admin\/?$/, { timeout: 30_000 });
 
     const routes = [
-      { label: "Academic Setup", assert: /\/academics\/admin\/academic/ },
+      { label: "Setup", assert: /\/academics\/admin\/academic/ },
       { label: "Students", assert: /\/academics\/admin\/students/ },
       { label: "Faculty", assert: /\/academics\/admin\/faculty/ },
       { label: "Dashboard", assert: /\/academics\/admin\/?$/ },
@@ -66,7 +66,7 @@ test.describe("Academic Admin login session stability", () => {
     });
   });
 
-  test("LOGIN-SESSION-04 Dashboard ↔ Academic Setup retains session", async ({ page }) => {
+  test("LOGIN-SESSION-04 Dashboard ↔ Setup retains session", async ({ page }) => {
     await moduleLogin(page, {
       path: "/academics/login",
       email: admin.email,
@@ -75,9 +75,9 @@ test.describe("Academic Admin login session stability", () => {
     });
     await expect(page).toHaveURL(/\/academics\/admin\/?$/, { timeout: 30_000 });
 
-    await page.locator(".issm-sidebar").getByRole("link", { name: "Academic Setup", exact: true }).click();
+    await page.locator(".issm-sidebar").getByRole("link", { name: "Setup", exact: true }).click();
     await expect(page).toHaveURL(/\/academics\/admin\/academic/, { timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: "Academic Setup", level: 1 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Setup", level: 1 })).toBeVisible({
       timeout: 30_000,
     });
 

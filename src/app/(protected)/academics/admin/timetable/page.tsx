@@ -23,6 +23,7 @@ export default async function SuperAdminTimetablePage({
   let loadError: string | undefined;
   let items: Awaited<ReturnType<typeof listTimetableEntries>>["items"] = [];
   let assignments: Awaited<ReturnType<typeof listTimetableAssignmentOptions>>["assignments"] = [];
+  let masters: Awaited<ReturnType<typeof listTimetableAssignmentOptions>>["masters"] | null = null;
   let week: Awaited<ReturnType<typeof resolveManagerWeek>> = [];
 
   if (configured) {
@@ -33,6 +34,7 @@ export default async function SuperAdminTimetablePage({
       ]);
       items = list.items;
       assignments = options.assignments;
+      masters = options.masters;
       if (weekStart) {
         week = await resolveManagerWeek(weekStart);
       }
@@ -46,7 +48,15 @@ export default async function SuperAdminTimetablePage({
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
       {configured ? (
-        <TimetableManagerWorkspace items={items} assignments={assignments} week={week} weekStart={weekStart} />
+        <TimetableManagerWorkspace
+          items={items}
+          assignments={assignments}
+          week={week}
+          weekStart={weekStart}
+          programmes={masters?.programmes}
+          semesters={masters?.semesters}
+          sections={masters?.sections}
+        />
       ) : null}
     </>
   );

@@ -102,7 +102,7 @@ describe("ATT-CORR Attendance correction workflow", () => {
   it("ATT-CORR-09 Student has no correction approval route", () => {
     expect(studentNavLinks.some((l) => l.href.includes("coordinator/attendance"))).toBe(false);
     expect(coordPage).not.toContain("STUDENT");
-    expect(studentNavLinks.some((l) => l.key === "attendance" && l.label === "My Attendance")).toBe(
+    expect(studentNavLinks.some((l) => l.key === "attendance" && l.label === "Attendance")).toBe(
       true,
     );
   });

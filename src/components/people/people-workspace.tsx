@@ -60,6 +60,11 @@ export function PeopleWorkspace({
   });
   const selected = selection.scope === selectionScope ? selection.ids : [];
   const [confirmDelete, setConfirmDelete] = useState<Row | null>(null);
+  const [createdStudent, setCreatedStudent] = useState<{
+    id: string;
+    name: string;
+    registerNumber: string;
+  } | null>(null);
   const [bulkPending, startBulk] = useTransition();
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const base = kind === "students" ? "/academics/admin/students" : "/academics/admin/faculty";
@@ -316,11 +321,50 @@ export function PeopleWorkspace({
           kind={kind}
           editing={editing}
           onClose={closeForm}
-          onSuccess={() => {
+          onSuccess={(result) => {
             closeForm();
+            if (kind === "students" && result.id && !editing) {
+              setCreatedStudent({
+                id: result.id,
+                name: String(result.name ?? "Student"),
+                registerNumber: String(result.registerNumber ?? ""),
+              });
+            }
             router.refresh();
           }}
         />
+      ) : null}
+
+      {createdStudent ? (
+        <AcademicDialog
+          title="Student created"
+          description="Next, attach academic documents using the existing Documents area."
+          size="sm"
+          onClose={() => setCreatedStudent(null)}
+          footer={
+            <>
+              <Button type="button" size="compact" variant="outline" onClick={() => setCreatedStudent(null)}>
+                Later
+              </Button>
+              <Button asChild size="compact">
+                <Link
+                  href={`/academics/admin/documents?owner=STUDENT:${createdStudent.id}`}
+                >
+                  Upload Documents
+                </Link>
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--issm-ink)]">
+            {createdStudent.name}
+            {createdStudent.registerNumber ? ` · ${createdStudent.registerNumber}` : ""}
+          </p>
+          <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
+            Documents use the current private academic document storage. Student identity is shown by
+            name and register number.
+          </p>
+        </AcademicDialog>
       ) : null}
 
       {confirmDelete ? (
@@ -366,7 +410,11 @@ function PeopleFormDialog({
   kind: Kind;
   editing: Row | null;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (result: {
+    id?: string;
+    name?: string;
+    registerNumber?: string;
+  }) => void;
 }) {
   const mode = editing ? "edit" : "create";
   const createAction = kind === "students" ? createStudentAction : createFacultyAction;
@@ -375,7 +423,13 @@ function PeopleFormDialog({
   const [result, formAction, pending] = useActionState(
     async (_prev: PeopleActionResult | null, formData: FormData) => {
       const next = await action(formData);
-      if (next.ok) onSuccess();
+      if (next.ok) {
+        onSuccess({
+          id: next.id,
+          name: String(formData.get("fullName") ?? ""),
+          registerNumber: String(formData.get("registerNumber") ?? ""),
+        });
+      }
       return next;
     },
     null,

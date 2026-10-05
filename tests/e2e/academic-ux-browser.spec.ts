@@ -60,16 +60,16 @@ test.describe("Academics final UX browser verification", () => {
     const sidebar = page.locator(".issm-sidebar");
     for (const label of [
       "Dashboard",
-      "Academic Setup",
+      "Setup",
       "Students",
       "Faculty",
-      "Faculty & Subject Mapping",
-      "Pending Assignments",
-      "Access Scope",
+      "Faculty Mapping",
+      "Assignments",
+      "Staff Access",
       "Timetable",
       "Attendance",
       "Notifications",
-      "Notification Delivery",
+      "Delivery",
       "Email Status",
     ]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
@@ -196,10 +196,10 @@ test.describe("Academics final UX browser verification", () => {
     }
 
     await page.goto("/academics/admin/academic");
-    await expect(page.getByRole("heading", { name: "Academic Setup", level: 1 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Setup", level: 1 })).toBeVisible({
       timeout: 60_000,
     });
-    await page.getByRole("button", { name: "Add Programme" }).click();
+    await page.getByRole("button", { name: "Add Academic Programme" }).click();
     await expect(page.locator("dialog.academic-dialog")).toBeVisible();
     await page.locator("dialog.academic-dialog").getByRole("button", { name: "Cancel" }).click();
 
@@ -213,7 +213,7 @@ test.describe("Academics final UX browser verification", () => {
     }
 
     await page.goto("/academics/admin/mappings");
-    await expect(page.getByRole("heading", { name: /Faculty & Subject Mapping/i, level: 1 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: /Faculty Mapping/i, level: 1 })).toBeVisible({
       timeout: 60_000,
     });
     await page.getByRole("button", { name: "Add Mapping" }).click();
@@ -254,8 +254,8 @@ test.describe("Academics final UX browser verification", () => {
     for (const label of ["Dashboard", "Students", "Academic Mapping", "Timetable", "Attendance", "Notifications"]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
-    await expect(sidebar.getByRole("link", { name: "Academic Setup", exact: true })).toHaveCount(0);
-    await expect(sidebar.getByRole("link", { name: "Access Scope", exact: true })).toHaveCount(0);
+    await expect(sidebar.getByRole("link", { name: "Setup", exact: true })).toHaveCount(0);
+    await expect(sidebar.getByRole("link", { name: "Staff Access", exact: true })).toHaveCount(0);
 
     const before = await page.evaluate(() => {
       const region = document.querySelector(

@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -78,6 +79,9 @@ export default async function StudentOwnProfilePage() {
                       <p>Batch: {nameOf(current.batches)}</p>
                       <p>Semester: {nameOf(current.semesters)}</p>
                       <p>Section: {nameOf(current.sections)}</p>
+                      {specializationAppliesForSemesterSequence(sequenceOf(current.semesters)) ? (
+                        <p>Specialization: {nameOf(current.specializations)}</p>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -94,6 +98,7 @@ export default async function StudentOwnProfilePage() {
                   <th>Batch</th>
                   <th>Semester</th>
                   <th>Section</th>
+                  <th>Specialization</th>
                   <th>From</th>
                   <th>To</th>
                 </tr>
@@ -105,6 +110,11 @@ export default async function StudentOwnProfilePage() {
                     <td>{nameOf(row.batches)}</td>
                     <td>{nameOf(row.semesters)}</td>
                     <td>{nameOf(row.sections)}</td>
+                    <td>
+                      {specializationAppliesForSemesterSequence(sequenceOf(row.semesters))
+                        ? nameOf(row.specializations)
+                        : "Not required"}
+                    </td>
                     <td>{String(row.effective_from)}</td>
                     <td>{row.effective_to ? String(row.effective_to) : "—"}</td>
                   </tr>
@@ -114,7 +124,6 @@ export default async function StudentOwnProfilePage() {
           </div>
         ) : null}
       </div>
-    
     </>
   );
 }
@@ -124,4 +133,11 @@ function nameOf(value: unknown) {
     return String((value as { name?: string }).name);
   }
   return "—";
+}
+
+function sequenceOf(value: unknown) {
+  if (value && typeof value === "object" && "sequence_no" in value) {
+    return Number((value as { sequence_no?: number }).sequence_no ?? 0);
+  }
+  return null;
 }
