@@ -6,7 +6,6 @@ const companyId = "11111111-1111-4111-8111-111111111111";
 function validDraft(overrides: Record<string, unknown> = {}) {
   return {
     companyId,
-    driveCode: " acme-d1 ",
     title: " Campus Drive ",
     jobRole: " Analyst ",
     employmentType: "FULL_TIME",
@@ -17,11 +16,11 @@ function validDraft(overrides: Record<string, unknown> = {}) {
 }
 
 describe("placement drive validation", () => {
-  it("accepts a valid DRAFT and normalizes the drive code", () => {
+  it("accepts a valid DRAFT without a user-supplied drive code", () => {
     const result = driveInputSchema.safeParse(validDraft());
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.driveCode).toBe("ACME-D1");
+      expect(result.data).not.toHaveProperty("driveCode");
       expect(result.data.title).toBe("Campus Drive");
       expect(result.data.jobRole).toBe("Analyst");
       expect(result.data.jobLocation).toBe("Bengaluru");
@@ -31,10 +30,14 @@ describe("placement drive validation", () => {
     }
   });
 
-  it("rejects an invalid drive code", () => {
-    expect(driveInputSchema.safeParse(validDraft({ driveCode: "ACME D1" })).success).toBe(false);
-    expect(driveInputSchema.safeParse(validDraft({ driveCode: "-ACME" })).success).toBe(false);
-    expect(driveInputSchema.safeParse(validDraft({ driveCode: " " })).success).toBe(false);
+  it("ignores a submitted drive code instead of requiring one", () => {
+    const result = driveInputSchema.safeParse(
+      validDraft({ driveCode: "ACME D1" }),
+    );
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).not.toHaveProperty("driveCode");
+    }
   });
 
   it("rejects a negative CTC value", () => {

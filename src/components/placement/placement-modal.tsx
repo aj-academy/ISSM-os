@@ -87,7 +87,7 @@ export function PlacementModal({
       }}
       className={cn(
         "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] rounded-lg border border-[var(--issm-line)] bg-white p-0 text-[var(--issm-navy)] shadow-xl",
-        contained ? "overflow-hidden" : "overflow-y-auto",
+        contained ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto scrollbar-hidden",
         "backdrop:bg-[rgba(23,35,58,0.35)]",
         MODAL_SIZE[size],
       )}

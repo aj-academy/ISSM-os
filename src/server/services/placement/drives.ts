@@ -131,7 +131,6 @@ async function audit(
 function toWriteRow(data: ReturnType<typeof parseDriveInput>, actorUserId: string) {
   return {
     company_id: data.companyId,
-    drive_code: data.driveCode,
     title: data.title,
     job_role: data.jobRole,
     job_description: data.jobDescription,
@@ -264,17 +263,26 @@ export async function createPlacementDrive(input: unknown, requestedInstitutionI
   const data = parseDriveInput(input, timeZone);
   const supabase = await createAuthenticatedServerClient();
   await loadActiveCompany(supabase, institutionId, data.companyId);
-  const { data: row, error } = await supabase
+  const insertRow = {
+    institution_id: institutionId,
+    status: "DRAFT" as const,
+    created_by: session.user.id,
+    ...toWriteRow(data, session.user.id),
+  };
+  let inserted = await supabase
     .from("placement_drives")
-    .insert({
-      institution_id: institutionId,
-      status: "DRAFT",
-      created_by: session.user.id,
-      ...toWriteRow(data, session.user.id),
-    })
+    .insert(insertRow)
     .select("id, drive_code, title, company_id, status, job_role, registration_deadline, drive_start_at")
     .single();
-  if (error) mapDriveWriteError(error);
+  for (let attempt = 1; attempt < 5 && inserted.error?.code === "23505"; attempt += 1) {
+    inserted = await supabase
+      .from("placement_drives")
+      .insert(insertRow)
+      .select("id, drive_code, title, company_id, status, job_role, registration_deadline, drive_start_at")
+      .single();
+  }
+  if (inserted.error) mapDriveWriteError(inserted.error);
+  const row = inserted.data;
   await audit(session, "PLACEMENT_DRIVE_CREATED", row!.id, null, driveAuditSnapshot(row!));
   return row;
 }

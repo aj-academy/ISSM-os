@@ -28,21 +28,23 @@ export function DriveForm({
     <div className="grid gap-4 sm:grid-cols-2">
       {variant !== "schedule" ? (
       <>
-      <SelectField
-        name="companyId"
-        label="Company"
-        error={errors?.companyId}
-        options={companies}
-        defaultValue={defaults?.companyId}
-        allowEmpty
-        emptyLabel="Select an active company"
-      />
-      <TextField
-        name="driveCode"
-        label="Drive code"
-        defaultValue={defaults?.driveCode}
-        error={errors?.driveCode}
-      />
+      {variant === "full" ? (
+        <div className="sm:col-span-2 space-y-2">
+          <p className="text-sm font-medium">Drive code</p>
+          <p className="text-sm">{defaults?.driveCode || "—"}</p>
+        </div>
+      ) : null}
+      <div className="sm:col-span-2">
+        <SelectField
+          name="companyId"
+          label="Company"
+          error={errors?.companyId}
+          options={companies}
+          defaultValue={defaults?.companyId}
+          allowEmpty
+          emptyLabel="Select an active company"
+        />
+      </div>
       <TextField name="title" label="Title" defaultValue={defaults?.title} error={errors?.title} />
       <TextField
         name="jobRole"
@@ -138,7 +140,6 @@ export function DriveForm({
       {variant === "schedule" ? (
         <>
           <input type="hidden" name="companyId" value={defaults?.companyId ?? ""} />
-          <input type="hidden" name="driveCode" value={defaults?.driveCode ?? ""} />
           <input type="hidden" name="title" value={defaults?.title ?? ""} />
           <input type="hidden" name="jobRole" value={defaults?.jobRole ?? ""} />
           <input type="hidden" name="jobDescription" value={defaults?.jobDescription ?? ""} />
