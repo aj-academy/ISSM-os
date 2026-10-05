@@ -19,10 +19,18 @@ describe("Academics final client-review UI polish", () => {
     expect(shell).toContain("issm.academics.sidebarCollapsed");
     expect(shell).toContain("issm-academics-sidebar-toggle");
     expect(shell).toContain("accordionGroups");
+    expect(shell).toContain("Collapse sidebar");
+    expect(shell).toContain("Expand sidebar");
 
     const nav = read("src/components/layout/issm-sidebar-nav.tsx");
     expect(nav).toContain("issm-nav-group-toggle");
     expect(nav).toContain("aria-expanded");
+
+    const css = read("src/app/globals.css");
+    expect(css).toContain(".issm-shell-academics .issm-academics-sidebar-toggle");
+    expect(css).toContain("right: -12px");
+    expect(css).toContain(".issm-shell-academics .issm-academics-sidebar-toggle-row");
+    expect(css).toMatch(/issm-academics-sidebar-toggle-row[\s\S]*?position:\s*absolute/);
   });
 
   it("uses icon actions helpers across Academics lists", () => {
