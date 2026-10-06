@@ -20,6 +20,7 @@ export const DRIVE_STUDENT_FILTERS = [
   "ELIGIBLE",
   "REGISTERED",
   "PRESENT",
+  "ABSENT",
   "IN_HIRING",
   "SELECTED",
   "OFFER_ISSUED",
@@ -31,9 +32,10 @@ export type DriveStudentFilter = (typeof DRIVE_STUDENT_FILTERS)[number];
 
 export const DRIVE_STUDENT_FILTER_LABELS: Record<DriveStudentFilter, string> = {
   ALL: "All",
-  ELIGIBLE: "Candidates",
+  ELIGIBLE: "Candidate",
   REGISTERED: "Participating",
   PRESENT: "Present",
+  ABSENT: "Absent",
   IN_HIRING: "In hiring process",
   SELECTED: "Selected",
   OFFER_ISSUED: "Offer issued",
@@ -86,18 +88,20 @@ export function matchesDriveStudentFilter(
     case "ALL":
       return true;
     case "ELIGIBLE":
-      return row.eligibility === "ELIGIBLE";
+      return driveRosterStatus(row) === "Candidate";
     case "REGISTERED":
-      return row.registration === "REGISTERED";
+      return driveRosterStatus(row) === "Participating";
     case "PRESENT":
-      return row.attendance === "PRESENT";
+      return driveRosterStatus(row) === "Present";
+    case "ABSENT":
+      return driveRosterStatus(row) === "Absent";
     case "IN_HIRING":
       return (
         row.final_selection === "NONE" &&
         (row.selection_summary != null || row.assessment !== "NO_ASSESSMENT")
       );
     case "SELECTED":
-      return row.final_selection === "SELECTED";
+      return driveRosterStatus(row) === "Selected";
     case "OFFER_ISSUED":
       return journeyOfferIssued(row);
     case "ACCEPTED":
@@ -205,6 +209,51 @@ function offerStep(row: PlacementStudentJourneyRow) {
   if (row.offers.length > 0) return "In preparation";
   if (row.final_selection === "SELECTED") return "No offer yet";
   return null;
+}
+
+export type DriveRosterSource = "Qualification" | "Manual Selection" | "Open Application";
+
+export type DriveRosterStatus =
+  | "Candidate"
+  | "Participating"
+  | "Present"
+  | "Absent"
+  | "Selected"
+  | "Not Interested";
+
+/** Latest operational status. Canonical records stay intact. */
+export function driveRosterStatus(row: PlacementStudentJourneyRow): DriveRosterStatus {
+  if (row.final_selection === "SELECTED") return "Selected";
+  if (row.attendance === "ABSENT") return "Absent";
+  if (row.attendance === "PRESENT") return "Present";
+  if (row.registration === "REGISTERED") return "Participating";
+  if (row.registration === "NOT_INTERESTED") return "Not Interested";
+  return "Candidate";
+}
+
+/** Qualification wins when the current eligible snapshot also has a manual inclusion. */
+export function driveRosterSource(
+  studentId: string,
+  marks: { eligibleIds: ReadonlySet<string>; manualIds: ReadonlySet<string> },
+  registration: PlacementStudentJourneyRow["registration"],
+): DriveRosterSource | null {
+  if (marks.eligibleIds.has(studentId)) return "Qualification";
+  if (marks.manualIds.has(studentId)) return "Manual Selection";
+  if (registration !== "NONE") return "Open Application";
+  return null;
+}
+
+/** One row per student from the pool, registrations, attendance, or final selection. */
+export function consolidatedDriveRosterRow(
+  row: PlacementStudentJourneyRow,
+  poolStudentIds: ReadonlySet<string>,
+) {
+  if (poolStudentIds.has(row.student_id)) return true;
+  if (row.registration !== "NONE") return true;
+  if (row.attendance === "PRESENT" || row.attendance === "ABSENT") return true;
+  if (row.final_selection !== "NONE") return true;
+  if (row.offers.length > 0) return true;
+  return false;
 }
 
 /** Students roster shows the candidate pool and anyone with an operational record. */

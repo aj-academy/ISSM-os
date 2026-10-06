@@ -19,6 +19,12 @@ import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  currentPlacementJourneyIdentityId,
+  journeyIdentityIdsMatchingSearch,
+  journeyProfileLabel,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
+import {
   type PlacementAttendanceListItem,
   type PlacementAttendanceRosterItem,
   type PlacementAttendanceStatus,
@@ -48,7 +54,10 @@ function mapAttendanceRpcError(error: { message?: string; code?: string } | null
     throw new AppError("FORBIDDEN", "This account is inactive.");
   }
   if (message.includes("PLACEMENT_ATTENDANCE_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "Only a Placements Admin can mark placement drive attendance.");
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Placement Coordinator can mark placement drive attendance.",
+    );
   }
   if (message.includes("PLACEMENT_ATTENDANCE_DRIVE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "Drive was not found.");
@@ -145,7 +154,7 @@ export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
   let request = supabase
     .from("placement_drive_attendance")
     .select(
-      "id, drive_id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, student_profiles(register_number, full_name), placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name)), placement_registrations(status)",
+      "id, drive_id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name)), placement_registrations(status)",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
@@ -161,9 +170,13 @@ export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`register_number.ilike.%${term}%,full_name.ilike.%${term}%`, {
-      referencedTable: "student_profiles",
-    });
+    const identityIds = await journeyIdentityIdsMatchingSearch(
+      supabase,
+      session.user.institution_id,
+      term,
+    );
+    if (identityIds.length === 0) return { items: [], total: 0 };
+    request = request.in("student_id", identityIds);
   }
 
   const { data, error, count } = await request;
@@ -171,13 +184,14 @@ export async function listPlacementDriveAttendance(query: AttendanceListQuery) {
     logger.error("Placement attendance admin list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
 
   const items: PlacementAttendanceListItem[] = (data ?? []).map((row) => {
-    const nestedStudent = row.student_profiles as
-      | { register_number?: string; full_name?: string }
-      | { register_number?: string; full_name?: string }[]
-      | null;
-    const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+    const student = journeyProfileLabel(displays.get(String(row.student_id)));
     const nestedDrive = row.placement_drives as
       | {
           drive_code?: string;
@@ -243,7 +257,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
     let markedRequest = supabase
       .from("placement_drive_attendance")
       .select(
-        "id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, student_profiles!placement_drive_attendance_student_id_fkey(register_number, full_name), placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status)",
+        "id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status)",
         { count: "exact" },
       )
       .eq("institution_id", session.user.institution_id)
@@ -255,9 +269,13 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
 
     if (query.search) {
       const term = sanitizeSearchTerm(query.search);
-      markedRequest = markedRequest.or(`register_number.ilike.%${term}%,full_name.ilike.%${term}%`, {
-        referencedTable: "student_profiles",
-      });
+      const identityIds = await journeyIdentityIdsMatchingSearch(
+        supabase,
+        session.user.institution_id,
+        term,
+      );
+      if (identityIds.length === 0) return { items: [], total: 0 };
+      markedRequest = markedRequest.in("student_id", identityIds);
     }
 
     const { data, error, count } = await markedRequest;
@@ -265,13 +283,14 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
       logger.error("Placement attendance marked roster failed", { code: error.code });
       throw new AppError("INTERNAL_ERROR");
     }
+    const displays = await loadPlacementJourneyStudentDisplays(
+      supabase,
+      session.user.institution_id,
+      (data ?? []).map((row) => String(row.student_id)),
+    );
 
     const items: PlacementAttendanceRosterItem[] = (data ?? []).map((row) => {
-      const nestedStudent = row.student_profiles as
-        | { register_number?: string; full_name?: string }
-        | { register_number?: string; full_name?: string }[]
-        | null;
-      const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+      const student = journeyProfileLabel(displays.get(String(row.student_id)));
       return {
         registration_id: String(row.registration_id),
         student_id: String(row.student_id),
@@ -292,7 +311,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
   let request = supabase
     .from("placement_registrations")
     .select(
-      "id, student_id, status, student_profiles!placement_registrations_student_id_fkey(register_number, full_name), placement_drive_attendance!placement_drive_attendance_registration_id_fkey(id, status, marked_at, marked_by_user_id, remarks)",
+      "id, student_id, status, placement_drive_attendance!placement_drive_attendance_registration_id_fkey(id, status, marked_at, marked_by_user_id, remarks)",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
@@ -306,9 +325,13 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`register_number.ilike.%${term}%,full_name.ilike.%${term}%`, {
-      referencedTable: "student_profiles",
-    });
+    const identityIds = await journeyIdentityIdsMatchingSearch(
+      supabase,
+      session.user.institution_id,
+      term,
+    );
+    if (identityIds.length === 0) return { items: [], total: 0 };
+    request = request.in("student_id", identityIds);
   }
 
   const { data, error, count } = await request;
@@ -316,13 +339,14 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
     logger.error("Placement attendance roster failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
 
   const items: PlacementAttendanceRosterItem[] = (data ?? []).map((row) => {
-    const nestedStudent = row.student_profiles as
-      | { register_number?: string; full_name?: string }
-      | { register_number?: string; full_name?: string }[]
-      | null;
-    const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+    const student = journeyProfileLabel(displays.get(String(row.student_id)));
     const nestedAttendance = row.placement_drive_attendance as
       | {
           id?: string;
@@ -371,11 +395,12 @@ export async function getStudentPlacementAttendance(driveId: string) {
   if (!profile) {
     return null;
   }
+  const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
   const { data, error } = await supabase
     .from("placement_drive_attendance")
     .select("*")
     .eq("drive_id", driveId)
-    .eq("student_id", profile.id)
+    .eq("student_id", identityId)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (error) {
@@ -394,10 +419,11 @@ export async function listStudentPlacementAttendance() {
   if (!profile) {
     return [] as PlacementDriveAttendance[];
   }
+  const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
   const { data, error } = await supabase
     .from("placement_drive_attendance")
     .select("*")
-    .eq("student_id", profile.id)
+    .eq("student_id", identityId)
     .eq("institution_id", session.user.institution_id)
     .order("marked_at", { ascending: false });
   if (error) {

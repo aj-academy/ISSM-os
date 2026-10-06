@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { toSafeClientError } from "@/lib/errors/app-error";
+import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   placementCompaniesPaths,
@@ -251,7 +251,10 @@ export async function markPlacementDriveAttendanceAction(formData: FormData) {
         reason: formData.get("reason"),
         remarks: formData.get("remarks"),
       }),
-    placementDriveChildPaths(driveId, "attendance"),
+    [
+      ...placementDriveChildPaths(driveId, "attendance"),
+      ...placementDriveChildPaths(driveId, "registrations"),
+    ],
   );
 }
 
@@ -275,7 +278,10 @@ export async function includePlacementCandidateAction(formData: FormData) {
         await includePlacementCandidate({ driveId, studentId });
       }
     },
-    placementDriveChildPaths(driveId, "eligibility"),
+    [
+      ...placementDriveChildPaths(driveId, "eligibility"),
+      ...placementDriveChildPaths(driveId, "registrations"),
+    ],
   );
 }
 
@@ -286,10 +292,15 @@ export async function addPlacementDriveParticipantAction(formData: FormData) {
     return { ok: false as const, message: "Select a student." };
   }
   return run(
-    "Student is participating.",
+    studentIds.length === 1 ? "Student is participating." : "Selected students are participating.",
     async () => {
       for (const studentId of studentIds) {
-        await addPlacementDriveParticipant({ driveId, studentId });
+        try {
+          await addPlacementDriveParticipant({ driveId, studentId });
+        } catch (error) {
+          if (isAppError(error) && error.safeMessage === "Student is already participating.") continue;
+          throw error;
+        }
       }
     },
     placementDriveChildPaths(driveId, "registrations"),

@@ -82,7 +82,7 @@ function mapTransitionError(error: { message?: string } | null) {
   if (message.includes("PLACEMENT_DRIVE_ELIGIBILITY_EMPTY")) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive.",
+      "Add a qualification candidate or a manual candidate before opening this drive.",
     );
   }
   if (message.includes("PLACEMENT_DRIVE_ELIGIBILITY")) {

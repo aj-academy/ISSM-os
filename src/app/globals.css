@@ -156,6 +156,28 @@ body {
   transition: grid-template-columns 160ms ease;
 }
 
+/* Placement pages scroll on the document. Hide that scrollbar only; do not clip overflow. */
+html:has(.issm-shell-placements),
+body:has(.issm-shell-placements),
+.issm-shell-placements,
+.issm-shell-placements * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html:has(.issm-shell-placements)::-webkit-scrollbar,
+body:has(.issm-shell-placements)::-webkit-scrollbar,
+.issm-shell-placements::-webkit-scrollbar,
+.issm-shell-placements *::-webkit-scrollbar,
+html:has(.issm-shell-placements)::-webkit-scrollbar-button,
+body:has(.issm-shell-placements)::-webkit-scrollbar-button,
+.issm-shell-placements *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
 .issm-shell-placements[data-sidebar-collapsed="true"] {
   grid-template-columns: 72px 1fr;
 }
@@ -1051,12 +1073,8 @@ body:has(.issm-shell-admissions) {
   .issm-shell-placements .issm-sidebar > .min-h-0 {
     min-height: 0;
     overflow-y: auto;
-    scrollbar-width: thin;
-  }
-
-  .issm-shell-placements .issm-sidebar > .min-h-0::-webkit-scrollbar {
-    display: block;
-    width: 8px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
   }
 
 .issm-shell-placements .issm-side-user {

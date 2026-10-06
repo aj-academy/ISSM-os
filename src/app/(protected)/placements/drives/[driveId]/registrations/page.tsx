@@ -4,7 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
   candidateOnlyJourneyRow,
-  visibleDriveRosterRow,
+  consolidatedDriveRosterRow,
   matchesDriveStudentFilter,
   paginateDriveStudents,
   parseDriveStudentFilter,
@@ -14,7 +14,10 @@ import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
-import { listPlacementCandidatePool } from "@/server/services/placement/candidate-pool";
+import {
+  listCandidateEntryMarks,
+  listPlacementCandidatePool,
+} from "@/server/services/placement/candidate-pool";
 import {
   loadDriveRoundRoster,
   studentRoundsFromRoster,
@@ -61,6 +64,9 @@ export default async function PlacementsRegistrationsPage({
   let studentError: string | undefined;
   let studentRounds: StudentRoundContext[] = [];
   let studentMetrics = { candidates: 0, participating: 0, present: 0, selected: 0 };
+  let eligibleIds: string[] = [];
+  let manualIds: string[] = [];
+  let attendanceRows: PlacementStudentJourneyRow[] = [];
   let dataset: Awaited<ReturnType<typeof listPlacementStudentDataset>> = [];
 
   if (configured) {
@@ -88,8 +94,13 @@ export default async function PlacementsRegistrationsPage({
           search: studentSearch,
         });
         let poolIds = new Set<string>();
+        let entryMarks = { eligibleIds: [] as string[], manualIds: [] as string[] };
         try {
-          const pool = await listPlacementCandidatePool(driveId);
+          const [pool, marks] = await Promise.all([
+            listPlacementCandidatePool(driveId),
+            listCandidateEntryMarks(driveId),
+          ]);
+          entryMarks = marks;
           if (pool.available && drive) {
             poolIds = new Set(pool.students.map((student) => student.student_id));
             const nested = drive.placement_companies;
@@ -127,15 +138,30 @@ export default async function PlacementsRegistrationsPage({
         } catch {
           // Pool read is unavailable until the candidate migration is applied.
         }
-        const roster = journey.filter((row) => visibleDriveRosterRow(row, poolIds));
-        const participants = roster.filter((row) => row.registration !== "NONE");
+        const seen = new Set<string>();
+        const roster = journey.filter((row) => {
+          if (!consolidatedDriveRosterRow(row, poolIds) || seen.has(row.student_id)) return false;
+          seen.add(row.student_id);
+          return true;
+        });
+        eligibleIds = entryMarks.eligibleIds;
+        manualIds = entryMarks.manualIds;
+        attendanceRows = roster.filter((row) => row.registration === "REGISTERED");
         studentMetrics = {
           candidates: poolIds.size,
           participating: roster.filter((row) => row.registration === "REGISTERED").length,
           present: roster.filter((row) => row.attendance === "PRESENT").length,
           selected: roster.filter((row) => row.final_selection === "SELECTED").length,
         };
-        const filtered = participants.filter((row) => matchesDriveStudentFilter(row, studentFilter));
+        const term = studentSearch.toLowerCase();
+        const filtered = roster.filter((row) => {
+          if (!matchesDriveStudentFilter(row, studentFilter)) return false;
+          if (!term) return true;
+          return (
+            row.full_name.toLowerCase().includes(term) ||
+            row.register_number.toLowerCase().includes(term)
+          );
+        });
         const paged = paginateDriveStudents(filtered, studentPage);
         studentRows = paged.items;
         studentTotal = paged.total;
@@ -168,6 +194,7 @@ export default async function PlacementsRegistrationsPage({
               driveId={driveId}
               driveStatus={String(drive.status ?? "")}
               rows={studentRows}
+              attendanceRows={attendanceRows}
               rounds={studentRounds}
               programmes={programmes}
               total={studentTotal}
@@ -176,6 +203,8 @@ export default async function PlacementsRegistrationsPage({
               filter={studentFilter}
               search={studentSearch}
               metrics={studentMetrics}
+              eligibleIds={eligibleIds}
+              manualIds={manualIds}
               loadError={studentError}
               dataset={dataset}
               basePath={PLACEMENTS_DRIVES}

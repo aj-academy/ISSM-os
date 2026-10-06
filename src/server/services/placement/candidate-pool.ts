@@ -45,14 +45,69 @@ function mapCandidateError(error: { message?: string; code?: string } | null): n
   throw new AppError("INTERNAL_ERROR");
 }
 
+async function canonicalCandidateStudentId(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  studentId: string,
+) {
+  const byIdentityId = await supabase
+    .from("placement_student_identities")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("id", studentId)
+    .maybeSingle();
+  if (!byIdentityId.error && byIdentityId.data?.id) return String(byIdentityId.data.id);
+  const byProfile = await supabase
+    .from("placement_student_identities")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("student_profile_id", studentId)
+    .maybeSingle();
+  if (!byProfile.error && byProfile.data?.id) return String(byProfile.data.id);
+
+  const profile = await supabase
+    .from("student_profiles")
+    .select("id")
+    .eq("id", studentId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (profile.data?.id) return String(profile.data.id);
+
+  const qualification = await supabase
+    .from("placement_student_qualifications")
+    .select("placement_identity_id, student_id")
+    .eq("id", studentId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (qualification.error) {
+    const linked = await supabase
+      .from("placement_student_qualifications")
+      .select("student_id")
+      .eq("id", studentId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (linked.data?.student_id) return String(linked.data.student_id);
+    return studentId;
+  }
+  const identityId = qualification.data?.placement_identity_id;
+  if (identityId) return String(identityId);
+  if (qualification.data?.student_id) return String(qualification.data.student_id);
+  return studentId;
+}
+
 export async function includePlacementCandidate(input: { driveId: string; studentId: string }) {
   requireConfigured();
   const session = await requirePlacementOperator();
   assertCanViewPlacementRegistrations(session.roles);
   const supabase = await createAuthenticatedServerClient();
+  const studentId = await canonicalCandidateStudentId(
+    supabase,
+    session.user.institution_id,
+    input.studentId,
+  );
   const { data, error } = await supabase.rpc("include_placement_candidate", {
     p_drive_id: input.driveId,
-    p_student_id: input.studentId,
+    p_student_id: studentId,
   });
   if (error) mapCandidateError(error);
   return data;
@@ -63,9 +118,14 @@ export async function addPlacementDriveParticipant(input: { driveId: string; stu
   const session = await requirePlacementOperator();
   assertCanViewPlacementRegistrations(session.roles);
   const supabase = await createAuthenticatedServerClient();
+  const studentId = await canonicalCandidateStudentId(
+    supabase,
+    session.user.institution_id,
+    input.studentId,
+  );
   const { data, error } = await supabase.rpc("add_placement_drive_participant", {
     p_drive_id: input.driveId,
-    p_student_id: input.studentId,
+    p_student_id: studentId,
   });
   if (error) mapCandidateError(error);
   return data;

@@ -86,7 +86,7 @@ export function PlacementModal({
         if (beforeClose && !beforeClose()) event.preventDefault();
       }}
       className={cn(
-        "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] rounded-lg border border-[var(--issm-line)] bg-white p-0 text-[var(--issm-navy)] shadow-xl",
+        "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] whitespace-normal rounded-lg border border-[var(--issm-line)] bg-white p-0 text-[var(--issm-navy)] shadow-xl",
         contained ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto scrollbar-hidden",
         "backdrop:bg-[rgba(23,35,58,0.35)]",
         MODAL_SIZE[size],
@@ -94,12 +94,15 @@ export function PlacementModal({
     >
       <div className={contained ? "flex max-h-[calc(100dvh-2rem)] flex-col" : "flex flex-col"}>
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-1 pt-5">
-          <div className="min-w-0 space-y-1">
-            <h2 id={titleId} className="text-lg font-semibold leading-snug">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2 id={titleId} className="whitespace-normal text-lg font-semibold leading-snug">
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="text-sm text-[var(--issm-muted)]">
+              <p
+                id={descriptionId}
+                className="whitespace-normal break-words text-sm leading-relaxed text-[var(--issm-muted)] [overflow:visible] [text-overflow:unset]"
+              >
                 {description}
               </p>
             ) : null}
@@ -186,7 +189,7 @@ export function PlacementActionDialog({
         ))}
         {children}
         {result && !result.ok ? (
-          <p role="alert" className="text-sm text-[var(--issm-danger)]">
+          <p role="alert" className="whitespace-normal break-words text-sm leading-relaxed text-[var(--issm-danger)]">
             {result.message}
           </p>
         ) : null}

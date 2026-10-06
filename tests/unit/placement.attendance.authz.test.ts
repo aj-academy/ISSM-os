@@ -11,7 +11,7 @@ import {
 import { attendanceAuditSnapshot } from "@/types/placement";
 
 describe("placement drive attendance authorization", () => {
-  it("allows only super admin to mark attendance", () => {
+  it("allows placement head, coordinator, and super admin to mark attendance", () => {
     expect(canManagePlacementAttendance(["SUPER_ADMIN"])).toBe(true);
     expect(() => assertCanManagePlacementAttendance(["SUPER_ADMIN"])).not.toThrow();
     expect(canManagePlacementAttendance(["MODULE_ADMIN"])).toBe(true);
@@ -24,8 +24,10 @@ describe("placement drive attendance authorization", () => {
     expect(() => assertCanManagePlacementAttendance(["FACULTY_COORDINATOR"])).toThrow(AppError);
   });
 
-  it("allows only super admin to view management attendance lists", () => {
+  it("allows placement head, coordinator, and super admin to view management attendance lists", () => {
     expect(canViewPlacementAttendance(["SUPER_ADMIN"])).toBe(true);
+    expect(canViewPlacementAttendance(["MODULE_ADMIN"])).toBe(true);
+    expect(canViewPlacementAttendance(["PLACEMENT_COORDINATOR"])).toBe(true);
     expect(() => assertCanViewPlacementAttendance(["SUPER_ADMIN"])).not.toThrow();
     expect(canViewPlacementAttendance(["STUDENT"])).toBe(false);
     expect(canViewPlacementAttendance(["FACULTY"])).toBe(false);

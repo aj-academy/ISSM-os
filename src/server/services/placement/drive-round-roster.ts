@@ -2,6 +2,10 @@ import { countDriveRound, latestStudentRounds } from "@/lib/placement/drive-stud
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  journeyProfileLabel,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { listPlacementSelectionStagesForDrive } from "@/server/services/placement/selection-stages";
 import type {
@@ -90,7 +94,7 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
     supabase
       .from("placement_selection_candidates")
       .select(
-        "id, institution_id, stage_id, drive_id, student_id, source, source_ref_id, gd_group_code, created_at, created_by, student_profiles(register_number, full_name)",
+        "id, institution_id, stage_id, drive_id, student_id, source, source_ref_id, gd_group_code, created_at, created_by",
       )
       .eq("institution_id", institutionId)
       .eq("drive_id", driveId)
@@ -99,7 +103,7 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
     supabase
       .from("placement_selection_decisions")
       .select(
-        "id, institution_id, stage_id, candidate_id, student_id, decision, remarks, entered_by, entered_at, updated_by, updated_at, correction_reason, student_profiles(register_number, full_name)",
+        "id, institution_id, stage_id, candidate_id, student_id, decision, remarks, entered_by, entered_at, updated_by, updated_at, correction_reason",
       )
       .eq("institution_id", institutionId)
       .in("stage_id", stageIds)
@@ -119,9 +123,17 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const displays = await loadPlacementJourneyStudentDisplays(supabase, institutionId, [
+    ...(candidatesResult.data ?? []).map((row) => String(row.student_id)),
+    ...(decisionsResult.data ?? []).map((row) => String(row.student_id)),
+  ]);
+
   const candidatesByStage = new Map<string, PlacementSelectionCandidate[]>();
   for (const row of candidatesResult.data ?? []) {
-    const mapped = mapCandidate(row as Record<string, unknown>);
+    const mapped = mapCandidate({
+      ...(row as Record<string, unknown>),
+      student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
+    });
     const list = candidatesByStage.get(mapped.stage_id) ?? [];
     list.push(mapped);
     candidatesByStage.set(mapped.stage_id, list);
@@ -129,7 +141,10 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
 
   const decisionsByStage = new Map<string, PlacementSelectionDecision[]>();
   for (const row of decisionsResult.data ?? []) {
-    const mapped = mapDecision(row as Record<string, unknown>);
+    const mapped = mapDecision({
+      ...(row as Record<string, unknown>),
+      student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
+    });
     const list = decisionsByStage.get(mapped.stage_id) ?? [];
     list.push(mapped);
     decisionsByStage.set(mapped.stage_id, list);

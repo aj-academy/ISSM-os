@@ -416,7 +416,7 @@ function DriveActions({
           expectedStatus={status}
           label="Open"
           title="Open drive"
-          confirmMessage="Open this drive for registration? A candidate list and schedule are required."
+          confirmMessage="Open this drive for registration? Make sure the candidate list and schedule are ready before continuing."
           action={openPlacementDriveAction}
         />
       ) : null}

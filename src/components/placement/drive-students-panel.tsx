@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { CandidatePicker } from "@/components/placement/candidate-picker";
+import { DriveAttendanceMark } from "@/components/placement/drive-attendance-mark";
+import { PlacementFeedback } from "@/components/placement/placement-ui";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import {
   PLACEMENT_FILTER_SELECT,
@@ -14,11 +17,8 @@ import { Button } from "@/components/ui/button";
 import {
   DRIVE_STUDENT_FILTER_LABELS,
   DRIVE_STUDENT_FILTERS,
-  rosterAttendance,
-  rosterFinalResult,
-  rosterOfferJoining,
-  rosterOutcome,
-  rosterParticipation,
+  driveRosterSource,
+  driveRosterStatus,
   studentNextAction,
   type DriveStudentFilter,
   type StudentRoundContext,
@@ -32,6 +32,7 @@ import {
   type ConsolidatedStudent,
   type QualificationFilter,
 } from "@/lib/placement/student-dataset";
+import { addPlacementDriveParticipantAction } from "@/server/actions/placement";
 import type { PlacementDriveStatus } from "@/types/placement";
 
 function studentsHref(
@@ -47,21 +48,13 @@ function studentsHref(
   return `${basePath}/${driveId}/registrations${query ? `?${query}` : ""}`;
 }
 
-const COLUMNS = [
-  "Student",
-  "Programme",
-  "Participation",
-  "Attendance",
-  "Current Round",
-  "Outcome",
-  "Final Result",
-  "Offer / Joining",
-] as const;
+const COLUMNS = ["Student", "Campus", "Specialization", "Source", "Status"] as const;
 
 export function DriveStudentsPanel({
   driveId,
   driveStatus,
   rows,
+  attendanceRows = [],
   rounds,
   programmes = {},
   total,
@@ -70,6 +63,8 @@ export function DriveStudentsPanel({
   filter,
   search,
   metrics,
+  eligibleIds = [],
+  manualIds = [],
   loadError,
   dataset = [],
   basePath = PLACEMENTS_DRIVES,
@@ -77,6 +72,7 @@ export function DriveStudentsPanel({
   driveId: string;
   driveStatus: PlacementDriveStatus | string;
   rows: PlacementStudentJourneyRow[];
+  attendanceRows?: PlacementStudentJourneyRow[];
   rounds: StudentRoundContext[];
   programmes?: Record<string, string>;
   total: number;
@@ -85,11 +81,18 @@ export function DriveStudentsPanel({
   filter: DriveStudentFilter;
   search: string;
   metrics?: { candidates: number; participating: number; present: number; selected: number };
+  eligibleIds?: string[];
+  manualIds?: string[];
   loadError?: string;
   dataset?: ConsolidatedStudent[];
   basePath?: string;
 }) {
+  const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [actionNotice, setActionNotice] = useState<{ ok: boolean; message: string } | null>(null);
+  const [actionPending, setActionPending] = useState(false);
   const [qualificationFilter, setQualificationFilter] = useState<QualificationFilter>(emptyQualificationFilter());
   const visibleRows = useMemo(() => {
     if (!qualificationFilterIsActive(qualificationFilter)) return rows;
@@ -101,7 +104,30 @@ export function DriveStudentsPanel({
     return rows.filter((row) => allowed.has(row.student_id));
   }, [dataset, qualificationFilter, rows]);
   const roundByStudent = new Map(rounds.map((round) => [round.studentId, round]));
+  const eligible = useMemo(() => new Set(eligibleIds), [eligibleIds]);
+  const manual = useMemo(() => new Set(manualIds), [manualIds]);
+  const datasetById = useMemo(() => new Map(dataset.map((student) => [student.studentId, student])), [dataset]);
   const canAdd = driveStatus === "OPEN";
+  const canMarkAttendance = driveStatus === "IN_PROGRESS";
+  const candidateIds = visibleRows
+    .filter((row) => driveRosterStatus(row) === "Candidate")
+    .map((row) => row.student_id);
+
+  async function markParticipating(studentIds: string[]) {
+    if (studentIds.length === 0 || actionPending) return;
+    setActionPending(true);
+    setActionNotice(null);
+    const body = new FormData();
+    body.set("driveId", driveId);
+    for (const studentId of studentIds) body.append("studentId", studentId);
+    const result = await addPlacementDriveParticipantAction(body);
+    setActionPending(false);
+    setActionNotice({ ok: result.ok, message: result.message });
+    if (result.ok) {
+      setPicked([]);
+      router.refresh();
+    }
+  }
   const hrefFor = (next: Partial<{ filter: DriveStudentFilter; q: string; page: number }>) =>
     studentsHref(driveId, basePath, {
       filter: next.filter ?? filter,
@@ -133,6 +159,34 @@ export function DriveStudentsPanel({
             </div>
           ))}
         </dl>
+      ) : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        {candidateIds.length > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={actionPending || picked.length === 0}
+            onClick={() => markParticipating(picked)}
+          >
+            Mark Participating
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!canMarkAttendance}
+          onClick={() => setAttendanceOpen(true)}
+        >
+          Mark Attendance
+        </Button>
+      </div>
+      {actionNotice ? <PlacementFeedback ok={actionNotice.ok} message={actionNotice.message} /> : null}
+      {attendanceOpen ? (
+        <DriveAttendanceMark
+          driveId={driveId}
+          rows={attendanceRows}
+          onClose={() => setAttendanceOpen(false)}
+        />
       ) : null}
       {adding ? <CandidatePicker driveId={driveId} mode="participant" /> : null}
       <PlacementStudentFilters value={qualificationFilter} onChange={setQualificationFilter} />
@@ -182,7 +236,7 @@ export function DriveStudentsPanel({
       {loadError ? <p className="text-sm text-[var(--issm-muted)]">{loadError}</p> : null}
 
       {!loadError && visibleRows.length === 0 ? (
-        <p className="text-sm text-[var(--issm-muted)]">No students participating yet.</p>
+        <p className="text-sm text-[var(--issm-muted)]">No students added to this drive yet.</p>
       ) : null}
 
       {visibleRows.length > 0 ? (
@@ -191,6 +245,9 @@ export function DriveStudentsPanel({
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--issm-line)] text-xs text-[var(--issm-muted)]">
+                  <th className="py-2 pr-3 font-medium">
+                    <span className="sr-only">Select</span>
+                  </th>
                   {COLUMNS.map((column) => (
                     <th key={column} className="py-2 pr-3 font-medium">
                       {column}
@@ -205,29 +262,59 @@ export function DriveStudentsPanel({
                 {visibleRows.map((row) => {
                   const round = roundByStudent.get(row.student_id) ?? null;
                   const action = studentNextAction(row, { driveId, driveStatus, round, basePath });
+                  const status = driveRosterStatus(row);
+                  const source = driveRosterSource(row.student_id, { eligibleIds: eligible, manualIds: manual }, row.registration);
+                  const profile = datasetById.get(row.student_id);
+                  const candidate = status === "Candidate";
                   return (
                     <tr key={row.student_id} className="border-b border-[var(--issm-line)]">
+                      <td className="py-3 pr-3">
+                        {candidate ? (
+                          <input
+                            type="checkbox"
+                            checked={picked.includes(row.student_id)}
+                            aria-label={`Select ${row.full_name || "student"}`}
+                            className="h-4 w-4"
+                            onChange={(event) => {
+                              setPicked((current) =>
+                                event.target.checked
+                                  ? [...current, row.student_id]
+                                  : current.filter((id) => id !== row.student_id),
+                              );
+                            }}
+                          />
+                        ) : null}
+                      </td>
                       <td className="py-3 pr-3">
                         <p className="font-semibold text-[var(--issm-navy)]">
                           {row.full_name.trim() || "Name unavailable"}
                         </p>
                         <p className="text-xs text-[var(--issm-muted)]">{row.register_number || "—"}</p>
                       </td>
-                      <td className="py-3 pr-3">{programmes[row.student_id] || "—"}</td>
-                      <td className="py-3 pr-3">{rosterParticipation(row)}</td>
-                      <td className="py-3 pr-3">{rosterAttendance(row)}</td>
-                      <td className="py-3 pr-3">{round?.stageName || "—"}</td>
-                      <td className="py-3 pr-3">{rosterOutcome(round)}</td>
-                      <td className="py-3 pr-3">{rosterFinalResult(row)}</td>
-                      <td className="py-3 pr-3">{rosterOfferJoining(row)}</td>
+                      <td className="py-3 pr-3">{profile?.campus || "—"}</td>
+                      <td className="py-3 pr-3">{profile?.specialization || programmes[row.student_id] || "—"}</td>
+                      <td className="py-3 pr-3">{source || "—"}</td>
+                      <td className="py-3 pr-3">{status}</td>
                       <td className="py-3 text-right">
-                        {action ? (
-                          <PlacementMoreMenu label={`Actions for ${row.full_name || "student"}`}>
-                            <Link href={action.href} className="rounded-md px-2 py-2 text-sm hover:bg-[var(--issm-bg)]">
-                              {action.label}
-                            </Link>
-                          </PlacementMoreMenu>
-                        ) : null}
+                        <div className="flex items-center justify-end gap-2">
+                          {candidate ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={actionPending}
+                              onClick={() => markParticipating([row.student_id])}
+                            >
+                              Mark Participating
+                            </Button>
+                          ) : null}
+                          {action ? (
+                            <PlacementMoreMenu label={`Actions for ${row.full_name || "student"}`}>
+                              <Link href={action.href} className="rounded-md px-2 py-2 text-sm hover:bg-[var(--issm-bg)]">
+                                {action.label}
+                              </Link>
+                            </PlacementMoreMenu>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -239,23 +326,41 @@ export function DriveStudentsPanel({
             {visibleRows.map((row) => {
               const round = roundByStudent.get(row.student_id) ?? null;
               const action = studentNextAction(row, { driveId, driveStatus, round, basePath });
+              const status = driveRosterStatus(row);
+              const source = driveRosterSource(row.student_id, { eligibleIds: eligible, manualIds: manual }, row.registration);
+              const profile = datasetById.get(row.student_id);
+              const candidate = status === "Candidate";
               const fields = [
-                ["Programme", programmes[row.student_id] || "—"],
-                ["Participation", rosterParticipation(row)],
-                ["Attendance", rosterAttendance(row)],
-                ["Current Round", round?.stageName || "—"],
-                ["Outcome", rosterOutcome(round)],
-                ["Final Result", rosterFinalResult(row)],
-                ["Offer / Joining", rosterOfferJoining(row)],
+                ["Campus", profile?.campus || "—"],
+                ["Specialization", profile?.specialization || programmes[row.student_id] || "—"],
+                ["Source", source || "—"],
+                ["Status", status],
               ] as const;
               return (
                 <li key={row.student_id} className="space-y-2 py-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-[var(--issm-navy)]">
-                        {row.full_name.trim() || "Name unavailable"}
-                      </p>
-                      <p className="text-xs text-[var(--issm-muted)]">{row.register_number || "—"}</p>
+                    <div className="flex items-start gap-3">
+                      {candidate ? (
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(row.student_id)}
+                          aria-label={`Select ${row.full_name || "student"}`}
+                          className="mt-1 h-4 w-4"
+                          onChange={(event) => {
+                            setPicked((current) =>
+                              event.target.checked
+                                ? [...current, row.student_id]
+                                : current.filter((id) => id !== row.student_id),
+                            );
+                          }}
+                        />
+                      ) : null}
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--issm-navy)]">
+                          {row.full_name.trim() || "Name unavailable"}
+                        </p>
+                        <p className="text-xs text-[var(--issm-muted)]">{row.register_number || "—"}</p>
+                      </div>
                     </div>
                     {action ? (
                       <PlacementMoreMenu label={`Actions for ${row.full_name || "student"}`}>
@@ -273,6 +378,16 @@ export function DriveStudentsPanel({
                       </div>
                     ))}
                   </dl>
+                  {candidate ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={actionPending}
+                      onClick={() => markParticipating([row.student_id])}
+                    >
+                      Mark Participating
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}

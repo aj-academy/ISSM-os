@@ -26,7 +26,7 @@ describe("placement drive OPEN eligibility protection", () => {
     expect(openMigration).not.toContain("eligible_count > 0");
     expect(driveService).toContain("Generate the eligibility snapshot before opening this placement drive.");
     expect(driveService).toContain(
-      "No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive.",
+      "Add a qualification candidate or a manual candidate before opening this drive.",
     );
     expect(driveService.indexOf("PLACEMENT_DRIVE_ELIGIBILITY_EMPTY")).toBeLessThan(
       driveService.indexOf('message.includes("PLACEMENT_DRIVE_ELIGIBILITY"))'),

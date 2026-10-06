@@ -64,7 +64,7 @@ describe("placement eligibility service contracts", () => {
     expect(service).toContain("listPlacementEligibilityResults");
     expect(service).toContain("eligibilityResultOffset");
     expect(service).toContain('query.filter === "ELIGIBLE"');
-    expect(service).toContain("register_number.ilike");
+    expect(service).toContain("journeyIdentityIdsMatchingSearch");
     expect(page).toContain("parseEligibilityResultQuery");
     expect(service).toContain("range(");
   });

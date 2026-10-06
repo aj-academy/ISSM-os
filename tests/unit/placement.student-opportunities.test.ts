@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { visibleDriveRosterRow } from "@/lib/placement/drive-student-journey";
+import { consolidatedDriveRosterRow, visibleDriveRosterRow } from "@/lib/placement/drive-student-journey";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 
 function read(file: string) {
@@ -113,7 +113,9 @@ describe("placement student opportunities", () => {
     } as PlacementStudentJourneyRow;
     expect(visibleDriveRosterRow(blank, new Set(["manual"]))).toBe(false);
     expect(visibleDriveRosterRow(known, new Set(["manual"]))).toBe(true);
-    expect(roster).toContain("visibleDriveRosterRow");
+    expect(consolidatedDriveRosterRow(blank, new Set(["manual"]))).toBe(false);
+    expect(consolidatedDriveRosterRow(known, new Set(["manual"]))).toBe(true);
+    expect(roster).toContain("consolidatedDriveRosterRow");
   });
 
   it("keeps an interview recommendation off the round decision", () => {

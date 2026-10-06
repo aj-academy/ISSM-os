@@ -27,6 +27,11 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  currentPlacementJourneyIdentityId,
+  journeyProfileLabel,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   type PlacementAssessment,
@@ -351,7 +356,7 @@ export async function listPlacementAssessmentParticipants(assessmentId: string) 
   const { data, error } = await supabase
     .from("placement_assessment_participants")
     .select(
-      "id, institution_id, assessment_id, drive_id, student_id, source, created_at, created_by, student_profiles!placement_assessment_participants_student_id_fkey(register_number, full_name)",
+      "id, institution_id, assessment_id, drive_id, student_id, source, created_at, created_by",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("assessment_id", assessmentId)
@@ -360,12 +365,13 @@ export async function listPlacementAssessmentParticipants(assessmentId: string) 
     logger.error("Placement assessment participants list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
   return (data ?? []).map((row) => {
-    const nestedStudent = row.student_profiles as
-      | { register_number?: string; full_name?: string }
-      | { register_number?: string; full_name?: string }[]
-      | null;
-    const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+    const student = journeyProfileLabel(displays.get(String(row.student_id)));
     return {
       id: String(row.id),
       institution_id: String(row.institution_id),
@@ -415,7 +421,7 @@ export async function listPlacementAssessmentResults(assessmentId: string) {
   const { data, error } = await supabase
     .from("placement_assessment_results")
     .select(
-      "id, institution_id, assessment_id, participant_id, student_id, score, outcome, entered_by, entered_at, updated_by, updated_at, correction_reason, student_profiles!placement_assessment_results_student_id_fkey(register_number, full_name)",
+      "id, institution_id, assessment_id, participant_id, student_id, score, outcome, entered_by, entered_at, updated_by, updated_at, correction_reason",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("assessment_id", assessmentId)
@@ -424,7 +430,17 @@ export async function listPlacementAssessmentResults(assessmentId: string) {
     logger.error("Placement assessment results list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => mapResult(row as Record<string, unknown>));
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
+  return (data ?? []).map((row) =>
+    mapResult({
+      ...(row as Record<string, unknown>),
+      student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
+    }),
+  );
 }
 
 export type AssessmentResultImportSummary = {
@@ -449,7 +465,7 @@ export async function bulkImportPlacementAssessmentResults(
   const supabase = await createAuthenticatedServerClient();
   const { data: participants, error: participantsError } = await supabase
     .from("placement_assessment_participants")
-    .select("student_id, student_profiles(register_number)")
+    .select("student_id")
     .eq("institution_id", session.user.institution_id)
     .eq("assessment_id", assessmentId);
   if (participantsError) {
@@ -459,15 +475,16 @@ export async function bulkImportPlacementAssessmentResults(
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (participants ?? []).map((row) => String(row.student_id)),
+  );
   const registerToStudentId = new Map<string, string>();
   const participantStudentIds = new Set<string>();
   for (const row of participants ?? []) {
     participantStudentIds.add(String(row.student_id));
-    const nested = row.student_profiles as
-      | { register_number?: string }
-      | { register_number?: string }[]
-      | null;
-    const profile = Array.isArray(nested) ? nested[0] : nested;
+    const profile = journeyProfileLabel(displays.get(String(row.student_id)));
     const register = String(profile?.register_number ?? "")
       .trim()
       .toLowerCase();
@@ -552,6 +569,7 @@ export async function listStudentOwnPlacementAssessments() {
   if (!profile) {
     return [] as PlacementStudentAssessmentItem[];
   }
+  const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
 
   // Participant-scoped assessments. Draft scores stay hidden until RESULTS_PUBLISHED
   // (RLS also blocks unpublished result rows for students).
@@ -561,7 +579,7 @@ export async function listStudentOwnPlacementAssessments() {
       "assessment_id, placement_assessments!placement_assessment_participants_assessment_id_fkey!inner(id, drive_id, name, assessment_type, assessment_mode, scoring_mode, scheduled_at, status, placement_drives!placement_assessments_drive_id_fkey(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name))), placement_assessment_results!placement_assessment_results_participant_id_fkey(score, outcome)",
     )
     .eq("institution_id", session.user.institution_id)
-    .eq("student_id", profile.id)
+    .eq("student_id", identityId)
     .neq("placement_assessments.status", "CANCELLED")
     .neq("placement_assessments.status", "DRAFT");
 

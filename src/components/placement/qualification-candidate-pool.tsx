@@ -120,16 +120,21 @@ export function QualificationCandidatePool({
     addingLock.current = true;
     setAdding(true);
     setManualNotice(null);
-    setManualStudents((current) => mergeCandidateStudents(current, chosen));
+    const added: ConsolidatedStudent[] = [];
     let blocked: string | null = null;
     for (const student of chosen) {
       const body = new FormData();
       body.set("driveId", driveId);
       body.append("studentId", student.studentId);
       const result = await includePlacementCandidateAction(body);
-      if (!result.ok && !/not found|already in the candidate pool/i.test(result.message)) {
-        blocked = result.message;
+      if (result.ok || /already in the candidate pool/i.test(result.message)) {
+        added.push(student);
+        continue;
       }
+      blocked = result.message;
+    }
+    if (added.length > 0) {
+      setManualStudents((current) => mergeCandidateStudents(current, added));
     }
     addingLock.current = false;
     setAdding(false);
@@ -137,7 +142,9 @@ export function QualificationCandidatePool({
     setSelecting(false);
     setDetailId(null);
     setManualOk(!blocked);
-    setManualNotice(blocked ?? (chosen.length === 1 ? "1 student added" : `${chosen.length} students added`));
+    setManualNotice(
+      blocked ?? (added.length === 1 ? "1 student added" : `${added.length} students added`),
+    );
   }
 
   return (
