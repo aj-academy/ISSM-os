@@ -459,6 +459,7 @@ export type AdmissionApplicationListItem = AdmissionApplication & {
   business_round_label?: string | null;
   business_round_id?: string | null;
   business_next_action?: string | null;
+  business_round_status?: string | null;
 };
 
 export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
@@ -483,6 +484,8 @@ export type AdmissionApplicationsListQuery = {
   cycleId: string;
   intakeId: string;
   programmeId: string;
+  businessRound: string;
+  roundStatus: string;
 };
 
 export function admissionApplicantDisplayName(row: {

@@ -279,35 +279,57 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
       ? round("ROUND_2_INTERVIEW", "not_required", snapshot.interviewDetail)
       : round("ROUND_2_INTERVIEW", snapshot.interviewState, snapshot.interviewDetail);
 
-  const counselling = counsellingCompleted
-    ? round("ROUND_3_COUNSELLING", "completed")
-    : round(
+  const counselling = !counsellingCompleted
+    ? round(
         "ROUND_3_COUNSELLING",
         snapshot.counsellorDiscussionStatus === "DRAFT" ? "pending" : "pending",
         snapshot.counsellorDiscussionStatus === "DRAFT" ? "Draft" : undefined,
-      );
+      )
+    : selectionReadyForFees
+      ? round("ROUND_3_COUNSELLING", "completed")
+      : selectionDecision === "REJECTED"
+        ? round("ROUND_3_COUNSELLING", "blocked", "Selection REJECTED")
+        : selectionDecision === "HOLD" || selectionDecision === "WAITLISTED"
+          ? round("ROUND_3_COUNSELLING", "blocked", `Selection ${selectionDecision}`)
+          : round("ROUND_3_COUNSELLING", "blocked", "Awaiting selection decision");
 
   let fees: LifecycleStage;
-  if (!selectionReadyForFees && counsellingCompleted) {
-    if (selectionDecision === "REJECTED") {
-      fees = round("ROUND_4_FEES", "blocked", "Selection REJECTED");
-    } else {
-      fees = round(
-        "ROUND_4_FEES",
-        "pending",
-        selectionDecision ? `Awaiting SELECTED (currently ${selectionDecision})` : "Awaiting selection",
-      );
-    }
+  if (!selectionReadyForFees) {
+    // Selection is an internal gate — do not open R4 until SELECTED.
+    fees = round(
+      "ROUND_4_FEES",
+      "pending",
+      counsellingCompleted
+        ? selectionDecision === "REJECTED"
+          ? "Blocked by selection REJECTED"
+          : selectionDecision
+            ? `Requires SELECTED (currently ${selectionDecision})`
+            : "Requires SELECTED"
+        : undefined,
+    );
+  } else if (feesCompleted && !offerAccepted) {
+    // Offer is an internal gate — do not open R5 until offer accepted.
+    const offerStopped =
+      snapshot.offerStatus === "DECLINED" ||
+      snapshot.offerStatus === "WITHDRAWN" ||
+      snapshot.offerStatus === "EXPIRED";
+    fees = round(
+      "ROUND_4_FEES",
+      "blocked",
+      offerStopped
+        ? `Offer ${snapshot.offerStatus}`
+        : snapshot.offerStatus
+          ? `Fee agreed — awaiting offer acceptance (${snapshot.offerStatus})`
+          : "Fee agreed — awaiting formal offer",
+    );
   } else if (feesCompleted) {
     fees = round("ROUND_4_FEES", "completed");
-  } else if (selectionReadyForFees) {
+  } else {
     fees = round(
       "ROUND_4_FEES",
       "pending",
       snapshot.feeDiscussionStatus === "DRAFT" ? "Draft" : undefined,
     );
-  } else {
-    fees = round("ROUND_4_FEES", "pending");
   }
 
   let confirmationRound: LifecycleStage;
@@ -315,16 +337,19 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
     confirmationRound = round("ROUND_5_CONFIRMATION", "blocked", "Cancelled");
   } else if (admissionConfirmed) {
     confirmationRound = round("ROUND_5_CONFIRMATION", "completed");
-  } else if (!offerAccepted && feesCompleted) {
-    confirmationRound = round(
-      "ROUND_5_CONFIRMATION",
-      "pending",
-      snapshot.offerStatus ? `Awaiting offer acceptance (${snapshot.offerStatus})` : "Awaiting accepted offer",
-    );
   } else if (offerAccepted) {
     confirmationRound = round("ROUND_5_CONFIRMATION", "pending");
   } else {
-    confirmationRound = round("ROUND_5_CONFIRMATION", "pending");
+    // Not opened until offer accepted (internal gate).
+    confirmationRound = round(
+      "ROUND_5_CONFIRMATION",
+      "pending",
+      feesCompleted
+        ? snapshot.offerStatus
+          ? `Requires accepted offer (currently ${snapshot.offerStatus})`
+          : "Requires accepted offer"
+        : undefined,
+    );
   }
 
   const confirmed = admissionConfirmed
@@ -428,9 +453,15 @@ export function businessRoundPresentation(snapshot: BusinessJourneySnapshot): {
   currentStage: string;
   nextAction: string;
   roundId: AdmissionBusinessRoundId | null;
+  roundStatus: string;
 } {
   if (snapshot.applicationStatus === "CANCELLED") {
-    return { currentStage: "Cancelled", nextAction: "—", roundId: null };
+    return {
+      currentStage: "Cancelled",
+      nextAction: "—",
+      roundId: null,
+      roundStatus: "Cancelled",
+    };
   }
   const journey = deriveBusinessJourney(snapshot);
   const current = journey.currentRound;
@@ -438,5 +469,302 @@ export function businessRoundPresentation(snapshot: BusinessJourneySnapshot): {
     currentStage: current?.label ?? "—",
     nextAction: journey.nextAction.label,
     roundId: (current?.id as AdmissionBusinessRoundId | undefined) ?? null,
+    roundStatus: businessRoundStatusLabel(snapshot),
   };
+}
+
+/** Current college-facing round id (null when cancelled / empty). */
+export function getCurrentBusinessRound(
+  snapshot: BusinessJourneySnapshot,
+): AdmissionBusinessRoundId | null {
+  return businessRoundPresentation(snapshot).roundId;
+}
+
+/**
+ * Reached-stage rule for funnel analytics.
+ *
+ * A student has REACHED a round when the derived journey shows that round as
+ * completed, current, blocked, or not_required — or when a later round is
+ * already active/completed (progression continued past it).
+ *
+ * Cancelled / draft applications only "reach" APPLICATION.
+ * Rejected-before / never-progressed pending rounds are NOT reached.
+ */
+export function hasReachedBusinessRound(
+  snapshot: BusinessJourneySnapshot,
+  roundId: AdmissionBusinessRoundId,
+): boolean {
+  if (snapshot.applicationStatus === "DRAFT") {
+    return roundId === "APPLICATION";
+  }
+  if (snapshot.applicationStatus === "CANCELLED") {
+    return roundId === "APPLICATION";
+  }
+
+  const { rounds } = deriveBusinessJourney(snapshot);
+  const index = rounds.findIndex((r) => r.id === roundId);
+  if (index < 0) return false;
+  const target = rounds[index]!;
+  if (
+    target.state === "completed" ||
+    target.state === "current" ||
+    target.state === "blocked" ||
+    target.state === "not_required"
+  ) {
+    return true;
+  }
+  return rounds
+    .slice(index + 1)
+    .some(
+      (r) =>
+        r.state === "completed" ||
+        r.state === "current" ||
+        r.state === "blocked" ||
+        r.state === "not_required",
+    );
+}
+
+/**
+ * Current-workload queue membership: the application's current business round
+ * equals the queue round and still needs operator work (not completed terminal).
+ */
+export function isBusinessQueuePending(
+  snapshot: BusinessJourneySnapshot,
+  roundId: AdmissionBusinessRoundId,
+): boolean {
+  if (snapshot.applicationStatus === "CANCELLED") return false;
+  // Completed round work that is waiting on an internal gate is not queue work.
+  if (roundId === "ROUND_3_COUNSELLING" && snapshot.counsellorDiscussionStatus === "COMPLETED") {
+    return false;
+  }
+  if (roundId === "ROUND_4_FEES" && snapshot.feeDiscussionStatus === "COMPLETED") {
+    return false;
+  }
+  const journey = deriveBusinessJourney(snapshot);
+  const current = journey.currentRound;
+  if (!current || current.id !== roundId) return false;
+  if (current.state === "completed" || current.state === "not_required") return false;
+  return true;
+}
+
+export function businessRoundStatusLabel(snapshot: BusinessJourneySnapshot): string {
+  if (snapshot.applicationStatus === "CANCELLED") return "Cancelled";
+  if (snapshot.applicationStatus === "DRAFT") return "Not submitted";
+  const journey = deriveBusinessJourney(snapshot);
+  const current = journey.currentRound;
+  if (!current) return "Completed";
+  if (current.state === "blocked") {
+    if (snapshot.selectionDecision === "REJECTED") return "Rejected";
+    if (snapshot.selectionDecision === "HOLD" || snapshot.selectionDecision === "WAITLISTED") {
+      return snapshot.selectionDecision === "HOLD" ? "Hold" : "Waitlisted";
+    }
+    if (snapshot.eligibilityStatus === "NOT_ELIGIBLE") return "Not eligible";
+    if (snapshot.assessmentState === "blocked") return "Failed";
+    if (snapshot.offerStatus === "DECLINED" || snapshot.offerStatus === "WITHDRAWN") {
+      return "Declined";
+    }
+    return "Blocked";
+  }
+  if (current.state === "not_required") return "Not required";
+  if (current.state === "completed") return "Completed";
+  if (current.detail?.toLowerCase().includes("scheduled")) return "Scheduled";
+  if (current.detail?.toLowerCase().includes("draft")) return "In progress";
+  if (current.detail?.toLowerCase().includes("progress")) return "In progress";
+  return "Pending";
+}
+
+/** Filter values for Applications Round Status (mapped from authoritative stage state). */
+export const BUSINESS_ROUND_STATUS_FILTERS = [
+  "Pending",
+  "Scheduled",
+  "In progress",
+  "Completed",
+  "Hold",
+  "Waitlisted",
+  "Rejected",
+  "Cancelled",
+  "Not required",
+  "Not eligible",
+  "Failed",
+  "Declined",
+  "Blocked",
+] as const;
+
+export type BusinessRoundStatusFilter = (typeof BUSINESS_ROUND_STATUS_FILTERS)[number];
+
+/** Funnel stages shown on the college dashboard (reached-stage counts). */
+export const BUSINESS_FUNNEL_STAGE_ORDER = [
+  { key: "applications" as const, label: "Applications", roundId: null },
+  { key: "ROUND_1_MET" as const, label: "R1 MET", roundId: "ROUND_1_MET" as const },
+  {
+    key: "ROUND_2_INTERVIEW" as const,
+    label: "R2 Personal Interview",
+    roundId: "ROUND_2_INTERVIEW" as const,
+  },
+  {
+    key: "ROUND_3_COUNSELLING" as const,
+    label: "R3 Counselling",
+    roundId: "ROUND_3_COUNSELLING" as const,
+  },
+  { key: "ROUND_4_FEES" as const, label: "R4 Fee Discussion", roundId: "ROUND_4_FEES" as const },
+  {
+    key: "ROUND_5_CONFIRMATION" as const,
+    label: "R5 Confirmation",
+    roundId: "ROUND_5_CONFIRMATION" as const,
+  },
+];
+
+export type BusinessFunnelStageKey = (typeof BUSINESS_FUNNEL_STAGE_ORDER)[number]["key"];
+
+export type BusinessFunnelCounts = Record<BusinessFunnelStageKey, number>;
+
+export type BusinessFunnelStage = {
+  key: BusinessFunnelStageKey;
+  label: string;
+  count: number;
+  conversionFromPrevious: number | null;
+  conversionFromFirst: number | null;
+  href: string;
+};
+
+/** Process-queue rounds (current workload, not reached-stage). */
+export const BUSINESS_QUEUE_STAGE_ORDER = [
+  {
+    key: "PRE_SCREENING" as const,
+    label: "Pre-Screening Pending",
+    roundId: "PRE_SCREENING" as const,
+  },
+  { key: "ROUND_1_MET" as const, label: "MET Pending", roundId: "ROUND_1_MET" as const },
+  {
+    key: "ROUND_2_INTERVIEW" as const,
+    label: "Personal Interviews Pending",
+    roundId: "ROUND_2_INTERVIEW" as const,
+  },
+  {
+    key: "ROUND_3_COUNSELLING" as const,
+    label: "Counsellor Discussions Pending",
+    roundId: "ROUND_3_COUNSELLING" as const,
+  },
+  {
+    key: "ROUND_4_FEES" as const,
+    label: "Fee Discussions Pending",
+    roundId: "ROUND_4_FEES" as const,
+  },
+  {
+    key: "ROUND_5_CONFIRMATION" as const,
+    label: "Confirmation Pending",
+    roundId: "ROUND_5_CONFIRMATION" as const,
+  },
+  { key: "HANDOVER" as const, label: "Handover Pending", roundId: "HANDOVER" as const },
+];
+
+export type BusinessQueueStageKey = (typeof BUSINESS_QUEUE_STAGE_ORDER)[number]["key"];
+
+export function applicationsHrefForBusinessRound(
+  roundId: AdmissionBusinessRoundId | "ALL" = "ALL",
+): string {
+  if (roundId === "ALL") return "/admissions/applications";
+  return `/admissions/applications?businessRound=${encodeURIComponent(roundId)}`;
+}
+
+function toConversionPercent(numerator: number, denominator: number | null | undefined): number | null {
+  if (denominator === null || denominator === undefined) return null;
+  if (!Number.isFinite(denominator) || denominator === 0) return null;
+  if (!Number.isFinite(numerator)) return null;
+  return Math.round((numerator / denominator) * 1000) / 10;
+}
+
+export function buildBusinessFunnelStages(counts: BusinessFunnelCounts): BusinessFunnelStage[] {
+  return BUSINESS_FUNNEL_STAGE_ORDER.map((stage, index) => {
+    const count = counts[stage.key] ?? 0;
+    const previousKey =
+      index === 0 ? null : BUSINESS_FUNNEL_STAGE_ORDER[index - 1]!.key;
+    const previousCount = previousKey ? counts[previousKey] : null;
+    const firstCount = counts.applications;
+    return {
+      key: stage.key,
+      label: stage.label,
+      count,
+      conversionFromPrevious:
+        index === 0 ? null : toConversionPercent(count, previousCount),
+      conversionFromFirst:
+        stage.key === "applications" ? null : toConversionPercent(count, firstCount),
+      href: stage.roundId
+        ? applicationsHrefForBusinessRound(stage.roundId)
+        : "/admissions/applications?status=SUBMITTED",
+    };
+  });
+}
+
+export function countBusinessFunnelFromSnapshots(
+  snapshots: Iterable<BusinessJourneySnapshot>,
+): BusinessFunnelCounts {
+  const counts: BusinessFunnelCounts = {
+    applications: 0,
+    ROUND_1_MET: 0,
+    ROUND_2_INTERVIEW: 0,
+    ROUND_3_COUNSELLING: 0,
+    ROUND_4_FEES: 0,
+    ROUND_5_CONFIRMATION: 0,
+  };
+  for (const snap of snapshots) {
+    if (snap.applicationStatus === "CANCELLED" || snap.applicationStatus === "DRAFT") continue;
+    counts.applications += 1;
+    for (const stage of BUSINESS_FUNNEL_STAGE_ORDER) {
+      if (!stage.roundId) continue;
+      if (hasReachedBusinessRound(snap, stage.roundId)) {
+        counts[stage.key] += 1;
+      }
+    }
+  }
+  return counts;
+}
+
+export function countBusinessQueueFromSnapshots(
+  snapshots: Iterable<BusinessJourneySnapshot>,
+): Record<BusinessQueueStageKey, number> {
+  const counts = Object.fromEntries(
+    BUSINESS_QUEUE_STAGE_ORDER.map((s) => [s.key, 0]),
+  ) as Record<BusinessQueueStageKey, number>;
+  for (const snap of snapshots) {
+    for (const stage of BUSINESS_QUEUE_STAGE_ORDER) {
+      if (isBusinessQueuePending(snap, stage.roundId)) {
+        counts[stage.key] += 1;
+      }
+    }
+  }
+  return counts;
+}
+
+export function countBusinessOverviewFromSnapshots(
+  snapshots: Iterable<BusinessJourneySnapshot>,
+): {
+  applications: number;
+  inAdmissionRounds: number;
+  readyToConfirm: number;
+  confirmed: number;
+} {
+  let applications = 0;
+  let inAdmissionRounds = 0;
+  let readyToConfirm = 0;
+  let confirmed = 0;
+  const activeRounds = new Set<AdmissionBusinessRoundId>([
+    "PRE_SCREENING",
+    "ROUND_1_MET",
+    "ROUND_2_INTERVIEW",
+    "ROUND_3_COUNSELLING",
+    "ROUND_4_FEES",
+    "ROUND_5_CONFIRMATION",
+  ]);
+  for (const snap of snapshots) {
+    if (snap.applicationStatus === "CANCELLED" || snap.applicationStatus === "DRAFT") continue;
+    applications += 1;
+    const current = getCurrentBusinessRound(snap);
+    if (current && activeRounds.has(current)) inAdmissionRounds += 1;
+    if (current === "ROUND_5_CONFIRMATION") readyToConfirm += 1;
+    if (snap.confirmationStatus === "CONFIRMED" || current === "CONFIRMED" || current === "HANDOVER") {
+      confirmed += 1;
+    }
+  }
+  return { applications, inAdmissionRounds, readyToConfirm, confirmed };
 }

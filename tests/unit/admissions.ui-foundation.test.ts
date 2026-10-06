@@ -236,9 +236,11 @@ describe("admissions UI foundation — command center", () => {
     expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
     expect(dashboard).toContain("AdmissionsCommandCenter");
     expect(commandCenter).toContain("Admissions Command Center");
-    expect(commandCenter).toContain("Admissions funnel");
+    expect(commandCenter).toContain("Five-round admissions funnel");
     expect(commandCenter).toContain("Today's priorities");
     expect(commandCenter).toContain("Process queue");
+    expect(commandCenter).toContain("businessJourney");
+    expect(commandCenter).toContain("applicationsHrefForBusinessRound");
     expect(commandCenter).toContain("Team performance");
     expect(commandCenter).toContain("Admissions objectives");
     expect(commandCenter).toContain("Lead source performance");
@@ -483,10 +485,10 @@ describe("admissions UI foundation — lists and detail", () => {
     const progress = read("src/components/admissions/ui/application-progress.tsx");
     expect(detail).toContain("AdmissionsApplicationProgress");
     expect(detail).toContain("interactive");
-    expect(detail).toContain("nextActionFromStages");
+    expect(detail).toContain("deriveBusinessJourney");
+    expect(detail).toContain("businessJourneySnapshotFromPanels");
     expect(detail).toContain("Blockers");
     expect(detail).toContain("Current stage");
-    expect(detail).toContain("deriveApplicationLifecycleStages");
     expect(detail).toContain('id: "history"');
     expect(detail).toContain("ApplicationDocumentsPanel");
     expect(detail).toContain("syncToUrl");

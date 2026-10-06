@@ -24,6 +24,10 @@ import {
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import { businessRoundPresentation } from "@/lib/admissions/business-journey";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
+import {
+  getBusinessJourneyDashboardAnalytics,
+  type BusinessJourneyDashboardAnalytics,
+} from "@/server/services/admissions/business-journey-analytics";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -2213,6 +2217,8 @@ export type AdmissionsDashboardAnalytics = {
     callbacksDue: number;
   };
   funnel: FunnelStage[];
+  /** College-facing five-round funnel + process queue (shared business-journey helper). */
+  businessJourney: BusinessJourneyDashboardAnalytics;
   performance: AdmissionsDashboardPerformance;
 };
 
@@ -2302,6 +2308,10 @@ export async function getDashboardAnalytics(
     getCounsellorPerformanceReport(rawFilters),
   ]);
 
+  const businessJourney = await getBusinessJourneyDashboardAnalytics({
+    totalLeads: totalLeads ?? 0,
+  });
+
   const counts: FunnelCounts = {
     leads: totalLeads ?? 0,
     applications: applications ?? 0,
@@ -2317,10 +2327,10 @@ export async function getDashboardAnalytics(
     kpis: {
       totalLeads: totalLeads ?? 0,
       newLeads: newLeads ?? 0,
-      applications: applications ?? 0,
+      applications: businessJourney.overview.applications || (applications ?? 0),
       selected: selected ?? 0,
       offersIssued: offersIssued ?? 0,
-      confirmedAdmissions: confirmedAdmissions ?? 0,
+      confirmedAdmissions: businessJourney.overview.confirmed || (confirmedAdmissions ?? 0),
       pendingDocuments: pendingDocuments ?? 0,
       pendingEligibility: pendingEligibility ?? 0,
       upcomingInterviews: upcomingInterviews ?? 0,
@@ -2338,6 +2348,13 @@ export async function getDashboardAnalytics(
       callbacksDue: callbacksDue ?? 0,
     },
     funnel,
+    businessJourney: {
+      ...businessJourney,
+      overview: {
+        ...businessJourney.overview,
+        totalLeads: totalLeads ?? 0,
+      },
+    },
     performance: {
       dateRangeLabel: programmeReport.dateRangeLabel,
       topProgrammes: programmeReport.rows.slice(0, 5),

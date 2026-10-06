@@ -232,39 +232,41 @@ export async function listApplications(input: unknown) {
   const ctx = await requireAdmissionsUser();
   const query = parseOrThrow(admissionsApplicationsListQuerySchema, input);
   const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
   const from = admissionsListOffset(query);
 
-  let request = supabase
-    .from("admission_applications")
-    .select(APPLICATION_LIST_SELECT, { count: "exact" })
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("created_at", { ascending: false })
-    .range(from, from + query.pageSize - 1);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  function applyCommonFilters(request: any): any {
+    let next = request;
+    if (query.status !== "ALL") {
+      next = next.eq("status", query.status);
+    }
+    if (query.cycleId) {
+      next = next.eq(
+        "admission_program_offerings.admission_intakes.admission_cycle_id",
+        query.cycleId,
+      );
+    }
+    if (query.intakeId) {
+      next = next.eq(
+        "admission_program_offerings.admission_intake_id",
+        query.intakeId,
+      );
+    }
+    if (query.programmeId) {
+      next = next.eq("admission_program_offerings.programme_id", query.programmeId);
+    }
+    return next;
+  }
 
-  if (query.status !== "ALL") {
-    request = request.eq("status", query.status);
-  }
-  if (query.cycleId) {
-    request = request.eq(
-      "admission_program_offerings.admission_intakes.admission_cycle_id",
-      query.cycleId,
-    );
-  }
-  if (query.intakeId) {
-    request = request.eq(
-      "admission_program_offerings.admission_intake_id",
-      query.intakeId,
-    );
-  }
-  if (query.programmeId) {
-    request = request.eq("admission_program_offerings.programme_id", query.programmeId);
-  }
-  if (query.search) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  async function applySearchFilter(request: any): Promise<any> {
+    if (!query.search) return request;
     const term = sanitizeSearchTerm(query.search);
     const { data: applicantMatches, error: applicantSearchError } = await supabase
       .from("admission_applicants")
       .select("id")
-      .eq("institution_id", ctx.session.user.institution_id)
+      .eq("institution_id", institutionId)
       .or(
         `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
       )
@@ -272,13 +274,83 @@ export async function listApplications(input: unknown) {
     if (applicantSearchError) throw new AppError("INTERNAL_ERROR");
     const applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
     if (applicantIds.length > 0) {
-      request = request.or(
+      return request.or(
         `application_number.ilike.%${term}%,applicant_id.in.(${applicantIds.join(",")})`,
       );
-    } else {
-      request = request.ilike("application_number", `%${term}%`);
     }
+    return request.ilike("application_number", `%${term}%`);
   }
+
+  // When filtering by college-facing business round or round status, enrich
+  // then paginate so Dashboard queue drill-down counts match Applications totals.
+  if (query.businessRound !== "ALL" || query.roundStatus !== "ALL") {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+    let idRequest: any = supabase
+      .from("admission_applications")
+      .select(APPLICATION_LIST_SELECT)
+      .eq("institution_id", institutionId)
+      .order("created_at", { ascending: false });
+    idRequest = applyCommonFilters(idRequest);
+    idRequest = await applySearchFilter(idRequest);
+    const { data, error } = await idRequest;
+    if (error) {
+      logger.error("Admissions application list failed", { code: error.code ?? "UNKNOWN" });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const mapped = ((data ?? []) as Record<string, unknown>[]).map(
+      (row: Record<string, unknown>) => mapApplicationRow(row),
+    );
+    const snapshots = await loadBusinessJourneySnapshots({
+      institutionId,
+      applications: mapped.map((row: AdmissionApplicationListItem) => ({
+        id: row.id,
+        status: row.status,
+      })),
+    });
+    const enriched = mapped
+      .map((row: AdmissionApplicationListItem) => {
+        const snap = snapshots.get(row.id);
+        const presentation = snap
+          ? presentBusinessJourneyForList(snap)
+          : {
+              currentStage: "—",
+              nextAction: "Open application",
+              roundId: null,
+              roundStatus: "—",
+            };
+        return {
+          ...row,
+          business_round_label: presentation.currentStage,
+          business_round_id: presentation.roundId,
+          business_next_action: presentation.nextAction,
+          business_round_status: presentation.roundStatus,
+        };
+      })
+      .filter((row: AdmissionApplicationListItem) => {
+        if (query.businessRound !== "ALL" && row.business_round_id !== query.businessRound) {
+          return false;
+        }
+        if (query.roundStatus !== "ALL" && row.business_round_status !== query.roundStatus) {
+          return false;
+        }
+        return true;
+      });
+
+    const total = enriched.length;
+    const rows = enriched.slice(from, from + query.pageSize);
+    return { rows, total, page: query.page, pageSize: query.pageSize };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  let request: any = supabase
+    .from("admission_applications")
+    .select(APPLICATION_LIST_SELECT, { count: "exact" })
+    .eq("institution_id", institutionId)
+    .order("created_at", { ascending: false })
+    .range(from, from + query.pageSize - 1);
+
+  request = applyCommonFilters(request);
+  request = await applySearchFilter(request);
 
   const { data, error, count } = await request;
   if (error) {
@@ -286,28 +358,35 @@ export async function listApplications(input: unknown) {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const mapped = (data ?? []).map((row) => mapApplicationRow(row as Record<string, unknown>));
+  const mapped = ((data ?? []) as Record<string, unknown>[]).map(
+    (row: Record<string, unknown>) => mapApplicationRow(row),
+  );
   const snapshots = await loadBusinessJourneySnapshots({
-    institutionId: ctx.session.user.institution_id,
-    applications: mapped.map((row) => ({ id: row.id, status: row.status })),
+    institutionId,
+    applications: mapped.map((row: AdmissionApplicationListItem) => ({
+      id: row.id,
+      status: row.status,
+    })),
   });
 
-  let rows: AdmissionApplicationListItem[] = mapped.map((row) => {
+  const rows: AdmissionApplicationListItem[] = mapped.map((row: AdmissionApplicationListItem) => {
     const snap = snapshots.get(row.id);
     const presentation = snap
       ? presentBusinessJourneyForList(snap)
-      : { currentStage: "—", nextAction: "Open application", roundId: null };
+      : {
+          currentStage: "—",
+          nextAction: "Open application",
+          roundId: null,
+          roundStatus: "—",
+        };
     return {
       ...row,
       business_round_label: presentation.currentStage,
       business_round_id: presentation.roundId,
       business_next_action: presentation.nextAction,
+      business_round_status: presentation.roundStatus,
     };
   });
-
-  if (query.businessRound !== "ALL") {
-    rows = rows.filter((row) => row.business_round_id === query.businessRound);
-  }
 
   return {
     rows,

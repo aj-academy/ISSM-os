@@ -444,6 +444,7 @@ export const admissionsApplicationsListQuerySchema = z
     intakeId: z.unknown().optional(),
     programmeId: z.unknown().optional(),
     businessRound: z.unknown().optional(),
+    roundStatus: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
@@ -483,6 +484,27 @@ export const admissionsApplicationsListQuerySchema = z
       ].includes(businessRoundRaw)
         ? businessRoundRaw
         : "ALL";
+    const roundStatusRaw =
+      typeof input.roundStatus === "string" ? input.roundStatus.trim() : "";
+    const roundStatus =
+      roundStatusRaw &&
+      [
+        "Pending",
+        "Scheduled",
+        "In progress",
+        "Completed",
+        "Hold",
+        "Waitlisted",
+        "Rejected",
+        "Cancelled",
+        "Not required",
+        "Not eligible",
+        "Failed",
+        "Declined",
+        "Blocked",
+      ].includes(roundStatusRaw)
+        ? roundStatusRaw
+        : "ALL";
     return {
       page,
       pageSize,
@@ -492,6 +514,7 @@ export const admissionsApplicationsListQuerySchema = z
       intakeId,
       programmeId,
       businessRound: businessRound as string,
+      roundStatus: roundStatus as string,
     };
   });
 
