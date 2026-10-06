@@ -8,8 +8,13 @@ import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementDrive } from "@/server/services/placement/drives";
 import { listPlacementAssessmentsForDrive } from "@/server/services/placement/assessments";
 import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
-import { loadDriveRoundRoster } from "@/server/services/placement/drive-round-roster";
+import {
+  loadDriveRoundRoster,
+  type DriveRoundRosterEntry,
+} from "@/server/services/placement/drive-round-roster";
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
+import { previousRoundForStudents } from "@/lib/placement/hiring-flow";
+import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
   PlacementAssessmentListItem,
@@ -50,17 +55,20 @@ export default async function PlacementsSelectionStagesPage({
   let assessments: PlacementAssessmentListItem[] = [];
   let publishedAssessments: { id: string; name: string }[] = [];
   let studentOptions: { id: string; name: string; registerNumber: string }[] = [];
+  let journeyRows: PlacementStudentJourneyRow[] = [];
+  let roster: DriveRoundRosterEntry[] = [];
 
   const canPublish = canPublishPlacementSelectionResults(session.roles, session.moduleRoles);
 
   if (configured) {
     try {
-      const [driveRow, roster, tz] = await Promise.all([
+      const [driveRow, rosterRows, tz] = await Promise.all([
         getPlacementDrive(driveId),
         loadDriveRoundRoster(driveId),
         getInstitutionTimezone(session.user.institution_id),
       ]);
       drive = driveRow as unknown as Record<string, unknown>;
+      roster = rosterRows;
       stages = roster.map((entry) => entry.stage);
       roundCounts = Object.fromEntries(roster.map((entry) => [entry.stage.id, entry.counts]));
       timeZone = tz;
@@ -69,7 +77,7 @@ export default async function PlacementsSelectionStagesPage({
         selectedStageId && stages.some((row) => row.id === selectedStageId)
           ? selectedStageId
           : null;
-      const active = roster.find((entry) => entry.stage.id === activeId);
+      const active = rosterRows.find((entry) => entry.stage.id === activeId);
       candidates = active?.candidates ?? [];
       decisions = active?.decisions ?? [];
     } catch (error) {
@@ -85,6 +93,7 @@ export default async function PlacementsSelectionStagesPage({
           collectPlacementStudentJourneyReportRows({ driveId }),
         ]);
         assessments = assessmentRows;
+        journeyRows = journey;
         publishedAssessments = assessmentRows
           .filter((row) => row.status === "RESULTS_PUBLISHED")
           .map((row) => ({ id: row.id, name: row.name }));
@@ -130,6 +139,32 @@ export default async function PlacementsSelectionStagesPage({
             assessments={assessments}
             publishedAssessments={publishedAssessments}
             studentOptions={studentOptions}
+            journeyRows={journeyRows}
+            enteredStudentIds={[
+              ...new Set(
+                roster
+                  .filter((entry) => entry.stage.status !== "CANCELLED")
+                  .flatMap((entry) => entry.candidates.map((row) => row.student_id)),
+              ),
+            ]}
+            previousByStudent={
+              activeSelectedId
+                ? previousRoundForStudents({
+                    stageId: activeSelectedId,
+                    studentIds: candidates.map((row) => row.student_id),
+                    stages: roster.map((entry) => ({
+                      id: entry.stage.id,
+                      name: entry.stage.display_name,
+                      sequence: entry.stage.sequence_no,
+                      status: entry.stage.status,
+                      decisions: entry.decisions.map((row) => ({
+                        studentId: row.student_id,
+                        decision: row.decision,
+                      })),
+                    })),
+                  })
+                : {}
+            }
             timeZone={timeZone}
             basePath={PLACEMENTS_DRIVES}
           />

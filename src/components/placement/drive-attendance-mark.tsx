@@ -6,6 +6,13 @@ import { PlacementFeedback } from "@/components/placement/placement-ui";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  attendanceTargetsForMarkAllPresent,
+  emptyBulkSave,
+  formatBulkSave,
+  participatingAttendanceRows,
+  recordBulkSave,
+} from "@/lib/placement/hiring-flow";
 import { markPlacementDriveAttendanceAction } from "@/server/actions/placement";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 
@@ -23,31 +30,31 @@ export function DriveAttendanceMark({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [ok, setOk] = useState(true);
-  const participants = rows.filter((row) => row.registration === "REGISTERED");
+  const participants = participatingAttendanceRows(rows);
+  const present = participants.filter((row) => row.attendance === "PRESENT").length;
+  const absent = participants.filter((row) => row.attendance === "ABSENT").length;
+  const unmarked = participants.filter((row) => row.attendance === "NONE").length;
 
   async function mark(studentIds: string[], status: "PRESENT" | "ABSENT") {
     if (studentIds.length === 0 || pending) return;
     setPending(true);
     setNotice(null);
-    let failed: string | null = null;
+    let tally = emptyBulkSave();
     for (const studentId of studentIds) {
       const current = participants.find((row) => row.student_id === studentId);
-      if (current?.attendance === status) continue;
+      if (!current || current.registration !== "REGISTERED" || current.attendance === status) continue;
       const body = new FormData();
       body.set("driveId", driveId);
       body.set("studentId", studentId);
       body.set("status", status);
-      if (current && current.attendance !== "NONE") body.set("reason", reason);
+      if (current.attendance !== "NONE") body.set("reason", reason);
       const result = await markPlacementDriveAttendanceAction(body);
-      if (!result.ok) {
-        failed = result.message;
-        break;
-      }
+      tally = recordBulkSave(tally, result.ok);
     }
     setPending(false);
-    setOk(!failed);
-    setNotice(failed ?? "Attendance saved.");
-    if (!failed) router.refresh();
+    setOk(tally.failed === 0);
+    setNotice(formatBulkSave(tally));
+    if (tally.saved > 0) router.refresh();
   }
 
   return (
@@ -58,16 +65,15 @@ export function DriveAttendanceMark({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-[var(--issm-muted)]">
-              Participating {participants.length} · Present{" "}
-              {participants.filter((row) => row.attendance === "PRESENT").length} · Absent{" "}
-              {participants.filter((row) => row.attendance === "ABSENT").length}
+              Participating {participants.length} · Present {present} · Absent {absent} · Not Marked{" "}
+              {unmarked}
             </p>
             <Button
               type="button"
               disabled={pending}
               onClick={() =>
                 mark(
-                  participants.filter((row) => row.attendance !== "PRESENT").map((row) => row.student_id),
+                  attendanceTargetsForMarkAllPresent(participants).map((row) => row.student_id),
                   "PRESENT",
                 )
               }

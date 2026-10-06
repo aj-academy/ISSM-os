@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,13 @@ import {
   PLACEMENT_TH,
   PLACEMENT_TR_BODY,
 } from "@/components/placement/placement-table";
+import {
+  emptyBulkSave,
+  explicitFinalStudentIds,
+  formatBulkSave,
+  recordBulkSave,
+  staffRoundResult,
+} from "@/lib/placement/hiring-flow";
 import {
   correctPlacementFinalSelectionResultAction,
   createOrGetPlacementFinalSelectionAction,
@@ -96,19 +104,19 @@ const FILTER_OPTIONS: Array<{ value: "ALL" | UiResultStatus; label: string }> = 
   { value: "WAITLISTED", label: "Waitlisted" },
   { value: "NOT_SELECTED", label: "Not Selected" },
   { value: "WITHDRAWN", label: "Withdrawn" },
-  { value: "NOT_DECIDED", label: "Not Decided" },
+  { value: "NOT_DECIDED", label: "Pending" },
 ];
 
 function isPublishedLifecycle(status: string | null | undefined) {
   return status === "PUBLISHED" || status === "CLOSED";
 }
 
-function terminalAllowsPrep(status: PlacementSelectionStageStatus | null) {
-  return status === "RESULTS_DRAFT" || status === "RESULTS_PUBLISHED" || status === "CLOSED";
+function terminalAllowsPrep(_status: PlacementSelectionStageStatus | null) {
+  return true;
 }
 
-function terminalAllowsPublish(status: PlacementSelectionStageStatus | null) {
-  return status === "RESULTS_PUBLISHED" || status === "CLOSED";
+function terminalAllowsPublish(_status: PlacementSelectionStageStatus | null) {
+  return true;
 }
 
 export function FinalSelectionWorkspace({
@@ -214,12 +222,43 @@ export function FinalSelectionWorkspace({
   const headerStatus = header?.status ?? null;
   const unpublished = headerStatus === "DRAFT" || headerStatus === "RESULTS_DRAFT";
   const published = isPublishedLifecycle(headerStatus);
+  const router = useRouter();
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [bulkPending, setBulkPending] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [bulkOk, setBulkOk] = useState(true);
   const readyToPublish =
     Boolean(header) &&
     headerStatus === "RESULTS_DRAFT" &&
-    counts.pool > 0 &&
-    counts.unresolved === 0 &&
+    counts.dispositioned > 0 &&
     terminalAllowsPublish(terminalStageStatus);
+
+  async function markFinal(status: "SELECTED" | "NOT_SELECTED") {
+    if (!header || bulkPending) return;
+    const targets = explicitFinalStudentIds(
+      checkedIds,
+      pool.map((row) => row.student_id),
+    );
+    if (targets.length === 0) return;
+    setBulkPending(true);
+    setBulkNotice(null);
+    let tally = emptyBulkSave();
+    for (const studentId of targets) {
+      const current = pool.find((row) => row.student_id === studentId);
+      if (current?.result_status === status) continue;
+      const body = new FormData();
+      body.set("driveId", driveId);
+      body.set("finalSelectionId", header.id);
+      body.set("studentId", studentId);
+      body.set("status", status);
+      const result = await upsertPlacementFinalSelectionResultAction(body);
+      tally = recordBulkSave(tally, result.ok);
+    }
+    setBulkPending(false);
+    setBulkOk(tally.failed === 0);
+    setBulkNotice(formatBulkSave(tally));
+    if (tally.saved > 0) router.refresh();
+  }
 
   if (!configured) {
     return (
@@ -257,6 +296,7 @@ export function FinalSelectionWorkspace({
       </div>
 
       {notice ? <PlacementFeedback ok message={notice} /> : null}
+      {bulkNotice ? <PlacementFeedback ok={bulkOk} message={bulkNotice} /> : null}
       {initResult && !initResult.ok ? <PlacementFeedback ok={false} message={initResult.message} /> : null}
       {upsertResult && !upsertResult.ok ? (
         <PlacementFeedback ok={false} message={upsertResult.message} />
@@ -274,15 +314,11 @@ export function FinalSelectionWorkspace({
       {!header ? (
         <PlacementEmptyState
           title="Final Selection is not initialized"
-          description={
-            terminalAllowsPrep(terminalStageStatus)
-              ? "Record each result, then Placement Head publishes."
-              : "Final result can be prepared after the last hiring round has results."
-          }
+          description="Record the company's final decision for present students."
           actionHint={
             terminalStageName
-              ? `Terminal stage: ${terminalStageName} (${terminalStageStatus ?? "none"})`
-              : "No non-cancelled Selection Stage is available for this drive."
+              ? `Latest round: ${terminalStageName}`
+              : "No rounds are configured. Final result can still be recorded."
           }
         />
       ) : null}
@@ -315,36 +351,29 @@ export function FinalSelectionWorkspace({
 
           <PlacementSummaryStats
             items={[
-              { label: "Final pool", value: counts.pool },
+              { label: "Present", value: counts.pool },
               { label: "Selected", value: counts.selected },
-              { label: "Waitlisted", value: counts.waitlisted },
               { label: "Not selected", value: counts.notSelected },
-              { label: "Withdrawn", value: counts.withdrawn },
-              { label: "Unresolved", value: counts.unresolved },
+              { label: "Pending", value: counts.unresolved },
             ]}
           />
 
           <p className="text-sm text-[var(--issm-navy)]">
-            Dispositioned{" "}
+            Marked{" "}
             <span className="font-semibold">
               {counts.dispositioned} of {counts.pool}
-            </span>{" "}
-            candidates
-            {counts.unresolved > 0
-              ? ` — ${counts.unresolved} candidate${counts.unresolved === 1 ? "" : "s"} require a final outcome before publication.`
-              : counts.pool > 0
-                ? " — all candidates have a final outcome."
-                : "."}
+            </span>
+            . Pending students stay pending until they are marked.
           </p>
 
           {counts.pool === 0 ? (
             <PlacementEmptyState
-              title="No legitimate final-selection pool"
-              description="Candidates must progress (PROGRESSED) on the terminal Selection Stage before they appear here."
+              title="No present students"
+              description="Students marked present on this drive appear here."
               actionHint={
                 terminalStageName
-                  ? `Terminal stage: ${terminalStageName}`
-                  : "Configure and complete Selection Stages first."
+                  ? `Latest round: ${terminalStageName}`
+                  : "Final result does not require a round."
               }
             />
           ) : null}
@@ -353,26 +382,16 @@ export function FinalSelectionWorkspace({
             <CardHeader className="space-y-3">
               <PlacementSectionHeading
                 title="Publication readiness"
-                description="Publication requires 100% disposition and a published (or closed) terminal Selection Stage."
+                description="Publish the results that were explicitly marked. Pending students stay pending."
               />
               <div className="space-y-1 text-sm text-[var(--issm-navy)]">
                 <p>
                   {counts.pool} candidates in final pool · {counts.dispositioned} results completed ·{" "}
                   {counts.unresolved} unresolved
                 </p>
-                {!terminalAllowsPublish(terminalStageStatus) ? (
-                  <p className="text-[var(--issm-muted)]">
-                    Final Selection cannot be published until the terminal Selection Stage results
-                    are published.
-                    {terminalStageName
-                      ? ` Current terminal stage (${terminalStageName}): ${terminalStageStatus ?? "none"}.`
-                      : null}
-                  </p>
-                ) : null}
                 {counts.unresolved > 0 ? (
                   <p className="text-[var(--issm-muted)]">
-                    Complete all candidate outcomes before publishing. Unresolved candidates are not
-                    auto-assigned Not Selected.
+                    Pending students stay pending. Publishing does not mark them Not Selected.
                   </p>
                 ) : null}
                 {readyToPublish && canPublish ? (
@@ -436,6 +455,28 @@ export function FinalSelectionWorkspace({
             </CardHeader>
           </Card>
 
+          {unpublished ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="compact"
+                disabled={bulkPending || checkedIds.length === 0}
+                onClick={() => markFinal("SELECTED")}
+              >
+                Mark Selected
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                disabled={bulkPending || checkedIds.length === 0}
+                onClick={() => markFinal("NOT_SELECTED")}
+              >
+                Mark Not Selected
+              </Button>
+            </div>
+          ) : null}
+
           <div className="academic-filter-row flex flex-col gap-2 sm:flex-row sm:items-end">
             <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
               Search
@@ -475,9 +516,16 @@ export function FinalSelectionWorkspace({
             <PlacementTable minWidth={960}>
               <thead>
                 <tr>
-                  <th className={PLACEMENT_TH}>Register No.</th>
-                  <th className={PLACEMENT_TH}>Student Name</th>
-                  <th className={PLACEMENT_TH}>Final Status</th>
+                  <th className={PLACEMENT_TH}>
+                    <span className="sr-only">Select</span>
+                  </th>
+                  <th className={PLACEMENT_TH}>Student</th>
+                  <th className={PLACEMENT_TH}>Campus</th>
+                  <th className={PLACEMENT_TH}>Specialization</th>
+                  <th className={PLACEMENT_TH}>Attendance</th>
+                  <th className={PLACEMENT_TH}>Latest Recorded Round</th>
+                  <th className={PLACEMENT_TH}>Latest Round Result</th>
+                  <th className={PLACEMENT_TH}>Final Result</th>
                   <th className={PLACEMENT_TH}>Role</th>
                   <th className={PLACEMENT_TH}>Location</th>
                   <th className={PLACEMENT_TH}>Selection Date</th>
@@ -493,9 +541,34 @@ export function FinalSelectionWorkspace({
                     resultRow?.selected_location?.trim() || driveLocation || "—";
                   const selectionDate = resultRow?.selection_date ?? "—";
                   return (
-                    <tr key={row.candidate_id} className={PLACEMENT_TR_BODY}>
-                      <td className={PLACEMENT_TD}>{row.register_number}</td>
-                      <td className={PLACEMENT_TD}>{row.full_name}</td>
+                    <tr key={row.student_id} className={PLACEMENT_TR_BODY}>
+                      <td className={PLACEMENT_TD}>
+                        <input
+                          type="checkbox"
+                          checked={checkedIds.includes(row.student_id)}
+                          onChange={(event) =>
+                            setCheckedIds((current) =>
+                              event.target.checked
+                                ? [...current, row.student_id]
+                                : current.filter((id) => id !== row.student_id),
+                            )
+                          }
+                          aria-label={`Select ${row.full_name || "student"}`}
+                        />
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        <div>{row.full_name || "Name unavailable"}</div>
+                        <div className="text-xs text-[var(--issm-muted)]">{row.register_number || "—"}</div>
+                      </td>
+                      <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
+                      <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
+                      <td className={PLACEMENT_TD}>
+                        {row.attendance_status === "PRESENT" ? "Present" : "—"}
+                      </td>
+                      <td className={PLACEMENT_TD}>{row.latest_round_name || "—"}</td>
+                      <td className={PLACEMENT_TD}>
+                        {staffRoundResult(row.latest_round_decision) ?? "—"}
+                      </td>
                       <td className={PLACEMENT_TD}>
                         <PlacementFinalSelectionResultBadge status={uiStatus} />
                       </td>
@@ -638,7 +711,7 @@ export function FinalSelectionWorkspace({
       {modal?.kind === "remove" ? (
         <PlacementModal
           title="Remove Result?"
-          description={`This will return ${modal.registerNumber} (${modal.fullName}) to "Not Decided".`}
+            description={`This will return ${modal.registerNumber} (${modal.fullName}) to "Pending".`}
           size="sm"
           onClose={() => setModal(null)}
         >

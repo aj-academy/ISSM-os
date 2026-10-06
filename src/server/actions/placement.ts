@@ -45,6 +45,7 @@ import {
   createPlacementSelectionStage,
   generatePlacementSelectionCandidates,
   transitionPlacementSelectionStage,
+  movePlacementSelectionStage,
   updatePlacementSelectionStageDraft,
   upsertPlacementSelectionDecision,
 } from "@/server/services/placement/selection-stages";
@@ -436,6 +437,16 @@ export async function updatePlacementSelectionStageDraftAction(formData: FormDat
   return run(
     "Draft selection stage updated.",
     () => updatePlacementSelectionStageDraft(formObject(formData)),
+    placementDriveChildPaths(driveId, "selection-stages"),
+  );
+}
+
+export async function movePlacementSelectionStageAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  const direction = formData.get("direction") === "down" ? "down" : "up";
+  return run(
+    "Round order updated.",
+    () => movePlacementSelectionStage(String(formData.get("id") ?? ""), direction),
     placementDriveChildPaths(driveId, "selection-stages"),
   );
 }

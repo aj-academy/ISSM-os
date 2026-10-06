@@ -5,7 +5,11 @@ import { isAppError } from "@/lib/errors/app-error";
 import { parseAttendanceRosterQuery } from "@/lib/placement/attendance-query";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
-import { listPlacementDriveAttendanceRoster } from "@/server/services/placement/attendance";
+import {
+  listPlacementDriveAttendanceRoster,
+  summarizePlacementDriveAttendance,
+} from "@/server/services/placement/attendance";
+import type { PlacementAttendanceSummary } from "@/lib/placement/hiring-flow";
 import { getPlacementDrive } from "@/server/services/placement/drives";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
@@ -50,18 +54,21 @@ export default async function PlacementsAttendancePage({
   let total = 0;
   let loadError: string | undefined;
   let timeZone: string | null = null;
+  let summary: PlacementAttendanceSummary | null = null;
 
   if (configured) {
     try {
-      const [driveRow, roster, tz] = await Promise.all([
+      const [driveRow, roster, attendanceSummary, tz] = await Promise.all([
         getPlacementDrive(driveId),
         listPlacementDriveAttendanceRoster(query),
+        summarizePlacementDriveAttendance(driveId),
         getInstitutionTimezone(session.user.institution_id).catch(() => null),
       ]);
       drive = driveRow as unknown as Record<string, unknown>;
       rows = roster.items;
       total = roster.total;
       timeZone = tz;
+      summary = attendanceSummary;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Attendance could not be loaded.";
     }
@@ -87,6 +94,7 @@ export default async function PlacementsAttendancePage({
             filter={query.filter}
             configured={configured}
             loadError={loadError}
+            summary={summary}
             basePath={PLACEMENTS_DRIVES}
           />
         </DriveWorkspaceChrome>
