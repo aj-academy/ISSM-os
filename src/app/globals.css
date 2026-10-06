@@ -599,11 +599,11 @@ body:has(.issm-shell-admissions) {
     margin: 8px 0 0;
   }
 
-  /* Academics: pin collapse control to the sidebar right edge (near logo). */
+  /* Academics: pin collapse control to the sidebar top-right edge (near logo). */
   .issm-shell-academics .issm-academics-sidebar-toggle-row {
     display: block;
     position: absolute;
-    top: 22px;
+    top: 14px;
     right: 0;
     width: 0;
     height: 0;

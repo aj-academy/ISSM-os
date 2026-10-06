@@ -20,5 +20,18 @@ export function isProvenDummyProgrammeCode(code: string | null | undefined): boo
   return DUMMY_CODE_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
+/** Optional name check used only by controlled cleanup tooling (never for UI filtering). */
+export function isProvenDummyProgrammeName(name: string | null | undefined): boolean {
+  const normalized = String(name ?? "").trim();
+  if (!normalized) return false;
+  return (
+    /^TEST[_-]/i.test(normalized) ||
+    /^DEVTEST/i.test(normalized) ||
+    /^AAA$/i.test(normalized) ||
+    /^DUMMY/i.test(normalized) ||
+    /^devtest$/i.test(normalized)
+  );
+}
+
 export const CLIENT_PROGRAMMES_HELPER =
   "ISSM currently offers MBA and PGPM.";
