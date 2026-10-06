@@ -13,6 +13,7 @@ const ref = process.env.VERCEL_GIT_COMMIT_REF || "";
 
 const allow =
   ref === "main" ||
+  ref === "feature/admissions-five-round-business-journey" ||
   ref === "cursor/admissions-ui-ux-reconstruction-4ffe" ||
   ref.startsWith("cursor/admissions-ui-ux-reconstruction-");
 

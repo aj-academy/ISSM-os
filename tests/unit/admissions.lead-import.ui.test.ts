@@ -42,9 +42,15 @@ describe("admissions lead import UI contracts", () => {
     expect(workspace).toContain("By");
     expect(workspace).toContain("Rows");
     expect(workspace).toContain("Status");
+    expect(workspace).toContain("Drop your lead list here");
     expect(workspace).toContain("Drag & drop");
+    expect(workspace).toContain("Choose file");
+    expect(workspace).toContain("Required columns after mapping");
     expect(workspace).toContain("Column mapping");
     expect(workspace).toContain("Download Sample CSV");
+    expect(workspace).toContain("Sample CSV");
+    expect(workspace).not.toContain("Or choose a file. Headers are inspected automatically.");
+    expect(workspace).not.toMatch(/className="block w-full max-w-sm text-sm"/);
     expect(workspace).not.toMatch(/dummy|mock data|fake lead/i);
   });
 

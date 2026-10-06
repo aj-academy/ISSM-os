@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FileSpreadsheet, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsBackButton,
@@ -42,6 +43,13 @@ const STEPS = [
   { key: 2, label: "Map Columns" },
   { key: 3, label: "Validate & Preview" },
 ] as const;
+
+function formatBytes(size: number) {
+  if (!Number.isFinite(size) || size < 0) return "";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -252,11 +260,23 @@ export function AdmissionsLeadImportsWorkspace({
 
           {/* STEP 1 — Upload */}
           <div
-            className={`mb-4 rounded-lg border border-dashed px-4 py-8 text-center text-sm ${
+            role="button"
+            tabIndex={0}
+            aria-label="Upload lead sheet. Drag and drop or choose a CSV, XLS, or XLSX file."
+            className={`mb-4 cursor-pointer rounded-xl border-2 border-dashed px-4 py-8 text-center outline-none transition focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)] sm:px-8 sm:py-10 ${
               dragActive
-                ? "border-[var(--issm-blue)] bg-[var(--issm-blue)]/5"
-                : "border-[var(--issm-line)] bg-[var(--issm-bg)]"
+                ? "border-[var(--issm-brand)] bg-[var(--issm-brand-soft)] shadow-[inset_0_0_0_1px_var(--issm-brand)]"
+                : "border-[var(--issm-brand)]/35 bg-[linear-gradient(180deg,var(--issm-brand-soft)_0%,var(--issm-surface)_55%)] hover:border-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
             }`}
+            onClick={() => {
+              if (!inspectPending) fileInputRef.current?.click();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (!inspectPending) fileInputRef.current?.click();
+              }
+            }}
             onDragEnter={(event) => {
               event.preventDefault();
               setDragActive(true);
@@ -270,31 +290,135 @@ export function AdmissionsLeadImportsWorkspace({
               acceptFile(dropped);
             }}
           >
-            <p className="m-0 font-semibold text-[var(--issm-ink)]">
-              Drag & drop CSV / XLS / XLSX here
+            <input
+              ref={fileInputRef}
+              id="file"
+              name="file"
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              className="sr-only"
+              tabIndex={-1}
+              onChange={(event) => acceptFile(event.target.files?.[0] ?? null)}
+            />
+
+            <span className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--issm-brand)] text-white shadow-sm">
+              <Upload className="h-6 w-6" aria-hidden />
+            </span>
+
+            <p className="m-0 mt-4 text-lg font-bold tracking-tight text-[var(--issm-navy)]">
+              {dragActive ? "Release to upload your lead sheet" : "Drop your lead list here"}
             </p>
-            <p className="m-0 mt-1 text-[var(--issm-muted)]">
-              Or choose a file. Headers are inspected automatically.
+            <p className="mx-auto mt-1.5 max-w-md text-[13px] leading-relaxed text-[var(--issm-muted)]">
+              Drag & drop a spreadsheet, or click anywhere in this box to choose a file. We read
+              the header row next and guide you to map <strong className="font-semibold text-[var(--issm-ink)]">Name</strong>{" "}
+              and <strong className="font-semibold text-[var(--issm-ink)]">Mobile</strong>.
             </p>
-            <div className="mt-3 flex justify-center">
-              <input
-                ref={fileInputRef}
-                id="file"
-                name="file"
-                type="file"
-                accept=".csv,.xlsx,.xls"
-                className="block w-full max-w-sm text-sm"
-                onChange={(event) => acceptFile(event.target.files?.[0] ?? null)}
-              />
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {["CSV", "XLS", "XLSX"].map((format) => (
+                <span
+                  key={format}
+                  className="inline-flex items-center rounded-md border border-[var(--issm-brand)]/25 bg-[var(--issm-surface)] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-navy)]"
+                >
+                  {format}
+                </span>
+              ))}
             </div>
+
+            <div
+              className="mt-5 flex flex-wrap items-center justify-center gap-2"
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              <Button
+                type="button"
+                size="sm"
+                disabled={inspectPending}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Choose file
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <a href={`${BASE}/template?format=csv`} download>
+                  Sample CSV
+                </a>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <a href={`${BASE}/template?format=xlsx`} download>
+                  Sample Excel
+                </a>
+              </Button>
+            </div>
+
+            <ol className="mx-auto mt-6 grid max-w-lg gap-2 text-left sm:grid-cols-3">
+              {[
+                { n: "1", t: "Upload", d: "CSV / Excel sheet" },
+                { n: "2", t: "Map", d: "Name + Mobile" },
+                { n: "3", t: "Preview", d: "Validate rows" },
+              ].map((item) => (
+                <li
+                  key={item.n}
+                  className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)]/90 px-3 py-2"
+                >
+                  <p className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-brand)]">
+                    Step {item.n}
+                  </p>
+                  <p className="m-0 mt-0.5 text-[13px] font-semibold text-[var(--issm-ink)]">{item.t}</p>
+                  <p className="m-0 text-[11px] text-[var(--issm-muted)]">{item.d}</p>
+                </li>
+              ))}
+            </ol>
+
+            <p className="m-0 mt-4 text-[11px] text-[var(--issm-muted)]">
+              Required columns after mapping:{" "}
+              <span className="font-semibold text-[var(--issm-ink)]">Name</span> and{" "}
+              <span className="font-semibold text-[var(--issm-ink)]">Mobile</span>. Email, programme,
+              and counsellor are optional.
+            </p>
+
             {file ? (
-              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">Selected: {file.name}</p>
+              <div
+                className="mx-auto mt-5 flex max-w-md items-start gap-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 text-left shadow-sm"
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
+              >
+                <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--issm-brand-soft)] text-[var(--issm-brand)]">
+                  <FileSpreadsheet className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 truncate text-[13px] font-semibold text-[var(--issm-ink)]">
+                    {file.name}
+                  </p>
+                  <p className="m-0 mt-0.5 text-[11px] text-[var(--issm-muted)]">
+                    {formatBytes(file.size)}
+                    {inspectPending
+                      ? " · Reading headers…"
+                      : headers.length > 0
+                        ? ` · ${headers.length} column${headers.length === 1 ? "" : "s"} found`
+                        : ""}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={inspectPending}
+                  onClick={() => {
+                    setFile(null);
+                    setHeaders([]);
+                    setMapping({});
+                    setInspectError(null);
+                    setStep(1);
+                    if (fileInputRef.current) fileInputRef.current.value = "";
+                  }}
+                >
+                  Clear
+                </Button>
+              </div>
             ) : null}
-            {inspectPending ? (
-              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">Reading headers…</p>
-            ) : null}
+
             {inspectError ? (
-              <p className="m-0 mt-2 text-xs text-red-700" role="alert">
+              <p className="m-0 mt-3 text-xs text-red-700" role="alert">
                 {inspectError}
               </p>
             ) : null}
