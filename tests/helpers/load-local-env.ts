@@ -31,8 +31,12 @@ function applyEnvFile(file: string) {
  * Runtime: `.env.local`
  * Review/test identities: `.env.identities.local` (gitignored)
  * Does not override existing process.env.
+ * Skips file load on CI — live suites must use describe.skipIf when secrets absent.
  */
 export function loadLocalEnv(cwd = process.cwd()) {
+  if (process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true") {
+    return;
+  }
   applyEnvFile(path.resolve(cwd, ".env.local"));
   applyEnvFile(path.resolve(cwd, ".env.identities.local"));
 }
