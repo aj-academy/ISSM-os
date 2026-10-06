@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  AcademicIconLink,
+  AcademicIconAction,
   type AcademicActionIcon,
 } from "@/components/academic/academic-icon-action";
+import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import { MarksWorkspaceView } from "@/components/academic-marks/marks-workspace-view";
 import { Button } from "@/components/ui/button";
 import {
   ADMIN_ASSESSMENTS_PATH,
@@ -13,7 +15,6 @@ import {
   FACULTY_ASSESSMENTS_PATH,
 } from "@/lib/academic/assessment-ui";
 import {
-  marksBasePathForRole,
   marksListDisplayLabel,
   marksListDisplayStatus,
   marksPublishedLabel,
@@ -22,6 +23,7 @@ import {
   type MarksWorkspaceRole,
 } from "@/lib/academic/marks-ui";
 import { marksReportsPath } from "@/lib/academic/marks-reports";
+import { loadMarksWorkspaceModalAction } from "@/server/actions/academic-action-modals";
 import { ACADEMIC_ASSESSMENT_TYPE_LABELS } from "@/types/academic-assessments";
 import type { AcademicAssessmentType } from "@/types/academic-assessments";
 import { cn } from "@/lib/utils";
@@ -97,9 +99,31 @@ export function MarksListView({
   configured: boolean;
   loadError: string | null;
 }) {
-  const basePath = marksBasePathForRole(role);
   const [filter, setFilter] = useState<MarksFilter>("ALL");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<Awaited<
+    ReturnType<typeof loadMarksWorkspaceModalAction>
+  > | null>(null);
 
+  function openMarks(id: string) {
+    setOpenId(id);
+    setLoading(true);
+    setError(null);
+    void loadMarksWorkspaceModalAction(id).then((result) => {
+      setWorkspace(result);
+      setLoading(false);
+      if (!result.ok) setError(result.message);
+    });
+  }
+
+  function closeMarks() {
+    setOpenId(null);
+    setWorkspace(null);
+    setError(null);
+    setLoading(false);
+  }
   const filtered = useMemo(() => {
     if (filter === "ALL") return items;
     if (filter === "PUBLISHED") return items.filter((item) => item.resultsPublishedAt != null);
@@ -222,11 +246,12 @@ export function MarksListView({
                     </td>
                     <td className="px-3 py-2">{marksPublishedLabel(item.resultsPublishedAt)}</td>
                     <td className="px-3 py-2">
-                      <AcademicIconLink
+                      <AcademicIconAction
                         label={primaryActionLabel(role, display)}
                         icon={primaryActionIcon(role, display)}
-                        href={`${basePath}/${item.id}`}
+                        data-action="OPEN_MARKS"
                         variant={display === "NOT_STARTED" || display === "DRAFT" ? "default" : "outline"}
+                        onClick={() => openMarks(item.id)}
                       />
                     </td>
                   </tr>
@@ -236,6 +261,32 @@ export function MarksListView({
           </table>
         </div>
       )}
+
+      {openId ? (
+        <AcademicsLargeModal
+          title={
+            workspace?.ok
+              ? workspace.data.assessment?.title ?? "Marks"
+              : "Marks"
+          }
+          subtitle="Enter and manage marks without leaving the list"
+          onClose={closeMarks}
+          loading={loading}
+          error={error}
+          onRetry={() => openMarks(openId)}
+        >
+          {workspace?.ok && workspace.data.assessment ? (
+            <MarksWorkspaceView
+              role={workspace.data.role}
+              assessment={workspace.data.assessment}
+              roster={workspace.data.roster}
+              materialized={workspace.data.materialized}
+              corrections={workspace.data.corrections}
+              embedded
+            />
+          ) : null}
+        </AcademicsLargeModal>
+      ) : null}
     </div>
   );
 }

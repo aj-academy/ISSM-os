@@ -6,6 +6,8 @@ import {
   AcademicIconAction,
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { Button } from "@/components/ui/button";
 import type { DocumentsPageData } from "@/server/services/academic-documents/workspace";
 import {
@@ -27,6 +29,8 @@ export function DocumentsWorkspace(
 ) {
   const [pending, startTransition] = useTransition();
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
+  const [viewItem, setViewItem] = useState<DocumentsPageData["items"][number] | null>(null);
   const ownerOptions = useMemo(() => data.ownerOptions ?? [], [data.ownerOptions]);
   const [ownerKey, setOwnerKey] = useState(String(data.initialOwnerKey ?? "").trim());
   const unavailable = data.persistence !== "READY";
@@ -206,9 +210,16 @@ export function DocumentsWorkspace(
                   <td className="px-3 py-2 text-right">
                     <AcademicIconActions>
                       <AcademicIconAction
+                        label={`View ${item.title}`}
+                        icon="view"
+                        data-action="VIEW"
+                        onClick={() => setViewItem(item)}
+                      />
+                      <AcademicIconAction
                         label={`Download ${item.title}`}
                         icon="download"
                         disabled={unavailable || pending}
+                        data-action="DOWNLOAD"
                         onClick={() => {
                           startTransition(async () => {
                             const result = await getAcademicDocumentDownloadUrlAction(item.id);
@@ -223,11 +234,8 @@ export function DocumentsWorkspace(
                           label={`Archive ${item.title}`}
                           icon="archive"
                           disabled={pending}
-                          onClick={() => {
-                            startTransition(async () => {
-                              await archiveAcademicDocumentAction(item.id);
-                            });
-                          }}
+                          data-action="ARCHIVE"
+                          onClick={() => setArchiveId(item.id)}
                         />
                       ) : null}
                     </AcademicIconActions>
@@ -254,6 +262,67 @@ export function DocumentsWorkspace(
           Refresh list
         </Link>
       </p>
+
+      {viewItem ? (
+        <AcademicsLargeModal
+          title={viewItem.title}
+          subtitle={
+            ACADEMIC_DOCUMENT_CATEGORY_LABELS[viewItem.category as AcademicDocumentCategory] ??
+            viewItem.category
+          }
+          onClose={() => setViewItem(null)}
+          footer={
+            <>
+              <Button type="button" size="compact" variant="outline" onClick={() => setViewItem(null)}>
+                Close
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                disabled={unavailable || pending}
+                onClick={() => {
+                  startTransition(async () => {
+                    const result = await getAcademicDocumentDownloadUrlAction(viewItem.id);
+                    if (result.ok && result.url) {
+                      window.open(result.url, "_blank", "noopener,noreferrer");
+                    }
+                  });
+                }}
+              >
+                Download
+              </Button>
+            </>
+          }
+        >
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-[var(--issm-muted)]">Owner</dt>
+              <dd>{viewItem.ownerType}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--issm-muted)]">Status</dt>
+              <dd>{ACADEMIC_DOCUMENT_STATUS_LABELS[viewItem.status]}</dd>
+            </div>
+          </dl>
+        </AcademicsLargeModal>
+      ) : null}
+
+      {archiveId ? (
+        <AcademicConfirmDialog
+          title="Archive document?"
+          message="The document will be archived and hidden from active lists. Storage is not permanently deleted."
+          confirmLabel="Archive"
+          destructive
+          pending={pending}
+          onClose={() => setArchiveId(null)}
+          onConfirm={() => {
+            startTransition(async () => {
+              await archiveAcademicDocumentAction(archiveId);
+              setArchiveId(null);
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

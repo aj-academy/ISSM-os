@@ -59,12 +59,15 @@ export function MarksWorkspaceView({
   roster,
   materialized,
   corrections,
+  embedded = false,
 }: {
   role: MarksWorkspaceRole;
   assessment: MarksWorkspaceAssessment;
   roster: MarksRosterEditRow[];
   materialized: boolean;
   corrections: MarksCorrectionSummary[];
+  /** Hide back link when rendered inside an Actions modal. */
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const basePath = marksBasePathForRole(role);
@@ -176,7 +179,7 @@ export function MarksWorkspaceView({
 
   return (
     <div className="space-y-4">
-      <AcademicBackLink href={basePath} label="Back to Marks" />
+      {embedded ? null : <AcademicBackLink href={basePath} label="Back to Marks" />}
 
       <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">

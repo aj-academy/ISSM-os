@@ -1,5 +1,9 @@
+"use client";
+
 import Link from "next/link";
-import { AcademicIconLink } from "@/components/academic/academic-icon-action";
+import { useState } from "react";
+import { AcademicIconAction } from "@/components/academic/academic-icon-action";
+import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import {
   STUDENT_RESULTS_PATH,
   formatStudentResultDisplay,
@@ -33,6 +37,8 @@ export function StudentResultsListView({
   loadError: string | null;
   items: StudentPublishedResult[];
 }) {
+  const [selected, setSelected] = useState<StudentPublishedResult | null>(null);
+
   if (!configured) {
     return (
       <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-4 text-[13px] text-[var(--issm-muted)]">
@@ -107,10 +113,11 @@ export function StudentResultsListView({
                   )}
                 </td>
                 <td className="px-3 py-2">
-                  <AcademicIconLink
+                  <AcademicIconAction
                     label={`View ${item.title}`}
                     icon="view"
-                    href={`${STUDENT_RESULTS_PATH}/${item.assessmentId}`}
+                    data-action="VIEW"
+                    onClick={() => setSelected(item)}
                   />
                 </td>
               </tr>
@@ -118,6 +125,12 @@ export function StudentResultsListView({
           </tbody>
         </table>
       </div>
+
+      {selected ? (
+        <AcademicsLargeModal title={selected.title} onClose={() => setSelected(null)}>
+          <StudentResultDetailView item={selected} />
+        </AcademicsLargeModal>
+      ) : null}
     </div>
   );
 }
@@ -157,13 +170,13 @@ export function StudentResultDetailView({ item }: { item: StudentPublishedResult
           <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Published</dt>
           <dd>{formatDate(item.resultsPublishedAt)}</dd>
         </div>
-        {item.remarks ? (
-          <div className="sm:col-span-2">
-            <dt className="text-[12px] font-semibold text-[var(--issm-muted)]">Remarks</dt>
-            <dd>{item.remarks}</dd>
-          </div>
-        ) : null}
       </dl>
+      <p className="text-[12px] text-[var(--issm-muted)]">
+        Deep link:{" "}
+        <Link className="underline" href={`${STUDENT_RESULTS_PATH}/${item.assessmentId}`}>
+          open full page
+        </Link>
+      </p>
     </div>
   );
 }

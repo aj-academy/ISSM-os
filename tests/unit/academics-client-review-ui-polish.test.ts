@@ -42,7 +42,7 @@ describe("Academics final client-review UI polish", () => {
 
     expect(read("src/components/people/people-workspace.tsx")).toContain("AcademicIconActions");
     expect(read("src/components/academic/academic-workspace.tsx")).toContain("AcademicIconAction");
-    expect(read("src/components/academic-marks/marks-list-view.tsx")).toContain("AcademicIconLink");
+    expect(read("src/components/academic-marks/marks-list-view.tsx")).toContain("AcademicIconAction");
   });
 
   it("role dashboards use metric bars and fewer clutter actions", () => {

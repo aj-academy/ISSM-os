@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import {
   AcademicIconAction,
   AcademicIconActions,
@@ -374,7 +375,7 @@ function MasterFormDialog({
   return (
     <AcademicDialog
       title={mode === "edit" ? "Edit record" : ADD_LABELS[tab]}
-      size="xl"
+      size="workspace"
       onClose={onClose}
       footer={
         <>
@@ -411,32 +412,53 @@ function StatusButton({
   id: string;
   nextStatus: "ACTIVE" | "ARCHIVED";
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, formAction, pending] = useActionState(
-    async (_prev: MasterActionResult | null, formData: FormData) => statusActions[tab](formData),
+    async (_prev: MasterActionResult | null, formData: FormData) => {
+      const next = await statusActions[tab](formData);
+      if (next.ok) setConfirmOpen(false);
+      return next;
+    },
     null,
   );
   const label = nextStatus === "ARCHIVED" ? "Archive" : "Reactivate";
 
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (nextStatus === "ARCHIVED" && !window.confirm("Archive this record? It will stay in history.")) {
-          event.preventDefault();
-        }
-      }}
-    >
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="nextStatus" value={nextStatus} />
+    <>
       <AcademicIconAction
-        type="submit"
         label={label}
         icon={nextStatus === "ARCHIVED" ? "archive" : "restore"}
         variant="ghost"
+        data-action={nextStatus === "ARCHIVED" ? "ARCHIVE" : "REACTIVATE"}
         disabled={pending}
+        onClick={() => {
+          if (nextStatus === "ARCHIVED") setConfirmOpen(true);
+          else {
+            const formData = new FormData();
+            formData.set("id", id);
+            formData.set("nextStatus", nextStatus);
+            void formAction(formData);
+          }
+        }}
       />
+      {confirmOpen ? (
+        <AcademicConfirmDialog
+          title="Archive this record?"
+          message="It will stay in history and can be reactivated later."
+          confirmLabel="Archive"
+          destructive
+          pending={pending}
+          onClose={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            const formData = new FormData();
+            formData.set("id", id);
+            formData.set("nextStatus", "ARCHIVED");
+            void formAction(formData);
+          }}
+        />
+      ) : null}
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
-    </form>
+    </>
   );
 }
 

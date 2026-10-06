@@ -1,18 +1,12 @@
 import Link from "next/link";
 import { AssessmentStatusBadge } from "@/components/academic-assessments/assessment-status-badge";
+import { AssessmentTableRowActions } from "@/components/academic-assessments/assessment-table-actions";
 import {
-  AcademicIconActions,
-  AcademicIconLink,
-  type AcademicActionIcon,
-} from "@/components/academic/academic-icon-action";
-import {
-  ASSESSMENT_ACTION_LABELS,
   assessmentActionHref,
   assessmentRowActions,
   assessmentTypeLabel,
   formatAssessmentMaximumMarks,
   type AssessmentListItem,
-  type AssessmentRowAction,
   type AssessmentWorkspaceRole,
 } from "@/lib/academic/assessment-ui";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
@@ -24,46 +18,24 @@ type TableProps = {
   timeZone: string | null;
 };
 
-const ASSESSMENT_ACTION_ICONS: Record<AssessmentRowAction, AcademicActionIcon> = {
-  VIEW: "view",
-  UPDATE_DRAFT: "edit",
-  SCHEDULE: "publish",
-  RESCHEDULE: "edit",
-  COMPLETE: "submit",
-  CANCEL: "archive",
-};
-
-function AssessmentRowActions({
-  item,
-  basePath,
-  role,
-}: {
-  item: AssessmentListItem;
-  basePath: string;
-  role: AssessmentWorkspaceRole;
-}) {
-  return (
-    <AcademicIconActions className="flex-wrap">
-      {assessmentRowActions(item.status, role).map((action) => (
-        <AcademicIconLink
-          key={action}
-          label={`${ASSESSMENT_ACTION_LABELS[action]} ${item.title}`}
-          icon={ASSESSMENT_ACTION_ICONS[action]}
-          href={assessmentActionHref(basePath, item.id, action)}
-          data-action={action}
-          variant={action === "VIEW" ? "outline" : "ghost"}
-          className={action === "CANCEL" ? "text-destructive hover:text-destructive" : undefined}
-        />
-      ))}
-    </AcademicIconActions>
-  );
-}
-
 function classLabel(item: AssessmentListItem) {
   return `${item.programmeLabel} · ${item.batchLabel} · ${item.semesterLabel} · Section ${item.sectionLabel}`;
 }
 
-function TitleLink({ item, basePath }: { item: AssessmentListItem; basePath: string }) {
+function TitleButton({
+  item,
+  basePath,
+  role,
+  timeZone,
+}: {
+  item: AssessmentListItem;
+  basePath: string;
+  role: AssessmentWorkspaceRole;
+  timeZone: string | null;
+}) {
+  // Title still deep-links for share/refresh; Actions column opens modals.
+  void role;
+  void timeZone;
   return (
     <Link
       href={assessmentActionHref(basePath, item.id, "VIEW")}
@@ -73,6 +45,7 @@ function TitleLink({ item, basePath }: { item: AssessmentListItem; basePath: str
     </Link>
   );
 }
+
 
 function ManagerAssessmentTable({ items, basePath, role, timeZone }: TableProps) {
   return (
@@ -105,7 +78,7 @@ function ManagerAssessmentTable({ items, basePath, role, timeZone }: TableProps)
         {items.map((item) => (
           <tr key={item.id} data-assessment-status={item.status}>
             <td className="max-w-[240px]">
-              <TitleLink item={item} basePath={basePath} />
+              <TitleButton item={item} basePath={basePath} role={role} timeZone={timeZone} />
               <p className="text-[12px] text-[var(--issm-muted)] xl:hidden">
                 {item.programmeLabel} · {item.batchLabel} · {item.semesterLabel}
               </p>
@@ -122,7 +95,13 @@ function ManagerAssessmentTable({ items, basePath, role, timeZone }: TableProps)
               <AssessmentStatusBadge status={item.status} />
             </td>
             <td className="academic-col-actions">
-              <AssessmentRowActions item={item} basePath={basePath} role={role} />
+              <AssessmentTableRowActions
+                item={item}
+                basePath={basePath}
+                role={role}
+                timeZone={timeZone}
+                rowActions={assessmentRowActions(item.status, role)}
+              />
             </td>
           </tr>
         ))}
@@ -160,7 +139,7 @@ function FacultyAssessmentTable({ items, basePath, role, timeZone }: TableProps)
         {items.map((item) => (
           <tr key={item.id} data-assessment-status={item.status}>
             <td className="max-w-[240px]">
-              <TitleLink item={item} basePath={basePath} />
+              <TitleButton item={item} basePath={basePath} role={role} timeZone={timeZone} />
               <p className="text-[12px] text-[var(--issm-muted)] lg:hidden">
                 {assessmentTypeLabel(item.assessmentType)} · {classLabel(item)} · Maximum Marks{" "}
                 {formatAssessmentMaximumMarks(item.maximumMarks)}
@@ -177,7 +156,13 @@ function FacultyAssessmentTable({ items, basePath, role, timeZone }: TableProps)
               <AssessmentStatusBadge status={item.status} />
             </td>
             <td className="academic-col-actions">
-              <AssessmentRowActions item={item} basePath={basePath} role={role} />
+              <AssessmentTableRowActions
+                item={item}
+                basePath={basePath}
+                role={role}
+                timeZone={timeZone}
+                rowActions={assessmentRowActions(item.status, role)}
+              />
             </td>
           </tr>
         ))}
@@ -223,7 +208,13 @@ export function AcademicAssessmentTable(props: TableProps) {
               <dd>{formatAssessmentMaximumMarks(item.maximumMarks)}</dd>
             </dl>
             <div className="flex justify-end">
-              <AssessmentRowActions item={item} basePath={basePath} role={role} />
+              <AssessmentTableRowActions
+                item={item}
+                basePath={basePath}
+                role={role}
+                timeZone={timeZone}
+                rowActions={assessmentRowActions(item.status, role)}
+              />
             </div>
           </li>
         ))}

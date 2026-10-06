@@ -57,6 +57,7 @@ export function AssessmentActions({
   handlers = {},
   initialDialog = null,
   facultyAssignment = null,
+  suppressUrlSync = false,
 }: {
   assessment: ActionTarget;
   role: AssessmentWorkspaceRole;
@@ -67,6 +68,8 @@ export function AssessmentActions({
   initialDialog?: AssessmentDialogAction | null;
   /** FACULTY only: the assignment covering this assessment; date checks run against it. */
   facultyAssignment?: FacultyAssessmentAssignment | null;
+  /** When true, close/complete do not rewrite the URL (list Action modals). */
+  suppressUrlSync?: boolean;
 }) {
   const router = useRouter();
   const mutations = availableAssessmentMutations(assessment.status, role);
@@ -88,14 +91,16 @@ export function AssessmentActions({
 
   function close() {
     setOpen(null);
-    if (initialDialog) {
+    if (initialDialog && !suppressUrlSync) {
       router.replace(detailHref, { scroll: false });
     }
   }
 
   function completed() {
     setOpen(null);
-    router.replace(detailHref, { scroll: false });
+    if (!suppressUrlSync) {
+      router.replace(detailHref, { scroll: false });
+    }
     router.refresh();
   }
 
