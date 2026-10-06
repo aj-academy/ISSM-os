@@ -1,34 +1,51 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { AcademicIconAction } from "@/components/academic/academic-icon-action";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { endAssignmentAction, type MappingActionResult } from "@/server/actions/academic-mapping";
 
 export function EndAssignmentButton({ id }: { id: string }) {
-  const [result, formAction, pending] = useActionState(
+  const router = useRouter();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [, , formPending] = useActionState(
     async (_prev: MappingActionResult | null, formData: FormData) => endAssignmentAction(formData),
     null,
   );
   const today = new Date().toISOString().slice(0, 10);
+
   return (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (!window.confirm("End this assignment? The history row will be kept.")) {
-          event.preventDefault();
-        }
-      }}
-    >
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="effectiveTo" value={today} />
+    <>
       <AcademicIconAction
-        type="submit"
         label="End assignment"
         icon="archive"
         variant="ghost"
-        disabled={pending}
+        data-action="END_ASSIGNMENT"
+        disabled={pending || formPending}
+        onClick={() => setConfirmOpen(true)}
       />
-      {result && !result.ok ? <p className="text-xs text-destructive">{result.message}</p> : null}
-    </form>
+      {confirmOpen ? (
+        <AcademicConfirmDialog
+          title="End this assignment?"
+          message="The history row will be kept. The faculty mapping will no longer be active."
+          confirmLabel="End assignment"
+          destructive
+          pending={pending}
+          onClose={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            startTransition(async () => {
+              const formData = new FormData();
+              formData.set("id", id);
+              formData.set("effectiveTo", today);
+              await endAssignmentAction(formData);
+              setConfirmOpen(false);
+              router.refresh();
+            });
+          }}
+        />
+      ) : null}
+    </>
   );
 }

@@ -46,7 +46,7 @@ export function MappingCreateDialog({
       {open ? (
         <AcademicDialog
           title="Create mapping"
-          size="xl"
+          size="workspace"
           onClose={() => setOpen(false)}
           footer={
             <>

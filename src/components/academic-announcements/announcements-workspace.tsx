@@ -6,6 +6,8 @@ import {
   AcademicIconAction,
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { Button } from "@/components/ui/button";
 import type { AnnouncementsPageData } from "@/server/services/academic-announcements/workspace";
 import {
@@ -26,6 +28,9 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
   const [audience, setAudience] = useState<AcademicAnnouncementAudience>("ALL_ACADEMICS");
   const [scopeId, setScopeId] = useState("");
   const [composeMessage, setComposeMessage] = useState<string | null>(null);
+  const [viewItem, setViewItem] = useState<AnnouncementsPageData["items"][number] | null>(null);
+  const [publishId, setPublishId] = useState<string | null>(null);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
   const needsScope = SCOPE_REQUIRED.has(audience);
   const scopeOptions = (data.scopeOptions ?? []).filter((row) => row.audience === audience);
 
@@ -200,49 +205,33 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
                   <td className="px-3 py-2">{ACADEMIC_ANNOUNCEMENT_STATUS_LABELS[item.status]}</td>
                   <td className="px-3 py-2">{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "—"}</td>
                   <td className="px-3 py-2 text-right">
-                    {data.canPublish ? (
-                      <AcademicIconActions>
-                        {item.status === "DRAFT" ? (
-                          <form
-                            action={(formData) => {
-                              formData.set("role", data.role);
-                              formData.set("announcementId", item.id);
-                              startTransition(async () => {
-                                await publishAcademicAnnouncementAction(formData);
-                              });
-                            }}
-                          >
-                            <AcademicIconAction
-                              type="submit"
-                              label={`Publish ${item.title}`}
-                              icon="publish"
-                              disabled={pending}
-                            />
-                          </form>
-                        ) : null}
-                        {item.status !== "ARCHIVED" ? (
-                          <form
-                            action={(formData) => {
-                              formData.set("role", data.role);
-                              formData.set("announcementId", item.id);
-                              startTransition(async () => {
-                                await archiveAcademicAnnouncementAction(formData);
-                              });
-                            }}
-                          >
-                            <AcademicIconAction
-                              type="submit"
-                              label={`Archive ${item.title}`}
-                              icon="archive"
-                              variant="outline"
-                              disabled={pending}
-                            />
-                          </form>
-                        ) : null}
-                      </AcademicIconActions>
-                    ) : (
-                      <span className="text-[var(--issm-muted)]">View only</span>
-                    )}
+                    <AcademicIconActions>
+                      <AcademicIconAction
+                        label={`View ${item.title}`}
+                        icon="view"
+                        data-action="VIEW"
+                        onClick={() => setViewItem(item)}
+                      />
+                      {data.canPublish && item.status === "DRAFT" ? (
+                        <AcademicIconAction
+                          label={`Publish ${item.title}`}
+                          icon="publish"
+                          data-action="PUBLISH"
+                          disabled={pending}
+                          onClick={() => setPublishId(item.id)}
+                        />
+                      ) : null}
+                      {data.canPublish && item.status !== "ARCHIVED" ? (
+                        <AcademicIconAction
+                          label={`Archive ${item.title}`}
+                          icon="archive"
+                          variant="outline"
+                          data-action="ARCHIVE"
+                          disabled={pending}
+                          onClick={() => setArchiveId(item.id)}
+                        />
+                      ) : null}
+                    </AcademicIconActions>
                   </td>
                 </tr>
               ))
@@ -250,6 +239,69 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
           </tbody>
         </table>
       </div>
+
+      {viewItem ? (
+        <AcademicsLargeModal
+          title={viewItem.title}
+          subtitle={
+            ACADEMIC_ANNOUNCEMENT_AUDIENCE_LABELS[viewItem.audience as AcademicAnnouncementAudience] ??
+            viewItem.audience
+          }
+          onClose={() => setViewItem(null)}
+          footer={
+            <Button type="button" size="compact" variant="outline" onClick={() => setViewItem(null)}>
+              Close
+            </Button>
+          }
+        >
+          <p className="whitespace-pre-wrap text-[14px] text-[var(--issm-ink)]">{viewItem.body}</p>
+          <p className="mt-3 text-[12px] text-[var(--issm-muted)]">
+            Status: {ACADEMIC_ANNOUNCEMENT_STATUS_LABELS[viewItem.status]}
+            {viewItem.publishedAt
+              ? ` · Published ${new Date(viewItem.publishedAt).toLocaleString()}`
+              : ""}
+          </p>
+        </AcademicsLargeModal>
+      ) : null}
+
+      {publishId ? (
+        <AcademicConfirmDialog
+          title="Publish announcement?"
+          message="Recipients in the selected audience will be notified."
+          confirmLabel="Publish"
+          pending={pending}
+          onClose={() => setPublishId(null)}
+          onConfirm={() => {
+            startTransition(async () => {
+              const formData = new FormData();
+              formData.set("role", data.role);
+              formData.set("announcementId", publishId);
+              await publishAcademicAnnouncementAction(formData);
+              setPublishId(null);
+            });
+          }}
+        />
+      ) : null}
+
+      {archiveId ? (
+        <AcademicConfirmDialog
+          title="Archive announcement?"
+          message="The announcement will no longer appear as active for recipients."
+          confirmLabel="Archive"
+          destructive
+          pending={pending}
+          onClose={() => setArchiveId(null)}
+          onConfirm={() => {
+            startTransition(async () => {
+              const formData = new FormData();
+              formData.set("role", data.role);
+              formData.set("announcementId", archiveId);
+              await archiveAcademicAnnouncementAction(formData);
+              setArchiveId(null);
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -7,9 +7,13 @@ import { AcademicDialog } from "@/components/academic/academic-dialog";
 import {
   AcademicIconAction,
   AcademicIconActions,
-  AcademicIconLink,
 } from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
+import {
+  FacultyProfileActionModal,
+  StudentAcademicActionModal,
+  StudentProfileActionModal,
+} from "@/components/academic/people-action-modals";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +34,7 @@ import {
   STUDENT_STATUSES,
   type StudentStatus,
 } from "@/types/people";
+
 
 type Kind = "students" | "faculty";
 type Row = Record<string, string | number | null>;
@@ -65,6 +70,8 @@ export function PeopleWorkspace({
   });
   const selected = selection.scope === selectionScope ? selection.ids : [];
   const [confirmDelete, setConfirmDelete] = useState<Row | null>(null);
+  const [viewId, setViewId] = useState<string | null>(null);
+  const [academicId, setAcademicId] = useState<string | null>(null);
   const [createdStudent, setCreatedStudent] = useState<{
     id: string;
     name: string;
@@ -276,21 +283,24 @@ export function PeopleWorkspace({
                       <td>{String(row.status)}</td>
                       <td className="academic-col-actions">
                         <AcademicIconActions>
-                          <AcademicIconLink
+                          <AcademicIconAction
                             label={`View ${String(row.full_name)}`}
                             icon="view"
-                            href={`${base}/${row.id}`}
+                            data-action="VIEW"
+                            onClick={() => setViewId(id)}
                           />
                           {kind === "students" ? (
-                            <AcademicIconLink
+                            <AcademicIconAction
                               label={`Academic record for ${String(row.full_name)}`}
                               icon="academic"
-                              href={`${base}/${row.id}/academic`}
+                              data-action="ACADEMIC"
+                              onClick={() => setAcademicId(id)}
                             />
                           ) : null}
                           <AcademicIconAction
                             label={`Edit ${String(row.full_name)}`}
                             icon="edit"
+                            data-action="EDIT"
                             onClick={() => {
                               setEditing(row);
                               setMode("edit");
@@ -301,6 +311,7 @@ export function PeopleWorkspace({
                               label={`Delete ${String(row.full_name)}`}
                               icon="delete"
                               variant="ghost"
+                              data-action="DELETE"
                               onClick={() => setConfirmDelete(row)}
                             />
                           ) : (
@@ -407,6 +418,16 @@ export function PeopleWorkspace({
           </p>
         </AcademicDialog>
       ) : null}
+
+      {viewId && kind === "students" ? (
+        <StudentProfileActionModal studentId={viewId} onClose={() => setViewId(null)} />
+      ) : null}
+      {viewId && kind === "faculty" ? (
+        <FacultyProfileActionModal facultyId={viewId} onClose={() => setViewId(null)} />
+      ) : null}
+      {academicId ? (
+        <StudentAcademicActionModal studentId={academicId} onClose={() => setAcademicId(null)} />
+      ) : null}
     </div>
   );
 }
@@ -452,7 +473,7 @@ function PeopleFormDialog({
           ? `Edit ${kind === "students" ? "student" : "faculty"}`
           : `Add ${kind === "students" ? "student" : "faculty"}`
       }
-      size="xl"
+      size="workspace"
       onClose={onClose}
       footer={
         <>

@@ -4,12 +4,22 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) =>
     createElement("a", { href, ...rest }, children),
+}));
+vi.mock("@/server/actions/academic-action-modals", () => ({
+  loadAssessmentDetailModalAction: vi.fn(async () => ({ ok: false, message: "mocked" })),
+}));
+vi.mock("@/server/actions/academic-assessments", () => ({
+  scheduleAcademicAssessmentAction: vi.fn(),
+  completeAcademicAssessmentAction: vi.fn(),
+  cancelAcademicAssessmentAction: vi.fn(),
+  rescheduleAcademicAssessmentAction: vi.fn(),
 }));
 
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";

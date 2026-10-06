@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PlacementAcademicReadinessTable } from "@/components/academic/placement-academic-readiness-table";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import {
   listPlacementAcademicReadiness,
@@ -58,61 +57,7 @@ export default async function PlacementDataPage() {
               No active student enrolments yet. Assign programme, batch, semester and section first.
             </p>
           ) : null}
-          {rows.length > 0 ? (
-            <div className="academic-table-wrap scrollbar-hidden">
-              <table className="academic-table min-w-[960px]">
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>Programme</th>
-                    <th>Batch</th>
-                    <th>Semester</th>
-                    <th>Section</th>
-                    <th>Specialization</th>
-                    <th>Academic Status</th>
-                    <th>Placement Data Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.studentProfileId}>
-                      <td>
-                        <Link
-                          href={`/academics/admin/students/${row.studentProfileId}/academic`}
-                          className="font-medium underline-offset-2 hover:underline"
-                        >
-                          {row.studentName}
-                        </Link>
-                        <div className="text-[12px] text-[var(--issm-muted)]">{row.registerNumber}</div>
-                      </td>
-                      <td>{row.programme}</td>
-                      <td>{row.batch}</td>
-                      <td>{row.semester}</td>
-                      <td>{row.section}</td>
-                      <td>
-                        {specializationAppliesForSemesterSequence(row.semesterSequence)
-                          ? row.specialization ?? "—"
-                          : "Not required (Sem 1–2)"}
-                      </td>
-                      <td>{row.academicStatus}</td>
-                      <td>
-                        {row.placementDataStatus === "Ready" ? (
-                          <span className="font-medium text-[var(--issm-ink)]">Ready</span>
-                        ) : (
-                          <div>
-                            <span className="font-medium text-destructive">Incomplete</span>
-                            <div className="text-[12px] text-[var(--issm-muted)]">
-                              Missing: {row.missing.join(", ")}
-                            </div>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+          {rows.length > 0 ? <PlacementAcademicReadinessTable rows={rows} /> : null}
         </CardContent>
       </Card>
     </div>

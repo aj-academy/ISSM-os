@@ -67,9 +67,10 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   });
 
   it("ACADEMIC-UX-05 Large modal respects viewport", () => {
-    expect(dialog).toContain("max-h-[90vh]");
+    expect(dialog).toContain("AcademicsLargeModal");
+    expect(dialog).toContain("94dvh");
+    expect(dialog).toContain("96vw");
     expect(dialog).toContain("1120px");
-    expect(dialog).toContain("min(92vw");
     expect(dialog).toContain("overflow-y-auto");
     expect(dialog).toContain("scrollbar-hidden");
   });
@@ -97,7 +98,8 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-09 Delete requires confirmation", () => {
     expect(people).toContain("confirmDelete");
     expect(people).toContain("Delete ${kind === \"students\" ? \"student\" : \"faculty\"}?");
-    expect(endBtn).toContain("window.confirm");
+    expect(endBtn).toContain("AcademicConfirmDialog");
+    expect(endBtn).not.toContain("window.confirm");
   });
 
   it("ACADEMIC-UX-10 Delete uses safe archive/deactivate where required", () => {
