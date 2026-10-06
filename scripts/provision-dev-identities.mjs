@@ -5,6 +5,12 @@
  *   npm run identities:provision
  *     Creates UI DEV_* and SECURITY_E2E_* identities; writes credentials to
  *     .env.identities.local (gitignored). Strips identity passwords from .env.local.
+ *     Does NOT create or reactivate Academics TEST_* masters (programmes/batches/etc).
+ *
+ *   PROVISION_ACADEMIC_TEST_FIXTURES=1 npm run identities:provision
+ *   npm run identities:provision -- --with-academic-test-fixtures
+ *     Same as default, plus explicit opt-in Academics TEST_* fixture masters for
+ *     automated/security harnesses. Do not use for client-review DBs.
  *
  *   PROVISION_HANDOFF=1 npm run identities:provision
  *     Same, then prints a one-time LOCAL password handoff for Placement/Admissions review.
@@ -19,7 +25,9 @@
  *     OR ISSM_ALLOW_DEV_PROVISION=1 (API still targets that project ref only).
  *   - Never prints passwords except the ONE-TIME HANDOFF block when PROVISION_HANDOFF=1.
  *   - Does not commit .env.identities.local or .env.local.
- *   - Does not truncate tables / delete TEST_* programmes.
+ *   - Default provision does not create/reactivate Academics TEST_* programmes.
+ *   - Academic TEST fixtures require explicit PROVISION_ACADEMIC_TEST_FIXTURES=1
+ *     or --with-academic-test-fixtures.
  *
  * Requires: SUPABASE_ACCESS_TOKEN, NEXT_PUBLIC_SUPABASE_URL (from env or .env.local).
  */
@@ -575,7 +583,7 @@ where a.id = u.id and lower(a.email) = lower(${sqlLit(identity.email)});
     .join("\n");
 }
 
-function buildSql(allIdentities) {
+function buildSql(allIdentities, { withAcademicTestFixtures = false } = {}) {
   const moduleAccessValues = allIdentities
     .flatMap((identity) => (identity.modules || []).map((module) => `    (${sqlLit(identity.email)}, ${sqlLit(module)})`))
     .join(",\n");
@@ -805,56 +813,65 @@ ${moduleAccessValues}
     end if;
   end if;
 
-  -- Minimal academic fixtures (TEST_* masters kept / upserted)
-  insert into public.academic_years (institution_id, code, name, starts_on, ends_on, status, created_by, updated_by)
-  select inst, 'TEST_YEAR_2026', 'TEST Academic Year 2026', '2026-01-01', '2026-12-31', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.academic_years where code = 'TEST_YEAR_2026');
-  select id into year_id from public.academic_years where code = 'TEST_YEAR_2026';
+  -- Academics TEST_* masters: explicit opt-in only
+  if ${withAcademicTestFixtures ? "true" : "false"} then
+    -- Minimal academic fixtures (TEST_* masters kept / upserted)
+    insert into public.academic_years (institution_id, code, name, starts_on, ends_on, status, created_by, updated_by)
+    select inst, 'TEST_YEAR_2026', 'TEST Academic Year 2026', '2026-01-01', '2026-12-31', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.academic_years where code = 'TEST_YEAR_2026');
+    select id into year_id from public.academic_years where code = 'TEST_YEAR_2026';
 
-  insert into public.programmes (institution_id, code, name, description, status, created_by, updated_by)
-  select inst, 'TEST_PA', 'TEST_PROGRAMME_A', 'DEVELOPMENT TEST DATA ONLY', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.programmes where code = 'TEST_PA');
-  insert into public.programmes (institution_id, code, name, description, status, created_by, updated_by)
-  select inst, 'TEST_PB', 'TEST_PROGRAMME_B', 'DEVELOPMENT TEST DATA ONLY', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.programmes where code = 'TEST_PB');
-  select id into prog_a from public.programmes where code = 'TEST_PA';
-  select id into prog_b from public.programmes where code = 'TEST_PB';
+    insert into public.programmes (institution_id, code, name, description, status, created_by, updated_by)
+    select inst, 'TEST_PA', 'TEST_PROGRAMME_A', 'DEVELOPMENT TEST DATA ONLY', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.programmes where code = 'TEST_PA');
+    insert into public.programmes (institution_id, code, name, description, status, created_by, updated_by)
+    select inst, 'TEST_PB', 'TEST_PROGRAMME_B', 'DEVELOPMENT TEST DATA ONLY', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.programmes where code = 'TEST_PB');
+    select id into prog_a from public.programmes where code = 'TEST_PA';
+    select id into prog_b from public.programmes where code = 'TEST_PB';
 
-  insert into public.batches (institution_id, programme_id, academic_year_id, name, code, status, created_by, updated_by)
-  select inst, prog_a, year_id, 'TEST_BATCH_A', 'TEST_BA', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.batches where programme_id = prog_a and name = 'TEST_BATCH_A');
-  insert into public.batches (institution_id, programme_id, academic_year_id, name, code, status, created_by, updated_by)
-  select inst, prog_b, year_id, 'TEST_BATCH_B', 'TEST_BB', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.batches where programme_id = prog_b and name = 'TEST_BATCH_B');
-  select id into batch_a from public.batches where programme_id = prog_a and name = 'TEST_BATCH_A';
-  select id into batch_b from public.batches where programme_id = prog_b and name = 'TEST_BATCH_B';
+    insert into public.batches (institution_id, programme_id, academic_year_id, name, code, status, created_by, updated_by)
+    select inst, prog_a, year_id, 'TEST_BATCH_A', 'TEST_BA', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.batches where programme_id = prog_a and name = 'TEST_BATCH_A');
+    insert into public.batches (institution_id, programme_id, academic_year_id, name, code, status, created_by, updated_by)
+    select inst, prog_b, year_id, 'TEST_BATCH_B', 'TEST_BB', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.batches where programme_id = prog_b and name = 'TEST_BATCH_B');
+    select id into batch_a from public.batches where programme_id = prog_a and name = 'TEST_BATCH_A';
+    select id into batch_b from public.batches where programme_id = prog_b and name = 'TEST_BATCH_B';
 
-  insert into public.semesters (institution_id, programme_id, name, sequence_no, status, created_by, updated_by)
-  select inst, prog_a, 'TEST_SEMESTER_1', 1, 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.semesters where programme_id = prog_a and name = 'TEST_SEMESTER_1');
-  insert into public.semesters (institution_id, programme_id, name, sequence_no, status, created_by, updated_by)
-  select inst, prog_b, 'TEST_SEMESTER_1', 1, 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.semesters where programme_id = prog_b and name = 'TEST_SEMESTER_1');
-  select id into sem_a from public.semesters where programme_id = prog_a and name = 'TEST_SEMESTER_1';
-  select id into sem_b from public.semesters where programme_id = prog_b and name = 'TEST_SEMESTER_1';
+    insert into public.semesters (institution_id, programme_id, name, sequence_no, status, created_by, updated_by)
+    select inst, prog_a, 'TEST_SEMESTER_1', 1, 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.semesters where programme_id = prog_a and name = 'TEST_SEMESTER_1');
+    insert into public.semesters (institution_id, programme_id, name, sequence_no, status, created_by, updated_by)
+    select inst, prog_b, 'TEST_SEMESTER_1', 1, 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.semesters where programme_id = prog_b and name = 'TEST_SEMESTER_1');
+    select id into sem_a from public.semesters where programme_id = prog_a and name = 'TEST_SEMESTER_1';
+    select id into sem_b from public.semesters where programme_id = prog_b and name = 'TEST_SEMESTER_1';
 
-  insert into public.sections (institution_id, batch_id, semester_id, name, code, status, created_by, updated_by)
-  select inst, batch_a, sem_a, 'TEST_SECTION_A', 'TEST_SA', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.sections where batch_id = batch_a and name = 'TEST_SECTION_A');
-  insert into public.sections (institution_id, batch_id, semester_id, name, code, status, created_by, updated_by)
-  select inst, batch_b, sem_b, 'TEST_SECTION_B', 'TEST_SB', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.sections where batch_id = batch_b and name = 'TEST_SECTION_B');
-  select id into sec_a from public.sections where batch_id = batch_a and name = 'TEST_SECTION_A';
-  select id into sec_b from public.sections where batch_id = batch_b and name = 'TEST_SECTION_B';
+    insert into public.sections (institution_id, batch_id, semester_id, name, code, status, created_by, updated_by)
+    select inst, batch_a, sem_a, 'TEST_SECTION_A', 'TEST_SA', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.sections where batch_id = batch_a and name = 'TEST_SECTION_A');
+    insert into public.sections (institution_id, batch_id, semester_id, name, code, status, created_by, updated_by)
+    select inst, batch_b, sem_b, 'TEST_SECTION_B', 'TEST_SB', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.sections where batch_id = batch_b and name = 'TEST_SECTION_B');
+    select id into sec_a from public.sections where batch_id = batch_a and name = 'TEST_SECTION_A';
+    select id into sec_b from public.sections where batch_id = batch_b and name = 'TEST_SECTION_B';
 
-  insert into public.subjects (institution_id, programme_id, semester_id, code, name, status, created_by, updated_by)
-  select inst, prog_a, sem_a, 'TEST_SUBJECT_A', 'TEST Subject A', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.subjects where programme_id = prog_a and code = 'TEST_SUBJECT_A');
-  insert into public.subjects (institution_id, programme_id, semester_id, code, name, status, created_by, updated_by)
-  select inst, prog_b, sem_b, 'TEST_SUBJECT_B', 'TEST Subject B', 'ACTIVE', gsa_id, gsa_id
-  where not exists (select 1 from public.subjects where programme_id = prog_b and code = 'TEST_SUBJECT_B');
-  select id into sub_a from public.subjects where programme_id = prog_a and code = 'TEST_SUBJECT_A';
-  select id into sub_b from public.subjects where programme_id = prog_b and code = 'TEST_SUBJECT_B';
+    insert into public.subjects (institution_id, programme_id, semester_id, code, name, status, created_by, updated_by)
+    select inst, prog_a, sem_a, 'TEST_SUBJECT_A', 'TEST Subject A', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.subjects where programme_id = prog_a and code = 'TEST_SUBJECT_A');
+    insert into public.subjects (institution_id, programme_id, semester_id, code, name, status, created_by, updated_by)
+    select inst, prog_b, sem_b, 'TEST_SUBJECT_B', 'TEST Subject B', 'ACTIVE', gsa_id, gsa_id
+    where not exists (select 1 from public.subjects where programme_id = prog_b and code = 'TEST_SUBJECT_B');
+    select id into sub_a from public.subjects where programme_id = prog_a and code = 'TEST_SUBJECT_A';
+    select id into sub_b from public.subjects where programme_id = prog_b and code = 'TEST_SUBJECT_B';
+
+
+  else
+    -- Default: never create/reactivate TEST_* masters. Prefer active MBA for UI coordinator scope.
+    select id into prog_a from public.programmes where code = 'MBA' and status = 'ACTIVE' limit 1;
+    prog_b := null;
+  end if;
 
   -- SECURITY student / faculty profiles + enrolments / assignments
   if stu_a is not null then
@@ -889,66 +906,91 @@ ${moduleAccessValues}
   select id into fp_a from public.faculty_profiles where user_id = fac_a;
   select id into fp_b from public.faculty_profiles where user_id = fac_b;
 
-  if sp_a is not null then
-    insert into public.student_academic_enrolments (
-      institution_id, student_profile_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
-    )
-    select inst, sp_a, prog_a, batch_a, sem_a, sec_a, 'ACTIVE', '2026-01-01', gsa_id
-    where not exists (select 1 from public.student_academic_enrolments where student_profile_id = sp_a and status = 'ACTIVE');
-  end if;
-  if sp_b is not null then
-    insert into public.student_academic_enrolments (
-      institution_id, student_profile_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
-    )
-    select inst, sp_b, prog_b, batch_b, sem_b, sec_b, 'ACTIVE', '2026-01-01', gsa_id
-    where not exists (select 1 from public.student_academic_enrolments where student_profile_id = sp_b and status = 'ACTIVE');
+  if ${withAcademicTestFixtures ? "true" : "false"} then
+    if sp_a is not null then
+      insert into public.student_academic_enrolments (
+        institution_id, student_profile_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
+      )
+      select inst, sp_a, prog_a, batch_a, sem_a, sec_a, 'ACTIVE', '2026-01-01', gsa_id
+      where not exists (select 1 from public.student_academic_enrolments where student_profile_id = sp_a and status = 'ACTIVE');
+    end if;
+    if sp_b is not null then
+      insert into public.student_academic_enrolments (
+        institution_id, student_profile_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
+      )
+      select inst, sp_b, prog_b, batch_b, sem_b, sec_b, 'ACTIVE', '2026-01-01', gsa_id
+      where not exists (select 1 from public.student_academic_enrolments where student_profile_id = sp_b and status = 'ACTIVE');
+    end if;
+
+    if fp_a is not null then
+      insert into public.faculty_assignments (
+        institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
+      )
+      select inst, fp_a, sub_a, prog_a, batch_a, sem_a, sec_a, 'ACTIVE', '2026-01-01', gsa_id
+      where not exists (
+        select 1 from public.faculty_assignments
+        where faculty_profile_id = fp_a and subject_id = sub_a and section_id = sec_a and status = 'ACTIVE'
+      );
+    end if;
+    if fp_b is not null then
+      insert into public.faculty_assignments (
+        institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
+      )
+      select inst, fp_b, sub_b, prog_b, batch_b, sem_b, sec_b, 'ACTIVE', '2026-01-01', gsa_id
+      where not exists (
+        select 1 from public.faculty_assignments
+        where faculty_profile_id = fp_b and subject_id = sub_b and section_id = sec_b and status = 'ACTIVE'
+      );
+    end if;
+
+
   end if;
 
-  if fp_a is not null then
-    insert into public.faculty_assignments (
-      institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
-    )
-    select inst, fp_a, sub_a, prog_a, batch_a, sem_a, sec_a, 'ACTIVE', '2026-01-01', gsa_id
-    where not exists (
-      select 1 from public.faculty_assignments
-      where faculty_profile_id = fp_a and subject_id = sub_a and section_id = sec_a and status = 'ACTIVE'
-    );
-  end if;
-  if fp_b is not null then
-    insert into public.faculty_assignments (
-      institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, effective_from, created_by
-    )
-    select inst, fp_b, sub_b, prog_b, batch_b, sem_b, sec_b, 'ACTIVE', '2026-01-01', gsa_id
-    where not exists (
-      select 1 from public.faculty_assignments
-      where faculty_profile_id = fp_b and subject_id = sub_b and section_id = sec_b and status = 'ACTIVE'
-    );
+  -- SECURITY coordinator scopes (TEST programmes) — opt-in fixtures only
+  if ${withAcademicTestFixtures ? "true" : "false"} then
+    -- Coordinator scopes: SECURITY A→PA, B→PB; UI coordinator → PA
+    if coord_a is not null then
+      select ur.id into ur from public.user_roles ur where ur.user_id = coord_a and ur.role_id = role_coord;
+      insert into public.user_role_scopes (user_role_id, programme_id)
+      select ur, prog_a
+      where ur is not null and not exists (
+        select 1 from public.user_role_scopes where user_role_id = ur and programme_id = prog_a
+      );
+    end if;
+    if coord_b is not null then
+      select ur.id into ur from public.user_roles ur where ur.user_id = coord_b and ur.role_id = role_coord;
+      insert into public.user_role_scopes (user_role_id, programme_id)
+      select ur, prog_b
+      where ur is not null and not exists (
+        select 1 from public.user_role_scopes where user_role_id = ur and programme_id = prog_b
+      );
+    end if;
+
   end if;
 
-  -- Coordinator scopes: SECURITY A→PA, B→PB; UI coordinator → PA
-  if coord_a is not null then
-    select ur.id into ur from public.user_roles ur where ur.user_id = coord_a and ur.role_id = role_coord;
-    insert into public.user_role_scopes (user_role_id, programme_id)
-    select ur, prog_a
-    where ur is not null and not exists (
-      select 1 from public.user_role_scopes where user_role_id = ur and programme_id = prog_a
-    );
-  end if;
-  if coord_b is not null then
-    select ur.id into ur from public.user_roles ur where ur.user_id = coord_b and ur.role_id = role_coord;
-    insert into public.user_role_scopes (user_role_id, programme_id)
-    select ur, prog_b
-    where ur is not null and not exists (
-      select 1 from public.user_role_scopes where user_role_id = ur and programme_id = prog_b
-    );
-  end if;
+  -- UI coordinator scope uses prog_a (TEST_PA when fixtures enabled, else active MBA)
   if ui_coord is not null then
     select ur.id into ur from public.user_roles ur where ur.user_id = ui_coord and ur.role_id = role_coord;
-    insert into public.user_role_scopes (user_role_id, programme_id)
-    select ur, prog_a
-    where ur is not null and not exists (
-      select 1 from public.user_role_scopes where user_role_id = ur and programme_id = prog_a
-    );
+    if ur is not null and prog_a is not null then
+      insert into public.user_role_scopes (user_role_id, programme_id)
+      select ur, prog_a
+      where not exists (
+        select 1 from public.user_role_scopes where user_role_id = ur and programme_id = prog_a
+      );
+    end if;
+    -- Default provision must not leave the UI coordinator scoped only to archived TEST masters.
+    if not ${withAcademicTestFixtures ? "true" : "false"} and ur is not null then
+      delete from public.user_role_scopes urs
+      using public.programmes p
+      where urs.user_role_id = ur
+        and urs.programme_id = p.id
+        and (
+          p.code like 'TEST_%'
+          or p.status = 'ARCHIVED'
+        )
+        and p.code is distinct from 'MBA'
+        and p.code is distinct from 'PGPM';
+    end if;
   end if;
 end $$;
 `;
@@ -1015,7 +1057,16 @@ async function main() {
     return { ...identity, password };
   });
 
-  await applySql(pat, `phase08h_dev_identities_${Date.now()}`, buildSql(withPasswords));
+  const withAcademicTestFixtures = resolveAcademicTestFixturesFlag(
+    process.env,
+    process.argv,
+  );
+  await applySql(
+    pat,
+    `phase08h_dev_identities_${Date.now()}`,
+    buildSql(withPasswords, { withAcademicTestFixtures }),
+  );
+  console.log("academic_test_fixtures=" + (withAcademicTestFixtures ? "ON" : "OFF"));
 
   const identitiesMap = loadIdentitiesEnvFile();
   upsertEnv(identitiesMap, envUpdates, OBSOLETE_IDENTITY_ENV_KEYS, IDENTITIES_ENV_FILE);
@@ -1050,8 +1101,21 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error("provision_status=FAIL");
-  console.error(redact(error instanceof Error ? error.message : JSON.stringify(error)).slice(0, 500));
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] &&
+  String(process.argv[1]).replace(/\\/g, "/").endsWith("/scripts/provision-dev-identities.mjs");
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error("provision_status=FAIL");
+    console.error(redact(error instanceof Error ? error.message : JSON.stringify(error)).slice(0, 500));
+    process.exit(1);
+  });
+}
+
+/** Explicit opt-in only — default identity provision never seeds Academics TEST masters. */
+function resolveAcademicTestFixturesFlag(env = process.env, argv = process.argv) {
+  return env.PROVISION_ACADEMIC_TEST_FIXTURES === "1" || argv.includes("--with-academic-test-fixtures");
+}
+
+export { buildSql, resolveAcademicTestFixturesFlag };
