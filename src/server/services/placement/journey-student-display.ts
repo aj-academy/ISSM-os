@@ -105,6 +105,8 @@ export function journeyProfileLabel(display: PlacementJourneyStudentDisplay | un
   return {
     register_number: display.registerNumber,
     full_name: display.name,
+    campus: display.campus,
+    specialization: display.specialization,
   };
 }
 

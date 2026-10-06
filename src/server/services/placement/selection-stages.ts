@@ -301,6 +301,46 @@ export async function updatePlacementSelectionStageDraft(input: unknown) {
   return mapStage((data ?? {}) as Record<string, unknown>);
 }
 
+export async function movePlacementSelectionStage(stageId: string, direction: "up" | "down") {
+  await requireSelectionManager();
+  assertUuid(stageId, "Selection stage was not found.");
+  const stage = await getPlacementSelectionStage(stageId);
+  const stages = await listPlacementSelectionStagesForDrive(stage.drive_id);
+  const active = stages
+    .filter((row) => row.status !== "CANCELLED")
+    .sort((a, b) => a.sequence_no - b.sequence_no);
+  const index = active.findIndex((row) => row.id === stage.id);
+  const neighbor = direction === "up" ? active[index - 1] : active[index + 1];
+  if (!neighbor) return stage;
+  if (stage.status !== "DRAFT" || neighbor.status !== "DRAFT") {
+    throw new AppError("VALIDATION_ERROR", "Rounds can be reordered while they are still draft.");
+  }
+  const neighborStage = await getPlacementSelectionStage(neighbor.id);
+  const temp = Math.max(...stages.map((row) => row.sequence_no)) + 1;
+  await writeStageSequence(stage, temp);
+  await writeStageSequence(neighborStage, stage.sequence_no);
+  return writeStageSequence(stage, neighbor.sequence_no);
+}
+
+async function writeStageSequence(
+  stage: Awaited<ReturnType<typeof getPlacementSelectionStage>>,
+  sequenceNo: number,
+) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("update_placement_selection_stage_draft", {
+    p_id: stage.id,
+    p_stage_type: stage.stage_type,
+    p_display_name: stage.display_name,
+    p_sequence_no: sequenceNo,
+    p_scheduled_at: stage.scheduled_at,
+    p_stage_mode: stage.stage_mode,
+    p_venue: stage.venue,
+    p_instructions: stage.instructions,
+  });
+  if (error) mapSelectionRpcError(error);
+  return mapStage((data ?? {}) as Record<string, unknown>);
+}
+
 export async function transitionPlacementSelectionStage(input: unknown) {
   const session = await requireSelectionManager();
   const parsed = selectionStageTransitionSchema.safeParse(input);

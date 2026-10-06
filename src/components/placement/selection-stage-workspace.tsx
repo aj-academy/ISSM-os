@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,16 @@ import {
 } from "@/components/placement/placement-table";
 import { HiringJourneyBoard, OpenedRoundBar } from "@/components/placement/hiring-journey-board";
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
+import {
+  defaultRoundCandidateSource,
+  emptyBulkSave,
+  formatBulkSave,
+  recordBulkSave,
+  type RecruitmentFunnelRow,
+  recruitmentFunnelCounts,
+  roundAvailability,
+  staffRoundResult,
+} from "@/lib/placement/hiring-flow";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import {
   ALLOWED_SELECTION_STAGE_TRANSITIONS,
@@ -52,8 +63,10 @@ import {
 import {
   PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS,
   PLACEMENT_SELECTION_CANDIDATE_SOURCES,
+  PLACEMENT_DRIVE_STATUS_LABELS,
   PLACEMENT_SELECTION_DECISION_LABELS,
   PLACEMENT_SELECTION_DECISIONS,
+  PLACEMENT_WORK_MODE_LABELS,
   PLACEMENT_SELECTION_STAGE_MODE_LABELS,
   PLACEMENT_SELECTION_STAGE_MODES,
   PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
@@ -77,8 +90,28 @@ const CANDIDATE_SOURCE_HELP: Record<
   REGISTERED: "Students who registered for this drive.",
   PRESENT: "Students marked present on the drive day.",
   ASSESSMENT_QUALIFIED: "Students qualified on a published assessment.",
-  PREVIOUS_STAGE: "Students qualified on the previous hiring round.",
+  PREVIOUS_STAGE: "Students cleared on the previous round.",
 };
+
+function companyName(drive: DriveRow) {
+  const nested = drive.placement_companies as
+    | { company_name?: string }
+    | { company_name?: string }[]
+    | null
+    | undefined;
+  const row = Array.isArray(nested) ? nested[0] : nested;
+  return typeof row?.company_name === "string" ? row.company_name : "";
+}
+
+function roundResultLabel(
+  stageType: PlacementSelectionStageListItem["stage_type"],
+  decision: PlacementSelectionDecision["decision"] | null | undefined,
+) {
+  if (decision == null || decision === "PENDING" || decision === "PROGRESSED" || decision === "NOT_PROGRESSED") {
+    return staffRoundResult(decision) ?? "Pending";
+  }
+  return selectionDecisionLabelForStage(stageType, decision);
+}
 
 function FieldError({
   result,
@@ -89,14 +122,6 @@ function FieldError({
 }) {
   if (!result || result.ok || !result.fieldErrors?.[name]) return null;
   return <p className="text-xs text-[var(--issm-danger)]">{result.fieldErrors[name]}</p>;
-}
-
-function formatGdGroup(code: string | null | undefined) {
-  if (!code) return "—";
-  const trimmed = code.trim();
-  if (!trimmed) return "—";
-  if (/^group\s+/i.test(trimmed)) return trimmed;
-  return `Group ${trimmed}`;
 }
 
 export function SelectionStageWorkspace({
@@ -112,6 +137,9 @@ export function SelectionStageWorkspace({
   assessments = [],
   publishedAssessments = [],
   studentOptions = [],
+  journeyRows = [],
+  enteredStudentIds = [],
+  previousByStudent = {},
   timeZone: _timeZone,
   basePath = PLACEMENTS_DRIVES,
 }: {
@@ -127,9 +155,13 @@ export function SelectionStageWorkspace({
   assessments?: PlacementAssessmentListItem[];
   publishedAssessments?: { id: string; name: string }[];
   studentOptions?: { id: string; name: string; registerNumber: string }[];
+  journeyRows?: RecruitmentFunnelRow[];
+  enteredStudentIds?: string[];
+  previousByStudent?: Record<string, { name: string; decision: string | null }>;
   timeZone: string | null;
   basePath?: string;
 }) {
+  const router = useRouter();
   const driveId = String(drive.id);
   const sortedStages = useMemo(
     () => [...stages].sort((a, b) => a.sequence_no - b.sequence_no),
@@ -189,16 +221,103 @@ export function SelectionStageWorkspace({
   const isCancelTransition = effectiveNextStatus === "CANCELLED";
   const canGenerate = selected ? canGenerateSelectionCandidates(selected.status) : false;
   const canDecide = selected ? canEnterSelectionDecisions(selected.status) : false;
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkPending, setBulkPending] = useState(false);
+  const activeStages = sortedStages.filter((stage) => stage.status !== "CANCELLED");
+  const roundIndex = selected ? activeStages.findIndex((stage) => stage.id === selected.id) : 0;
+  const defaultSource = defaultRoundCandidateSource(roundIndex < 0 ? 0 : roundIndex);
+  const presentCount = journeyRows.filter((row) => row.attendance === "PRESENT").length;
+  const availability = useMemo(
+    () =>
+      roundAvailability({
+        presentCount,
+        stages: sortedStages.map((stage) => ({
+          id: stage.id,
+          sequence: stage.sequence_no,
+          status: stage.status,
+          entered: roundCounts[stage.id]?.students ?? 0,
+          cleared: roundCounts[stage.id]?.progressed ?? 0,
+        })),
+      }),
+    [presentCount, roundCounts, sortedStages],
+  );
+  const funnel = recruitmentFunnelCounts({
+    rows: journeyRows,
+    enteredStudentIds,
+  });
+  const selectedAvailability = selected
+    ? (availability[selected.id] ?? { available: presentCount, entered: candidates.length })
+    : null;
+  const company = companyName(drive);
+
+  async function markDecisions(studentIds: string[], decision: "PROGRESSED" | "NOT_PROGRESSED") {
+    if (!selected || studentIds.length === 0 || bulkPending) return;
+    setBulkPending(true);
+    setPoolNotice(null);
+    let tally = emptyBulkSave();
+    for (const studentId of studentIds) {
+      const current = decisionsByStudent.get(studentId);
+      if (current?.decision === decision) continue;
+      const body = new FormData();
+      body.set("driveId", driveId);
+      body.set("stageId", selected.id);
+      body.set("studentId", studentId);
+      body.set("decision", decision);
+      if (current && current.decision !== "PENDING") body.set("reason", bulkReason);
+      const result = await upsertPlacementSelectionDecisionAction(body);
+      tally = recordBulkSave(tally, result.ok);
+    }
+    setBulkPending(false);
+    setPoolNotice(formatBulkSave(tally));
+    if (tally.saved > 0) router.refresh();
+  }
+
+  const audience =
+    drive.application_audience === "OPEN"
+      ? "Open"
+      : drive.application_audience === "RESTRICTED"
+        ? "Restricted"
+        : "";
+  const workMode =
+    PLACEMENT_WORK_MODE_LABELS[String(drive.work_mode) as keyof typeof PLACEMENT_WORK_MODE_LABELS] ??
+    "";
+  const driveStatus =
+    PLACEMENT_DRIVE_STATUS_LABELS[String(drive.status) as keyof typeof PLACEMENT_DRIVE_STATUS_LABELS] ??
+    String(drive.status ?? "");
 
   return (
     <div className="space-y-6">
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold text-[var(--issm-navy)]">
+          {[company, String(drive.job_role || drive.title || "Drive")].filter(Boolean).join(" · ")}
+        </h2>
+        <p className="text-sm text-[var(--issm-muted)]">{driveStatus}</p>
+        <p className="text-xs text-[var(--issm-muted)]">
+          {[
+            typeof drive.drive_start_at === "string" ? drive.drive_start_at.slice(0, 10) : "",
+            drive.job_location ? String(drive.job_location) : "",
+            workMode,
+            audience,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        <p className="text-xs text-[var(--issm-muted)]">
+          Candidates {funnel.candidates} · Participating {funnel.participating} · Present{" "}
+          {funnel.present} · Hiring Journey {funnel.hiringJourney} · Final Selected{" "}
+          {funnel.finalSelected} · Offers {funnel.offers} · Accepted {funnel.accepted} · Joined{" "}
+          {funnel.joined}
+        </p>
+      </div>
       {selected ? (
         <OpenedRoundBar
           driveId={driveId}
           stageId={selected.id}
           stageName={selected.display_name}
           stageType={selected.stage_type}
-          studentCount={roundCounts[selected.id]?.students ?? candidates.length}
+          available={selectedAvailability?.available ?? 0}
+          entered={selectedAvailability?.entered ?? candidates.length}
           basePath={basePath}
         />
       ) : (
@@ -222,6 +341,7 @@ export function SelectionStageWorkspace({
             assessments={assessments}
             stages={stages}
             roundCounts={roundCounts}
+            availability={availability}
             basePath={basePath}
           />
         </>
@@ -335,8 +455,67 @@ export function SelectionStageWorkspace({
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <h3 className="text-base font-semibold text-[var(--issm-navy)]">Students</h3>
+                <div>
+                  <h3 className="text-base font-semibold text-[var(--issm-navy)]">Students</h3>
+                  <p className="text-xs text-[var(--issm-muted)]">
+                    Available {selectedAvailability?.available ?? 0} · Entered{" "}
+                    {selectedAvailability?.entered ?? candidates.length}
+                  </p>
+                </div>
                 <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canDecide || bulkPending || candidates.length === 0}
+                    onClick={() =>
+                      markDecisions(
+                        candidates.map((row) => row.student_id),
+                        "PROGRESSED",
+                      )
+                    }
+                  >
+                    Mark All Cleared
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canDecide || bulkPending || checkedIds.length === 0}
+                    onClick={() => markDecisions(checkedIds, "PROGRESSED")}
+                  >
+                    Mark Cleared
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canDecide || bulkPending || checkedIds.length === 0}
+                    onClick={() => markDecisions(checkedIds, "NOT_PROGRESSED")}
+                  >
+                    Mark Not Cleared
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canGenerate || bulkPending}
+                    onClick={() => {
+                      const body = new FormData();
+                      body.set("driveId", driveId);
+                      body.set("stageId", selected.id);
+                      body.set("source", defaultSource);
+                      body.set("sourceRefId", "");
+                      setPoolNotice(null);
+                      setBulkPending(true);
+                      void generatePlacementSelectionCandidatesAction(body).then((result) => {
+                        setBulkPending(false);
+                        setPoolNotice(result.ok ? result.message : result.message);
+                        if (result.ok) router.refresh();
+                      });
+                    }}
+                  >
+                    Start Round
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -371,7 +550,16 @@ export function SelectionStageWorkspace({
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              {poolNotice ? <PlacementFeedback ok message={poolNotice} /> : null}
+              {poolNotice ? <PlacementFeedback ok={!poolNotice.includes("failed") || poolNotice.includes(", 0 failed")} message={poolNotice} /> : null}
+              <label className="block text-xs text-[var(--issm-muted)]" htmlFor="round-correction-reason">
+                Correction reason
+              </label>
+              <Input
+                id="round-correction-reason"
+                value={bulkReason}
+                onChange={(event) => setBulkReason(event.target.value)}
+                placeholder="Required when changing a saved result"
+              />
 
               {candidates.length === 0 ? (
                 <p className="text-sm text-[var(--issm-muted)]">No students found.</p>
@@ -379,36 +567,56 @@ export function SelectionStageWorkspace({
                 <PlacementTable minWidth={640}>
                   <thead>
                     <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>Name</th>
-                      <th className={PLACEMENT_TH}>Register no.</th>
-                      <th className={PLACEMENT_TH}>Source</th>
-                      <th className={PLACEMENT_TH}>GD group</th>
-                      <th className={PLACEMENT_TH}>Decision</th>
+                      <th className={PLACEMENT_TH}>
+                        <span className="sr-only">Select</span>
+                      </th>
+                      <th className={PLACEMENT_TH}>Student</th>
+                      <th className={PLACEMENT_TH}>Campus</th>
+                      <th className={PLACEMENT_TH}>Specialization</th>
+                      <th className={PLACEMENT_TH}>Previous Stage</th>
+                      <th className={PLACEMENT_TH}>Result</th>
                       <th className={PLACEMENT_TH_LAST}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {candidates.map((row) => {
                       const decision = decisionsByStudent.get(row.student_id);
+                      const previous = previousByStudent[row.student_id];
+                      const previousResult = staffRoundResult(previous?.decision) ?? "—";
                       return (
                         <tr key={row.id} className={PLACEMENT_TR_BODY}>
                           <td className={PLACEMENT_TD}>
-                            {row.student_profiles?.full_name ?? "—"}
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            {row.student_profiles?.register_number ?? "—"}
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            {PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS[row.source]}
-                          </td>
-                          <td className={PLACEMENT_TD}>{formatGdGroup(row.gd_group_code)}</td>
-                          <td className={PLACEMENT_TD}>
-                            {decision
-                              ? selectionDecisionLabelForStage(
-                                  selected.stage_type,
-                                  decision.decision,
+                            <input
+                              type="checkbox"
+                              checked={checkedIds.includes(row.student_id)}
+                              onChange={(event) =>
+                                setCheckedIds((current) =>
+                                  event.target.checked
+                                    ? [...current, row.student_id]
+                                    : current.filter((id) => id !== row.student_id),
                                 )
-                              : "—"}
+                              }
+                              aria-label={`Select ${row.student_profiles?.full_name || "student"}`}
+                            />
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            <div className="font-medium text-[var(--issm-navy)]">
+                              {row.student_profiles?.full_name || "Name unavailable"}
+                            </div>
+                            <div className="text-xs text-[var(--issm-muted)]">
+                              {row.student_profiles?.register_number || "—"}
+                            </div>
+                          </td>
+                          <td className={PLACEMENT_TD}>{row.student_profiles?.campus || "—"}</td>
+                          <td className={PLACEMENT_TD}>
+                            {row.student_profiles?.specialization || "—"}
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            <div>{previous?.name ?? "—"}</div>
+                            <div className="text-xs text-[var(--issm-muted)]">{previousResult}</div>
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            {roundResultLabel(selected.stage_type, decision?.decision)}
                           </td>
                           <td className={PLACEMENT_TD_LAST}>
                             <Button
@@ -529,6 +737,7 @@ export function SelectionStageWorkspace({
         <GenerateCandidatesModal
           driveId={driveId}
           stageId={selected.id}
+          defaultSource={defaultSource}
           publishedAssessments={publishedAssessments}
           onClose={() => setGenerateOpen(false)}
           onSuccess={(message) => {
@@ -600,7 +809,7 @@ function CreateStageModal({
           <select
             name="stageType"
             className="rounded-md border border-input bg-background px-3 py-2"
-            defaultValue="SHORTLIST"
+            defaultValue="OTHER"
           >
             {PLACEMENT_SELECTION_STAGE_TYPES.map((type) => (
               <option key={type} value={type}>
@@ -669,19 +878,21 @@ function CreateStageModal({
 function GenerateCandidatesModal({
   driveId,
   stageId,
+  defaultSource,
   publishedAssessments,
   onClose,
   onSuccess,
 }: {
   driveId: string;
   stageId: string;
+  defaultSource: Exclude<PlacementSelectionCandidateSource, "COMPANY_SHORTLIST">;
   publishedAssessments: { id: string; name: string }[];
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
   const [source, setSource] = useState<
     Exclude<PlacementSelectionCandidateSource, "COMPANY_SHORTLIST">
-  >("REGISTERED");
+  >(defaultSource);
   const [result, formAction, pending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       generatePlacementSelectionCandidatesAction(formData),

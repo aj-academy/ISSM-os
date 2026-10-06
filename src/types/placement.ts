@@ -791,6 +791,8 @@ export type PlacementSelectionCandidate = {
   student_profiles?: {
     register_number: string;
     full_name: string;
+    campus?: string | null;
+    specialization?: string | null;
   } | null;
 };
 
@@ -1165,8 +1167,8 @@ export type PlacementFinalSelectionResult = {
   final_selection_id: string;
   drive_id: string;
   student_id: string;
-  source_stage_id: string;
-  source_candidate_id: string;
+  source_stage_id: string | null;
+  source_candidate_id: string | null;
   status: PlacementFinalSelectionResultStatus;
   selected_role: string | null;
   selected_location: string | null;
@@ -1184,19 +1186,24 @@ export type PlacementFinalSelectionResult = {
 export type PlacementFinalSelectionPoolItem = {
   candidate_id: string;
   student_id: string;
-  stage_id: string;
+  stage_id: string | null;
   drive_id: string;
   p7_decision: string;
   register_number: string;
   full_name: string;
   result_id: string | null;
   result_status: PlacementFinalSelectionResultStatus | null;
+  attendance_status?: string | null;
+  latest_round_name?: string | null;
+  latest_round_decision?: string | null;
+  campus?: string | null;
+  specialization?: string | null;
 };
 
 export type PlacementFinalSelectionResultIdentifier = {
   result_id: string;
   student_id: string;
-  candidate_id: string;
+  candidate_id: string | null;
   status: PlacementFinalSelectionResultStatus;
   register_number: string;
   full_name: string;
@@ -1235,7 +1242,7 @@ export function finalSelectionResultAuditSnapshot(row: {
   final_selection_id: string;
   drive_id: string;
   student_id: string;
-  source_candidate_id: string;
+  source_candidate_id: string | null;
   status: string;
 }) {
   return {

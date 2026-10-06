@@ -56,20 +56,21 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(page).toContain("listPlacementFinalSelectionResults");
     expect(workspace).toContain("register_number");
     expect(workspace).toContain("full_name");
-    expect(workspace).toContain("Register No.");
-    expect(workspace).toContain("Student Name");
+    expect(workspace).toContain("Student");
+    expect(workspace).toContain("register_number");
+    expect(workspace).toContain("full_name");
     expect(workspace).not.toContain("student UUID");
     expect(workspace).not.toMatch(/>\s*\{row\.student_id\}\s*</);
   });
 
   it("9-16. summary, disposition, search, filter, Not Decided, set/edit modals", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain("Final pool");
+    expect(workspace).toContain("Present");
     expect(workspace).toContain("Selected");
     expect(workspace).toContain("Waitlisted");
-    expect(workspace).toContain("Unresolved");
-    expect(workspace).toContain("Dispositioned");
-    expect(workspace).toContain("Not Decided");
+    expect(workspace).toContain("Pending");
+    expect(workspace).toContain("Mark Selected");
+    expect(workspace).toContain("Pending");
     expect(workspace).toContain('value: "NOT_DECIDED"');
     expect(workspace).toContain("Register number or student name");
     expect(workspace).toContain("Set Result");
@@ -87,7 +88,7 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(workspace).toContain("leave blank to use drive role");
     expect(workspace).toContain("leave blank to use drive location");
     expect(workspace).toContain("Remove Result?");
-    expect(workspace).toContain('to "Not Decided"');
+    expect(workspace).toContain('to "Pending"');
   });
 
   it("23-30. waitlist, publication readiness, P7 gate, Head publish, Coordinator blocked", () => {
@@ -95,8 +96,8 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     const page = read(pagePath);
     expect(workspace).toContain("WAITLISTED");
     expect(workspace).toContain("Publication readiness");
-    expect(workspace).toContain("Complete all candidate outcomes before publishing");
-    expect(workspace).toContain("cannot be published until the terminal Selection Stage");
+    expect(workspace).toContain("Pending students stay pending");
+    expect(workspace).toContain("does not mark them Not Selected");
     expect(workspace).toContain("Publish Final Selection");
     expect(workspace).toContain("Publishing makes these final outcomes visible to students");
     expect(workspace).toContain(
@@ -132,7 +133,7 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     const workspace = read(workspacePath);
     const page = read(pagePath);
     expect(workspace).toContain("Final Selection is not initialized");
-    expect(workspace).toContain("No legitimate final-selection pool");
+    expect(workspace).toContain("No present students");
     expect(workspace).toContain("No candidates match");
     expect(workspace).toContain("PlacementTable");
     expect(workspace).toContain("academic-filter-row");

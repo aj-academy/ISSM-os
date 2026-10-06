@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   PlacementConfirmActionButton,
@@ -12,7 +12,6 @@ import {
   PlacementEmptyState,
   PlacementFeedback,
   PlacementSectionHeading,
-  PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
@@ -47,6 +46,12 @@ import {
   type PlacementAttendanceStatus,
   type PlacementDriveStatus,
 } from "@/types/placement";
+import {
+  emptyBulkSave,
+  formatBulkSave,
+  recordBulkSave,
+  type PlacementAttendanceSummary,
+} from "@/lib/placement/hiring-flow";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
 type RosterRow = {
@@ -72,6 +77,7 @@ export function AttendanceWorkspace({
   filter,
   configured,
   loadError,
+  summary = null,
   basePath = ACADEMICS_PLACEMENT_DRIVES,
 }: {
   drive: Record<string, unknown>;
@@ -83,6 +89,7 @@ export function AttendanceWorkspace({
   filter: string;
   configured: boolean;
   loadError?: string;
+  summary?: PlacementAttendanceSummary | null;
   basePath?: string;
 }) {
   const router = useRouter();
@@ -92,19 +99,42 @@ export function AttendanceWorkspace({
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeOk, setNoticeOk] = useState(true);
+  const [bulkPending, setBulkPending] = useState(false);
+  const [bulkReason, setBulkReason] = useState("");
   const selected = rows.find((row) => row.student_id === selectedStudentId) ?? null;
+  const counts = summary ?? {
+    participating: total,
+    present: rows.filter((row) => row.attendance_status === "PRESENT").length,
+    absent: rows.filter((row) => row.attendance_status === "ABSENT").length,
+    unmarked: rows.filter((row) => row.attendance_status == null).length,
+    markPresent: rows
+      .filter((row) => row.attendance_status !== "PRESENT")
+      .map((row) => ({
+        studentId: row.student_id,
+        needsReason: row.attendance_status != null,
+      })),
+  };
 
-  const pageStats = useMemo(() => {
-    let present = 0;
-    let absent = 0;
-    let unmarked = 0;
-    for (const row of rows) {
-      if (row.attendance_status === "PRESENT") present += 1;
-      else if (row.attendance_status === "ABSENT") absent += 1;
-      else unmarked += 1;
+  async function markAllPresent() {
+    if (!canMark || bulkPending || counts.markPresent.length === 0) return;
+    setBulkPending(true);
+    setNotice(null);
+    let tally = emptyBulkSave();
+    for (const target of counts.markPresent) {
+      const body = new FormData();
+      body.set("driveId", driveId);
+      body.set("studentId", target.studentId);
+      body.set("status", "PRESENT");
+      if (target.needsReason) body.set("reason", bulkReason);
+      const result = await markPlacementDriveAttendanceAction(body);
+      tally = recordBulkSave(tally, result.ok);
     }
-    return { present, absent, unmarked };
-  }, [rows]);
+    setBulkPending(false);
+    setNoticeOk(tally.failed === 0);
+    setNotice(formatBulkSave(tally));
+    if (tally.saved > 0) router.refresh();
+  }
 
   function hrefFor(next: { page?: number; search?: string; filter?: string }) {
     const params = new URLSearchParams();
@@ -170,21 +200,36 @@ export function AttendanceWorkspace({
 
       {status === "DRAFT" ? null : (
       <>
-      <PlacementSummaryStats
-        items={[
-          { label: "Present (this page)", value: pageStats.present },
-          { label: "Absent (this page)", value: pageStats.absent },
-          { label: "Not marked (this page)", value: pageStats.unmarked },
-          { label: "Total", value: total },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[var(--issm-muted)]">
+          Participating {counts.participating} · Present {counts.present} · Absent {counts.absent} ·
+          Not Marked {counts.unmarked}
+        </p>
+        {canMark ? (
+          <Button type="button" disabled={bulkPending || counts.markPresent.length === 0} onClick={markAllPresent}>
+            Mark All Present
+          </Button>
+        ) : null}
+      </div>
+      {canMark ? (
+        <label className="block text-xs text-[var(--issm-muted)]" htmlFor="attendance-bulk-reason">
+          Correction reason
+          <Input
+            id="attendance-bulk-reason"
+            value={bulkReason}
+            onChange={(event) => setBulkReason(event.target.value)}
+            placeholder="Required when changing a saved mark"
+            className="mt-1"
+          />
+        </label>
+      ) : null}
 
       <Card>
         <CardHeader>
           <PlacementSectionHeading title="Attendance" />
         </CardHeader>
         <CardContent className="space-y-4">
-          {notice ? <PlacementFeedback ok message={notice} /> : null}
+          {notice ? <PlacementFeedback ok={noticeOk} message={notice} /> : null}
           <form
             className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
             onSubmit={(event) => {

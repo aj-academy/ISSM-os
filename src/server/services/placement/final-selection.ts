@@ -73,47 +73,35 @@ function mapFinalSelectionRpcError(error: { message?: string; code?: string } | 
   if (message.includes("PLACEMENT_FINAL_SELECTION_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "Final selection record was not found.");
   }
-  if (message.includes("PLACEMENT_FINAL_SELECTION_CANDIDATE_NOT_IN_POOL")) {
+  if (message.includes("PLACEMENT_FINAL_SELECTION_NOT_PRESENT")) {
     throw new AppError(
-      "NOT_FOUND",
-      "Student is not in the legitimate terminal-stage final-selection pool.",
+      "VALIDATION_ERROR",
+      "Only students marked present can receive a final result.",
     );
+  }
+  if (message.includes("PLACEMENT_FINAL_SELECTION_CANDIDATE_NOT_IN_POOL")) {
+    throw new AppError("NOT_FOUND", "This student is not available for a final result on this drive.");
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_CANDIDATE_NOT_PROGRESSED")) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Only terminal-stage PROGRESSED candidates can receive a final selection result.",
+      "Only students marked present can receive a final result.",
     );
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_PREP_GATE")) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Final selection preparation requires the terminal selection stage to be in results draft, published, or closed.",
-    );
+    throw new AppError("VALIDATION_ERROR", "Final result cannot be prepared for this drive.");
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_TERMINAL_NOT_PUBLISHED")) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Final selection can be published only after the terminal selection stage is published or closed.",
-    );
+    throw new AppError("VALIDATION_ERROR", "Final result cannot be published yet.");
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_TERMINAL_STAGE_MISSING")) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "This drive has no non-cancelled selection stage to use as the terminal stage.",
-    );
+    throw new AppError("VALIDATION_ERROR", "Final result cannot be prepared for this drive.");
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_INCOMPLETE_DISPOSITION")) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Every eligible final-selection candidate must have a disposition before publication.",
-    );
+    throw new AppError("VALIDATION_ERROR", "Final result cannot be published yet.");
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_EMPTY_POOL")) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "There are no terminal-stage PROGRESSED candidates to publish.",
-    );
+    throw new AppError("VALIDATION_ERROR", "Record at least one final result before publishing.");
   }
   if (message.includes("PLACEMENT_FINAL_SELECTION_DELETE_FORBIDDEN")) {
     throw new AppError(
@@ -179,8 +167,8 @@ function mapResult(row: Record<string, unknown>): PlacementFinalSelectionResult 
     final_selection_id: String(row.final_selection_id),
     drive_id: String(row.drive_id),
     student_id: String(row.student_id),
-    source_stage_id: String(row.source_stage_id),
-    source_candidate_id: String(row.source_candidate_id),
+    source_stage_id: row.source_stage_id ? String(row.source_stage_id) : null,
+    source_candidate_id: row.source_candidate_id ? String(row.source_candidate_id) : null,
     status: row.status as PlacementFinalSelectionResultStatus,
     selected_role: (row.selected_role as string | null) ?? null,
     selected_location: (row.selected_location as string | null) ?? null,
@@ -328,15 +316,20 @@ export async function listPlacementFinalSelectionPool(finalSelectionId: string) 
   });
   if (error) mapFinalSelectionRpcError(error);
   return ((data ?? []) as PlacementFinalSelectionPoolItem[]).map((row) => ({
-    candidate_id: String(row.candidate_id),
+    candidate_id: row.candidate_id ? String(row.candidate_id) : String(row.student_id),
     student_id: String(row.student_id),
-    stage_id: String(row.stage_id),
+    stage_id: row.stage_id ? String(row.stage_id) : null,
     drive_id: String(row.drive_id),
-    p7_decision: String(row.p7_decision),
-    register_number: String(row.register_number),
-    full_name: String(row.full_name),
+    p7_decision: row.p7_decision ? String(row.p7_decision) : "",
+    register_number: String(row.register_number ?? ""),
+    full_name: String(row.full_name ?? ""),
     result_id: row.result_id ? String(row.result_id) : null,
     result_status: (row.result_status as PlacementFinalSelectionResultStatus | null) ?? null,
+    attendance_status: row.attendance_status ? String(row.attendance_status) : null,
+    latest_round_name: row.latest_round_name ? String(row.latest_round_name) : null,
+    latest_round_decision: row.latest_round_decision ? String(row.latest_round_decision) : null,
+    campus: row.campus ? String(row.campus) : null,
+    specialization: row.specialization ? String(row.specialization) : null,
   }));
 }
 
@@ -351,7 +344,7 @@ export async function listPlacementFinalSelectionResultIdentifiers(finalSelectio
   return ((data ?? []) as PlacementFinalSelectionResultIdentifier[]).map((row) => ({
     result_id: String(row.result_id),
     student_id: String(row.student_id),
-    candidate_id: String(row.candidate_id),
+    candidate_id: row.candidate_id ? String(row.candidate_id) : null,
     status: row.status as PlacementFinalSelectionResultStatus,
     register_number: String(row.register_number),
     full_name: String(row.full_name),

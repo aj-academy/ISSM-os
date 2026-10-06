@@ -3,6 +3,7 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import type { PlacementAttendanceSummary } from "@/lib/placement/hiring-flow";
 import {
   attendanceListOffset,
   type AttendanceListQuery,
@@ -383,6 +384,57 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
   });
 
   return { items, total: count ?? 0 };
+}
+
+export async function summarizePlacementDriveAttendance(
+  driveId: string,
+): Promise<PlacementAttendanceSummary> {
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  assertCanViewPlacementAttendance(session.roles);
+  assertUuid(driveId, "Drive was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("placement_registrations")
+    .select(
+      "student_id, placement_drive_attendance!placement_drive_attendance_registration_id_fkey(status)",
+    )
+    .eq("institution_id", session.user.institution_id)
+    .eq("drive_id", driveId)
+    .eq("status", "REGISTERED")
+    .limit(2000);
+  if (error) {
+    logger.error("Placement attendance summary failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  let present = 0;
+  let absent = 0;
+  let unmarked = 0;
+  const markPresent: PlacementAttendanceSummary["markPresent"] = [];
+  for (const row of data ?? []) {
+    const nested = row.placement_drive_attendance as
+      | { status?: string }
+      | { status?: string }[]
+      | null;
+    const attendance = Array.isArray(nested) ? nested[0] : nested;
+    const status = attendance?.status ? String(attendance.status) : null;
+    if (status === "PRESENT") present += 1;
+    else if (status === "ABSENT") {
+      absent += 1;
+      markPresent.push({ studentId: String(row.student_id), needsReason: true });
+    } else {
+      unmarked += 1;
+      markPresent.push({ studentId: String(row.student_id), needsReason: false });
+    }
+  }
+  return {
+    participating: (data ?? []).length,
+    present,
+    absent,
+    unmarked,
+    markPresent,
+  };
 }
 
 export async function getStudentPlacementAttendance(driveId: string) {
