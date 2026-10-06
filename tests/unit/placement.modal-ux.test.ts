@@ -33,6 +33,9 @@ describe("placement modal/popup UX standard", () => {
     expect(modal).toContain("PlacementModalFooter");
     expect(modal).toContain("PlacementConfirmActionButton");
     expect(modal).toContain("overflow-y-auto scrollbar-hidden");
+    expect(modal).toContain("whitespace-normal");
+    expect(modal).toContain("[overflow:visible]");
+    expect(modal).toContain("[text-overflow:unset]");
     expect(modal).toContain("max-h-[calc(100dvh-2rem)]");
     // Shared UI primitives were not modified/created for this.
     expect(existsSync(path.resolve(process.cwd(), "src/components/ui/dialog.tsx"))).toBe(false);
@@ -74,6 +77,9 @@ describe("placement modal/popup UX standard", () => {
     expect(src).toMatch(/name="reason"\s+required/);
     // Lifecycle transitions stay one-click + confirmation (no giant forms).
     expect(src).toContain("PlacementConfirmActionButton");
+    expect(src).toContain(
+      "Open this drive for registration? Make sure the candidate list and schedule are ready before continuing.",
+    );
     // No inline row-expanding cancel form remains.
     expect(src).not.toContain("w-56 rounded-md");
   });

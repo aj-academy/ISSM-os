@@ -12,7 +12,7 @@ const studentDashboard = read("src/app/(protected)/student/page.tsx");
 const query = read("src/lib/placement/attendance-query.ts");
 
 describe("placement drive attendance service contracts", () => {
-  it("uses super admin session auth and rejects service-role shortcuts", () => {
+  it("uses placement operator session auth and rejects service-role shortcuts", () => {
     expect(service).toContain("requirePlacementOperator");
     expect(service).toContain("assertCanManagePlacementAttendance");
     expect(service).toContain("createAuthenticatedServerClient");

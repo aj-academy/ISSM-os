@@ -7,6 +7,8 @@ function read(file: string) {
 }
 
 const migration = read("supabase/migrations/20260916150000_placement_drive_attendance.sql");
+const operatorMigration = read("supabase/migrations/20260918120000_pdemo_placement_operator_rls.sql");
+const moduleAdminMigration = read("supabase/migrations/20260917180000_phase08f_global_super_admin.sql");
 const service = read("src/server/services/placement/attendance.ts");
 
 const markStart = migration.indexOf("create or replace function public.mark_placement_drive_attendance");
@@ -26,8 +28,15 @@ describe("placement drive attendance atomic migration", () => {
     expect(markFn).not.toContain("p_registration_id");
   });
 
-  it("requires super admin and derives actor and institution from auth.uid()", () => {
+  it("derives actor and institution from the session and authorizes the placement operator", () => {
     expect(markFn).toContain("public.is_super_admin()");
+    expect(moduleAdminMigration).toContain(
+      "replace(src, 'public.is_super_admin()', 'public.is_placements_admin()')",
+    );
+    expect(operatorMigration).toContain("'mark_placement_drive_attendance'");
+    expect(operatorMigration).toContain("public.is_placement_operator()");
+    expect(operatorMigration).toContain("r.code = 'PLACEMENT_COORDINATOR'");
+    expect(moduleAdminMigration).toContain("public.is_global_super_admin()");
     expect(markFn).toContain("auth.uid()");
     expect(markFn).toContain("current_app_user_institution_id()");
     expect(markFn).toContain("PLACEMENT_ATTENDANCE_FORBIDDEN");

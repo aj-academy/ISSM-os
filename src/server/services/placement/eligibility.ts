@@ -19,6 +19,10 @@ import { assertCanManagePlacementEligibility } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  journeyIdentityIdsMatchingSearch,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
+import {
   type PlacementDrive,
   type PlacementEligibilityGeneration,
   type PlacementEligibilityRule,
@@ -341,13 +345,13 @@ export async function listPlacementEligibilityResults(driveId: string, query: El
   const from = eligibilityResultOffset(query);
   let request = supabase
     .from("placement_eligibility_snapshots")
-    .select("id, student_id, eligible, reason_codes, academic_snapshot, student_profiles!inner(register_number, full_name)", {
+    .select("id, student_id, eligible, reason_codes, academic_snapshot", {
       count: "exact",
     })
     .eq("drive_id", drive.id)
     .eq("institution_id", session.user.institution_id)
     .eq("rule_version", rule.rule_version)
-    .order("register_number", { referencedTable: "student_profiles", ascending: true })
+    .order("student_id", { ascending: true })
     .range(from, from + query.pageSize - 1);
 
   if (query.filter === "ELIGIBLE") {
@@ -357,9 +361,15 @@ export async function listPlacementEligibilityResults(driveId: string, query: El
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`register_number.ilike.%${term}%,full_name.ilike.%${term}%`, {
-      referencedTable: "student_profiles",
-    });
+    const identityIds = await journeyIdentityIdsMatchingSearch(
+      supabase,
+      session.user.institution_id,
+      term,
+    );
+    if (identityIds.length === 0) {
+      return { items: [] as EligibilityResultRow[], total: 0, labels: {} as Record<string, string> };
+    }
+    request = request.in("student_id", identityIds);
   }
 
   const { data, error, count } = await request;
@@ -367,19 +377,20 @@ export async function listPlacementEligibilityResults(driveId: string, query: El
     logger.error("Placement eligibility result list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
 
   const items: EligibilityResultRow[] = (data ?? []).map((row) => {
-    const nested = row.student_profiles as
-      | { register_number?: string; full_name?: string }
-      | { register_number?: string; full_name?: string }[]
-      | null;
-    const profile = Array.isArray(nested) ? nested[0] : nested;
+    const profile = displays.get(String(row.student_id));
     const academic = (row.academic_snapshot ?? {}) as Record<string, unknown>;
     return {
       id: String(row.id),
       student_id: String(row.student_id),
-      register_number: String(profile?.register_number ?? ""),
-      full_name: String(profile?.full_name ?? ""),
+      register_number: String(profile?.registerNumber ?? ""),
+      full_name: String(profile?.name ?? ""),
       eligible: Boolean(row.eligible),
       reason_codes: asStringArray(row.reason_codes),
       programme_id: snapshotAcademicId(academic, "programme_id"),

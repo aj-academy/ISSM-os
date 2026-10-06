@@ -85,7 +85,7 @@ describe("placement drive service contracts", () => {
     expect(service).toContain("PLACEMENT_DRIVE_ELIGIBILITY");
     expect(service).toContain("Generate the eligibility snapshot before opening this placement drive.");
     expect(service).toContain(
-      "No students were available for eligibility evaluation. Review the academic student/enrolment data before opening this drive.",
+      "Add a qualification candidate or a manual candidate before opening this drive.",
     );
     expect(service.indexOf("PLACEMENT_DRIVE_ELIGIBILITY_EMPTY")).toBeLessThan(
       service.indexOf('message.includes("PLACEMENT_DRIVE_ELIGIBILITY"))'),

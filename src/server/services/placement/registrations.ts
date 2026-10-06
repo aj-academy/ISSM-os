@@ -17,6 +17,12 @@ import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  currentPlacementJourneyIdentityId,
+  journeyIdentityIdsMatchingSearch,
+  journeyProfileLabel,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
+import {
   type PlacementRegistration,
   type PlacementRegistrationListItem,
   type PlacementRegistrationStatus,
@@ -138,11 +144,12 @@ export async function getStudentPlacementRegistration(driveId: string) {
   if (!profile) {
     return null;
   }
+  const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
   const { data, error } = await supabase
     .from("placement_registrations")
     .select("*")
     .eq("drive_id", driveId)
-    .eq("student_id", profile.id)
+    .eq("student_id", identityId)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (error) {
@@ -217,7 +224,7 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
   let request = supabase
     .from("placement_registrations")
     .select(
-      "id, drive_id, student_id, status, responded_at, eligibility_generation_id, student_profiles(register_number, full_name), placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name))",
+      "id, drive_id, student_id, status, responded_at, eligibility_generation_id, placement_drives(drive_code, title, placement_companies!placement_drives_company_id_fkey(company_name))",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
@@ -233,9 +240,13 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`register_number.ilike.%${term}%,full_name.ilike.%${term}%`, {
-      referencedTable: "student_profiles",
-    });
+    const identityIds = await journeyIdentityIdsMatchingSearch(
+      supabase,
+      session.user.institution_id,
+      term,
+    );
+    if (identityIds.length === 0) return { items: [], total: 0 };
+    request = request.in("student_id", identityIds);
   }
 
   const { data, error, count } = await request;
@@ -243,13 +254,14 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
     logger.error("Placement registration admin list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
 
   const items: PlacementRegistrationListItem[] = (data ?? []).map((row) => {
-    const nestedStudent = row.student_profiles as
-      | { register_number?: string; full_name?: string }
-      | { register_number?: string; full_name?: string }[]
-      | null;
-    const student = Array.isArray(nestedStudent) ? nestedStudent[0] : nestedStudent;
+    const student = journeyProfileLabel(displays.get(String(row.student_id)));
     const nestedDrive = row.placement_drives as
       | {
           drive_code?: string;

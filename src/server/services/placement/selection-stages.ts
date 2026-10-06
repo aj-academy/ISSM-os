@@ -27,6 +27,11 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  currentPlacementJourneyIdentityId,
+  journeyProfileLabel,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
   PlacementSelectionCandidate,
@@ -357,7 +362,7 @@ export async function listPlacementSelectionCandidates(stageId: string) {
   const { data, error } = await supabase
     .from("placement_selection_candidates")
     .select(
-      "id, institution_id, stage_id, drive_id, student_id, source, source_ref_id, gd_group_code, created_at, created_by, student_profiles(register_number, full_name)",
+      "id, institution_id, stage_id, drive_id, student_id, source, source_ref_id, gd_group_code, created_at, created_by",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("stage_id", stageId)
@@ -366,7 +371,17 @@ export async function listPlacementSelectionCandidates(stageId: string) {
     logger.error("Placement selection candidates list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => mapCandidate(row as Record<string, unknown>));
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
+  return (data ?? []).map((row) =>
+    mapCandidate({
+      ...(row as Record<string, unknown>),
+      student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
+    }),
+  );
 }
 
 export async function listPlacementSelectionDecisions(stageId: string) {
@@ -376,7 +391,7 @@ export async function listPlacementSelectionDecisions(stageId: string) {
   const { data, error } = await supabase
     .from("placement_selection_decisions")
     .select(
-      "id, institution_id, stage_id, candidate_id, student_id, decision, remarks, entered_by, entered_at, updated_by, updated_at, correction_reason, student_profiles(register_number, full_name)",
+      "id, institution_id, stage_id, candidate_id, student_id, decision, remarks, entered_by, entered_at, updated_by, updated_at, correction_reason",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("stage_id", stageId)
@@ -385,7 +400,17 @@ export async function listPlacementSelectionDecisions(stageId: string) {
     logger.error("Placement selection decisions list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => mapDecision(row as Record<string, unknown>));
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
+  return (data ?? []).map((row) =>
+    mapDecision({
+      ...(row as Record<string, unknown>),
+      student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
+    }),
+  );
 }
 
 export async function upsertPlacementSelectionDecision(input: unknown) {
@@ -436,7 +461,7 @@ export async function bulkImportPlacementSelectionDecisions(
   const supabase = await createAuthenticatedServerClient();
   const { data: candidates, error: candidatesError } = await supabase
     .from("placement_selection_candidates")
-    .select("student_id, student_profiles(register_number)")
+    .select("student_id")
     .eq("institution_id", session.user.institution_id)
     .eq("stage_id", stageId);
   if (candidatesError) {
@@ -446,15 +471,16 @@ export async function bulkImportPlacementSelectionDecisions(
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (candidates ?? []).map((row) => String(row.student_id)),
+  );
   const registerToStudentId = new Map<string, string>();
   const candidateStudentIds = new Set<string>();
   for (const row of candidates ?? []) {
     candidateStudentIds.add(String(row.student_id));
-    const nested = row.student_profiles as
-      | { register_number?: string }
-      | { register_number?: string }[]
-      | null;
-    const profile = Array.isArray(nested) ? nested[0] : nested;
+    const profile = journeyProfileLabel(displays.get(String(row.student_id)));
     const register = String(profile?.register_number ?? "")
       .trim()
       .toLowerCase();
@@ -583,6 +609,7 @@ export async function listStudentOwnPlacementSelectionStatus() {
   if (!profile) {
     return [] as PlacementStudentSelectionItem[];
   }
+  const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
 
   const { data: candidates, error: candidateError } = await supabase
     .from("placement_selection_candidates")
@@ -590,7 +617,7 @@ export async function listStudentOwnPlacementSelectionStatus() {
       "stage_id, drive_id, gd_group_code, placement_selection_stages!placement_selection_candidates_stage_id_fkey(id, display_name, stage_type, sequence_no, scheduled_at, stage_mode, venue, status, drive_id)",
     )
     .eq("institution_id", session.user.institution_id)
-    .eq("student_id", profile.id);
+    .eq("student_id", identityId);
   if (candidateError) {
     logger.error("Placement selection student candidates list failed", {
       code: candidateError.code,
@@ -607,7 +634,7 @@ export async function listStudentOwnPlacementSelectionStatus() {
         .from("placement_selection_decisions")
         .select("stage_id, decision")
         .eq("institution_id", session.user.institution_id)
-        .eq("student_id", profile.id)
+        .eq("student_id", identityId)
         .in("stage_id", stageIds)
     : { data: [], error: null };
   if (decisionError) {

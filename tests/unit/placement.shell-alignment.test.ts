@@ -166,6 +166,21 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(mobile).toMatch(/\.issm-shell-admissions \.issm-sidebar\s*\{[^}]*height:\s*100dvh/);
   });
 
+  it("hides the Placement document scrollbar without clipping page scroll", () => {
+    expect(css).toMatch(
+      /html:has\(\.issm-shell-placements\),\s*body:has\(\.issm-shell-placements\),[\s\S]*?scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/,
+    );
+    expect(css).toMatch(
+      /html:has\(\.issm-shell-placements\)::-webkit-scrollbar,\s*body:has\(\.issm-shell-placements\)::-webkit-scrollbar,[\s\S]*?display:\s*none;/,
+    );
+    expect(css).not.toMatch(/\.issm-shell-placements \.issm-sidebar > \.min-h-0::-webkit-scrollbar\s*\{[^}]*display:\s*block/);
+    expect(css).not.toMatch(
+      /html:has\(\.issm-shell-placements\)[\s\S]{0,180}overflow:\s*hidden/,
+    );
+    expect(css).not.toMatch(/html:has\(\.issm-shell-academics\)/);
+    expect(css).not.toMatch(/html:has\(\.issm-shell-admissions\)[\s\S]{0,120}scrollbar-width:\s*none/);
+  });
+
   it("22-23. Placement shell density matches Academics frame without table compaction", () => {
     expect(css).toContain(".issm-shell-placements");
     expect(css).toMatch(/\.issm-shell-placements\s*\{[\s\S]*222px/);

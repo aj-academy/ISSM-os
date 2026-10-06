@@ -10,36 +10,27 @@ const attendance = read("src/server/services/placement/attendance.ts");
 const assessments = read("src/server/services/placement/assessments.ts");
 
 describe("placement PGRST201 student/registration embed disambiguation", () => {
-  it("hints student_id and registration_id FKs on the attendance roster queries", () => {
-    expect(attendance).toContain(
-      "student_profiles!placement_drive_attendance_student_id_fkey(register_number, full_name)",
-    );
+  it("resolves attendance names from the journey identity, not a profile FK embed", () => {
+    expect(attendance).toContain("loadPlacementJourneyStudentDisplays");
+    expect(attendance).toContain("currentPlacementJourneyIdentityId");
     expect(attendance).toContain(
       "placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status)",
     );
     expect(attendance).toContain(
-      "student_profiles!placement_registrations_student_id_fkey(register_number, full_name)",
-    );
-    expect(attendance).toContain(
       "placement_drive_attendance!placement_drive_attendance_registration_id_fkey(id, status, marked_at, marked_by_user_id, remarks)",
     );
-    expect(attendance).not.toMatch(
-      /listPlacementDriveAttendanceRoster[\s\S]*student_profiles\(register_number, full_name\)/,
-    );
+    expect(attendance).not.toContain("student_profiles!placement_drive_attendance_student_id_fkey");
+    expect(attendance).not.toContain("student_profiles!placement_registrations_student_id_fkey");
   });
 
-  it("hints student_id FKs on assessment participant and result list queries", () => {
-    expect(assessments).toContain(
-      "student_profiles!placement_assessment_participants_student_id_fkey(register_number, full_name)",
-    );
-    expect(assessments).toContain(
-      "student_profiles!placement_assessment_results_student_id_fkey(register_number, full_name)",
+  it("resolves assessment names from the journey identity, not a profile FK embed", () => {
+    expect(assessments).toContain("loadPlacementJourneyStudentDisplays");
+    expect(assessments).toContain("currentPlacementJourneyIdentityId");
+    expect(assessments).not.toContain(
+      "student_profiles!placement_assessment_participants_student_id_fkey",
     );
     expect(assessments).not.toContain(
-      "created_by, student_profiles(register_number, full_name)",
-    );
-    expect(assessments).not.toContain(
-      "correction_reason, student_profiles(register_number, full_name)",
+      "student_profiles!placement_assessment_results_student_id_fkey",
     );
   });
 

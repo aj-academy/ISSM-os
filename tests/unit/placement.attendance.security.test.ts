@@ -7,6 +7,8 @@ function read(file: string) {
 }
 
 const migration = read("supabase/migrations/20260916150000_placement_drive_attendance.sql");
+const operatorMigration = read("supabase/migrations/20260918120000_pdemo_placement_operator_rls.sql");
+const moduleAdminMigration = read("supabase/migrations/20260917180000_phase08f_global_super_admin.sql");
 const service = read("src/server/services/placement/attendance.ts");
 const actions = read("src/server/actions/placement.ts");
 const markFn = migration.slice(
@@ -14,12 +16,24 @@ const markFn = migration.slice(
 );
 
 describe("placement drive attendance security contracts", () => {
-  it("denies unauthenticated, inactive, and non-super-admin callers", () => {
+  it("denies unauthenticated and inactive callers and authorizes the placement operator", () => {
     expect(markFn).toContain("PLACEMENT_ATTENDANCE_UNAUTHENTICATED");
     expect(markFn).toContain("PLACEMENT_ATTENDANCE_INACTIVE");
     expect(markFn).toContain("PLACEMENT_ATTENDANCE_FORBIDDEN");
-    expect(markFn).toContain("is_super_admin()");
+    expect(markFn).toContain("public.is_super_admin()");
     expect(markFn).not.toContain("is_student()");
+    expect(moduleAdminMigration).toContain("fn.sig::text like '%placement%'");
+    expect(moduleAdminMigration).toContain(
+      "replace(src, 'public.is_super_admin()', 'public.is_placements_admin()')",
+    );
+    expect(operatorMigration).toContain("'mark_placement_drive_attendance'");
+    expect(operatorMigration).toContain(
+      "replace(src, 'public.is_placements_admin()', 'public.is_placement_operator()')",
+    );
+    expect(operatorMigration).toContain("public.is_placements_admin()");
+    expect(operatorMigration).toContain("r.code = 'PLACEMENT_COORDINATOR'");
+    expect(moduleAdminMigration).toContain("public.is_global_super_admin()");
+    expect(moduleAdminMigration).toContain("r.code = 'MODULE_ADMIN'");
   });
 
   it("rejects non-registered students and missing registrations", () => {
