@@ -443,6 +443,8 @@ export const admissionsApplicationsListQuerySchema = z
     cycleId: z.unknown().optional(),
     intakeId: z.unknown().optional(),
     programmeId: z.unknown().optional(),
+    businessRound: z.unknown().optional(),
+    roundStatus: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
@@ -465,6 +467,44 @@ export const admissionsApplicationsListQuerySchema = z
       typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
         ? input.programmeId
         : "";
+    const businessRoundRaw =
+      typeof input.businessRound === "string" ? input.businessRound.trim().toUpperCase() : "";
+    const businessRound =
+      businessRoundRaw &&
+      [
+        "APPLICATION",
+        "PRE_SCREENING",
+        "ROUND_1_MET",
+        "ROUND_2_INTERVIEW",
+        "ROUND_3_COUNSELLING",
+        "ROUND_4_FEES",
+        "ROUND_5_CONFIRMATION",
+        "CONFIRMED",
+        "HANDOVER",
+      ].includes(businessRoundRaw)
+        ? businessRoundRaw
+        : "ALL";
+    const roundStatusRaw =
+      typeof input.roundStatus === "string" ? input.roundStatus.trim() : "";
+    const roundStatus =
+      roundStatusRaw &&
+      [
+        "Pending",
+        "Scheduled",
+        "In progress",
+        "Completed",
+        "Hold",
+        "Waitlisted",
+        "Rejected",
+        "Cancelled",
+        "Not required",
+        "Not eligible",
+        "Failed",
+        "Declined",
+        "Blocked",
+      ].includes(roundStatusRaw)
+        ? roundStatusRaw
+        : "ALL";
     return {
       page,
       pageSize,
@@ -473,6 +513,8 @@ export const admissionsApplicationsListQuerySchema = z
       cycleId,
       intakeId,
       programmeId,
+      businessRound: businessRound as string,
+      roundStatus: roundStatus as string,
     };
   });
 
@@ -1509,6 +1551,60 @@ export const handoverConfirmSchema = z
 export const admissionStudentHandoverIdSchema = z
   .object({ id: z.string().uuid("Select a valid handover.") })
   .strict();
+
+export const admissionCounsellorDiscussionSaveSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    interestLevel: optionalTrimmed(120),
+    concerns: optionalTrimmed(4000),
+    recommendation: optionalTrimmed(4000),
+    nextActionNotes: optionalTrimmed(4000),
+    remarks: optionalTrimmed(4000),
+    complete: z.boolean().optional().default(false),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.complete && !value.recommendation?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["recommendation"],
+        message: "Recommendation is required to complete counsellor discussion.",
+      });
+    }
+  });
+
+export const admissionFeeDiscussionSaveSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    proposedAmount: z.preprocess(
+      (value) => (value === "" || value == null ? null : value),
+      z.coerce.number().nonnegative().nullable().optional(),
+    ),
+    agreedAmount: z.preprocess(
+      (value) => (value === "" || value == null ? null : value),
+      z.coerce.number().nonnegative().nullable().optional(),
+    ),
+    currencyCode: z
+      .string()
+      .trim()
+      .length(3, "Currency must be a 3-letter code.")
+      .optional()
+      .default("INR"),
+    scholarshipNotes: optionalTrimmed(4000),
+    paymentPlanNotes: optionalTrimmed(4000),
+    remarks: optionalTrimmed(4000),
+    complete: z.boolean().optional().default(false),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.complete && (value.agreedAmount == null || Number.isNaN(value.agreedAmount))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["agreedAmount"],
+        message: "Agreed amount is required to complete fee discussion.",
+      });
+    }
+  });
 
 // ---------------------------------------------------------------------------
 // CRM Operations: Follow-up lifecycle + Calls + Tasks + Work Queue

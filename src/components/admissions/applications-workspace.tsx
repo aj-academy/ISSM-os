@@ -13,7 +13,11 @@ import {
   createManualApplicationIntakeAction,
   type AdmissionsIntakeActionResult,
 } from "@/server/actions/admissions-application-intake";
-import { listStagePresentation } from "@/lib/admissions/application-next-action";
+import {
+  ADMISSION_BUSINESS_ROUND_LABELS,
+  ADMISSION_BUSINESS_ROUNDS,
+  BUSINESS_ROUND_STATUS_FILTERS,
+} from "@/lib/admissions/business-journey";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
@@ -27,12 +31,10 @@ import {
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
 import {
-  ADMISSION_APPLICATION_CHANNEL_LABELS,
   ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_STATUSES,
   admissionApplicantDisplayName,
   type AdmissionApplicant,
-  type AdmissionApplicationChannel,
   type AdmissionApplicationListItem,
   type AdmissionApplicationStatus,
   type AdmissionCycle,
@@ -71,11 +73,6 @@ function formatDate(value: string | null) {
   return `${dd}/${mm}/${yyyy}`;
 }
 
-function channelLabel(channel: AdmissionApplicationChannel | null | undefined) {
-  if (!channel) return "—";
-  return ADMISSION_APPLICATION_CHANNEL_LABELS[channel] ?? channel;
-}
-
 export function AdmissionsApplicationsWorkspace({
   applications,
   total,
@@ -105,6 +102,8 @@ export function AdmissionsApplicationsWorkspace({
     cycleId: string;
     intakeId: string;
     programmeId: string;
+    businessRound: string;
+    roundStatus: string;
     applicantSearch: string;
   };
   cycles: AdmissionCycle[];
@@ -182,6 +181,12 @@ export function AdmissionsApplicationsWorkspace({
     if (merged.cycleId) params.set("cycleId", merged.cycleId);
     if (merged.intakeId) params.set("intakeId", merged.intakeId);
     if (merged.programmeId) params.set("programmeId", merged.programmeId);
+    if (merged.businessRound && merged.businessRound !== "ALL") {
+      params.set("businessRound", merged.businessRound);
+    }
+    if (merged.roundStatus && merged.roundStatus !== "ALL") {
+      params.set("roundStatus", merged.roundStatus);
+    }
     if (merged.applicantSearch) params.set("applicantSearch", merged.applicantSearch);
     if (next.page && next.page > 1) params.set("page", String(next.page));
     const qs = params.toString();
@@ -541,6 +546,8 @@ export function AdmissionsApplicationsWorkspace({
                     cycleId: String(formData.get("cycleId") ?? ""),
                     intakeId: String(formData.get("intakeId") ?? ""),
                     programmeId: String(formData.get("programmeId") ?? ""),
+                    businessRound: String(formData.get("businessRound") ?? "ALL"),
+                    roundStatus: String(formData.get("roundStatus") ?? "ALL"),
                     page: 1,
                   }),
                 );
@@ -614,6 +621,38 @@ export function AdmissionsApplicationsWorkspace({
                   ))}
                 </select>
               </AdmissionsField>
+              <AdmissionsField id="businessRound" label="Business Round">
+                <select
+                  id="businessRound"
+                  name="businessRound"
+                  defaultValue={filters.businessRound}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All rounds</option>
+                  {ADMISSION_BUSINESS_ROUNDS.filter((round) => round !== "APPLICATION").map(
+                    (round) => (
+                      <option key={round} value={round}>
+                        {ADMISSION_BUSINESS_ROUND_LABELS[round]}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="roundStatus" label="Round Status">
+                <select
+                  id="roundStatus"
+                  name="roundStatus"
+                  defaultValue={filters.roundStatus}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All statuses</option>
+                  {BUSINESS_ROUND_STATUS_FILTERS.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
               <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
                 <Button type="submit" size="sm">
                   Apply filters
@@ -648,16 +687,20 @@ export function AdmissionsApplicationsWorkspace({
                     <th>Applicant</th>
                     <th>Application ID</th>
                     <th className="hidden md:table-cell">Programme</th>
-                    <th className="hidden lg:table-cell">Channel</th>
-                    <th>Journey stage</th>
-                    <th className="hidden xl:table-cell">Blocker / Next</th>
-                    <th className="hidden sm:table-cell">Submitted</th>
+                    <th>Current Round</th>
+                    <th className="hidden sm:table-cell">Round Status</th>
+                    <th className="hidden xl:table-cell">Next Action</th>
+                    <th className="hidden lg:table-cell">Last Activity</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {applications.map((row) => {
-                    const stage = listStagePresentation(row.status);
+                    const stage = {
+                      currentStage: row.business_round_label ?? "—",
+                      roundStatus: row.business_round_status ?? "—",
+                      nextAction: row.business_next_action ?? "Open application journey",
+                    };
                     return (
                       <tr key={row.id}>
                         <td>
@@ -679,20 +722,18 @@ export function AdmissionsApplicationsWorkspace({
                         <td className="hidden max-w-[10rem] truncate text-[11px] md:table-cell">
                           {row.programme_code} — {row.programme_name}
                         </td>
-                        <td className="hidden text-[11px] lg:table-cell">
-                          {channelLabel(row.application_channel)}
-                        </td>
                         <td className="text-[11px] font-semibold">
                           <div>{stage.currentStage}</div>
-                          <div className="mt-0.5 hidden text-[10px] font-normal md:block">
-                            <StatusBadge status={row.status} />
+                          <div className="mt-0.5 text-[10px] font-normal text-[var(--issm-muted)] sm:hidden">
+                            {stage.roundStatus}
                           </div>
                         </td>
+                        <td className="hidden text-[11px] sm:table-cell">{stage.roundStatus}</td>
                         <td className="hidden max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)] xl:table-cell">
                           {stage.nextAction}
                         </td>
-                        <td className="hidden whitespace-nowrap text-[11px] sm:table-cell">
-                          {formatDate(row.submitted_at ?? row.updated_at ?? row.created_at)}
+                        <td className="hidden whitespace-nowrap text-[11px] lg:table-cell">
+                          {formatDate(row.updated_at ?? row.submitted_at ?? row.created_at)}
                         </td>
                         <td>
                           <div className="flex flex-nowrap items-center gap-1">

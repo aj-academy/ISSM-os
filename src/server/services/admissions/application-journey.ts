@@ -11,7 +11,9 @@ import { getApplicationConfirmationPanel } from "@/server/services/admissions/ad
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import { getApplication } from "@/server/services/admissions/applications";
 import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
+import { getApplicationCounsellorPanel } from "@/server/services/admissions/counsellor-discussions";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
+import { getApplicationFeePanel } from "@/server/services/admissions/fee-discussions";
 import { getApplicationInterviewPanel } from "@/server/services/admissions/interviews";
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
@@ -43,6 +45,8 @@ export async function getApplicationJourney(
     offerPanel,
     confirmationPanel,
     handoverPanel,
+    counsellorPanel,
+    feePanel,
   ] = await Promise.all([
     getApplication(applicationId),
     getApplicationDocumentChecklist(applicationId),
@@ -53,6 +57,8 @@ export async function getApplicationJourney(
     getApplicationOfferPanel(applicationId),
     getApplicationConfirmationPanel(applicationId),
     getApplicationHandoverPanel(applicationId),
+    getApplicationCounsellorPanel(applicationId),
+    getApplicationFeePanel(applicationId),
   ]);
 
   if (!application) {
@@ -69,5 +75,7 @@ export async function getApplicationJourney(
     offerPanel,
     confirmationPanel,
     handoverPanel,
+    counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
+    feeDiscussionStatus: feePanel.discussion?.status ?? null,
   });
 }

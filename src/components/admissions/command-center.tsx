@@ -8,13 +8,15 @@ import {
   FileCheck2,
   FileWarning,
   Handshake,
+  MessageSquare,
   Phone,
   Target,
   UserPlus,
   Users,
   BadgeCheck,
   Briefcase,
-  Send,
+  CircleDollarSign,
+  Layers,
 } from "lucide-react";
 import {
   AdmissionsEmptyState,
@@ -33,7 +35,10 @@ import {
 } from "@/components/admissions/command-center/dashboard-primitives";
 import { Button } from "@/components/ui/button";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
-import type { FunnelStageKey } from "@/server/services/admissions/reporting/metrics";
+import type { BusinessFunnelStage } from "@/lib/admissions/business-journey";
+import {
+  applicationsHrefForBusinessRound,
+} from "@/lib/admissions/business-journey";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
   type AdmissionLeadSource,
@@ -76,16 +81,6 @@ type KpiItem = {
   shareOf?: number;
 };
 
-const FUNNEL_HREF: Record<FunnelStageKey, string> = {
-  leads: "/admissions/leads",
-  applications: "/admissions/applications",
-  eligible: "/admissions/queues/eligibility",
-  interviewed: "/admissions/interviews",
-  selected: "/admissions/applications",
-  offers: "/admissions/offers",
-  confirmed: "/admissions/confirmed",
-};
-
 function pct(numerator: number, denominator: number) {
   if (!denominator || denominator <= 0) return null;
   return Math.round((numerator / denominator) * 1000) / 10;
@@ -93,6 +88,94 @@ function pct(numerator: number, denominator: number) {
 
 function formatPct(value: number | null | undefined) {
   return value === null || value === undefined ? "—" : `${value}%`;
+}
+
+function AdmissionsFunnel({
+  funnel,
+}: {
+  funnel: BusinessFunnelStage[];
+}) {
+  if (funnel.length === 0) {
+    return (
+      <AdmissionsEmptyState
+        title="No funnel data yet"
+        description="Funnel stages appear when applications exist for this institution."
+        className="py-8"
+      />
+    );
+  }
+
+  const maxCount = Math.max(...funnel.map((s) => s.count), 1);
+
+  return (
+    <>
+      <ol className="m-0 hidden gap-2 p-0 md:grid md:grid-cols-3 lg:grid-cols-6">
+        {funnel.map((stage, index) => {
+          const heightPct = Math.max(18, (stage.count / maxCount) * 100);
+          return (
+            <li key={stage.key} className="list-none">
+              <ClickableSurface
+                href={stage.href}
+                ariaLabel={`${stage.label}: ${stage.count}`}
+                className="flex h-full flex-col p-3"
+              >
+                <div className="mb-3 flex h-28 items-end">
+                  <div
+                    className="w-full rounded-md bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
+                    style={{ height: `${heightPct}%` }}
+                    aria-hidden
+                  />
+                </div>
+                <p className="m-0 text-[12px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
+                <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
+                  {stage.count}
+                </p>
+                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+                  {stage.key === "applications"
+                    ? "Submitted applications"
+                    : `${formatPct(stage.conversionFromFirst)} of applications`}
+                </p>
+                {index > 0 ? (
+                  <p className="m-0 mt-0.5 text-[11px] font-medium text-[var(--issm-navy)]">
+                    {formatPct(stage.conversionFromPrevious)} stage conversion
+                  </p>
+                ) : null}
+              </ClickableSurface>
+            </li>
+          );
+        })}
+      </ol>
+
+      <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
+        {funnel.map((stage, index) => (
+          <li key={stage.key} className="list-none min-w-[16rem]">
+            <ClickableSurface href={stage.href} className="p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
+                  <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
+                    {stage.key === "applications"
+                      ? "Submitted applications"
+                      : `${formatPct(stage.conversionFromFirst)} of applications`}
+                    {index > 0 ? ` · ${formatPct(stage.conversionFromPrevious)} from prior` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
+                    {stage.count}
+                  </span>
+                  <NavChevron />
+                </div>
+              </div>
+              <div className="mt-2">
+                <ProgressBar value={(stage.count / maxCount) * 100} tone="navy" />
+              </div>
+            </ClickableSurface>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
 }
 
 function AttentionCard({ item }: { item: AttentionItem }) {
@@ -226,96 +309,6 @@ function ProcessQueueRow({ item }: { item: QueueItem }) {
         <NavChevron />
       </ClickableSurface>
     </li>
-  );
-}
-
-function AdmissionsFunnel({
-  funnel,
-}: {
-  funnel: AdmissionsCommandCenterMetrics["funnel"];
-}) {
-  if (funnel.length === 0) {
-    return (
-      <AdmissionsEmptyState
-        title="No funnel data yet"
-        description="Funnel stages appear when leads and applications exist for this institution."
-        className="py-8"
-      />
-    );
-  }
-
-  const maxCount = Math.max(...funnel.map((s) => s.count), 1);
-
-  return (
-    <>
-      {/* Desktop / laptop horizontal stepped funnel */}
-      <ol className="m-0 hidden gap-2 p-0 md:grid md:grid-cols-7">
-        {funnel.map((stage, index) => {
-          const heightPct = Math.max(18, (stage.count / maxCount) * 100);
-          return (
-            <li key={stage.key} className="list-none">
-              <ClickableSurface
-                href={FUNNEL_HREF[stage.key]}
-                ariaLabel={`${stage.label}: ${stage.count}`}
-                className="flex h-full flex-col p-3"
-              >
-                <div className="mb-3 flex h-28 items-end">
-                  <div
-                    className="w-full rounded-md bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
-                    style={{ height: `${heightPct}%` }}
-                    aria-hidden
-                  />
-                </div>
-                <p className="m-0 text-[12px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
-                <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
-                  {stage.count}
-                </p>
-                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-                  {stage.key === "leads"
-                    ? "Starting volume"
-                    : `${formatPct(stage.conversionFromFirst)} of leads`}
-                </p>
-                {index > 0 ? (
-                  <p className="m-0 mt-0.5 text-[11px] font-medium text-[var(--issm-navy)]">
-                    {formatPct(stage.conversionFromPrevious)} stage conversion
-                  </p>
-                ) : null}
-              </ClickableSurface>
-            </li>
-          );
-        })}
-      </ol>
-
-      {/* Mobile vertical funnel */}
-      <ol className="m-0 grid gap-2 p-0 md:hidden">
-        {funnel.map((stage, index) => (
-          <li key={stage.key} className="list-none">
-            <ClickableSurface href={FUNNEL_HREF[stage.key]} className="p-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
-                  <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-                    {stage.key === "leads"
-                      ? "Starting volume"
-                      : `${formatPct(stage.conversionFromFirst)} of leads`}
-                    {index > 0 ? ` · ${formatPct(stage.conversionFromPrevious)} from prior` : ""}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {stage.count}
-                  </span>
-                  <NavChevron />
-                </div>
-              </div>
-              <div className="mt-2">
-                <ProgressBar value={(stage.count / maxCount) * 100} tone="navy" />
-              </div>
-            </ClickableSurface>
-          </li>
-        ))}
-      </ol>
-    </>
   );
 }
 
@@ -801,7 +794,9 @@ export function AdmissionsCommandCenter({
     );
   }
 
-  const { kpis, queues, funnel, performance } = metrics;
+  const { kpis, queues, performance, businessJourney } = metrics;
+  const businessFunnel = businessJourney?.funnel ?? [];
+  const businessOverview = businessJourney?.overview;
   const isCounsellor = /counsellor/i.test(roleLabel);
   const isReviewer = /reviewer/i.test(roleLabel);
   const isPanel = /panel/i.test(roleLabel);
@@ -934,55 +929,32 @@ export function AdmissionsCommandCenter({
 
   const processQueues: QueueItem[] = isReviewer || isPanel
     ? []
-    : [
-        {
-          label: "Pending documents",
-          value: kpis.pendingDocuments,
-          href: "/admissions/queues/documents",
-          hint: "Uploaded / under review",
-          icon: <FileWarning className="h-4 w-4" />,
-        },
-        {
-          label: "Pending eligibility",
-          value: kpis.pendingEligibility,
-          href: "/admissions/queues/eligibility",
-          hint: "Awaiting eligibility outcome",
-          icon: <ClipboardList className="h-4 w-4" />,
-        },
-        {
-          label: "Upcoming interviews",
-          value: queues.upcomingInterviews,
-          href: "/admissions/interviews?filter=upcoming",
-          hint: "Scheduled in the next 14 days",
-          icon: <CalendarClock className="h-4 w-4" />,
-        },
-        ...(!isCounsellor
-          ? [
-              {
-                label: "Pending offers",
-                value: queues.pendingOffers,
-                href: "/admissions/offers?status=ISSUED",
-                hint: "Draft or issued offers",
-                icon: <Send className="h-4 w-4" />,
-              } satisfies QueueItem,
-              {
-                label: "Recent confirmations",
-                value: queues.recentConfirmations,
-                href: "/admissions/confirmed",
-                hint: "Confirmed in the last 7 days",
-                icon: <BadgeCheck className="h-4 w-4" />,
-              } satisfies QueueItem,
-            ]
-          : []),
-        {
-          label: "Pending handovers",
-          value: kpis.pendingHandovers,
-          href: "/admissions/confirmed?handoverStatus=PENDING",
-          hint: "Academic handover outstanding",
-          urgent: true,
-          icon: <Handshake className="h-4 w-4" />,
-        },
-      ];
+    : (businessJourney?.processQueue ?? []).map((item) => {
+        const icon =
+          item.key === "PRE_SCREENING" ? (
+            <FileWarning className="h-4 w-4" />
+          ) : item.key === "ROUND_1_MET" ? (
+            <ClipboardList className="h-4 w-4" />
+          ) : item.key === "ROUND_2_INTERVIEW" ? (
+            <CalendarClock className="h-4 w-4" />
+          ) : item.key === "ROUND_3_COUNSELLING" ? (
+            <MessageSquare className="h-4 w-4" />
+          ) : item.key === "ROUND_4_FEES" ? (
+            <CircleDollarSign className="h-4 w-4" />
+          ) : item.key === "ROUND_5_CONFIRMATION" ? (
+            <BadgeCheck className="h-4 w-4" />
+          ) : (
+            <Handshake className="h-4 w-4" />
+          );
+        return {
+          label: item.label,
+          value: item.value,
+          href: item.href,
+          hint: "Current workload in this stage",
+          urgent: item.value > 0 && (item.key === "HANDOVER" || item.key === "ROUND_5_CONFIRMATION"),
+          icon,
+        } satisfies QueueItem;
+      });
 
   const primaryKpis: KpiItem[] = isReviewer
     ? [
@@ -1039,7 +1011,7 @@ export function AdmissionsCommandCenter({
       : [
           {
             label: isCounsellor ? "My leads" : "Total leads",
-            value: kpis.totalLeads,
+            value: businessOverview?.totalLeads ?? kpis.totalLeads,
             href: isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads",
             hint: kpis.newLeads > 0 ? `${kpis.newLeads} new leads` : "All enquiries",
             context: kpis.newLeads > 0 ? "New status in pipeline" : undefined,
@@ -1048,35 +1020,48 @@ export function AdmissionsCommandCenter({
           },
           {
             label: "Applications",
-            value: kpis.applications,
-            href: "/admissions/applications",
-            hint: formatPct(pct(kpis.applications, kpis.totalLeads)) + " of leads",
-            shareOf: kpis.totalLeads,
+            value: businessOverview?.applications ?? kpis.applications,
+            href: applicationsHrefForBusinessRound("ALL"),
+            hint:
+              formatPct(
+                pct(
+                  businessOverview?.applications ?? kpis.applications,
+                  businessOverview?.totalLeads ?? kpis.totalLeads,
+                ),
+              ) + " of leads",
+            shareOf: businessOverview?.totalLeads ?? kpis.totalLeads,
             icon: <Briefcase className="h-4 w-4" />,
           },
           {
-            label: "Selected",
-            value: kpis.selected,
-            href: "/admissions/applications",
-            hint: formatPct(pct(kpis.selected, kpis.applications)) + " of applications",
-            shareOf: kpis.applications,
+            label: "In admission rounds",
+            value: businessOverview?.inAdmissionRounds ?? 0,
+            href: "/admissions/applications?status=SUBMITTED",
+            hint: "Pre-screening through R5",
+            shareOf: businessOverview?.applications ?? kpis.applications,
+            icon: <Layers className="h-4 w-4" />,
+          },
+          {
+            label: "Ready to confirm",
+            value: businessOverview?.readyToConfirm ?? 0,
+            href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION"),
+            hint: "R5 confirmation pending",
+            tone: "warning",
+            shareOf: businessOverview?.applications ?? kpis.applications,
             icon: <FileCheck2 className="h-4 w-4" />,
           },
           {
-            label: "Offers issued",
-            value: kpis.offersIssued,
-            href: "/admissions/offers?status=ISSUED",
-            hint: formatPct(pct(kpis.offersIssued, kpis.selected)) + " of selected",
-            shareOf: kpis.selected,
-            icon: <Send className="h-4 w-4" />,
-          },
-          {
             label: "Confirmed",
-            value: kpis.confirmedAdmissions,
+            value: businessOverview?.confirmed ?? kpis.confirmedAdmissions,
             href: "/admissions/confirmed",
-            hint: formatPct(pct(kpis.confirmedAdmissions, kpis.totalLeads)) + " of leads",
+            hint:
+              formatPct(
+                pct(
+                  businessOverview?.confirmed ?? kpis.confirmedAdmissions,
+                  businessOverview?.totalLeads ?? kpis.totalLeads,
+                ),
+              ) + " of leads",
             tone: "success",
-            shareOf: kpis.totalLeads,
+            shareOf: businessOverview?.totalLeads ?? kpis.totalLeads,
             icon: <BadgeCheck className="h-4 w-4" />,
           },
         ];
@@ -1180,23 +1165,23 @@ export function AdmissionsCommandCenter({
         <div className="grid gap-4 xl:grid-cols-12">
           <div className="xl:col-span-8">
             <DashboardSection
-              title="Admissions funnel"
-              description="Where applicants progress — and where volume drops between stages."
+              title="Five-round admissions funnel"
+              description="Reached-stage counts — applicants who are in or past each round, with stage and overall conversion."
             >
               <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
-                <AdmissionsFunnel funnel={funnel} />
+                <AdmissionsFunnel funnel={businessFunnel} />
               </div>
             </DashboardSection>
           </div>
           <div className="xl:col-span-4">
             <DashboardSection
               title="Process queue"
-              description="Operational bottlenecks in the admissions journey."
+              description="Current operational workload by business round — click to open matching applications."
             >
               {processEmpty ? (
                 <AdmissionsEmptyState
                   title="Process queues are clear"
-                  description="No pending documents, eligibility, interviews, offers, or handovers."
+                  description="No applications currently waiting in Pre-Screening through Handover."
                   className="py-8"
                 />
               ) : (

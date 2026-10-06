@@ -37,6 +37,8 @@ export default async function AdmissionsApplicationsPage({
     cycleId: first(params.cycleId),
     intakeId: first(params.intakeId),
     programmeId: first(params.programmeId),
+    businessRound: first(params.businessRound),
+    roundStatus: first(params.roundStatus),
   });
   const applicantSearch = (first(params.applicantSearch) ?? "").trim().slice(0, 80);
   const initialMode = first(params.mode) === "new" ? "new" : "list";
@@ -155,6 +157,8 @@ export default async function AdmissionsApplicationsPage({
           cycleId: query.cycleId,
           intakeId: query.intakeId,
           programmeId: query.programmeId,
+          businessRound: query.businessRound,
+          roundStatus: query.roundStatus,
           applicantSearch,
         }}
         cycles={cycles}

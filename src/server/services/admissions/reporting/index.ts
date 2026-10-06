@@ -21,6 +21,13 @@ import {
   type FunnelCounts,
   type FunnelStage,
 } from "@/server/services/admissions/reporting/metrics";
+import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
+import { businessRoundPresentation } from "@/lib/admissions/business-journey";
+import type { AdmissionApplicationStatus } from "@/types/admissions";
+import {
+  getBusinessJourneyDashboardAnalytics,
+  type BusinessJourneyDashboardAnalytics,
+} from "@/server/services/admissions/business-journey-analytics";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -1383,20 +1390,18 @@ export async function getApplicationPipelineReport(
     }
   }
 
+  const businessSnapshots = await loadBusinessJourneySnapshots({
+    institutionId,
+    applications: (data ?? []).map((row) => ({
+      id: row.id as string,
+      status: row.status as AdmissionApplicationStatus,
+    })),
+  });
+
   function resolveCurrentStage(applicationId: string, appStatus: string): string {
-    if (handoverStatus.get(applicationId) === "COMPLETED") return "Handover";
-    if (confirmationStatus.get(applicationId) === "CONFIRMED") return "Confirmed";
-    if (offerStatus.has(applicationId)) return `Offer (${offerStatus.get(applicationId)})`;
-    if (selectionStatus.has(applicationId)) return `Selection (${selectionStatus.get(applicationId)})`;
-    if (interviewStatus.has(applicationId)) return `Interview (${interviewStatus.get(applicationId)})`;
-    if (eligibilityStatus.has(applicationId)) {
-      return `Eligibility (${eligibilityStatus.get(applicationId)})`;
-    }
-    if (assessmentStatus.has(applicationId)) {
-      return `Assessment (${assessmentStatus.get(applicationId)})`;
-    }
-    if (docStatus.has(applicationId)) return `Documents (${docStatus.get(applicationId)})`;
-    return appStatus;
+    const snap = businessSnapshots.get(applicationId);
+    if (!snap) return appStatus;
+    return businessRoundPresentation(snap).currentStage;
   }
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
@@ -2212,6 +2217,8 @@ export type AdmissionsDashboardAnalytics = {
     callbacksDue: number;
   };
   funnel: FunnelStage[];
+  /** College-facing five-round funnel + process queue (shared business-journey helper). */
+  businessJourney: BusinessJourneyDashboardAnalytics;
   performance: AdmissionsDashboardPerformance;
 };
 
@@ -2301,6 +2308,10 @@ export async function getDashboardAnalytics(
     getCounsellorPerformanceReport(rawFilters),
   ]);
 
+  const businessJourney = await getBusinessJourneyDashboardAnalytics({
+    totalLeads: totalLeads ?? 0,
+  });
+
   const counts: FunnelCounts = {
     leads: totalLeads ?? 0,
     applications: applications ?? 0,
@@ -2316,10 +2327,10 @@ export async function getDashboardAnalytics(
     kpis: {
       totalLeads: totalLeads ?? 0,
       newLeads: newLeads ?? 0,
-      applications: applications ?? 0,
+      applications: businessJourney.overview.applications || (applications ?? 0),
       selected: selected ?? 0,
       offersIssued: offersIssued ?? 0,
-      confirmedAdmissions: confirmedAdmissions ?? 0,
+      confirmedAdmissions: businessJourney.overview.confirmed || (confirmedAdmissions ?? 0),
       pendingDocuments: pendingDocuments ?? 0,
       pendingEligibility: pendingEligibility ?? 0,
       upcomingInterviews: upcomingInterviews ?? 0,
@@ -2337,6 +2348,13 @@ export async function getDashboardAnalytics(
       callbacksDue: callbacksDue ?? 0,
     },
     funnel,
+    businessJourney: {
+      ...businessJourney,
+      overview: {
+        ...businessJourney.overview,
+        totalLeads: totalLeads ?? 0,
+      },
+    },
     performance: {
       dateRangeLabel: programmeReport.dateRangeLabel,
       topProgrammes: programmeReport.rows.slice(0, 5),

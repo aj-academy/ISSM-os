@@ -21,18 +21,19 @@ import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admission
 import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
 import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
+import { ApplicationCounsellorPanel } from "@/components/admissions/application-counsellor-panel";
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
+import { ApplicationFeePanel } from "@/components/admissions/application-fee-panel";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
-import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import {
-  blockersFromStages,
-  currentStageFromStages,
-  nextActionFromStages,
-} from "@/lib/admissions/application-next-action";
+  businessJourneySnapshotFromPanels,
+  deriveBusinessJourney,
+} from "@/lib/admissions/business-journey";
+import { blockersFromStages } from "@/lib/admissions/application-next-action";
 import type { SourceAttributionView } from "@/lib/admissions/source-attribution";
 import {
   cancelApplicationAction,
@@ -46,7 +47,9 @@ import {
   admissionApplicantDisplayName,
   type AdmissionApplicationAssessmentPanel,
   type AdmissionApplicationConfirmationPanel,
+  type AdmissionApplicationCounsellorPanel,
   type AdmissionApplicationDetail,
+  type AdmissionApplicationFeePanel,
   type AdmissionApplicationHandoverPanel,
   type AdmissionApplicationInterviewPanel,
   type AdmissionApplicationOfferPanel,
@@ -104,7 +107,9 @@ export function AdmissionsApplicationDetail({
   eligibilityDetail,
   assessmentPanel,
   interviewPanel,
+  counsellorPanel,
   selectionPanel,
+  feePanel,
   offerPanel,
   confirmationPanel,
   handoverPanel,
@@ -140,7 +145,9 @@ export function AdmissionsApplicationDetail({
   eligibilityDetail: AdmissionEligibilityReviewDetail;
   assessmentPanel: AdmissionApplicationAssessmentPanel;
   interviewPanel: AdmissionApplicationInterviewPanel;
+  counsellorPanel: AdmissionApplicationCounsellorPanel;
   selectionPanel: AdmissionApplicationSelectionPanel;
+  feePanel: AdmissionApplicationFeePanel;
   offerPanel: AdmissionApplicationOfferPanel;
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
@@ -164,19 +171,24 @@ export function AdmissionsApplicationDetail({
     last_name: application.applicant_last_name,
   });
 
-  const stages = deriveApplicationLifecycleStages({
-    application,
-    documentCompleteness,
-    eligibilityDetail,
-    assessmentPanel,
-    interviewPanel,
-    selectionPanel,
-    offerPanel,
-    confirmationPanel,
-    handoverPanel,
-  });
-  const nextAction = nextActionFromStages(stages);
-  const currentStage = currentStageFromStages(stages);
+  const businessJourney = deriveBusinessJourney(
+    businessJourneySnapshotFromPanels({
+      application,
+      documentCompleteness,
+      eligibilityDetail,
+      assessmentPanel,
+      interviewPanel,
+      selectionPanel,
+      offerPanel,
+      confirmationPanel,
+      handoverPanel,
+      counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
+      feeDiscussionStatus: feePanel.discussion?.status ?? null,
+    }),
+  );
+  const stages = businessJourney.rounds;
+  const nextAction = businessJourney.nextAction;
+  const currentStage = businessJourney.currentRound;
   const blockers = blockersFromStages(stages);
   const docsSummary = documentCompleteness.summary;
 
@@ -543,14 +555,44 @@ export function AdmissionsApplicationDetail({
             ),
           },
           {
+            id: "counselling",
+            label: "Counselling",
+            content: (
+              <ApplicationCounsellorPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={counsellorPanel}
+                canManage={canManageApplications}
+              />
+            ),
+          },
+          {
             id: "selection",
             label: "Selection",
             content: (
-              <ApplicationSelectionPanel
+              <div className="space-y-3">
+                <p className="m-0 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
+                  Internal decision after R3 Counsellor Discussion. Not the same as counselling.
+                </p>
+                <ApplicationSelectionPanel
+                  applicationId={application.id}
+                  institutionId={institutionId}
+                  panel={selectionPanel}
+                  canManage={canManageSelection}
+                />
+              </div>
+            ),
+          },
+          {
+            id: "fees",
+            label: "Fees",
+            content: (
+              <ApplicationFeePanel
                 applicationId={application.id}
                 institutionId={institutionId}
-                panel={selectionPanel}
-                canManage={canManageSelection}
+                panel={feePanel}
+                canManage={canManageApplications}
+                selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
               />
             ),
           },
@@ -558,12 +600,17 @@ export function AdmissionsApplicationDetail({
             id: "offer",
             label: "Offer",
             content: (
-              <ApplicationOfferPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={offerPanel}
-                canManage={canManageOffers}
-              />
+              <div className="space-y-3">
+                <p className="m-0 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
+                  Formal commercial offer after R4 Fee Discussion. Not the same as fee negotiation.
+                </p>
+                <ApplicationOfferPanel
+                  applicationId={application.id}
+                  institutionId={institutionId}
+                  panel={offerPanel}
+                  canManage={canManageOffers}
+                />
+              </div>
             ),
           },
           {
