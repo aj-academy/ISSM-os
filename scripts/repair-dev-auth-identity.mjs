@@ -5,13 +5,17 @@
  *
  * Usage:
  *   node scripts/repair-dev-auth-identity.mjs admissions-admin
+ *   node scripts/repair-dev-auth-identity.mjs admissions-officer
+ *   node scripts/repair-dev-auth-identity.mjs unauthorized-student
  */
 import { createClient } from "@supabase/supabase-js";
-import { existsSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const ROOT = process.cwd();
+const IDENTITIES_FILE = path.join(ROOT, ".env.identities.local");
 
 const TARGETS = {
   "admissions-admin": {
@@ -21,6 +25,25 @@ const TARGETS = {
     name: "DEV UI Admissions Admin",
     module: "ADMISSIONS",
     moduleAdmin: true,
+  },
+  "admissions-officer": {
+    emailKey: "DEV_ADMISSIONS_OFFICER_EMAIL",
+    passwordKey: "DEV_ADMISSIONS_OFFICER_PASSWORD",
+    emailFallback: "admissions-officer-ui@issm.test",
+    name: "DEV UI Admissions Officer",
+    module: "ADMISSIONS",
+    moduleAdmin: false,
+    admissionsStaffRole: "ADMISSIONS_ADMIN",
+  },
+  "unauthorized-student": {
+    emailKey: "DEV_ACADEMICS_STUDENT_EMAIL",
+    passwordKey: "DEV_ACADEMICS_STUDENT_PASSWORD",
+    emailFallback: "academics-student-ui@issm.test",
+    name: "DEV UI Academics Student",
+    module: "ACADEMICS",
+    moduleAdmin: false,
+    /** Explicitly no ADMISSIONS module access — used for RLS denial proofs. */
+    denyModules: ["ADMISSIONS"],
   },
 };
 
@@ -71,8 +94,16 @@ async function main() {
   }
 
   const email = (ids[target.emailKey] || target.emailFallback).toLowerCase();
-  const password = ids[target.passwordKey];
-  if (!password) throw new Error(`missing ${target.passwordKey} in .env.identities.local`);
+  let password = ids[target.passwordKey];
+  if (!password) {
+    password = `Issm8b!${randomBytes(18).toString("base64url")}`;
+    appendFileSync(
+      IDENTITIES_FILE,
+      `\n# Auto-provisioned by repair-dev-auth-identity (${key})\n${target.emailKey}=${email}\n${target.passwordKey}=${password}\n`,
+      "utf8",
+    );
+    console.log(`identities=APPENDED keys=${target.emailKey},${target.passwordKey}`);
+  }
 
   const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
   const pub = createClient(url, local.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
@@ -174,6 +205,42 @@ async function main() {
       if (error) throw new Error(`module role insert: ${errText(error)}`);
     }
     console.log("module_admin=GRANTED");
+  }
+
+  if (target.admissionsStaffRole) {
+    const { data: existingStaff } = await admin
+      .from("admissions_staff_memberships")
+      .select("id, status")
+      .eq("user_id", userId)
+      .eq("institution_id", institution.id)
+      .eq("role_code", target.admissionsStaffRole)
+      .maybeSingle();
+    if (existingStaff?.id) {
+      const { error } = await admin
+        .from("admissions_staff_memberships")
+        .update({ status: "ACTIVE" })
+        .eq("id", existingStaff.id);
+      if (error) throw new Error(`staff membership update: ${errText(error)}`);
+    } else {
+      const { error } = await admin.from("admissions_staff_memberships").insert({
+        institution_id: institution.id,
+        user_id: userId,
+        role_code: target.admissionsStaffRole,
+        status: "ACTIVE",
+      });
+      if (error) throw new Error(`staff membership insert: ${errText(error)}`);
+    }
+    console.log(`admissions_staff=${target.admissionsStaffRole}`);
+  }
+
+  for (const denyModule of target.denyModules ?? []) {
+    const { error } = await admin
+      .from("user_module_access")
+      .update({ status: "REVOKED" })
+      .eq("user_id", userId)
+      .eq("module", denyModule);
+    if (error) throw new Error(`deny module ${denyModule}: ${errText(error)}`);
+    console.log(`module_denied=${denyModule}`);
   }
 
   const { error: loginErr } = await pub.auth.signInWithPassword({ email, password });
