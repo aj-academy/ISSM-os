@@ -8,6 +8,13 @@ import {
   currentStageFromStages,
   nextActionFromStages,
 } from "@/lib/admissions/application-next-action";
+import {
+  businessJourneySnapshotFromPanels,
+  deriveBusinessJourney,
+  type BusinessJourneyResult,
+  type CounsellorDiscussionStatus,
+  type FeeDiscussionStatus,
+} from "@/lib/admissions/business-journey";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type {
@@ -61,7 +68,10 @@ export type AdmissionApplicationJourney = {
     handoverId: string | null;
     handoverStatus: string | null;
   };
+  /** Authoritative internal lifecycle stages (unchanged). */
   stages: LifecycleStage[];
+  /** College-facing business-round projection. */
+  businessJourney: BusinessJourneyResult;
 };
 
 const STAGE_MAP: Record<string, AdmissionJourneyStageId> = {
@@ -86,10 +96,27 @@ export function buildApplicationJourney(input: {
   offerPanel: AdmissionApplicationOfferPanel;
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
+  counsellorDiscussionStatus?: CounsellorDiscussionStatus | null;
+  feeDiscussionStatus?: FeeDiscussionStatus | null;
 }): AdmissionApplicationJourney {
   const stages = deriveApplicationLifecycleStages(input);
   const current = currentStageFromStages(stages);
   const next = nextActionFromStages(stages);
+  const businessJourney = deriveBusinessJourney(
+    businessJourneySnapshotFromPanels({
+      application: input.application,
+      documentCompleteness: input.documentCompleteness,
+      eligibilityDetail: input.eligibilityDetail,
+      assessmentPanel: input.assessmentPanel,
+      interviewPanel: input.interviewPanel,
+      selectionPanel: input.selectionPanel,
+      offerPanel: input.offerPanel,
+      confirmationPanel: input.confirmationPanel,
+      handoverPanel: input.handoverPanel,
+      counsellorDiscussionStatus: input.counsellorDiscussionStatus ?? null,
+      feeDiscussionStatus: input.feeDiscussionStatus ?? null,
+    }),
+  );
   const completedStages = stages
     .filter((s) => s.state === "completed")
     .map((s) => STAGE_MAP[s.id])
@@ -138,5 +165,6 @@ export function buildApplicationJourney(input: {
       handoverStatus: handover?.status ?? null,
     },
     stages,
+    businessJourney,
   };
 }

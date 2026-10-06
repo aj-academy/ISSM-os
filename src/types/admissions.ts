@@ -455,6 +455,10 @@ export type AdmissionApplicationListItem = AdmissionApplication & {
   intake_name: string;
   cycle_code: string;
   cycle_name: string;
+  /** College-facing business round label from shared helper. */
+  business_round_label?: string | null;
+  business_round_id?: string | null;
+  business_next_action?: string | null;
 };
 
 export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
@@ -2127,6 +2131,72 @@ export type AdmissionApplicationOfferPanel = {
   offers: AdmissionOffer[];
   confirmation: AdmissionConfirmationReadiness;
   selectionDecision: AdmissionSelectionDecisionStatus | null;
+};
+
+export const ADMISSION_COUNSELLOR_DISCUSSION_STATUSES = ["DRAFT", "COMPLETED"] as const;
+export type AdmissionCounsellorDiscussionStatus =
+  (typeof ADMISSION_COUNSELLOR_DISCUSSION_STATUSES)[number];
+
+export const ADMISSION_COUNSELLOR_DISCUSSION_STATUS_LABELS: Record<
+  AdmissionCounsellorDiscussionStatus,
+  string
+> = {
+  DRAFT: "Draft",
+  COMPLETED: "Completed",
+};
+
+export type AdmissionCounsellorDiscussion = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  status: AdmissionCounsellorDiscussionStatus;
+  interest_level: string | null;
+  concerns: string | null;
+  recommendation: string | null;
+  next_action_notes: string | null;
+  remarks: string | null;
+  discussed_by: string | null;
+  discussed_at: string | null;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionApplicationCounsellorPanel = {
+  discussion: AdmissionCounsellorDiscussion | null;
+};
+
+export const ADMISSION_FEE_DISCUSSION_STATUSES = ["DRAFT", "COMPLETED"] as const;
+export type AdmissionFeeDiscussionStatus = (typeof ADMISSION_FEE_DISCUSSION_STATUSES)[number];
+
+export const ADMISSION_FEE_DISCUSSION_STATUS_LABELS: Record<
+  AdmissionFeeDiscussionStatus,
+  string
+> = {
+  DRAFT: "Draft",
+  COMPLETED: "Completed",
+};
+
+export type AdmissionFeeDiscussion = {
+  id: string;
+  institution_id: string;
+  application_id: string;
+  status: AdmissionFeeDiscussionStatus;
+  proposed_amount: number | null;
+  agreed_amount: number | null;
+  currency_code: string;
+  scholarship_notes: string | null;
+  payment_plan_notes: string | null;
+  remarks: string | null;
+  discussed_by: string | null;
+  discussed_at: string | null;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdmissionApplicationFeePanel = {
+  discussion: AdmissionFeeDiscussion | null;
 };
 
 export function isAdmissionOfferLogicallyExpired(

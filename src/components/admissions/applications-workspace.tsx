@@ -13,7 +13,10 @@ import {
   createManualApplicationIntakeAction,
   type AdmissionsIntakeActionResult,
 } from "@/server/actions/admissions-application-intake";
-import { listStagePresentation } from "@/lib/admissions/application-next-action";
+import {
+  ADMISSION_BUSINESS_ROUND_LABELS,
+  ADMISSION_BUSINESS_ROUNDS,
+} from "@/lib/admissions/business-journey";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
@@ -105,6 +108,7 @@ export function AdmissionsApplicationsWorkspace({
     cycleId: string;
     intakeId: string;
     programmeId: string;
+    businessRound: string;
     applicantSearch: string;
   };
   cycles: AdmissionCycle[];
@@ -182,6 +186,9 @@ export function AdmissionsApplicationsWorkspace({
     if (merged.cycleId) params.set("cycleId", merged.cycleId);
     if (merged.intakeId) params.set("intakeId", merged.intakeId);
     if (merged.programmeId) params.set("programmeId", merged.programmeId);
+    if (merged.businessRound && merged.businessRound !== "ALL") {
+      params.set("businessRound", merged.businessRound);
+    }
     if (merged.applicantSearch) params.set("applicantSearch", merged.applicantSearch);
     if (next.page && next.page > 1) params.set("page", String(next.page));
     const qs = params.toString();
@@ -541,6 +548,7 @@ export function AdmissionsApplicationsWorkspace({
                     cycleId: String(formData.get("cycleId") ?? ""),
                     intakeId: String(formData.get("intakeId") ?? ""),
                     programmeId: String(formData.get("programmeId") ?? ""),
+                    businessRound: String(formData.get("businessRound") ?? "ALL"),
                     page: 1,
                   }),
                 );
@@ -614,6 +622,21 @@ export function AdmissionsApplicationsWorkspace({
                   ))}
                 </select>
               </AdmissionsField>
+              <AdmissionsField id="businessRound" label="Journey stage">
+                <select
+                  id="businessRound"
+                  name="businessRound"
+                  defaultValue={filters.businessRound}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All stages</option>
+                  {ADMISSION_BUSINESS_ROUNDS.map((round) => (
+                    <option key={round} value={round}>
+                      {ADMISSION_BUSINESS_ROUND_LABELS[round]}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
               <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
                 <Button type="submit" size="sm">
                   Apply filters
@@ -657,7 +680,10 @@ export function AdmissionsApplicationsWorkspace({
                 </thead>
                 <tbody>
                   {applications.map((row) => {
-                    const stage = listStagePresentation(row.status);
+                    const stage = {
+                      currentStage: row.business_round_label ?? "—",
+                      nextAction: row.business_next_action ?? "Open application journey",
+                    };
                     return (
                       <tr key={row.id}>
                         <td>

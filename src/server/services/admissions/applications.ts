@@ -24,6 +24,10 @@ import {
   resolveInstitutionId,
 } from "@/server/services/academic-masters/hierarchy";
 import {
+  loadBusinessJourneySnapshots,
+  presentBusinessJourneyForList,
+} from "@/server/services/admissions/business-journey-snapshots";
+import {
   ADMISSION_APPLICATION_TRANSITIONS,
   admissionApplicationAuditSnapshot,
   type AdmissionApplication,
@@ -282,8 +286,31 @@ export async function listApplications(input: unknown) {
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const mapped = (data ?? []).map((row) => mapApplicationRow(row as Record<string, unknown>));
+  const snapshots = await loadBusinessJourneySnapshots({
+    institutionId: ctx.session.user.institution_id,
+    applications: mapped.map((row) => ({ id: row.id, status: row.status })),
+  });
+
+  let rows: AdmissionApplicationListItem[] = mapped.map((row) => {
+    const snap = snapshots.get(row.id);
+    const presentation = snap
+      ? presentBusinessJourneyForList(snap)
+      : { currentStage: "—", nextAction: "Open application", roundId: null };
+    return {
+      ...row,
+      business_round_label: presentation.currentStage,
+      business_round_id: presentation.roundId,
+      business_next_action: presentation.nextAction,
+    };
+  });
+
+  if (query.businessRound !== "ALL") {
+    rows = rows.filter((row) => row.business_round_id === query.businessRound);
+  }
+
   return {
-    rows: (data ?? []).map((row) => mapApplicationRow(row as Record<string, unknown>)),
+    rows,
     total: count ?? 0,
     page: query.page,
     pageSize: query.pageSize,

@@ -23,6 +23,15 @@ const STAGE_TAB: Record<string, string> = {
   offer: "offer",
   confirmation: "confirmation",
   handover: "handover",
+  APPLICATION: "overview",
+  PRE_SCREENING: "documents",
+  ROUND_1_MET: "assessment",
+  ROUND_2_INTERVIEW: "interview",
+  ROUND_3_COUNSELLING: "counselling",
+  ROUND_4_FEES: "fees",
+  ROUND_5_CONFIRMATION: "confirmation",
+  CONFIRMED: "confirmation",
+  HANDOVER: "handover",
 };
 
 const NEXT_LABEL_BY_STAGE: Record<string, string> = {
@@ -35,6 +44,15 @@ const NEXT_LABEL_BY_STAGE: Record<string, string> = {
   offer: "Progress offer",
   confirmation: "Confirm admission",
   handover: "Complete Academics handover",
+  APPLICATION: "Complete application",
+  PRE_SCREENING: "Complete documents & eligibility",
+  ROUND_1_MET: "Complete MET / assessment",
+  ROUND_2_INTERVIEW: "Complete personal interview",
+  ROUND_3_COUNSELLING: "Complete counsellor discussion",
+  ROUND_4_FEES: "Complete fee discussion",
+  ROUND_5_CONFIRMATION: "Confirm admission",
+  CONFIRMED: "Admission confirmed",
+  HANDOVER: "Complete Academics handover",
 };
 
 /**

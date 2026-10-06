@@ -18,6 +18,8 @@ import {
 } from "@/server/services/admissions/interviews";
 import { getApplicationConfirmationPanel } from "@/server/services/admissions/admission-confirmations";
 import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
+import { getApplicationCounsellorPanel } from "@/server/services/admissions/counsellor-discussions";
+import { getApplicationFeePanel } from "@/server/services/admissions/fee-discussions";
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
@@ -85,6 +87,12 @@ export default async function AdmissionsApplicationDetailPage({
     eligibilityStatus: null,
     assessmentReady: false,
     canSchedule: false,
+  };
+  let counsellorPanel: Awaited<ReturnType<typeof getApplicationCounsellorPanel>> = {
+    discussion: null,
+  };
+  let feePanel: Awaited<ReturnType<typeof getApplicationFeePanel>> = {
+    discussion: null,
   };
   let selectionPanel: Awaited<ReturnType<typeof getApplicationSelectionPanel>> = {
     readiness: {
@@ -213,7 +221,9 @@ export default async function AdmissionsApplicationDetailPage({
     getEligibilityReview(applicationId),
     getApplicationAssessmentPanel(applicationId),
     getApplicationInterviewPanel(applicationId),
+    getApplicationCounsellorPanel(applicationId),
     getApplicationSelectionPanel(applicationId),
+    getApplicationFeePanel(applicationId),
     getApplicationOfferPanel(applicationId),
     getApplicationConfirmationPanel(applicationId),
     getApplicationHandoverPanel(applicationId),
@@ -253,14 +263,16 @@ export default async function AdmissionsApplicationDetailPage({
   eligibilityDetail = take(2, eligibilityDetail);
   assessmentPanel = take(3, assessmentPanel);
   interviewPanel = take(4, interviewPanel);
-  selectionPanel = take(5, selectionPanel);
-  offerPanel = take(6, offerPanel);
-  confirmationPanel = take(7, confirmationPanel);
-  handoverPanel = take(8, handoverPanel);
-  eligiblePanelMembers = take(9, eligiblePanelMembers);
-  communicationJobs = take(10, communicationJobs);
+  counsellorPanel = take(5, counsellorPanel);
+  selectionPanel = take(6, selectionPanel);
+  feePanel = take(7, feePanel);
+  offerPanel = take(8, offerPanel);
+  confirmationPanel = take(9, confirmationPanel);
+  handoverPanel = take(10, handoverPanel);
+  eligiblePanelMembers = take(11, eligiblePanelMembers);
+  communicationJobs = take(12, communicationJobs);
   const activeEmailTemplates = take(
-    11,
+    13,
     [] as Awaited<ReturnType<typeof listCommunicationTemplates>>,
   );
   interviewInvitationTemplates = activeEmailTemplates
@@ -279,10 +291,10 @@ export default async function AdmissionsApplicationDetailPage({
     id: template.id,
     name: template.name,
   }));
-  const metAttempts = take(12, [] as MetAttemptStaffRow[]);
-  const metPublishedTests = take(13, [] as MetPublishedTestOption[]);
-  const formAttachments = take(14, [] as AdmissionFormAttachment[]);
-  const timelineItems = take(15, [] as ApplicationTimelineItem[]);
+  const metAttempts = take(14, [] as MetAttemptStaffRow[]);
+  const metPublishedTests = take(15, [] as MetPublishedTestOption[]);
+  const formAttachments = take(16, [] as AdmissionFormAttachment[]);
+  const timelineItems = take(17, [] as ApplicationTimelineItem[]);
 
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
@@ -331,7 +343,9 @@ export default async function AdmissionsApplicationDetailPage({
         eligibilityDetail={eligibilityDetail}
         assessmentPanel={assessmentPanel}
         interviewPanel={interviewPanel}
+        counsellorPanel={counsellorPanel}
         selectionPanel={selectionPanel}
+        feePanel={feePanel}
         offerPanel={offerPanel}
         confirmationPanel={confirmationPanel}
         handoverPanel={handoverPanel}

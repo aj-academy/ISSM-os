@@ -70,11 +70,11 @@ export type FunnelStageKey =
 
 export const FUNNEL_STAGE_ORDER: Array<{ key: FunnelStageKey; label: string }> = [
   { key: "leads", label: "Leads" },
-  { key: "applications", label: "Applications" },
-  { key: "eligible", label: "Eligible" },
-  { key: "interviewed", label: "Interviewed" },
-  { key: "selected", label: "Selected" },
-  { key: "offers", label: "Offers" },
+  { key: "applications", label: "Application" },
+  { key: "eligible", label: "Pre-Screening" },
+  { key: "interviewed", label: "R2 Interview" },
+  { key: "selected", label: "Selection" },
+  { key: "offers", label: "Offer" },
   { key: "confirmed", label: "Confirmed" },
 ];
 

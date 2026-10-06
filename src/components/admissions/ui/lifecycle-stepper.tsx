@@ -40,6 +40,16 @@ const STAGE_TAB: Record<string, string> = {
   offer: "offer",
   confirmation: "confirmation",
   handover: "handover",
+  // College-facing business rounds
+  APPLICATION: "overview",
+  PRE_SCREENING: "documents",
+  ROUND_1_MET: "assessment",
+  ROUND_2_INTERVIEW: "interview",
+  ROUND_3_COUNSELLING: "counselling",
+  ROUND_4_FEES: "fees",
+  ROUND_5_CONFIRMATION: "confirmation",
+  CONFIRMED: "confirmation",
+  HANDOVER: "handover",
 };
 
 export function AdmissionsLifecycleStepper({
