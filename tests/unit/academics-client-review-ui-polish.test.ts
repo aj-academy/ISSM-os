@@ -31,6 +31,7 @@ describe("Academics final client-review UI polish", () => {
     expect(css).toContain("right: -12px");
     expect(css).toContain(".issm-shell-academics .issm-academics-sidebar-toggle-row");
     expect(css).toMatch(/issm-academics-sidebar-toggle-row[\s\S]*?position:\s*absolute/);
+    expect(css).toMatch(/issm-academics-sidebar-toggle-row[\s\S]*?top:\s*14px/);
   });
 
   it("uses icon actions helpers across Academics lists", () => {
