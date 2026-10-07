@@ -5,13 +5,17 @@ import {
   ADMISSION_BUSINESS_ROUNDS,
   buildBusinessFunnelStages,
   businessRoundPresentation,
+  computeSeatCapacityHealth,
   countBusinessFunnelFromSnapshots,
   countBusinessOverviewFromSnapshots,
   countBusinessQueueFromSnapshots,
   deriveBusinessJourney,
   getCurrentBusinessRound,
   hasReachedBusinessRound,
+  isActiveInJourney,
   isBusinessQueuePending,
+  resolveBatchAssessmentState,
+  resolveBatchInterviewState,
   type BusinessJourneySnapshot,
 } from "@/lib/admissions/business-journey";
 
@@ -318,6 +322,7 @@ describe("funnel reached-stage vs process queue current-stage", () => {
     expect(funnel.ROUND_3_COUNSELLING).toBe(3);
     expect(funnel.ROUND_4_FEES).toBe(2);
     expect(funnel.ROUND_5_CONFIRMATION).toBe(1);
+    expect(funnel.CONFIRMED).toBe(0);
 
     const queue = countBusinessQueueFromSnapshots(snapshots);
     expect(queue.PRE_SCREENING).toBe(1);
@@ -328,15 +333,94 @@ describe("funnel reached-stage vs process queue current-stage", () => {
 
     const stages = buildBusinessFunnelStages(funnel);
     expect(stages[0]!.conversionFromPrevious).toBeNull();
+    expect(stages[0]!.dropOffFromPrevious).toBeNull();
     expect(stages[1]!.conversionFromFirst).toBe(80);
+    expect(stages[1]!.href).toContain("reachedRound=ROUND_1_MET");
     expect(stages.find((s) => s.key === "ROUND_4_FEES")!.conversionFromPrevious).toBe(
       Math.round((2 / 3) * 1000) / 10,
     );
+    expect(stages.find((s) => s.key === "ROUND_4_FEES")!.dropOffFromPrevious).toBe(1);
 
     const overview = countBusinessOverviewFromSnapshots(snapshots);
     expect(overview.applications).toBe(5);
     expect(overview.inAdmissionRounds).toBe(5);
+    expect(overview.activeInJourney).toBe(5);
     expect(overview.readyToConfirm).toBe(1);
+    expect(overview.conversionPercent).toBe(0);
+  });
+
+  it("resolves batch MET / Interview not_required from offering config", () => {
+    expect(
+      resolveBatchAssessmentState({ hasRequiredMapping: false, attempts: [] }).state,
+    ).toBe("not_required");
+    expect(
+      resolveBatchAssessmentState({ hasRequiredMapping: true, attempts: [] }).state,
+    ).toBe("pending");
+    expect(
+      resolveBatchAssessmentState({
+        hasRequiredMapping: true,
+        attempts: [{ result: "PASS" }],
+      }).state,
+    ).toBe("completed");
+    expect(
+      resolveBatchAssessmentState({
+        hasRequiredMapping: true,
+        attempts: [{ result: "FAIL" }],
+      }).state,
+    ).toBe("blocked");
+
+    expect(
+      resolveBatchInterviewState({ hasRequiredRound: false, interviewStatuses: [] }).state,
+    ).toBe("not_required");
+    expect(
+      resolveBatchInterviewState({ hasRequiredRound: true, interviewStatuses: [] }).state,
+    ).toBe("pending");
+    expect(
+      resolveBatchInterviewState({
+        hasRequiredRound: true,
+        interviewStatuses: ["COMPLETED"],
+      }).state,
+    ).toBe("completed");
+    expect(
+      resolveBatchInterviewState({
+        hasRequiredRound: true,
+        interviewStatuses: ["NO_SHOW"],
+      }).state,
+    ).toBe("blocked");
+  });
+
+  it("computes seat capacity health without negative remaining", () => {
+    const healthy = computeSeatCapacityHealth({ capacities: [120], confirmed: 83 });
+    expect(healthy.seatCapacity).toBe(120);
+    expect(healthy.remaining).toBe(37);
+    expect(healthy.fillRatePercent).toBe(69.2);
+    expect(healthy.overCapacity).toBe(false);
+
+    const over = computeSeatCapacityHealth({ capacities: [10], confirmed: 12 });
+    expect(over.remaining).toBe(0);
+    expect(over.overCapacity).toBe(true);
+
+    const multiMissing = computeSeatCapacityHealth({
+      capacities: [120, null],
+      confirmed: 10,
+    });
+    expect(multiMissing.mode).toBe("unavailable");
+    expect(multiMissing.label).toBe("Multiple offerings");
+  });
+
+  it("treats confirmed applications as inactive in journey", () => {
+    expect(isActiveInJourney(baseSnapshot())).toBe(true);
+    expect(
+      isActiveInJourney(
+        baseSnapshot({
+          counsellorDiscussionStatus: "COMPLETED",
+          selectionDecision: "SELECTED",
+          feeDiscussionStatus: "COMPLETED",
+          offerStatus: "ACCEPTED",
+          confirmationStatus: "CONFIRMED",
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("reconciles queue membership with getCurrentBusinessRound", () => {

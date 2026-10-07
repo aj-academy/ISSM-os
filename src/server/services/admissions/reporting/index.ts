@@ -1246,7 +1246,7 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
 // ---------------------------------------------------------------------------
 
 const APPLICATION_REPORT_SELECT = `
-  id, application_number, status, submitted_at, created_at,
+  id, application_number, status, submitted_at, created_at, admission_program_offering_id,
   admission_applicants!inner ( first_name, middle_name, last_name ),
   admission_program_offerings!inner (
     programmes!inner ( code, name ),
@@ -1395,6 +1395,7 @@ export async function getApplicationPipelineReport(
     applications: (data ?? []).map((row) => ({
       id: row.id as string,
       status: row.status as AdmissionApplicationStatus,
+      offeringId: (row.admission_program_offering_id as string | null) ?? null,
     })),
   });
 
@@ -2230,6 +2231,7 @@ export type AdmissionsDashboardAnalytics = {
  */
 export async function getDashboardAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<AdmissionsDashboardAnalytics> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
@@ -2310,6 +2312,7 @@ export async function getDashboardAnalytics(
 
   const businessJourney = await getBusinessJourneyDashboardAnalytics({
     totalLeads: totalLeads ?? 0,
+    scope,
   });
 
   const counts: FunnelCounts = {

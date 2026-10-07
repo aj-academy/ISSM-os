@@ -484,7 +484,10 @@ export type AdmissionApplicationsListQuery = {
   cycleId: string;
   intakeId: string;
   programmeId: string;
+  offeringId: string;
   businessRound: string;
+  /** Reached-stage funnel filter (distinct from current businessRound). */
+  reachedRound: string;
   roundStatus: string;
 };
 

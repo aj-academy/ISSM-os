@@ -85,9 +85,13 @@ test.describe("admissions five-round acceptance", () => {
       await page.setViewportSize({ width, height: width <= 768 ? 844 : 900 });
       await loginOfficer(page);
       await page.goto("/admissions/applications?businessRound=PRE_SCREENING");
+      await expect(page.getByText(/Reached funnel|Current workload|Applications/i).first()).toBeVisible({
+        timeout: 45_000,
+      });
+      await page.getByRole("button", { name: /^Filters/i }).click();
       await expect(page.locator("#businessRound")).toBeVisible({ timeout: 45_000 });
       await expect(page.locator("#roundStatus")).toBeVisible();
-      await expect(page.getByText(/Current Round|Applications/i).first()).toBeVisible();
+      await expect(page.locator("#businessRound")).toHaveValue("PRE_SCREENING");
       await assertNoHorizontalPageOverflow(page);
     });
   }

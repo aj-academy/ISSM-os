@@ -2,6 +2,8 @@ import "server-only";
 
 import {
   businessRoundPresentation,
+  resolveBatchAssessmentState,
+  resolveBatchInterviewState,
   type BusinessJourneySnapshot,
   type CounsellorDiscussionStatus,
   type FeeDiscussionStatus,
@@ -9,13 +11,23 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { AdmissionApplicationStatus, AdmissionDocumentCompleteness } from "@/types/admissions";
 
+export type BusinessJourneySnapshotApplication = {
+  id: string;
+  status: AdmissionApplicationStatus;
+  /** Offering id used to resolve MET / Interview required mappings. */
+  offeringId: string | null;
+};
+
 /**
  * Batch-load enough satellite status to derive college-facing business rounds
  * for an applications list page without loading full panels.
+ *
+ * MET / Interview "not_required" is resolved from offering configuration
+ * (required ACTIVE mappings / rounds), not from empty attempt rows alone.
  */
 export async function loadBusinessJourneySnapshots(input: {
   institutionId: string;
-  applications: Array<{ id: string; status: AdmissionApplicationStatus }>;
+  applications: BusinessJourneySnapshotApplication[];
 }): Promise<Map<string, BusinessJourneySnapshot>> {
   const map = new Map<string, BusinessJourneySnapshot>();
   const ids = input.applications.map((a) => a.id);
@@ -38,6 +50,13 @@ export async function loadBusinessJourneySnapshots(input: {
 
   const supabase = await createAuthenticatedServerClient();
   const inst = input.institutionId;
+  const offeringIds = [
+    ...new Set(
+      input.applications
+        .map((a) => a.offeringId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
 
   const [
     docs,
@@ -50,6 +69,8 @@ export async function loadBusinessJourneySnapshots(input: {
     offers,
     confirmations,
     handovers,
+    requiredAssessments,
+    requiredInterviewRounds,
   ] = await Promise.all([
     supabase
       .from("admission_application_documents")
@@ -101,7 +122,32 @@ export async function loadBusinessJourneySnapshots(input: {
       .select("application_id, status")
       .eq("institution_id", inst)
       .in("application_id", ids),
+    offeringIds.length === 0
+      ? Promise.resolve({ data: [] as Array<{ admission_program_offering_id: string }>, error: null })
+      : supabase
+          .from("admission_program_assessments")
+          .select("admission_program_offering_id")
+          .eq("institution_id", inst)
+          .in("admission_program_offering_id", offeringIds)
+          .eq("status", "ACTIVE")
+          .eq("requirement_level", "REQUIRED"),
+    offeringIds.length === 0
+      ? Promise.resolve({ data: [] as Array<{ admission_program_offering_id: string }>, error: null })
+      : supabase
+          .from("admission_interview_rounds")
+          .select("admission_program_offering_id")
+          .eq("institution_id", inst)
+          .in("admission_program_offering_id", offeringIds)
+          .eq("status", "ACTIVE")
+          .eq("is_required", true),
   ]);
+
+  const requiredAssessmentOfferings = new Set(
+    (requiredAssessments.data ?? []).map((row) => row.admission_program_offering_id as string),
+  );
+  const requiredInterviewOfferings = new Set(
+    (requiredInterviewRounds.data ?? []).map((row) => row.admission_program_offering_id as string),
+  );
 
   const docByApp = new Map<string, string[]>();
   for (const row of docs.data ?? []) {
@@ -138,24 +184,6 @@ export async function loadBusinessJourneySnapshots(input: {
     attemptsByApp.set(id, list);
   }
 
-  for (const app of input.applications) {
-    const snap = map.get(app.id);
-    if (!snap) continue;
-    const appAttempts = attemptsByApp.get(app.id) ?? [];
-    if (appAttempts.length === 0) {
-      snap.assessmentState = "pending";
-      continue;
-    }
-    if (appAttempts.some((a) => a.result === "PASS")) snap.assessmentState = "completed";
-    else if (appAttempts.some((a) => a.result === "FAIL")) {
-      snap.assessmentState = "blocked";
-      snap.assessmentDetail = "Failed attempt";
-    } else {
-      snap.assessmentState = "pending";
-      snap.assessmentDetail = "In progress";
-    }
-  }
-
   const interviewByApp = new Map<string, string[]>();
   for (const row of interviews.data ?? []) {
     const id = row.application_id as string;
@@ -163,14 +191,24 @@ export async function loadBusinessJourneySnapshots(input: {
     list.push(String(row.status));
     interviewByApp.set(id, list);
   }
-  for (const [id, statuses] of interviewByApp) {
-    const snap = map.get(id);
+
+  for (const app of input.applications) {
+    const snap = map.get(app.id);
     if (!snap) continue;
-    if (statuses.some((st) => st === "COMPLETED")) snap.interviewState = "completed";
-    else if (statuses.some((st) => st === "IN_PROGRESS" || st === "SCHEDULED")) {
-      snap.interviewState = "pending";
-      snap.interviewDetail = "Scheduled";
-    } else snap.interviewState = "pending";
+    const offeringId = app.offeringId ?? "";
+    const assessment = resolveBatchAssessmentState({
+      hasRequiredMapping: offeringId ? requiredAssessmentOfferings.has(offeringId) : false,
+      attempts: attemptsByApp.get(app.id) ?? [],
+    });
+    snap.assessmentState = assessment.state;
+    snap.assessmentDetail = assessment.detail;
+
+    const interview = resolveBatchInterviewState({
+      hasRequiredRound: offeringId ? requiredInterviewOfferings.has(offeringId) : false,
+      interviewStatuses: interviewByApp.get(app.id) ?? [],
+    });
+    snap.interviewState = interview.state;
+    snap.interviewDetail = interview.detail;
   }
 
   for (const row of counselling.data ?? []) {
