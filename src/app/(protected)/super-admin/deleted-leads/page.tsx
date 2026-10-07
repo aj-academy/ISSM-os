@@ -24,7 +24,7 @@ export default async function GlobalSuperAdminDeletedLeadsPage() {
       session={session}
       title="Deleted Leads"
       sidebarCurrent="deleted-leads"
-      description="Retention archive of Admissions CRM leads removed from the Lead Command Desk. Active CRM queues no longer show these records."
+      description="Admissions retention archive for CRM leads removed from the Lead Command Desk. Active Admissions queues no longer show these records. Restore is not available in this release."
     >
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
       {!loadError && rows.length === 0 ? (

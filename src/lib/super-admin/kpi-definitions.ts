@@ -21,6 +21,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
   "MODULE_ADMIN_ASSIGNED",
   "MODULE_ADMIN_REVOKED",
   "USER_STATUS_CHANGED",
+  "PLATFORM_USER_INVITED",
 ] as const;
 
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];

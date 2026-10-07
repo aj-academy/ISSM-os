@@ -46,7 +46,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(usersUi).toContain('data-action="DEACTIVATE"');
     expect(usersUi).toContain("AcademicsLargeModal");
     expect(usersUi).toContain("Platform role");
-    expect(usersUi).toContain("Access summary");
+    expect(usersUi).toContain(">Access</h3>");
   });
 
   it("module access grant/revoke are independent and confirm revoke", () => {
