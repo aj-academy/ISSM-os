@@ -37,7 +37,7 @@ export function SuperAdminModulesWorkspace({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-muted-foreground">
+              <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                 <th className="py-2 pr-3 font-medium">Module</th>
                 <th className="py-2 pr-3 font-medium">Status</th>
                 <th className="py-2 pr-3 font-medium">Users with access</th>
@@ -47,7 +47,7 @@ export function SuperAdminModulesWorkspace({
             </thead>
             <tbody>
               {modules.map((row) => (
-                <tr key={row.code} className="border-b border-border/60 align-top">
+                <tr key={row.code} className="border-b border-[var(--issm-line)]/70 align-top">
                   <td className="py-2 pr-3">
                     <p className="font-medium">{row.name}</p>
                     <p className="text-xs text-muted-foreground">{row.description}</p>

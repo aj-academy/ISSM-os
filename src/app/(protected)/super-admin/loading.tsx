@@ -1,12 +1,24 @@
+/** Content-slot skeleton only — persistent Super Admin shell stays mounted. */
 export default function Loading() {
   return (
-    <div className="space-y-4 p-6" aria-busy="true" aria-label="Loading super admin">
-      <div className="h-7 w-52 animate-pulse rounded bg-zinc-200" />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="h-24 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
-        <div className="h-24 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
-        <div className="h-24 animate-pulse rounded border border-zinc-200 bg-zinc-50" />
+    <div className="space-y-5" aria-busy="true" aria-label="Loading">
+      <div className="space-y-2">
+        <div className="h-5 w-40 animate-pulse rounded bg-[var(--issm-line)]/70" />
+        <div className="h-4 w-72 max-w-full animate-pulse rounded bg-[var(--issm-line)]/50" />
       </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div
+            key={index}
+            className="h-[88px] animate-pulse rounded-md border border-[var(--issm-line)] bg-white"
+          />
+        ))}
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="h-48 animate-pulse rounded-md border border-[var(--issm-line)] bg-white" />
+        <div className="h-48 animate-pulse rounded-md border border-[var(--issm-line)] bg-white" />
+      </div>
+      <div className="h-40 animate-pulse rounded-md border border-[var(--issm-line)] bg-white" />
     </div>
   );
 }

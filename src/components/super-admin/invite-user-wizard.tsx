@@ -180,7 +180,7 @@ export function InviteUserWizard({
         <div className="space-y-4 text-sm">
           <p className="font-medium">User created successfully</p>
           <p>{success.message}</p>
-          <section className="space-y-2 rounded-md border border-border px-3 py-3">
+          <section className="space-y-2 rounded-md border border-[var(--issm-line)] px-3 py-3">
             <h3 className="font-semibold">Configured</h3>
             <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
               <li>
@@ -204,7 +204,7 @@ export function InviteUserWizard({
             </ul>
           </section>
           {success.nextSteps.length > 0 ? (
-            <section className="space-y-2 rounded-md border border-border px-3 py-3">
+            <section className="space-y-2 rounded-md border border-[var(--issm-line)] px-3 py-3">
               <h3 className="font-semibold">Still required</h3>
               <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
                 {success.nextSteps.map((stepText) => (
@@ -223,7 +223,7 @@ export function InviteUserWizard({
                 <input
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
-                  className="w-full rounded-md border border-border bg-background px-3 py-2"
+                  className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                   autoComplete="name"
                 />
               </label>
@@ -233,7 +233,7 @@ export function InviteUserWizard({
                   type="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className="w-full rounded-md border border-border bg-background px-3 py-2"
+                  className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                   autoComplete="email"
                 />
               </label>
@@ -242,7 +242,7 @@ export function InviteUserWizard({
                 <input
                   value={phone}
                   onChange={(event) => setPhone(event.target.value)}
-                  className="w-full rounded-md border border-border bg-background px-3 py-2"
+                  className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                   autoComplete="tel"
                 />
               </label>
@@ -261,7 +261,7 @@ export function InviteUserWizard({
               {OS_MODULES.map((osModule) => (
                 <label
                   key={osModule}
-                  className="flex items-start gap-3 rounded-md border border-border px-3 py-3"
+                  className="flex items-start gap-3 rounded-md border border-[var(--issm-line)] px-3 py-3"
                 >
                   <input
                     type="checkbox"
@@ -286,14 +286,14 @@ export function InviteUserWizard({
                 <p className="text-muted-foreground">No module access selected — skip this step.</p>
               ) : (
                 modules.map((osModule) => (
-                  <div key={osModule} className="space-y-2 rounded-md border border-border px-3 py-3">
+                  <div key={osModule} className="space-y-2 rounded-md border border-[var(--issm-line)] px-3 py-3">
                     <p className="font-medium">{moduleAccessLabel(osModule)}</p>
                     <label className="block">
                       <span className="mb-1 block text-muted-foreground">Module role</span>
                       <select
                         value={moduleRoles[osModule] ?? ""}
                         onChange={(event) => setRole(osModule, event.target.value)}
-                        className="w-full rounded-md border border-border bg-background px-3 py-2"
+                        className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                       >
                         <option value="">Not selected</option>
                         {onboardingRolesForModule(osModule).map((role) => (

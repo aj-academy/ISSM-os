@@ -46,7 +46,9 @@ describe("Super Admin Phase 2 — dashboard + audit", () => {
     expect(dashboardView).toContain("Recent platform activity");
     expect(dashboardView).toContain("Manage Users");
     expect(dashboardView).toContain("/super-admin/audit");
-    expect(dashboardView).toContain("HorizontalBarList");
+    expect(dashboardView).toContain("DashboardMetricBars");
+    expect(dashboardView).toContain("MetricCard");
+    expect(dashboardView).toContain("QuickAction");
   });
 
   it("audit viewer supports filters, pagination, and detail modal", () => {

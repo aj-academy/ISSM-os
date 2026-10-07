@@ -103,7 +103,7 @@ export function SuperAdminAuditWorkspace({
           <input
             defaultValue={q}
             placeholder="Summary, actor, target…"
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
             onBlur={(event) => updateParams({ q: event.target.value.trim() })}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
@@ -117,7 +117,7 @@ export function SuperAdminAuditWorkspace({
           <select
             value={action}
             onChange={(event) => updateParams({ action: event.target.value })}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All actions</option>
             {PLATFORM_AUDIT_ACTIONS.map((code) => (
@@ -132,7 +132,7 @@ export function SuperAdminAuditWorkspace({
           <select
             value={area}
             onChange={(event) => updateParams({ area: event.target.value })}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All areas</option>
             <option value="Platform">Platform</option>
@@ -146,7 +146,7 @@ export function SuperAdminAuditWorkspace({
           <select
             value={actor}
             onChange={(event) => updateParams({ actor: event.target.value })}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All actors</option>
             {actorOptions.map((row) => (
@@ -162,7 +162,7 @@ export function SuperAdminAuditWorkspace({
             type="date"
             value={from}
             onChange={(event) => updateParams({ from: event.target.value })}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           />
         </label>
         <label className="text-sm">
@@ -171,7 +171,7 @@ export function SuperAdminAuditWorkspace({
             type="date"
             value={to}
             onChange={(event) => updateParams({ to: event.target.value })}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           />
         </label>
       </div>
@@ -184,7 +184,7 @@ export function SuperAdminAuditWorkspace({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-muted-foreground">
+              <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                 <th className="py-2 pr-3 font-medium">Date & time</th>
                 <th className="py-2 pr-3 font-medium">Actor</th>
                 <th className="py-2 pr-3 font-medium">Action</th>
@@ -196,7 +196,7 @@ export function SuperAdminAuditWorkspace({
             </thead>
             <tbody>
               {initial.items.map((row) => (
-                <tr key={row.id} className="border-b border-border/60 align-top">
+                <tr key={row.id} className="border-b border-[var(--issm-line)]/70 align-top">
                   <td className="py-2 pr-3 whitespace-nowrap">{formatWhen(row.createdAt)}</td>
                   <td className="py-2 pr-3">{row.actorName ?? "—"}</td>
                   <td className="py-2 pr-3">{row.actionLabel}</td>
@@ -317,7 +317,7 @@ export function SuperAdminAuditWorkspace({
                   <h3 className="mb-2 font-semibold">Details</h3>
                   <dl className="grid gap-2 sm:grid-cols-2">
                     {readableEntries(detail.metadata).map((entry) => (
-                      <div key={entry.key} className="rounded-md border border-border px-3 py-2">
+                      <div key={entry.key} className="rounded-md border border-[var(--issm-line)] px-3 py-2">
                         <dt className="text-xs uppercase tracking-wide text-muted-foreground">
                           {entry.key}
                         </dt>

@@ -190,7 +190,7 @@ export function SuperAdminUsersWorkspace({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Name or email"
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           />
         </label>
         <label className="text-sm">
@@ -198,7 +198,7 @@ export function SuperAdminUsersWorkspace({
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
             <option value="ACTIVE">Active</option>
@@ -211,7 +211,7 @@ export function SuperAdminUsersWorkspace({
           <select
             value={moduleFilter}
             onChange={(event) => setModuleFilter(event.target.value as typeof moduleFilter)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
             {OS_MODULES.map((module) => (
@@ -226,7 +226,7 @@ export function SuperAdminUsersWorkspace({
           <select
             value={roleFilter}
             onChange={(event) => setRoleFilter(event.target.value)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
             {roleOptions.map((code) => (
@@ -246,7 +246,7 @@ export function SuperAdminUsersWorkspace({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[880px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-muted-foreground">
+              <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                 <th className="py-2 pr-3 font-medium">Name</th>
                 <th className="py-2 pr-3 font-medium">Email</th>
                 <th className="py-2 pr-3 font-medium">Status</th>
@@ -258,7 +258,7 @@ export function SuperAdminUsersWorkspace({
             </thead>
             <tbody>
               {filtered.map((row) => (
-                <tr key={row.id} className="border-b border-border/60 align-top">
+                <tr key={row.id} className="border-b border-[var(--issm-line)]/70 align-top">
                   <td className="py-2 pr-3 font-medium">{row.full_name}</td>
                   <td className="py-2 pr-3">{row.email}</td>
                   <td className="py-2 pr-3">{userStatusLabel(row.status)}</td>
@@ -388,7 +388,7 @@ export function SuperAdminUsersWorkspace({
               <section className="space-y-3">
                 <h3 className="font-semibold">Access</h3>
                 {detail.modules.map((item) => (
-                  <div key={item.module} className="rounded-md border border-border px-3 py-3">
+                  <div key={item.module} className="rounded-md border border-[var(--issm-line)] px-3 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-medium">{moduleAccessLabel(item.module)}</p>
@@ -440,7 +440,7 @@ export function SuperAdminUsersWorkspace({
                   ) : (
                     <ul className="space-y-2">
                       {detail.recentAccessActivity.map((item) => (
-                        <li key={item.id} className="rounded-md border border-border px-3 py-2">
+                        <li key={item.id} className="rounded-md border border-[var(--issm-line)] px-3 py-2">
                           <p>{item.summary}</p>
                           <p className="text-xs text-muted-foreground">
                             {new Date(item.at).toLocaleString()}

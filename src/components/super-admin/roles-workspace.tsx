@@ -44,7 +44,7 @@ export function SuperAdminRolesWorkspace({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Role name or purpose"
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           />
         </label>
         <label className="text-sm">
@@ -52,7 +52,7 @@ export function SuperAdminRolesWorkspace({
           <select
             value={kindFilter}
             onChange={(event) => setKindFilter(event.target.value as typeof kindFilter)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
             <option value="PLATFORM">Platform role</option>
@@ -70,7 +70,7 @@ export function SuperAdminRolesWorkspace({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-muted-foreground">
+              <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                 <th className="py-2 pr-3 font-medium">Role</th>
                 <th className="py-2 pr-3 font-medium">Type</th>
                 <th className="py-2 pr-3 font-medium">Module</th>
@@ -81,7 +81,7 @@ export function SuperAdminRolesWorkspace({
             </thead>
             <tbody>
               {filtered.map((role) => (
-                <tr key={`${role.kind}-${role.code}`} className="border-b border-border/60 align-top">
+                <tr key={`${role.kind}-${role.code}`} className="border-b border-[var(--issm-line)]/70 align-top">
                   <td className="py-2 pr-3">
                     <p className="font-medium">{role.label}</p>
                     <p className="text-xs text-muted-foreground">{role.purpose}</p>

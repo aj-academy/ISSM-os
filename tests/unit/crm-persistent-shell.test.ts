@@ -22,6 +22,7 @@ describe("CRM-grade persistent shell layouts", () => {
     "src/app/(protected)/student",
     "src/app/(protected)/admissions",
     "src/app/(protected)/placements",
+    "src/app/(protected)/super-admin",
   ];
 
   it("module/role layouts own DashboardShell", () => {
@@ -32,6 +33,7 @@ describe("CRM-grade persistent shell layouts", () => {
     // Admissions owns a dedicated persistent frame (sidebar + print/letter exclusions).
     expect(read("src/app/(protected)/admissions/layout.tsx")).toContain("AdmissionsAppFrame");
     expect(read("src/app/(protected)/placements/layout.tsx")).toContain("DashboardShell");
+    expect(read("src/app/(protected)/super-admin/layout.tsx")).toContain("DashboardShell");
   });
 
   it("child pages do not remount DashboardShell", () => {

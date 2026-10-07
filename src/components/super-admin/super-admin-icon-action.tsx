@@ -62,5 +62,7 @@ export function SuperAdminIconAction({
 }
 
 export function SuperAdminIconActions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-1.5">{children}</div>;
+  return (
+    <div className="inline-flex flex-nowrap items-center justify-end gap-1">{children}</div>
+  );
 }

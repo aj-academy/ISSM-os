@@ -74,7 +74,9 @@ export async function DashboardShell({
       roleLabel === "Module Admin" ||
       roleLabel === "Faculty Coordinator" ||
       roleLabel === "Faculty" ||
-      roleLabel === "Student");
+      roleLabel === "Student" ||
+      // Global Super Admin console reuses Academics CRM chrome (visual only).
+      roleLabel === "Global Super Admin");
   /**
    * Placement uses the same outer shell chrome as Academics Admin (visual only).
    * Does not change Placement authorization, dashboards, or P1–P9 business logic.

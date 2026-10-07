@@ -1,39 +1,29 @@
 import type { ReactNode } from "react";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { SessionUser } from "@/server/authz/require-user";
+import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
+import { SectionHeader } from "@/components/dashboard/section-header";
 
+/**
+ * Content-only Super Admin page chrome.
+ * Shell is mounted once in `super-admin/layout.tsx` (Academics Admin pattern).
+ */
 export function GlobalSuperAdminPageShell({
-  session,
   title,
-  sidebarCurrent,
   description,
   children,
 }: {
-  session: SessionUser;
+  /** @deprecated Session is resolved in the persistent layout. Kept for call-site compatibility. */
+  session?: unknown;
   title: string;
-  sidebarCurrent: string;
-  description: string;
+  /** @deprecated Active nav is resolved from the URL. Kept for call-site compatibility. */
+  sidebarCurrent?: string;
+  description?: string;
   children?: ReactNode;
 }) {
   return (
-    <DashboardShell
-      title={title}
-      roleLabel="Global Super Admin"
-      productLabel="Global Platform"
-      userName={session.user.full_name}
-      sidebarCurrent={sidebarCurrent}
-      pageSubtitle="Global Super Admin"
-    >
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
-          </CardHeader>
-          {children ? <CardContent>{children}</CardContent> : null}
-        </Card>
-      </div>
-    </DashboardShell>
+    <div className="space-y-5">
+      <ShellPageChrome pageTitle={title} pageSubtitle={description} />
+      <SectionHeader title={title} description={description} />
+      {children}
+    </div>
   );
 }
