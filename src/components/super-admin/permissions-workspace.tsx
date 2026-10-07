@@ -66,7 +66,7 @@ export function SuperAdminPermissionsWorkspace({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Capability or description"
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           />
         </label>
         <label className="text-sm">
@@ -74,7 +74,7 @@ export function SuperAdminPermissionsWorkspace({
           <select
             value={area}
             onChange={(event) => setArea(event.target.value as typeof area)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
             {AREAS.map((name) => (
@@ -98,7 +98,7 @@ export function SuperAdminPermissionsWorkspace({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[960px] text-left text-sm">
               <thead>
-                <tr className="border-b border-border text-muted-foreground">
+                <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                   <th className="py-2 pr-3 font-medium">Capability</th>
                   {matrix.roleColumns.map((role) => (
                     <th key={role.code} className="py-2 pr-2 text-center font-medium">
@@ -110,7 +110,7 @@ export function SuperAdminPermissionsWorkspace({
               </thead>
               <tbody>
                 {group.rows.map((row) => (
-                  <tr key={row.key} className="border-b border-border/60 align-middle">
+                  <tr key={row.key} className="border-b border-[var(--issm-line)]/70 align-middle">
                     <td className="py-2 pr-3">
                       <p className="font-medium">{row.description || row.label}</p>
                       <p className="text-xs text-muted-foreground">{row.key}</p>

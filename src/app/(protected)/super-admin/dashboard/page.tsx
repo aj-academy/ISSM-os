@@ -1,5 +1,6 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { SuperAdminDashboardView } from "@/components/super-admin/dashboard-view";
+import { DashboardError } from "@/components/dashboard/dashboard-status";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
 import { getGlobalSuperAdminDashboard } from "@/server/services/global-admin/dashboard";
@@ -7,7 +8,7 @@ import { getGlobalSuperAdminDashboard } from "@/server/services/global-admin/das
 export const dynamic = "force-dynamic";
 
 export default async function GlobalSuperAdminDashboardPage() {
-  const session = await guardGlobalSuperAdminRoute();
+  await guardGlobalSuperAdminRoute();
   let data: Awaited<ReturnType<typeof getGlobalSuperAdminDashboard>> | null = null;
   let loadError: string | undefined;
   try {
@@ -17,16 +18,13 @@ export default async function GlobalSuperAdminDashboardPage() {
   }
 
   return (
-    <DashboardShell
-      title="Global Super Admin"
-      roleLabel="Global Super Admin"
-      productLabel="Global Platform"
-      userName={session.user.full_name}
+    <GlobalSuperAdminPageShell
+      title="Dashboard"
       sidebarCurrent="dashboard"
-      pageSubtitle="Institution-wide platform console"
+      description="Institution-wide platform oversight."
     >
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {loadError ? <DashboardError message={loadError} /> : null}
       {data ? <SuperAdminDashboardView data={data} /> : null}
-    </DashboardShell>
+    </GlobalSuperAdminPageShell>
   );
 }

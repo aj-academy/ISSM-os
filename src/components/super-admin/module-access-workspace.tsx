@@ -83,7 +83,7 @@ export function SuperAdminModuleAccessWorkspace({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Name or email"
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           />
         </label>
         <label className="text-sm">
@@ -91,7 +91,7 @@ export function SuperAdminModuleAccessWorkspace({
           <select
             value={userId}
             onChange={(event) => setUserId(event.target.value)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="">Choose a user</option>
             {filteredUsers.map((row) => (
@@ -124,7 +124,7 @@ export function SuperAdminModuleAccessWorkspace({
                 ? selected.admissions_roles.map((code) => moduleRoleLabel(code))
                 : [];
             return (
-              <div key={module} className="rounded-md border border-border px-3 py-3">
+              <div key={module} className="rounded-md border border-[var(--issm-line)] px-3 py-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="text-sm">
                     <p className="font-semibold">{moduleAccessLabel(module)}</p>

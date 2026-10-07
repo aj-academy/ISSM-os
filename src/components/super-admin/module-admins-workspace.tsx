@@ -114,7 +114,7 @@ export function SuperAdminModuleAdminsWorkspace({
           <select
             value={moduleFilter}
             onChange={(event) => setModuleFilter(event.target.value as typeof moduleFilter)}
-            className="rounded-md border border-border bg-background px-3 py-2"
+            className="h-9 rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All modules</option>
             {OS_MODULES.map((module) => (
@@ -135,7 +135,7 @@ export function SuperAdminModuleAdminsWorkspace({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-muted-foreground">
+              <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                 <th className="py-2 pr-3 font-medium">Name</th>
                 <th className="py-2 pr-3 font-medium">Email</th>
                 <th className="py-2 pr-3 font-medium">Status</th>
@@ -146,7 +146,7 @@ export function SuperAdminModuleAdminsWorkspace({
             </thead>
             <tbody>
               {filteredAdmins.map((row) => (
-                <tr key={`${row.user_id}:${row.module}`} className="border-b border-border/60">
+                <tr key={`${row.user_id}:${row.module}`} className="border-b border-[var(--issm-line)]/70">
                   <td className="py-2 pr-3 font-medium">{row.full_name}</td>
                   <td className="py-2 pr-3">{row.email}</td>
                   <td className="py-2 pr-3">{userStatusLabel(row.status)}</td>
@@ -204,7 +204,7 @@ export function SuperAdminModuleAdminsWorkspace({
                   setAssignModule(event.target.value as OsModule);
                   setAssignUserId("");
                 }}
-                className="w-full rounded-md border border-border bg-background px-3 py-2"
+                className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
               >
                 {OS_MODULES.map((module) => (
                   <option key={module} value={module}>
@@ -219,7 +219,7 @@ export function SuperAdminModuleAdminsWorkspace({
                 value={assignQuery}
                 onChange={(event) => setAssignQuery(event.target.value)}
                 placeholder="Name or email"
-                className="w-full rounded-md border border-border bg-background px-3 py-2"
+                className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
               />
             </label>
             <label className="block">
@@ -227,7 +227,7 @@ export function SuperAdminModuleAdminsWorkspace({
               <select
                 value={assignUserId}
                 onChange={(event) => setAssignUserId(event.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-2"
+                className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
               >
                 <option value="">Choose an active user</option>
                 {assignCandidates.map((row) => (
