@@ -8,7 +8,12 @@ export const globalSuperAdminNavLinks: NavLink[] = [
   { href: "/super-admin/roles", label: "Roles", key: "roles", icon: "◈", group: "Governance" },
   { href: "/super-admin/permissions", label: "Permissions", key: "permissions", icon: "▦", group: "Governance" },
   { href: "/super-admin/audit", label: "Audit", key: "audit", icon: "✉", group: "Governance" },
-  { href: "/super-admin/deleted-leads", label: "Deleted Leads", key: "deleted-leads", icon: "⌫", group: "Governance" },
   { href: "/super-admin/modules", label: "Modules", key: "modules", icon: "◫", group: "System" },
-  { href: "/super-admin/settings", label: "Settings", key: "settings", icon: "⚙", group: "System" },
+  {
+    href: "/super-admin/deleted-leads",
+    label: "Deleted Leads",
+    key: "deleted-leads",
+    icon: "⌫",
+    group: "System",
+  },
 ];

@@ -4,6 +4,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
+import { summarizePlatformAudit } from "@/lib/super-admin/audit-display";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -30,6 +31,12 @@ export type PlatformUserDetail = PlatformUserDirectoryRow & {
     access: boolean;
     roles: string[];
     admissionsRoles: AdmissionsStaffRole[];
+  }>;
+  recentAccessActivity: Array<{
+    id: string;
+    at: string;
+    action: string;
+    summary: string;
   }>;
 };
 
@@ -213,6 +220,7 @@ export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirect
 }
 
 export async function getPlatformUserDetail(userId: string): Promise<PlatformUserDetail> {
+  const session = await requireGlobalSuperAdmin();
   const rows = await listPlatformUsers(500);
   const row = rows.find((item) => item.id === userId);
   if (!row) throw new AppError("NOT_FOUND", "User not found.");
@@ -224,7 +232,38 @@ export async function getPlatformUserDetail(userId: string): Promise<PlatformUse
     admissionsRoles: module === "ADMISSIONS" ? row.admissions_roles : [],
   }));
 
-  return { ...row, modules };
+  const supabase = await createAuthenticatedServerClient();
+  const { data: auditRows } = await supabase
+    .from("audit_logs")
+    .select("id, created_at, action, entity_type, metadata, before_json, after_json")
+    .eq("institution_id", session.user.institution_id)
+    .eq("entity_id", userId)
+    .in("action", [
+      "MODULE_ACCESS_GRANTED",
+      "MODULE_ACCESS_REVOKED",
+      "MODULE_ADMIN_ASSIGNED",
+      "MODULE_ADMIN_REVOKED",
+      "USER_STATUS_CHANGED",
+      "PLATFORM_USER_INVITED",
+    ])
+    .order("created_at", { ascending: false })
+    .limit(5);
+
+  const recentAccessActivity = (auditRows ?? []).map((item) => ({
+    id: item.id,
+    at: item.created_at,
+    action: item.action,
+    summary: summarizePlatformAudit({
+      action: item.action,
+      entityType: item.entity_type,
+      metadata: (item.metadata ?? {}) as Record<string, unknown>,
+      before: (item.before_json ?? null) as Record<string, unknown> | null,
+      after: (item.after_json ?? null) as Record<string, unknown> | null,
+      targetName: row.full_name,
+    }),
+  }));
+
+  return { ...row, modules, recentAccessActivity };
 }
 
 export async function revokeModuleAccess(input: {

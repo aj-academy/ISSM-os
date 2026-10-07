@@ -37,6 +37,8 @@ export function platformAuditActionLabel(action: string): string {
       return "Module Admin revoked";
     case "USER_STATUS_CHANGED":
       return "User status changed";
+    case "PLATFORM_USER_INVITED":
+      return "User invited";
     default:
       return action.replaceAll("_", " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
   }
@@ -92,6 +94,8 @@ export function summarizePlatformAudit(input: {
       if (afterStatus === "INACTIVE") return `Deactivated ${target}.`;
       return `Changed status for ${target}.`;
     }
+    case "PLATFORM_USER_INVITED":
+      return `Invited ${target} to the platform.`;
     default:
       return `${platformAuditActionLabel(input.action)} for ${target}.`;
   }

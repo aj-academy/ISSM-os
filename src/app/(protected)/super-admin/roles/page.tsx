@@ -1,29 +1,29 @@
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
-import { ROLE_CODES } from "@/types/roles";
+import { SuperAdminRolesWorkspace } from "@/components/super-admin/roles-workspace";
+import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
+import { listGovernanceRoles } from "@/server/services/global-admin/governance";
 
 export const dynamic = "force-dynamic";
 
 export default async function GlobalSuperAdminRolesPage() {
   const session = await guardGlobalSuperAdminRoute();
+  let roles: Awaited<ReturnType<typeof listGovernanceRoles>> = [];
+  let loadError: string | undefined;
+  try {
+    roles = await listGovernanceRoles();
+  } catch (error) {
+    loadError = isAppError(error) ? error.safeMessage : "Roles could not be loaded.";
+  }
 
   return (
     <GlobalSuperAdminPageShell
       session={session}
       title="Roles"
       sidebarCurrent="roles"
-      description="Application role codes. SUPER_ADMIN is deprecated in favour of GLOBAL_SUPER_ADMIN."
+      description="Read-only catalogue of platform roles, module roles, and Admissions memberships."
     >
-      <ul className="space-y-2 text-sm">
-        {ROLE_CODES.map((code) => (
-          <li key={code} className="rounded-md border border-border px-3 py-2 font-mono text-xs">
-            {code}
-            {code === "SUPER_ADMIN" ? (
-              <span className="ml-2 font-sans text-muted-foreground">deprecated</span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      <SuperAdminRolesWorkspace roles={roles} loadError={loadError} />
     </GlobalSuperAdminPageShell>
   );
 }

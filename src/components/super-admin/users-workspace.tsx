@@ -8,6 +8,7 @@ import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
+import { InviteUserWizard } from "@/components/super-admin/invite-user-wizard";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
@@ -66,6 +67,7 @@ export function SuperAdminUsersWorkspace({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const selected = initialUsers.find((row) => row.id === selectedId) ?? null;
 
@@ -171,6 +173,15 @@ export function SuperAdminUsersWorkspace({
   return (
     <div className="space-y-4">
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Invite staff securely, then manage module access and Module Admin assignment.
+        </p>
+        <Button type="button" size="compact" data-action="INVITE_USER" onClick={() => setInviteOpen(true)}>
+          Invite user
+        </Button>
+      </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <label className="text-sm">
@@ -339,28 +350,35 @@ export function SuperAdminUsersWorkspace({
         >
           {detail ? (
             <div className="space-y-6 text-sm">
-              <section className="grid gap-3 sm:grid-cols-2">
+              <section className="space-y-3">
+                <h3 className="font-semibold">Profile</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <p>
+                    <span className="text-muted-foreground">Name</span>
+                    <br />
+                    {detail.full_name}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Email</span>
+                    <br />
+                    {detail.email}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Status</span>
+                    <br />
+                    {userStatusLabel(detail.status)}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Institution</span>
+                    <br />
+                    {detail.institution_name ?? "—"}
+                  </p>
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="font-semibold">Platform</h3>
                 <p>
-                  <span className="text-muted-foreground">Name</span>
-                  <br />
-                  {detail.full_name}
-                </p>
-                <p>
-                  <span className="text-muted-foreground">Email</span>
-                  <br />
-                  {detail.email}
-                </p>
-                <p>
-                  <span className="text-muted-foreground">Status</span>
-                  <br />
-                  {userStatusLabel(detail.status)}
-                </p>
-                <p>
-                  <span className="text-muted-foreground">Institution</span>
-                  <br />
-                  {detail.institution_name ?? "—"}
-                </p>
-                <p className="sm:col-span-2">
                   <span className="text-muted-foreground">Platform role</span>
                   <br />
                   {platformRolesSummary(detail.platform_roles)}
@@ -368,7 +386,7 @@ export function SuperAdminUsersWorkspace({
               </section>
 
               <section className="space-y-3">
-                <h3 className="font-semibold">Access summary</h3>
+                <h3 className="font-semibold">Access</h3>
                 {detail.modules.map((item) => (
                   <div key={item.module} className="rounded-md border border-border px-3 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -414,6 +432,26 @@ export function SuperAdminUsersWorkspace({
                 ))}
               </section>
 
+              {panel === "view" ? (
+                <section className="space-y-2">
+                  <h3 className="font-semibold">Recent access changes</h3>
+                  {detail.recentAccessActivity.length === 0 ? (
+                    <p className="text-muted-foreground">No recent access changes for this user.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {detail.recentAccessActivity.map((item) => (
+                        <li key={item.id} className="rounded-md border border-border px-3 py-2">
+                          <p>{item.summary}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(item.at).toLocaleString()}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              ) : null}
+
               {panel === "status" ? (
                 <p className="text-muted-foreground">
                   {selected.status === "ACTIVE"
@@ -425,6 +463,8 @@ export function SuperAdminUsersWorkspace({
           ) : null}
         </AcademicsLargeModal>
       ) : null}
+
+      <InviteUserWizard open={inviteOpen} onClose={() => setInviteOpen(false)} />
 
       {confirmRevoke && selected ? (
         <AcademicConfirmDialog

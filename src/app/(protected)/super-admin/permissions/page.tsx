@@ -1,21 +1,32 @@
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
+import { SuperAdminPermissionsWorkspace } from "@/components/super-admin/permissions-workspace";
+import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
+import { getPermissionMatrix } from "@/server/services/global-admin/governance";
 
 export const dynamic = "force-dynamic";
 
 export default async function GlobalSuperAdminPermissionsPage() {
   const session = await guardGlobalSuperAdminRoute();
+  let matrix: Awaited<ReturnType<typeof getPermissionMatrix>> = {
+    roleColumns: [],
+    permissions: [],
+  };
+  let loadError: string | undefined;
+  try {
+    matrix = await getPermissionMatrix();
+  } catch (error) {
+    loadError = isAppError(error) ? error.safeMessage : "Permissions could not be loaded.";
+  }
 
   return (
     <GlobalSuperAdminPageShell
       session={session}
       title="Permissions"
       sidebarCurrent="permissions"
-      description="Permission catalogue keys are seeded in Phase 8F. Enforcement stays in services and RLS helpers."
+      description="Read-only role–capability matrix grouped by Platform, Academics, Admissions, and Placements."
     >
-      <p className="text-sm text-muted-foreground">
-        Browse the catalogue in docs/PERMISSION_CATALOGUE.md. Interactive editing is not enabled yet.
-      </p>
+      <SuperAdminPermissionsWorkspace matrix={matrix} loadError={loadError} />
     </GlobalSuperAdminPageShell>
   );
 }
