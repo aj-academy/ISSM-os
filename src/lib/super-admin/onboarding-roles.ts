@@ -1,18 +1,17 @@
 import type { OsModule } from "@/lib/modules/catalog";
 import { moduleAccessLabel, moduleRoleLabel } from "@/lib/super-admin/role-labels";
 
-/** Roles Super Admin may assign during platform onboarding (canonical only). */
+/**
+ * Super Admin onboarding assigns Module Admin only.
+ * Faculty / Counsellor / Placement Coordinator stay module-owned.
+ */
 export const ONBOARDING_ROLES_BY_MODULE = {
-  ACADEMICS: ["MODULE_ADMIN", "FACULTY_COORDINATOR"] as const,
-  /** Staff memberships stay in Admissions; only Module Admin is assignable here. */
+  ACADEMICS: ["MODULE_ADMIN"] as const,
   ADMISSIONS: ["MODULE_ADMIN"] as const,
-  PLACEMENTS: ["MODULE_ADMIN", "PLACEMENT_COORDINATOR"] as const,
+  PLACEMENTS: ["MODULE_ADMIN"] as const,
 } as const;
 
-export type OnboardingModuleRole =
-  | (typeof ONBOARDING_ROLES_BY_MODULE.ACADEMICS)[number]
-  | (typeof ONBOARDING_ROLES_BY_MODULE.ADMISSIONS)[number]
-  | (typeof ONBOARDING_ROLES_BY_MODULE.PLACEMENTS)[number];
+export type OnboardingModuleRole = "MODULE_ADMIN";
 
 export type ModuleRoleSelection = Partial<Record<OsModule, OnboardingModuleRole | "">>;
 
@@ -28,7 +27,29 @@ export function isOnboardingRoleForModule(
 }
 
 export function admissionsRoleOwnershipNote(): string {
-  return "Complete Admissions staff role configuration in Admissions Staff Management.";
+  return "Admissions Admin can now configure Admissions staff and operational roles from Admissions Staff Management.";
+}
+
+export function moduleAdminHandoffNote(module: OsModule): string {
+  if (module === "ACADEMICS") {
+    return "Academics Admin can now configure Faculty Coordinators, Faculty and academic operations from the Academics module.";
+  }
+  if (module === "ADMISSIONS") {
+    return admissionsRoleOwnershipNote();
+  }
+  return "Placement Admin can now configure Placement Coordinators and operational assignments from the Placements module.";
+}
+
+export function moduleAdminOpenHref(module: OsModule): string {
+  if (module === "ACADEMICS") return "/academics/admin";
+  if (module === "ADMISSIONS") return "/admissions/dashboard";
+  return "/placements/dashboard";
+}
+
+export function moduleAdminOpenLabel(module: OsModule): string {
+  if (module === "ACADEMICS") return "Open Academics";
+  if (module === "ADMISSIONS") return "Open Admissions";
+  return "Open Placements";
 }
 
 export function describeOnboardingRoleChoice(
@@ -36,9 +57,7 @@ export function describeOnboardingRoleChoice(
   role: string | null | undefined,
 ): string {
   if (!role) {
-    if (module === "ADMISSIONS") {
-      return "Configure in Admissions";
-    }
+    if (module === "ADMISSIONS") return "Configure in Admissions";
     return "Not selected";
   }
   return moduleRoleLabel(role);
@@ -53,20 +72,14 @@ export function buildInviteNextSteps(input: {
   roles: ModuleRoleSelection;
 }): string[] {
   const steps: string[] = [];
-  if (input.modules.includes("ADMISSIONS")) {
-    steps.push(
-      `${moduleAccessLabel("ADMISSIONS")} access granted. ${admissionsRoleOwnershipNote()}`,
-    );
-  }
-  if (input.modules.includes("ACADEMICS") && input.roles.ACADEMICS === "FACULTY_COORDINATOR") {
-    steps.push(
-      "Academic programme/section mappings remain inside Academics — configure there if needed.",
-    );
-  }
-  if (input.modules.includes("PLACEMENTS") && input.roles.PLACEMENTS === "PLACEMENT_COORDINATOR") {
-    steps.push(
-      "Company and drive assignments remain inside Placements — configure there if needed.",
-    );
+  for (const osModule of input.modules) {
+    if (input.roles[osModule] === "MODULE_ADMIN") {
+      steps.push(moduleAdminHandoffNote(osModule));
+    } else if (osModule === "ADMISSIONS") {
+      steps.push(
+        `${moduleAccessLabel("ADMISSIONS")} access granted. ${admissionsRoleOwnershipNote()}`,
+      );
+    }
   }
   return steps;
 }

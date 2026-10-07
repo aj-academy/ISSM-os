@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
+import Link from "next/link";
 import {
   admissionsRoleOwnershipNote,
   describeModuleAccessState,
   describeOnboardingRoleChoice,
+  moduleAdminOpenHref,
+  moduleAdminOpenLabel,
   onboardingRolesForModule,
   type ModuleRoleSelection,
 } from "@/lib/super-admin/onboarding-roles";
@@ -123,16 +126,16 @@ export function InviteUserWizard({
 
   return (
     <AcademicsLargeModal
-      title="Invite user"
+      title="Add / Invite user"
       subtitle={
         success
           ? "Invite complete"
           : step === 1
-            ? "Basic details"
+            ? "User details"
             : step === 2
               ? "Module access"
               : step === 3
-                ? "Module roles"
+                ? "Module Admin role"
                 : "Review"
       }
       onClose={close}
@@ -205,12 +208,25 @@ export function InviteUserWizard({
           </section>
           {success.nextSteps.length > 0 ? (
             <section className="space-y-2 rounded-md border border-[var(--issm-line)] px-3 py-3">
-              <h3 className="font-semibold">Still required</h3>
+              <h3 className="font-semibold">Next steps</h3>
               <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
                 {success.nextSteps.map((stepText) => (
                   <li key={stepText}>{stepText}</li>
                 ))}
               </ul>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {success.modules
+                  .filter((osModule) => success.moduleRoles[osModule] === "MODULE_ADMIN")
+                  .map((osModule) => (
+                    <Link
+                      key={osModule}
+                      href={moduleAdminOpenHref(osModule)}
+                      className="text-sm font-medium text-[var(--issm-brand-dark)] hover:underline"
+                    >
+                      {moduleAdminOpenLabel(osModule)}
+                    </Link>
+                  ))}
+              </div>
             </section>
           ) : null}
         </div>
@@ -278,9 +294,8 @@ export function InviteUserWizard({
           {step === 3 ? (
             <div className="space-y-3">
               <p className="text-muted-foreground">
-                Assign a supported module role where Super Admin owns the grant. Faculty profiles,
-                Admissions staff memberships, and Placement operational assignments stay in their
-                modules.
+                Super Admin may assign Module Admin only. Faculty, Faculty Coordinator, Counsellor,
+                Placement Coordinator, and Student roles are created inside each module.
               </p>
               {modules.length === 0 ? (
                 <p className="text-muted-foreground">No module access selected — skip this step.</p>
@@ -289,13 +304,13 @@ export function InviteUserWizard({
                   <div key={osModule} className="space-y-2 rounded-md border border-[var(--issm-line)] px-3 py-3">
                     <p className="font-medium">{moduleAccessLabel(osModule)}</p>
                     <label className="block">
-                      <span className="mb-1 block text-muted-foreground">Module role</span>
+                      <span className="mb-1 block text-muted-foreground">Platform grant</span>
                       <select
                         value={moduleRoles[osModule] ?? ""}
                         onChange={(event) => setRole(osModule, event.target.value)}
                         className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                       >
-                        <option value="">Not selected</option>
+                        <option value="">Access only (no Module Admin)</option>
                         {onboardingRolesForModule(osModule).map((role) => (
                           <option key={role} value={role}>
                             {moduleRoleLabel(role)}
@@ -303,9 +318,13 @@ export function InviteUserWizard({
                         ))}
                       </select>
                     </label>
-                    {osModule === "ADMISSIONS" ? (
-                      <p className="text-xs text-muted-foreground">{admissionsRoleOwnershipNote()}</p>
-                    ) : null}
+                    <p className="text-xs text-muted-foreground">
+                      {osModule === "ADMISSIONS"
+                        ? admissionsRoleOwnershipNote()
+                        : osModule === "ACADEMICS"
+                          ? "Academics Admin configures Faculty Coordinators and Faculty inside Academics."
+                          : "Placement Admin configures Placement Coordinators inside Placements."}
+                    </p>
                   </div>
                 ))
               )}

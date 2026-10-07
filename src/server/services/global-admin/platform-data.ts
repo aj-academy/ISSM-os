@@ -1,0 +1,768 @@
+import "server-only";
+
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+
+export type PlatformDataOverviewDto = {
+  admissions: {
+    leads: number;
+    applications: number;
+    confirmed: number;
+    enrolled: number;
+  };
+  academics: {
+    students: number;
+    faculty: number;
+    programmes: number;
+    enrolments: number;
+  };
+  placements: {
+    companies: number;
+    drives: number;
+    registrations: number;
+    offers: number;
+  };
+};
+
+export type PlatformDataListResult<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
+function pageBounds(page: number, pageSize: number) {
+  const safePage = Math.max(1, page);
+  const safeSize = Math.min(Math.max(pageSize, 1), 50);
+  const from = (safePage - 1) * safeSize;
+  const to = from + safeSize - 1;
+  return { safePage, safeSize, from, to };
+}
+
+function emptyList<T>(page: number, pageSize: number): PlatformDataListResult<T> {
+  return { items: [], page, pageSize, total: 0, totalPages: 1 };
+}
+
+function leadDisplayName(row: {
+  first_name?: string | null;
+  middle_name?: string | null;
+  last_name?: string | null;
+}) {
+  return [row.first_name, row.middle_name, row.last_name].filter(Boolean).join(" ").trim();
+}
+
+async function headCount(
+  run: () => PromiseLike<{ count: number | null; error: { code?: string } | null }>,
+  table: string,
+): Promise<number> {
+  const { count, error } = await run();
+  if (error) {
+    logger.error("Platform data count failed", { table, code: error.code });
+    return 0;
+  }
+  return count ?? 0;
+}
+
+export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto> {
+  await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+
+  const [
+    leads,
+    applications,
+    confirmed,
+    enrolled,
+    students,
+    faculty,
+    programmes,
+    enrolments,
+    companies,
+    drives,
+    registrations,
+    offers,
+  ] = await Promise.all([
+    headCount(
+      () =>
+        supabase
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .is("deleted_at", null),
+      "admission_leads",
+    ),
+    headCount(
+      () => supabase.from("admission_applications").select("id", { count: "exact", head: true }),
+      "admission_applications",
+    ),
+    headCount(
+      () =>
+        supabase
+          .from("admission_confirmations")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "CONFIRMED"),
+      "admission_confirmations",
+    ),
+    headCount(
+      () =>
+        supabase
+          .from("admission_student_handovers")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "COMPLETED"),
+      "admission_student_handovers",
+    ),
+    headCount(
+      () =>
+        supabase
+          .from("student_profiles")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "ACTIVE"),
+      "student_profiles",
+    ),
+    headCount(
+      () =>
+        supabase
+          .from("faculty_profiles")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "ACTIVE"),
+      "faculty_profiles",
+    ),
+    headCount(
+      () =>
+        supabase.from("programmes").select("id", { count: "exact", head: true }).eq("status", "ACTIVE"),
+      "programmes",
+    ),
+    headCount(
+      () =>
+        supabase
+          .from("student_academic_enrolments")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "ACTIVE"),
+      "student_academic_enrolments",
+    ),
+    headCount(
+      () => supabase.from("placement_companies").select("id", { count: "exact", head: true }),
+      "placement_companies",
+    ),
+    headCount(
+      () => supabase.from("placement_drives").select("id", { count: "exact", head: true }),
+      "placement_drives",
+    ),
+    headCount(
+      () => supabase.from("placement_registrations").select("id", { count: "exact", head: true }),
+      "placement_registrations",
+    ),
+    headCount(
+      () => supabase.from("placement_offers").select("id", { count: "exact", head: true }),
+      "placement_offers",
+    ),
+  ]);
+
+  return {
+    admissions: { leads, applications, confirmed, enrolled },
+    academics: { students, faculty, programmes, enrolments },
+    placements: { companies, drives, registrations, offers },
+  };
+}
+
+export async function listPlatformLeads(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("admission_leads")
+    .select(
+      "id, lead_number, first_name, middle_name, last_name, email, mobile, status, source, programme_id, assigned_to_user_id, created_at, primary_source_id, closing_source_id",
+      { count: "exact" },
+    )
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) {
+    query = query.or(
+      `lead_number.ilike.%${q}%,first_name.ilike.%${q}%,last_name.ilike.%${q}%,email.ilike.%${q}%,mobile.ilike.%${q}%`,
+    );
+  }
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform leads list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => ({
+    id: row.id,
+    lead_number: row.lead_number,
+    display_name: leadDisplayName(row),
+    email: row.email,
+    mobile: row.mobile,
+    status: row.status,
+    source: row.source,
+    programme_id: row.programme_id,
+    counsellor_user_id: row.assigned_to_user_id,
+    created_at: row.created_at,
+  }));
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformApplications(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("admission_applications")
+    .select(
+      "id, application_number, status, application_channel, submitted_at, created_at, applicant_id, admission_program_offering_id",
+      { count: "exact" },
+    )
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) {
+    query = query.or(`application_number.ilike.%${q}%,status.ilike.%${q}%`);
+  }
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform applications list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => ({
+    id: row.id,
+    application_number: row.application_number,
+    status: row.status,
+    channel: row.application_channel,
+    submitted_at: row.submitted_at,
+    created_at: row.created_at,
+    applicant_id: row.applicant_id,
+  }));
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformConfirmations(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("admission_confirmations")
+    .select(
+      "id, admission_number, status, confirmed_at, created_at, snapshot_applicant_name, snapshot_programme_name, snapshot_application_number",
+      { count: "exact" },
+    )
+    .order("confirmed_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) {
+    query = query.or(
+      `admission_number.ilike.%${q}%,snapshot_applicant_name.ilike.%${q}%,snapshot_programme_name.ilike.%${q}%`,
+    );
+  }
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform confirmations list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => ({
+    id: row.id,
+    admission_number: row.admission_number,
+    student: row.snapshot_applicant_name,
+    programme: row.snapshot_programme_name,
+    application_number: row.snapshot_application_number,
+    status: row.status,
+    confirmed_at: row.confirmed_at,
+    created_at: row.created_at,
+  }));
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformAdmissionsStaff(input: {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("admissions_staff_memberships")
+    .select("id, user_id, role_code, status, created_at, users(full_name, email)", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  const q = input.q?.trim();
+  if (q) query = query.ilike("role_code", `%${q}%`);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform admissions staff list failed", { code: error.code });
+    return emptyList(safePage, safeSize);
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const user = Array.isArray(row.users) ? row.users[0] : row.users;
+    return {
+      id: row.id,
+      role: row.role_code,
+      status: row.status,
+      full_name: user?.full_name ?? null,
+      email: user?.email ?? null,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformLeadSources(input: {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("admission_lead_sources")
+    .select("id, code, name, is_active, created_at", { count: "exact" })
+    .order("name", { ascending: true })
+    .range(from, to);
+  const q = input.q?.trim();
+  if (q) query = query.or(`code.ilike.%${q}%,name.ilike.%${q}%`);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform lead sources list failed", { code: error.code, message: error.message });
+    // Fallback: distinct legacy source codes from leads (paginated sample).
+    const legacy = await supabase
+      .from("admission_leads")
+      .select("source")
+      .is("deleted_at", null)
+      .not("source", "is", null)
+      .order("source", { ascending: true })
+      .limit(200);
+    const unique = [...new Set((legacy.data ?? []).map((r) => r.source).filter(Boolean))];
+    const filtered = input.q?.trim()
+      ? unique.filter((s) => s.toLowerCase().includes(input.q!.trim().toLowerCase()))
+      : unique;
+    const slice = filtered.slice(from, to + 1);
+    return {
+      items: slice.map((source, index) => ({ id: `legacy-source-${index}`, source, name: source })),
+      page: safePage,
+      pageSize: safeSize,
+      total: filtered.length,
+      totalPages: Math.max(1, Math.ceil(filtered.length / safeSize)),
+    };
+  }
+  const total = count ?? 0;
+  return {
+    items: (data ?? []).map((row) => ({
+      id: row.id,
+      source: row.code,
+      name: row.name,
+      status: row.is_active ? "ACTIVE" : "INACTIVE",
+      created_at: row.created_at,
+    })),
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformStudents(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("student_profiles")
+    .select("id, register_number, full_name, status, created_at, user_id", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) query = query.or(`full_name.ilike.%${q}%,register_number.ilike.%${q}%`);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform students list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  return {
+    items: data ?? [],
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformFaculty(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("faculty_profiles")
+    .select("id, employee_id, full_name, status, created_at, user_id", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) query = query.or(`full_name.ilike.%${q}%,employee_id.ilike.%${q}%`);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform faculty list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  return {
+    items: data ?? [],
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export type PlatformAcademicStructureDto = {
+  programmes: Record<string, unknown>[];
+  academicYears: Record<string, unknown>[];
+  batches: Record<string, unknown>[];
+  semesters: Record<string, unknown>[];
+  sections: Record<string, unknown>[];
+  subjects: Record<string, unknown>[];
+  specializations: Record<string, unknown>[];
+  summary: Record<string, number>;
+};
+
+export async function getPlatformAcademicStructure(): Promise<PlatformAcademicStructureDto> {
+  await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const [programmes, years, batches, semesters, sections, subjects, specializations] =
+    await Promise.all([
+      supabase.from("programmes").select("id, code, name, status").order("code").limit(200),
+      supabase.from("academic_years").select("id, code, name, status").order("code").limit(100),
+      supabase.from("batches").select("id, code, name, status, programme_id").order("name").limit(200),
+      supabase.from("semesters").select("id, name, status, programme_id, sequence_no").order("sequence_no").limit(200),
+      supabase.from("sections").select("id, code, name, status, batch_id").order("name").limit(200),
+      supabase.from("subjects").select("id, code, name, status, programme_id").order("code").limit(200),
+      supabase.from("specializations").select("id, code, name, status, programme_id").order("code").limit(200),
+    ]);
+
+  const programmesRows = programmes.data ?? [];
+  const yearsRows = years.data ?? [];
+  const batchesRows = batches.data ?? [];
+  const semestersRows = semesters.data ?? [];
+  const sectionsRows = sections.data ?? [];
+  const subjectsRows = subjects.data ?? [];
+  const specializationsRows = specializations.data ?? [];
+
+  return {
+    programmes: programmesRows,
+    academicYears: yearsRows,
+    batches: batchesRows,
+    semesters: semestersRows,
+    sections: sectionsRows,
+    subjects: subjectsRows,
+    specializations: specializationsRows,
+    summary: {
+      programmes: programmesRows.length,
+      academicYears: yearsRows.length,
+      batches: batchesRows.length,
+      semesters: semestersRows.length,
+      sections: sectionsRows.length,
+      subjects: subjectsRows.length,
+      specializations: specializationsRows.length,
+    },
+  };
+}
+
+export type PlatformAcademicPerformanceDto = {
+  assessments: Record<string, unknown>[];
+  publishedMarks: number;
+  assessmentCount: number;
+  attendanceSessions: number;
+};
+
+export async function getPlatformAcademicPerformance(): Promise<PlatformAcademicPerformanceDto> {
+  await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const [assessments, marksPublished, attendanceSessions] = await Promise.all([
+    supabase
+      .from("academic_assessments")
+      .select("id, title, status, marks_status, results_published_at, created_at, subject_id")
+      .order("created_at", { ascending: false })
+      .limit(100),
+    headCount(
+      () =>
+        supabase
+          .from("academic_assessments")
+          .select("id", { count: "exact", head: true })
+          .not("results_published_at", "is", null),
+      "academic_assessments",
+    ),
+    headCount(
+      () =>
+        supabase.from("academic_attendance_sessions").select("id", { count: "exact", head: true }),
+      "academic_attendance_sessions",
+    ),
+  ]);
+  return {
+    assessments: assessments.data ?? [],
+    publishedMarks: marksPublished,
+    assessmentCount: assessments.data?.length ?? 0,
+    attendanceSessions,
+  };
+}
+
+export async function listPlatformCompanies(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("placement_companies")
+    .select("id, company_code, company_name, industry, status, created_at", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) query = query.or(`company_name.ilike.%${q}%,company_code.ilike.%${q}%`);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform companies list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.company_name,
+    company_code: row.company_code,
+    industry: row.industry,
+    status: row.status,
+    created_at: row.created_at,
+  }));
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformDrives(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("placement_drives")
+    .select(
+      "id, drive_code, title, job_role, status, registration_opens_at, registration_deadline, created_at, company_id, placement_companies(company_name)",
+      { count: "exact" },
+    )
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const q = input.q?.trim();
+  if (q) query = query.or(`drive_code.ilike.%${q}%,title.ilike.%${q}%,job_role.ilike.%${q}%`);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform drives list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const company = Array.isArray(row.placement_companies)
+      ? row.placement_companies[0]
+      : row.placement_companies;
+    return {
+      id: row.id,
+      drive_code: row.drive_code,
+      title: row.title,
+      job_role: row.job_role,
+      company: company?.company_name ?? null,
+      status: row.status,
+      registration_opens_at: row.registration_opens_at,
+      registration_deadline: row.registration_deadline,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformCandidates(input: {
+  q?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("placement_registrations")
+    .select(
+      "id, status, responded_at, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_drives(drive_code, title)",
+      { count: "exact" },
+    )
+    .order("created_at", { ascending: false })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform candidates list failed", { code: error.code });
+    return emptyList(safePage, safeSize);
+  }
+  const total = count ?? 0;
+  let items = (data ?? []).map((row) => {
+    const student = Array.isArray(row.student_profiles)
+      ? row.student_profiles[0]
+      : row.student_profiles;
+    const drive = Array.isArray(row.placement_drives) ? row.placement_drives[0] : row.placement_drives;
+    return {
+      id: row.id,
+      student: student?.full_name ?? null,
+      register_number: student?.register_number ?? null,
+      drive_code: drive?.drive_code ?? null,
+      drive_title: drive?.title ?? null,
+      status: row.status,
+      responded_at: row.responded_at,
+      created_at: row.created_at,
+    };
+  });
+  const q = input.q?.trim()?.toLowerCase();
+  if (q) {
+    items = items.filter(
+      (row) =>
+        String(row.student ?? "")
+          .toLowerCase()
+          .includes(q) ||
+        String(row.register_number ?? "")
+          .toLowerCase()
+          .includes(q) ||
+        String(row.drive_code ?? "")
+          .toLowerCase()
+          .includes(q),
+    );
+  }
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export type PlatformPlacementOutcomesDto = {
+  offers: Record<string, unknown>[];
+  summary: { totalOffers: number; acceptedOffers: number; joinedOffers: number };
+};
+
+export async function getPlatformPlacementOutcomes(): Promise<PlatformPlacementOutcomesDto> {
+  await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("placement_offers")
+    .select(
+      "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_companies(company_name)",
+    )
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) {
+    logger.error("Platform placement outcomes failed", { code: error.code });
+    return { offers: [], summary: { totalOffers: 0, acceptedOffers: 0, joinedOffers: 0 } };
+  }
+  const offers = (data ?? []).map((row) => {
+    const student = Array.isArray(row.student_profiles)
+      ? row.student_profiles[0]
+      : row.student_profiles;
+    const company = Array.isArray(row.placement_companies)
+      ? row.placement_companies[0]
+      : row.placement_companies;
+    return {
+      id: row.id,
+      student: student?.full_name ?? null,
+      register_number: student?.register_number ?? null,
+      company: company?.company_name ?? null,
+      offered_role: row.offered_role,
+      status: row.status,
+      offer_date: row.offer_date,
+      expected_joining_date: row.expected_joining_date,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    offers,
+    summary: {
+      totalOffers: offers.length,
+      acceptedOffers: offers.filter((row) => row.status === "ACCEPTED").length,
+      joinedOffers: offers.filter((row) => row.status === "JOINED").length,
+    },
+  };
+}
