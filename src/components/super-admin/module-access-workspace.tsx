@@ -1,0 +1,176 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { Button } from "@/components/ui/button";
+import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
+import {
+  moduleAccessLabel,
+  moduleRoleLabel,
+  userStatusLabel,
+} from "@/lib/super-admin/role-labels";
+import {
+  grantModuleAccessAction,
+  revokeModuleAccessAction,
+} from "@/server/actions/super-admin-platform";
+import type { PlatformUserDirectoryRow } from "@/server/services/global-admin/platform-access";
+
+export function SuperAdminModuleAccessWorkspace({
+  users,
+  loadError,
+}: {
+  users: PlatformUserDirectoryRow[];
+  loadError?: string;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [query, setQuery] = useState("");
+  const [userId, setUserId] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
+
+  const filteredUsers = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return users.filter((row) => {
+      if (!q) return true;
+      return row.full_name.toLowerCase().includes(q) || row.email.toLowerCase().includes(q);
+    });
+  }, [query, users]);
+
+  const selected = users.find((row) => row.id === userId) ?? null;
+
+  function refresh() {
+    router.refresh();
+  }
+
+  function grant(module: OsModule) {
+    if (!selected) return;
+    startTransition(async () => {
+      setError(null);
+      const result = await grantModuleAccessAction({ userId: selected.id, module });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      refresh();
+    });
+  }
+
+  function revoke(module: OsModule) {
+    if (!selected) return;
+    startTransition(async () => {
+      setError(null);
+      const result = await revokeModuleAccessAction({ userId: selected.id, module });
+      setConfirmRevoke(null);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="text-sm">
+          <span className="mb-1 block text-muted-foreground">Search users</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Name or email"
+            className="w-full rounded-md border border-border bg-background px-3 py-2"
+          />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-muted-foreground">Select user</span>
+          <select
+            value={userId}
+            onChange={(event) => setUserId(event.target.value)}
+            className="w-full rounded-md border border-border bg-background px-3 py-2"
+          >
+            <option value="">Choose a user</option>
+            {filteredUsers.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.full_name} — {row.email}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {!selected ? (
+        <p className="text-sm text-muted-foreground">
+          Select a user to grant or revoke Academics, Admissions, or Placements access. Module access
+          does not automatically grant Module Admin.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm">
+            <span className="font-medium">{selected.full_name}</span>
+            <span className="text-muted-foreground"> · {selected.email} · {userStatusLabel(selected.status)}</span>
+          </p>
+          {OS_MODULES.map((module) => {
+            const enabled = selected.module_access.includes(module);
+            const roles = selected.module_roles
+              .filter((item) => item.module === module)
+              .map((item) => moduleRoleLabel(item.role));
+            const admissions =
+              module === "ADMISSIONS"
+                ? selected.admissions_roles.map((code) => moduleRoleLabel(code))
+                : [];
+            return (
+              <div key={module} className="rounded-md border border-border px-3 py-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="text-sm">
+                    <p className="font-semibold">{moduleAccessLabel(module)}</p>
+                    <p className="text-muted-foreground">Access: {enabled ? "Enabled" : "Disabled"}</p>
+                    <p className="text-muted-foreground">
+                      Role: {[...roles, ...admissions].length ? [...roles, ...admissions].join(", ") : "—"}
+                    </p>
+                  </div>
+                  {enabled ? (
+                    <Button
+                      type="button"
+                      size="compact"
+                      variant="outline"
+                      disabled={pending || selected.status !== "ACTIVE"}
+                      onClick={() => setConfirmRevoke(module)}
+                    >
+                      Revoke access
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="compact"
+                      disabled={pending || selected.status !== "ACTIVE"}
+                      onClick={() => grant(module)}
+                    >
+                      Grant access
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {confirmRevoke && selected ? (
+        <AcademicConfirmDialog
+          title="Revoke module access"
+          message={`Revoke ${moduleAccessLabel(confirmRevoke)} access for ${selected.full_name}? This does not delete the user or remove module admin roles automatically.`}
+          confirmLabel="Revoke access"
+          destructive
+          pending={pending}
+          onClose={() => setConfirmRevoke(null)}
+          onConfirm={() => revoke(confirmRevoke)}
+        />
+      ) : null}
+    </div>
+  );
+}

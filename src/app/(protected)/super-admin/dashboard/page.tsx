@@ -1,10 +1,27 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { globalSuperAdminNavLinks } from "@/lib/navigation/global-super-admin-links";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
 
 export const dynamic = "force-dynamic";
+
+const QUICK_LINKS = [
+  {
+    href: "/super-admin/users",
+    label: "Users / Staff",
+    description: "Search directory, view access, activate or deactivate accounts.",
+  },
+  {
+    href: "/super-admin/module-access",
+    label: "Module Access",
+    description: "Grant or revoke Academics, Admissions, and Placements entry.",
+  },
+  {
+    href: "/super-admin/admins",
+    label: "Admins",
+    description: "Assign or revoke Module Admin roles per product module.",
+  },
+] as const;
 
 export default async function GlobalSuperAdminDashboardPage() {
   const session = await guardGlobalSuperAdminRoute();
@@ -23,22 +40,21 @@ export default async function GlobalSuperAdminDashboardPage() {
           <CardHeader>
             <CardTitle>Platform overview</CardTitle>
             <CardDescription>
-              Manage users, module access, and module admins across Academics, Admissions, and
-              Placements. Module business data stays inside each product module.
+              Manage users, module access, and module admins. Module business data stays inside each
+              product module.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {globalSuperAdminNavLinks
-              .filter((link) => link.key !== "dashboard")
-              .map((link) => (
-                <Link
-                  key={link.key}
-                  href={link.href}
-                  className="rounded-md border border-border px-3 py-3 text-sm font-semibold hover:bg-secondary"
-                >
-                  {link.label}
-                </Link>
-              ))}
+            {QUICK_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="rounded-md border border-border px-3 py-3 hover:bg-secondary"
+              >
+                <div className="text-sm font-semibold">{link.label}</div>
+                <p className="mt-1 text-xs text-muted-foreground">{link.description}</p>
+              </Link>
+            ))}
           </CardContent>
         </Card>
         <div className="flex flex-wrap gap-3 text-sm">

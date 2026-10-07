@@ -1,0 +1,413 @@
+import "server-only";
+
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
+import { grantModuleAccess } from "@/server/authz/modules";
+import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { syncAppUserStatus } from "@/server/services/user-provisioning/provision";
+import type { AdmissionsStaffRole } from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
+
+export type PlatformUserDirectoryRow = {
+  id: string;
+  email: string;
+  full_name: string;
+  status: string;
+  institution_id: string;
+  institution_name: string | null;
+  platform_roles: string[];
+  module_access: OsModule[];
+  module_roles: Array<{ module: OsModule; role: string }>;
+  admissions_roles: AdmissionsStaffRole[];
+};
+
+export type PlatformUserDetail = PlatformUserDirectoryRow & {
+  modules: Array<{
+    module: OsModule;
+    access: boolean;
+    roles: string[];
+    admissionsRoles: AdmissionsStaffRole[];
+  }>;
+};
+
+export type ModuleAdminRow = {
+  user_id: string;
+  full_name: string;
+  email: string;
+  status: string;
+  module: OsModule;
+  role: string;
+};
+
+function asRoleCodes(rows: Array<{ status: string; roles: { code: string } | { code: string }[] | null }> | null) {
+  if (!rows) return [] as string[];
+  const codes: string[] = [];
+  for (const row of rows) {
+    if (row.status !== "ACTIVE") continue;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (role?.code && !codes.includes(role.code)) codes.push(role.code);
+  }
+  return codes;
+}
+
+async function assertSameInstitution(actorInstitutionId: string, targetUserId: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("users")
+    .select("id, institution_id, status, email, full_name")
+    .eq("id", targetUserId)
+    .maybeSingle();
+  if (error) {
+    logger.error("Failed to load target user for GSA action", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!data) throw new AppError("NOT_FOUND", "User not found.");
+  if (data.institution_id !== actorInstitutionId) {
+    throw new AppError("FORBIDDEN", "You can only manage users in your institution.");
+  }
+  return data;
+}
+
+async function countActiveGlobalSuperAdmins(institutionId: string): Promise<number> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data: users, error: usersError } = await supabase
+    .from("users")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE");
+  if (usersError) {
+    logger.error("Failed to list active users for GSA count", { code: usersError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const ids = (users ?? []).map((row) => row.id);
+  if (ids.length === 0) return 0;
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("user_id, status, roles!inner(code)")
+    .eq("status", "ACTIVE")
+    .in("user_id", ids);
+  if (error) {
+    logger.error("Failed to count global super admins", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  let count = 0;
+  for (const row of data ?? []) {
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (role?.code === "GLOBAL_SUPER_ADMIN" || role?.code === "SUPER_ADMIN") count += 1;
+  }
+  return count;
+}
+
+async function userIsActiveGlobalSuperAdmin(userId: string): Promise<boolean> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("status, roles!inner(code)")
+    .eq("user_id", userId)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Failed to inspect GSA roles", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return asRoleCodes(data).some((code) => code === "GLOBAL_SUPER_ADMIN" || code === "SUPER_ADMIN");
+}
+
+export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirectoryRow[]> {
+  const session = await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+
+  const { data: users, error: usersError } = await supabase
+    .from("users")
+    .select("id, email, full_name, status, institution_id")
+    .eq("institution_id", institutionId)
+    .order("full_name", { ascending: true })
+    .limit(limit);
+
+  if (usersError) {
+    logger.error("Failed to list platform users", { code: usersError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const userIds = (users ?? []).map((row) => row.id);
+  if (userIds.length === 0) return [];
+
+  const [{ data: accessRows }, { data: moduleRoleRows }, { data: roleRows }, { data: admissionsRows }, { data: institution }] =
+    await Promise.all([
+      supabase
+        .from("user_module_access")
+        .select("user_id, module, status")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .in("user_id", userIds),
+      supabase
+        .from("user_module_roles")
+        .select("user_id, status, modules!inner(code, status), roles!inner(code)")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .in("user_id", userIds),
+      supabase
+        .from("user_roles")
+        .select("user_id, status, roles!inner(code)")
+        .eq("status", "ACTIVE")
+        .in("user_id", userIds),
+      supabase
+        .from("admissions_staff_memberships")
+        .select("user_id, role_code, status")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .in("user_id", userIds),
+      supabase.from("institutions").select("id, name").eq("id", institutionId).maybeSingle(),
+    ]);
+
+  const accessByUser = new Map<string, OsModule[]>();
+  for (const row of accessRows ?? []) {
+    if (!isOsModule(row.module)) continue;
+    const list = accessByUser.get(row.user_id) ?? [];
+    if (!list.includes(row.module)) list.push(row.module);
+    accessByUser.set(row.user_id, list);
+  }
+
+  const moduleRolesByUser = new Map<string, Array<{ module: OsModule; role: string }>>();
+  for (const row of moduleRoleRows ?? []) {
+    const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!moduleRow || moduleRow.status !== "ACTIVE" || !role || !isOsModule(moduleRow.code)) continue;
+    const list = moduleRolesByUser.get(row.user_id) ?? [];
+    list.push({ module: moduleRow.code, role: role.code });
+    moduleRolesByUser.set(row.user_id, list);
+  }
+
+  const platformByUser = new Map<string, string[]>();
+  for (const row of roleRows ?? []) {
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!role?.code) continue;
+    const list = platformByUser.get(row.user_id) ?? [];
+    if (!list.includes(role.code)) list.push(role.code);
+    platformByUser.set(row.user_id, list);
+  }
+
+  const admissionsByUser = new Map<string, AdmissionsStaffRole[]>();
+  for (const row of admissionsRows ?? []) {
+    const list = admissionsByUser.get(row.user_id) ?? [];
+    const code = row.role_code as AdmissionsStaffRole;
+    if (!list.includes(code)) list.push(code);
+    admissionsByUser.set(row.user_id, list);
+  }
+
+  return (users ?? []).map((user) => ({
+    id: user.id,
+    email: user.email,
+    full_name: user.full_name,
+    status: user.status,
+    institution_id: user.institution_id,
+    institution_name: institution?.name ?? null,
+    platform_roles: platformByUser.get(user.id) ?? [],
+    module_access: accessByUser.get(user.id) ?? [],
+    module_roles: moduleRolesByUser.get(user.id) ?? [],
+    admissions_roles: admissionsByUser.get(user.id) ?? [],
+  }));
+}
+
+export async function getPlatformUserDetail(userId: string): Promise<PlatformUserDetail> {
+  const rows = await listPlatformUsers(500);
+  const row = rows.find((item) => item.id === userId);
+  if (!row) throw new AppError("NOT_FOUND", "User not found.");
+
+  const modules = OS_MODULES.map((module) => ({
+    module,
+    access: row.module_access.includes(module),
+    roles: row.module_roles.filter((item) => item.module === module).map((item) => item.role),
+    admissionsRoles: module === "ADMISSIONS" ? row.admissions_roles : [],
+  }));
+
+  return { ...row, modules };
+}
+
+export async function revokeModuleAccess(input: {
+  userId: string;
+  module: OsModule;
+  reason?: string | null;
+}) {
+  const session = await requireGlobalSuperAdmin();
+  const target = await assertSameInstitution(session.user.institution_id, input.userId);
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.from("user_module_access").upsert(
+    {
+      institution_id: target.institution_id,
+      user_id: input.userId,
+      module: input.module,
+      status: "INACTIVE",
+      granted_by: session.user.id,
+    },
+    { onConflict: "user_id,module" },
+  );
+  if (error) {
+    logger.error("Module access revoke failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  await writeAuditLog({
+    institutionId: target.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "GLOBAL_SUPER_ADMIN",
+    action: "MODULE_ACCESS_REVOKED",
+    entityType: "user_module_access",
+    entityId: input.userId,
+    reason: input.reason ?? null,
+    metadata: { module: input.module },
+  });
+}
+
+export async function grantModuleAccessForUser(input: {
+  userId: string;
+  module: OsModule;
+  reason?: string | null;
+}) {
+  const session = await requireGlobalSuperAdmin();
+  const target = await assertSameInstitution(session.user.institution_id, input.userId);
+  await grantModuleAccess({
+    institutionId: target.institution_id,
+    userId: input.userId,
+    module: input.module,
+    grantedBy: session.user.id,
+  });
+  await writeAuditLog({
+    institutionId: target.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "GLOBAL_SUPER_ADMIN",
+    action: "MODULE_ACCESS_GRANTED",
+    entityType: "user_module_access",
+    entityId: input.userId,
+    reason: input.reason ?? null,
+    metadata: { module: input.module },
+  });
+}
+
+export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRow[]> {
+  const session = await requireGlobalSuperAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("user_module_roles")
+    .select(
+      "user_id, status, users!inner(full_name, email, status, institution_id), modules!inner(code, status), roles!inner(code)",
+    )
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Failed to list module admins", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const rows: ModuleAdminRow[] = [];
+  for (const row of data ?? []) {
+    const user = Array.isArray(row.users) ? row.users[0] : row.users;
+    const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!user || !moduleRow || !role || !isOsModule(moduleRow.code)) continue;
+    if (moduleRow.status !== "ACTIVE") continue;
+    if (role.code !== "MODULE_ADMIN") continue;
+    if (module && moduleRow.code !== module) continue;
+    rows.push({
+      user_id: row.user_id,
+      full_name: user.full_name,
+      email: user.email,
+      status: user.status,
+      module: moduleRow.code,
+      role: role.code,
+    });
+  }
+  return rows.sort((a, b) => a.full_name.localeCompare(b.full_name) || a.module.localeCompare(b.module));
+}
+
+export async function assignModuleAdmin(input: {
+  userId: string;
+  module: OsModule;
+  reason?: string | null;
+}) {
+  const session = await requireGlobalSuperAdmin();
+  await assertSameInstitution(session.user.institution_id, input.userId);
+  if (input.userId === session.user.id) {
+    throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.rpc("assign_module_admin", {
+    p_user_id: input.userId,
+    p_module: input.module,
+    p_reason: input.reason ?? null,
+  });
+  if (error) {
+    logger.error("assign_module_admin failed", { code: error.code, message: error.message });
+    if (error.message?.includes("FORBIDDEN_SELF_ASSIGN")) {
+      throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
+    }
+    if (error.message?.includes("USER_NOT_FOUND")) {
+      throw new AppError("NOT_FOUND", "User not found.");
+    }
+    if (error.message?.includes("MODULE_NOT_FOUND")) {
+      throw new AppError("VALIDATION_ERROR", "Unknown module.");
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+export async function revokeModuleAdmin(input: {
+  userId: string;
+  module: OsModule;
+  reason?: string | null;
+}) {
+  const session = await requireGlobalSuperAdmin();
+  await assertSameInstitution(session.user.institution_id, input.userId);
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.rpc("revoke_module_admin", {
+    p_user_id: input.userId,
+    p_module: input.module,
+    p_reason: input.reason ?? null,
+  });
+  if (error) {
+    logger.error("revoke_module_admin failed", { code: error.code, message: error.message });
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+export async function setPlatformUserStatus(input: {
+  userId: string;
+  status: "ACTIVE" | "INACTIVE";
+  reason?: string | null;
+}) {
+  const session = await requireGlobalSuperAdmin();
+  const target = await assertSameInstitution(session.user.institution_id, input.userId);
+
+  if (input.status === "INACTIVE") {
+    const isGsa = await userIsActiveGlobalSuperAdmin(input.userId);
+    if (isGsa) {
+      const activeCount = await countActiveGlobalSuperAdmins(session.user.institution_id);
+      if (activeCount <= 1) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Cannot deactivate the final active Global Super Admin account.",
+        );
+      }
+    }
+  }
+
+  await syncAppUserStatus({
+    userId: input.userId,
+    institutionId: target.institution_id,
+    status: input.status,
+  });
+
+  await writeAuditLog({
+    institutionId: target.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "GLOBAL_SUPER_ADMIN" as RoleCode,
+    action: "USER_STATUS_CHANGED",
+    entityType: "USER",
+    entityId: input.userId,
+    before: { status: target.status },
+    after: { status: input.status },
+    reason: input.reason ?? null,
+  });
+}

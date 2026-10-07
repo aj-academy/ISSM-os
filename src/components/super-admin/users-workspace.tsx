@@ -1,0 +1,442 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import {
+  SuperAdminIconAction,
+  SuperAdminIconActions,
+} from "@/components/super-admin/super-admin-icon-action";
+import { Button } from "@/components/ui/button";
+import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
+import {
+  moduleAccessLabel,
+  moduleRoleLabel,
+  platformRoleLabel,
+  userStatusLabel,
+} from "@/lib/super-admin/role-labels";
+import {
+  getPlatformUserDetailAction,
+  grantModuleAccessAction,
+  revokeModuleAccessAction,
+  setPlatformUserStatusAction,
+} from "@/server/actions/super-admin-platform";
+import type { PlatformUserDetail, PlatformUserDirectoryRow } from "@/server/services/global-admin/platform-access";
+
+type Panel = "view" | "access" | "status" | null;
+
+function platformRolesSummary(roles: string[]) {
+  if (roles.length === 0) return "—";
+  return roles.map(platformRoleLabel).join(", ");
+}
+
+function moduleAccessSummary(modules: OsModule[]) {
+  if (modules.length === 0) return "None";
+  return modules.map(moduleAccessLabel).join(", ");
+}
+
+function moduleRolesSummary(row: PlatformUserDirectoryRow) {
+  const parts: string[] = [];
+  for (const item of row.module_roles) {
+    parts.push(`${moduleAccessLabel(item.module)}: ${moduleRoleLabel(item.role)}`);
+  }
+  for (const role of row.admissions_roles) {
+    parts.push(`Admissions: ${moduleRoleLabel(role)}`);
+  }
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+export function SuperAdminUsersWorkspace({
+  initialUsers,
+  loadError,
+}: {
+  initialUsers: PlatformUserDirectoryRow[];
+  loadError?: string;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE" | "SUSPENDED">("ALL");
+  const [moduleFilter, setModuleFilter] = useState<"ALL" | OsModule>("ALL");
+  const [roleFilter, setRoleFilter] = useState("ALL");
+  const [panel, setPanel] = useState<Panel>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<PlatformUserDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
+
+  const selected = initialUsers.find((row) => row.id === selectedId) ?? null;
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return initialUsers.filter((row) => {
+      if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
+      if (moduleFilter !== "ALL" && !row.module_access.includes(moduleFilter)) return false;
+      if (roleFilter !== "ALL") {
+        const hasPlatform = row.platform_roles.includes(roleFilter);
+        const hasModule = row.module_roles.some((item) => item.role === roleFilter);
+        const hasAdmissions = row.admissions_roles.includes(roleFilter as never);
+        if (!hasPlatform && !hasModule && !hasAdmissions) return false;
+      }
+      if (!q) return true;
+      return (
+        row.full_name.toLowerCase().includes(q) ||
+        row.email.toLowerCase().includes(q)
+      );
+    });
+  }, [initialUsers, moduleFilter, query, roleFilter, statusFilter]);
+
+  const roleOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of initialUsers) {
+      row.platform_roles.forEach((code) => set.add(code));
+      row.module_roles.forEach((item) => set.add(item.role));
+      row.admissions_roles.forEach((code) => set.add(code));
+    }
+    return [...set].sort();
+  }, [initialUsers]);
+
+  function openPanel(next: Panel, userId: string) {
+    setSelectedId(userId);
+    setPanel(next);
+    setError(null);
+    setDetail(null);
+    setLoadingDetail(true);
+    void getPlatformUserDetailAction(userId).then((result) => {
+      setLoadingDetail(false);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setDetail(result.data);
+    });
+  }
+
+  function closePanel() {
+    setPanel(null);
+    setSelectedId(null);
+    setDetail(null);
+    setError(null);
+    setConfirmRevoke(null);
+  }
+
+  function refresh() {
+    router.refresh();
+  }
+
+  function runStatus(status: "ACTIVE" | "INACTIVE") {
+    if (!selectedId) return;
+    startTransition(async () => {
+      const result = await setPlatformUserStatusAction({ userId: selectedId, status });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      closePanel();
+      refresh();
+    });
+  }
+
+  function runGrant(module: OsModule) {
+    if (!selectedId) return;
+    startTransition(async () => {
+      const result = await grantModuleAccessAction({ userId: selectedId, module });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      const detailResult = await getPlatformUserDetailAction(selectedId);
+      if (detailResult.ok) setDetail(detailResult.data);
+      refresh();
+    });
+  }
+
+  function runRevoke(module: OsModule) {
+    if (!selectedId) return;
+    startTransition(async () => {
+      const result = await revokeModuleAccessAction({ userId: selectedId, module });
+      setConfirmRevoke(null);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      const detailResult = await getPlatformUserDetailAction(selectedId);
+      if (detailResult.ok) setDetail(detailResult.data);
+      refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <label className="text-sm">
+          <span className="mb-1 block text-muted-foreground">Search</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Name or email"
+            className="w-full rounded-md border border-border bg-background px-3 py-2"
+          />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-muted-foreground">Status</span>
+          <select
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
+            className="w-full rounded-md border border-border bg-background px-3 py-2"
+          >
+            <option value="ALL">All</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+            <option value="SUSPENDED">Suspended</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-muted-foreground">Module</span>
+          <select
+            value={moduleFilter}
+            onChange={(event) => setModuleFilter(event.target.value as typeof moduleFilter)}
+            className="w-full rounded-md border border-border bg-background px-3 py-2"
+          >
+            <option value="ALL">All</option>
+            {OS_MODULES.map((module) => (
+              <option key={module} value={module}>
+                {moduleAccessLabel(module)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-muted-foreground">Role</span>
+          <select
+            value={roleFilter}
+            onChange={(event) => setRoleFilter(event.target.value)}
+            className="w-full rounded-md border border-border bg-background px-3 py-2"
+          >
+            <option value="ALL">All</option>
+            {roleOptions.map((code) => (
+              <option key={code} value={code}>
+                {moduleRoleLabel(code)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {!loadError && filtered.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No users match the current filters.</p>
+      ) : null}
+
+      {filtered.length > 0 ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[880px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border text-muted-foreground">
+                <th className="py-2 pr-3 font-medium">Name</th>
+                <th className="py-2 pr-3 font-medium">Email</th>
+                <th className="py-2 pr-3 font-medium">Status</th>
+                <th className="py-2 pr-3 font-medium">Platform Role</th>
+                <th className="py-2 pr-3 font-medium">Module Access</th>
+                <th className="py-2 pr-3 font-medium">Module Roles</th>
+                <th className="py-2 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((row) => (
+                <tr key={row.id} className="border-b border-border/60 align-top">
+                  <td className="py-2 pr-3 font-medium">{row.full_name}</td>
+                  <td className="py-2 pr-3">{row.email}</td>
+                  <td className="py-2 pr-3">{userStatusLabel(row.status)}</td>
+                  <td className="py-2 pr-3">{platformRolesSummary(row.platform_roles)}</td>
+                  <td className="py-2 pr-3">{moduleAccessSummary(row.module_access)}</td>
+                  <td className="py-2 pr-3">{moduleRolesSummary(row)}</td>
+                  <td className="py-2">
+                    <SuperAdminIconActions>
+                      <SuperAdminIconAction
+                        label="View user"
+                        icon="view"
+                        data-action="VIEW"
+                        onClick={() => openPanel("view", row.id)}
+                      />
+                      <SuperAdminIconAction
+                        label="Manage access"
+                        icon="access"
+                        data-action="MANAGE_ACCESS"
+                        onClick={() => openPanel("access", row.id)}
+                      />
+                      {row.status === "ACTIVE" ? (
+                        <SuperAdminIconAction
+                          label="Deactivate user"
+                          icon="deactivate"
+                          data-action="DEACTIVATE"
+                          onClick={() => openPanel("status", row.id)}
+                        />
+                      ) : (
+                        <SuperAdminIconAction
+                          label="Activate user"
+                          icon="activate"
+                          data-action="ACTIVATE"
+                          onClick={() => openPanel("status", row.id)}
+                        />
+                      )}
+                    </SuperAdminIconActions>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {panel && selected ? (
+        <AcademicsLargeModal
+          title={
+            panel === "view"
+              ? selected.full_name
+              : panel === "access"
+                ? `Manage access — ${selected.full_name}`
+                : `${selected.status === "ACTIVE" ? "Deactivate" : "Activate"} — ${selected.full_name}`
+          }
+          subtitle={selected.email}
+          onClose={closePanel}
+          loading={loadingDetail}
+          error={error}
+          onRetry={() => selectedId && openPanel(panel, selectedId)}
+          footer={
+            panel === "status" ? (
+              <>
+                <Button type="button" size="compact" variant="outline" onClick={closePanel} disabled={pending}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="compact"
+                  disabled={pending || loadingDetail}
+                  className={
+                    selected.status === "ACTIVE"
+                      ? "bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
+                      : undefined
+                  }
+                  onClick={() => runStatus(selected.status === "ACTIVE" ? "INACTIVE" : "ACTIVE")}
+                >
+                  {pending
+                    ? "Working..."
+                    : selected.status === "ACTIVE"
+                      ? "Deactivate user"
+                      : "Activate user"}
+                </Button>
+              </>
+            ) : (
+              <Button type="button" size="compact" variant="outline" onClick={closePanel}>
+                Close
+              </Button>
+            )
+          }
+        >
+          {detail ? (
+            <div className="space-y-6 text-sm">
+              <section className="grid gap-3 sm:grid-cols-2">
+                <p>
+                  <span className="text-muted-foreground">Name</span>
+                  <br />
+                  {detail.full_name}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Email</span>
+                  <br />
+                  {detail.email}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Status</span>
+                  <br />
+                  {userStatusLabel(detail.status)}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Institution</span>
+                  <br />
+                  {detail.institution_name ?? "—"}
+                </p>
+                <p className="sm:col-span-2">
+                  <span className="text-muted-foreground">Platform role</span>
+                  <br />
+                  {platformRolesSummary(detail.platform_roles)}
+                </p>
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="font-semibold">Access summary</h3>
+                {detail.modules.map((item) => (
+                  <div key={item.module} className="rounded-md border border-border px-3 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium">{moduleAccessLabel(item.module)}</p>
+                        <p className="text-muted-foreground">
+                          Access: {item.access ? "Enabled" : "Not enabled"}
+                        </p>
+                        <p className="text-muted-foreground">
+                          Roles:{" "}
+                          {[...item.roles, ...item.admissionsRoles].length
+                            ? [...item.roles, ...item.admissionsRoles].map(moduleRoleLabel).join(", ")
+                            : "—"}
+                          {item.module === "ADMISSIONS" && item.admissionsRoles.length > 0
+                            ? " (Admissions staff — read-only here)"
+                            : ""}
+                        </p>
+                      </div>
+                      {panel === "access" ? (
+                        item.access ? (
+                          <Button
+                            type="button"
+                            size="compact"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => setConfirmRevoke(item.module)}
+                          >
+                            Revoke access
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="compact"
+                            disabled={pending}
+                            onClick={() => runGrant(item.module)}
+                          >
+                            Grant access
+                          </Button>
+                        )
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </section>
+
+              {panel === "status" ? (
+                <p className="text-muted-foreground">
+                  {selected.status === "ACTIVE"
+                    ? "Deactivating blocks protected module access for this account. Module grants and roles are retained and can be restored on reactivation."
+                    : "Activating restores sign-in. Existing module grants and roles remain as currently assigned."}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </AcademicsLargeModal>
+      ) : null}
+
+      {confirmRevoke && selected ? (
+        <AcademicConfirmDialog
+          title="Revoke module access"
+          message={`Revoke ${moduleAccessLabel(confirmRevoke)} access for ${selected.full_name}? This does not delete the user.`}
+          confirmLabel="Revoke access"
+          destructive
+          pending={pending}
+          onClose={() => setConfirmRevoke(null)}
+          onConfirm={() => runRevoke(confirmRevoke)}
+        />
+      ) : null}
+    </div>
+  );
+}
