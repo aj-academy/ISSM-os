@@ -2666,11 +2666,35 @@ export const ADMISSION_INTEGRATION_PROVIDERS = [
 ] as const;
 export type AdmissionIntegrationProvider = (typeof ADMISSION_INTEGRATION_PROVIDERS)[number];
 
+/** Lead-portal providers (not auto-ensured; created when an Admin connects them). */
+export const ADMISSION_PORTAL_PROVIDERS = [
+  "SHIKSHA",
+  "COLLEGEDUNIA",
+  "CAREERS360",
+  "COLLEGEDEKHO",
+  "GETMYUNI",
+  "OTHER_LEAD_SOURCE",
+] as const;
+export type AdmissionPortalProvider = (typeof ADMISSION_PORTAL_PROVIDERS)[number];
+
+export type AdmissionIntegrationDbProvider =
+  | AdmissionIntegrationProvider
+  | AdmissionPortalProvider;
+
 export const ADMISSION_INTEGRATION_PROVIDER_LABELS: Record<AdmissionIntegrationProvider, string> = {
   META_LEAD_ADS: "Meta Lead Ads",
   GOOGLE_ADS_LEAD_FORMS: "Google Ads Lead Forms",
   GOOGLE_SHEETS: "Google Sheets",
   WEBSITE_API: "Website / API",
+};
+
+export const ADMISSION_PORTAL_PROVIDER_LABELS: Record<AdmissionPortalProvider, string> = {
+  SHIKSHA: "Shiksha",
+  COLLEGEDUNIA: "Collegedunia",
+  CAREERS360: "Careers360",
+  COLLEGEDEKHO: "CollegeDekho",
+  GETMYUNI: "GetMyUni",
+  OTHER_LEAD_SOURCE: "Other Lead Source",
 };
 
 export const ADMISSION_INTEGRATION_STATUSES = [
@@ -2738,11 +2762,13 @@ export type AdmissionIntakeReceiptRef = Record<string, string | number | boolean
 
 export type AdmissionLeadIntakePayload = {
   institutionId: string;
-  provider: AdmissionIntegrationProvider | "MANUAL_IMPORT";
+  provider: AdmissionIntegrationProvider | AdmissionPortalProvider | "MANUAL_IMPORT";
   integrationId?: string | null;
   idempotencyKey: string;
   externalLeadId?: string | null;
   formOrCampaign?: string | null;
+  /** Optional vendor batch membership — suppresses individual vendor emails. */
+  batchId?: string | null;
   source: string;
   firstName: string;
   middleName?: string | null;
@@ -2788,13 +2814,16 @@ export type AdmissionLeadIntakeResult = {
   /** True when this outcome may be retried (automatically or by an operator). */
   retryEligible?: boolean;
   attemptNumber?: number;
+  /** Privacy-safe vendor receipt code (VR-YYYY-#######) when allocated. */
+  receiptCode?: string | null;
 };
 
 export type AdmissionIntegration = {
   id: string;
   institution_id: string;
-  provider: AdmissionIntegrationProvider;
+  provider: AdmissionIntegrationDbProvider;
   display_name: string;
+  vendor_id?: string | null;
   status: AdmissionIntegrationStatus;
   enabled: boolean;
   config: Record<string, unknown>;
@@ -2839,6 +2868,17 @@ export type AdmissionIntegrationIntakeEvent = {
   receipt_ref?: AdmissionIntakeReceiptRef;
   is_test?: boolean;
   external_programme_value?: string | null;
+  receipt_code?: string | null;
+  vendor_id?: string | null;
+  batch_id?: string | null;
+  source_id?: string | null;
+  original_payload?: Record<string, unknown> | null;
+  normalized_payload?: Record<string, unknown> | null;
+  acknowledgement_status?: string | null;
+  acknowledgement_channel?: string | null;
+  acknowledgement_sent_at?: string | null;
+  acknowledgement_error?: string | null;
+  trace_id?: string | null;
 };
 
 /** Canonical ISSM import target fields for interactive column mapping. */

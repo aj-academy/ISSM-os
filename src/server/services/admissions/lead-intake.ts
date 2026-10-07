@@ -56,7 +56,7 @@ export {
 
 const INTAKE_EVENTS = "admission_integration_intake_events";
 const RECEIPT_COLUMNS =
-  "id, institution_id, integration_id, provider, idempotency_key, external_lead_id, result, error_category, error_summary, lead_id, existing_lead_id, source, assignment_mode, assigned_to_user_id, attempt_number, retry_eligible, needs_review, last_attempt_at, received_at, form_or_campaign, receipt_ref, safe_retry_payload, is_test";
+  "id, institution_id, integration_id, provider, idempotency_key, external_lead_id, result, error_category, error_summary, lead_id, existing_lead_id, source, assignment_mode, assigned_to_user_id, attempt_number, retry_eligible, needs_review, last_attempt_at, received_at, form_or_campaign, receipt_ref, safe_retry_payload, is_test, receipt_code, vendor_id, batch_id, acknowledgement_status";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
@@ -64,6 +64,22 @@ type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+async function allocateVendorReceiptCode(
+  supabase: ServiceClient,
+  institutionId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.rpc("admissions_next_vendor_receipt_code", {
+      p_institution_id: institutionId,
+    });
+    if (error || data == null) return null;
+    const code = String(data).trim();
+    return code || null;
+  } catch {
+    return null;
   }
 }
 
@@ -92,12 +108,20 @@ function toReceipt(row: Record<string, unknown>): IntakeReceiptRecord {
     receipt_ref: (row.receipt_ref as IntakeReceiptRecord["receipt_ref"]) ?? {},
     safe_retry_payload: (row.safe_retry_payload as Record<string, unknown>) ?? {},
     is_test: row.is_test === true,
+    receipt_code: (row.receipt_code as string | null) ?? null,
+    vendor_id: (row.vendor_id as string | null) ?? null,
+    batch_id: (row.batch_id as string | null) ?? null,
+    acknowledgement_status: (row.acknowledgement_status as string | null) ?? null,
   };
 }
 
 function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
   return {
     async insertReceiptIfAbsent(input) {
+      const vendorId = input.vendorId ?? input.vendor_id ?? null;
+      const batchId = input.batchId ?? input.batch_id ?? null;
+      const receiptCode =
+        input.receipt_code ?? (await allocateVendorReceiptCode(supabase, input.institutionId));
       const { data, error } = await supabase
         .from(INTAKE_EVENTS)
         .upsert(
@@ -115,6 +139,15 @@ function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
             result: "RECEIVED",
             attempt_number: 0,
             processed_at: null,
+            ...(receiptCode ? { receipt_code: receiptCode } : {}),
+            ...(vendorId ? { vendor_id: vendorId } : {}),
+            ...(batchId ? { batch_id: batchId } : {}),
+            ...(input.originalPayload
+              ? { original_payload: input.originalPayload }
+              : {}),
+            ...(input.acknowledgement_status
+              ? { acknowledgement_status: input.acknowledgement_status }
+              : {}),
           },
           { onConflict: "institution_id,provider,idempotency_key", ignoreDuplicates: true },
         )
@@ -516,7 +549,27 @@ export async function processAdmissionLeadIntake(
   payload: AdmissionLeadIntakePayload,
   options: IntakeProcessOptions = {},
 ): Promise<AdmissionLeadIntakeResult> {
-  return getAdmissionIntakeEngine().process(payload, options);
+  const result = await getAdmissionIntakeEngine().process(payload, options);
+  // Acknowledgement is decoupled from lead finalization — never rolls back intake.
+  try {
+    const { maybeQueueVendorAckAfterIntake } = await import(
+      "@/server/services/admissions/vendor-acknowledgements"
+    );
+    await maybeQueueVendorAckAfterIntake({
+      payload: {
+        institutionId: payload.institutionId,
+        provider: payload.provider,
+        integrationId: payload.integrationId,
+        programmeCode: payload.programmeCode,
+        enquirySummary: payload.enquirySummary,
+        batchId: (payload as { batchId?: string | null }).batchId ?? null,
+      },
+      result,
+    });
+  } catch {
+    logger.warn("Vendor acknowledgement queue skipped after intake");
+  }
+  return result;
 }
 
 /** Categories that may be manually retried without creating duplicates. */

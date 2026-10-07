@@ -7,6 +7,7 @@ import {
   canonicalIntakeMobile,
   normalizeIntakeEmail,
 } from "@/lib/admissions/lead-intake-helpers";
+import { buildVendorMachineAcknowledgement } from "@/lib/admissions/vendor-acknowledgement";
 import {
   defaultSourceForProvider,
   loadFieldMappingsForIntake,
@@ -20,6 +21,7 @@ import {
   websiteLeadRateBucketKey,
 } from "@/server/services/admissions/rate-limit";
 import type { AdmissionLeadIntakeResult } from "@/types/admissions";
+import type { VendorReceiptPublicStatus } from "@/lib/admissions/integration-hub-catalog";
 
 const MAX_BODY_BYTES = 32 * 1024;
 
@@ -44,7 +46,30 @@ export type WebsiteLeadApiResponse = {
   leadId?: string | null;
   reason?: string | null;
   status: number;
+  /** Privacy-safe vendor acknowledgement fields (no counsellor / CRM ids). */
+  success?: boolean;
+  receipt_id?: string;
+  ack_status?: VendorReceiptPublicStatus;
+  message?: string;
 };
+
+function withVendorAck(
+  base: WebsiteLeadApiResponse,
+  result: Pick<AdmissionLeadIntakeResult, "result" | "receiptCode" | "intakeEventId">,
+): WebsiteLeadApiResponse {
+  const ack = buildVendorMachineAcknowledgement({
+    receiptCode: result.receiptCode,
+    intakeEventId: result.intakeEventId,
+    result: result.result,
+  });
+  return {
+    ...base,
+    success: ack.success,
+    receipt_id: ack.receipt_id,
+    ack_status: ack.status,
+    message: ack.message,
+  };
+}
 
 /**
  * Public website / enquiry form lead API.
@@ -135,23 +160,41 @@ export async function processWebsiteLeadApi(input: {
 
   // Existing lead ids are never disclosed to the public caller.
   if (result.result === "CREATED") {
-    return { ok: true, result: "CREATED", leadId: result.leadId, status: 201 };
+    return withVendorAck(
+      { ok: true, result: "CREATED", leadId: result.leadId, status: 201 },
+      result,
+    );
   }
   if (result.result === "DUPLICATE") {
-    return { ok: true, result: "DUPLICATE", reason: "DUPLICATE", status: 200 };
+    return withVendorAck(
+      { ok: true, result: "DUPLICATE", reason: "DUPLICATE", status: 200 },
+      result,
+    );
   }
   if (result.result === "AMBIGUOUS_DUPLICATE") {
-    return { ok: true, result: "AMBIGUOUS_DUPLICATE", reason: "NEEDS_REVIEW", status: 200 };
+    return withVendorAck(
+      { ok: true, result: "AMBIGUOUS_DUPLICATE", reason: "NEEDS_REVIEW", status: 200 },
+      result,
+    );
   }
   if (result.result === "INVALID") {
-    return { ok: false, result: "INVALID", reason: result.reason, status: 400 };
+    return withVendorAck(
+      { ok: false, result: "INVALID", reason: result.reason, status: 400 },
+      result,
+    );
   }
   if (!result.intakeEventId) {
     // Receipt not durable — the caller must retry.
-    return { ok: false, result: "FAILED", reason: "TEMPORARILY_UNAVAILABLE", status: 503 };
+    return withVendorAck(
+      { ok: false, result: "FAILED", reason: "TEMPORARILY_UNAVAILABLE", status: 503 },
+      { ...result, result: "FAILED" },
+    );
   }
   // Durable receipt; processing is in flight or queued for automatic retry.
-  return { ok: true, result: "RECEIVED", reason: "QUEUED", status: 202 };
+  return withVendorAck(
+    { ok: true, result: "RECEIVED", reason: "QUEUED", status: 202 },
+    { ...result, result: result.result === "RECEIVED" ? "RECEIVED" : "PROCESSING" },
+  );
 }
 
 /**
