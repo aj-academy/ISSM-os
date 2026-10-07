@@ -38,12 +38,12 @@ import {
   type MasterActionResult,
 } from "@/server/actions/academic-masters";
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
-import { ACADEMIC_TABS } from "@/types/academic-masters";
+import { SETUP_NAV_TABS } from "@/types/academic-masters";
 
 const TAB_LABELS: Record<AcademicTab, string> = {
   programmes: "Academic Programmes",
   "academic-years": "Academic Years",
-  batches: "Batches",
+  batches: "Cohorts",
   semesters: "Semesters",
   sections: "Sections",
   subjects: "Subjects",
@@ -52,21 +52,26 @@ const TAB_LABELS: Record<AcademicTab, string> = {
 
 const EMPTY_MESSAGES: Record<AcademicTab, string> = {
   programmes: "No academic programmes yet. Create MBA or PGPM first — everything else hangs from it.",
-  "academic-years": "No academic years yet. Create a year before adding batches.",
-  batches: "No batches yet. Create a programme and academic year first, then add a batch.",
+  "academic-years":
+    "No academic years yet. Create a year first. Programme cohorts (batches) appear under each year.",
+  batches: "No cohorts yet. Create a programme and academic year first, then add a cohort.",
   semesters: "No semesters yet. Create a programme first, then add semesters.",
-  sections: "No sections yet. Create batch and semester first, then add a section.",
+  sections: "No sections yet. Create a programme cohort and semester first, then add a section.",
   subjects: "No subjects yet. Create a programme first, then add subjects.",
   specializations:
     "No specializations yet. Create college-configured specializations for Semester 3 onward.",
 };
 
 const SETUP_ORDER =
-  "Setup order: Academic Programme → Academic Year → Batch → Semester → Section → Subjects → Specializations";
+  "Setup order: Academic Programme → Academic Year → Semester → Section → Subjects → Specializations. Programme cohorts stay linked under Academic Year.";
 
 const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
   programmes: "ISSM currently offers MBA and PGPM.",
+  "academic-years":
+    "Each Academic Year can list linked programme cohorts (for example MBA 2026–28). Cohorts are no longer a separate Setup page.",
   specializations: "Applicable from Semester 3 onward. Not required for Semesters 1–2.",
+  subjects:
+    "Syllabus persistence requires a schema update before editable syllabus content can be stored safely.",
 };
 
 const ADD_LABELS: Record<AcademicTab, string> = {
@@ -135,7 +140,7 @@ export function AcademicWorkspace({
   options: {
     programmes: MasterOption[];
     academicYears: MasterOption[];
-    batches: Array<MasterOption & { programmeId: string }>;
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
     semesters: Array<MasterOption & { programmeId: string }>;
   };
 }) {
@@ -167,7 +172,7 @@ export function AcademicWorkspace({
         <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Setup</h1>
         <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_ORDER}</p>
         <ol className="mt-2 flex flex-wrap gap-1.5 text-[12px] text-[var(--issm-muted)]">
-          {ACADEMIC_TABS.map((item, index) => (
+          {SETUP_NAV_TABS.map((item, index) => (
             <li
               key={item}
               className={
@@ -182,7 +187,7 @@ export function AcademicWorkspace({
         </ol>
       </div>
       <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2" aria-label="Academic masters">
-        {ACADEMIC_TABS.map((item) => (
+        {SETUP_NAV_TABS.map((item) => (
           <Link
             key={item}
             href={hrefFor({ tab: item, page: 1 })}
@@ -283,35 +288,49 @@ export function AcademicWorkspace({
                 <tr>
                   <th>Name</th>
                   <th className="w-[140px]">Code</th>
+                  {tab === "academic-years" ? <th>Programme cohorts</th> : null}
                   <th className="w-[110px]">Status</th>
                   <th className="academic-col-actions w-[180px]">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={String(row.id)}>
-                    <td>{String(row.name ?? "—")}</td>
-                    <td>{String(row.code ?? "—")}</td>
-                    <td>{String(row.status)}</td>
-                    <td className="academic-col-actions">
-                      <AcademicIconActions>
-                        <AcademicIconAction
-                          label={`Edit ${String(row.name ?? "record")}`}
-                          icon="edit"
-                          onClick={() => {
-                            setEditing(row);
-                            setMode("edit");
-                          }}
-                        />
-                        <StatusButton
-                          tab={tab}
-                          id={String(row.id)}
-                          nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
-                        />
-                      </AcademicIconActions>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((row) => {
+                  const cohorts =
+                    tab === "academic-years"
+                      ? options.batches
+                          .filter((batch) => batch.academicYearId === String(row.id))
+                          .map((batch) => batch.label)
+                      : [];
+                  return (
+                    <tr key={String(row.id)}>
+                      <td>{String(row.name ?? "—")}</td>
+                      <td>{String(row.code ?? "—")}</td>
+                      {tab === "academic-years" ? (
+                        <td className="text-[13px] text-[var(--issm-muted)]">
+                          {cohorts.length > 0 ? cohorts.join(", ") : "No linked cohort yet"}
+                        </td>
+                      ) : null}
+                      <td>{String(row.status)}</td>
+                      <td className="academic-col-actions">
+                        <AcademicIconActions>
+                          <AcademicIconAction
+                            label={`Edit ${String(row.name ?? "record")}`}
+                            icon="edit"
+                            onClick={() => {
+                              setEditing(row);
+                              setMode("edit");
+                            }}
+                          />
+                          <StatusButton
+                            tab={tab}
+                            id={String(row.id)}
+                            nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
+                          />
+                        </AcademicIconActions>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -355,7 +374,7 @@ function MasterFormDialog({
   options: {
     programmes: MasterOption[];
     academicYears: MasterOption[];
-    batches: Array<MasterOption & { programmeId: string }>;
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
     semesters: Array<MasterOption & { programmeId: string }>;
   };
   onClose: () => void;

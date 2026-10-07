@@ -86,7 +86,7 @@ export async function listMasterOptions() {
     return {
       programmes: [] as MasterOption[],
       academicYears: [] as MasterOption[],
-      batches: [] as Array<MasterOption & { programmeId: string }>,
+      batches: [] as Array<MasterOption & { programmeId: string; academicYearId: string | null }>,
       semesters: [] as Array<MasterOption & { programmeId: string }>,
     };
   }
@@ -113,7 +113,7 @@ export async function listMasterOptions() {
       .limit(200),
     supabase
       .from("batches")
-      .select("id, name, programme_id")
+      .select("id, name, programme_id, academic_year_id")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
       .order("name")
@@ -145,6 +145,7 @@ export async function listMasterOptions() {
       id: row.id,
       label: row.name,
       programmeId: row.programme_id,
+      academicYearId: row.academic_year_id ?? null,
     })),
     semesters: (semesters.data ?? []).map((row) => ({
       id: row.id,

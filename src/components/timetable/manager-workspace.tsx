@@ -12,6 +12,7 @@ export function TimetableManagerWorkspace({
   programmes = [],
   semesters = [],
   sections = [],
+  academicYears = [],
 }: {
   items: Array<TimetableEntry & { label?: TimetableClassLabel }>;
   assignments: Array<{
@@ -27,6 +28,7 @@ export function TimetableManagerWorkspace({
   programmes?: Array<{ id: string; label: string }>;
   semesters?: Array<{ id: string; label: string; programmeId?: string }>;
   sections?: Array<{ id: string; label: string; batchId?: string; semesterId?: string }>;
+  academicYears?: Array<{ id: string; label: string }>;
 }) {
   return (
     <div className="space-y-6">
@@ -88,7 +90,8 @@ export function TimetableManagerWorkspace({
         <CardHeader>
           <CardTitle>Add class</CardTitle>
           <CardDescription>
-            Guided flow: Programme → Semester → Section → Day/Week → Subject & Faculty → Time/Room → Save.
+            Academic Year → Section → Day → Time → Subject & Faculty. Programme/semester are derived
+            from the selected faculty mapping.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -97,6 +100,7 @@ export function TimetableManagerWorkspace({
             programmes={programmes}
             semesters={semesters}
             sections={sections}
+            academicYears={academicYears}
           />
         </CardContent>
       </Card>

@@ -359,19 +359,22 @@ export function PeopleWorkspace({
       {createdStudent ? (
         <AcademicDialog
           title="Student created"
-          description="Next, attach academic documents using the existing Documents area."
+          description="Invite the student to complete their own profile and documents after login."
           size="sm"
           onClose={() => setCreatedStudent(null)}
           footer={
             <>
               <Button type="button" size="compact" variant="outline" onClick={() => setCreatedStudent(null)}>
-                Later
+                Done
+              </Button>
+              <Button asChild size="compact" variant="outline">
+                <Link href={`/academics/admin/documents?owner=STUDENT:${createdStudent.id}`}>
+                  Review Documents
+                </Link>
               </Button>
               <Button asChild size="compact">
-                <Link
-                  href={`/academics/admin/documents?owner=STUDENT:${createdStudent.id}`}
-                >
-                  Upload Documents
+                <Link href={`/academics/admin/students/${createdStudent.id}/academic`}>
+                  Set Academic Placement
                 </Link>
               </Button>
             </>
@@ -382,8 +385,8 @@ export function PeopleWorkspace({
             {createdStudent.registerNumber ? ` · ${createdStudent.registerNumber}` : ""}
           </p>
           <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
-            Documents use the current private academic document storage. Student identity is shown by
-            name and register number.
+            Preferred workflow: Admin creates / enrols the student → student logs in → completes
+            contact details and uploads documents. Admin Add Student remains available for exceptions.
           </p>
         </AcademicDialog>
       ) : null}

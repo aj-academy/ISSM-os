@@ -171,7 +171,11 @@ export function CoordinatorAttendanceWorkspace({
           </div>
 
           <div className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3">
-            <h2 className="text-[13px] font-semibold">Declare College Leave</h2>
+            <h2 className="text-[13px] font-semibold">Leave &amp; Non-Teaching Days</h2>
+            <p className="text-[12px] text-[var(--issm-muted)]">
+              Declare College Holiday / College Leave for a section. Faculty can mark No Class or
+              Faculty Leave from the timetable. Students are not counted absent on these days.
+            </p>
             <p className="text-[12px] text-[var(--issm-muted)]">
               Declares leave for a section on a civil date. Attendance is not required for that
               section/date.

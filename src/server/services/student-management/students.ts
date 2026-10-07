@@ -183,6 +183,46 @@ export async function createStudent(input: unknown, requestedInstitutionId?: str
   return data as StudentProfile;
 }
 
+/** Student-owned contact fields only — never programme/batch/semester/section. */
+export async function updateOwnStudentProfile(input: { mobile?: string | null }) {
+  requireConfigured();
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before, error: loadError } = await supabase
+    .from("student_profiles")
+    .select("id, user_id, mobile, institution_id")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  if (loadError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Student profile was not found.");
+  assertOwnsStudent(session.user.id, before.user_id);
+
+  const mobileRaw = input.mobile?.trim() ?? "";
+  const mobile = mobileRaw.length === 0 ? null : mobileRaw.slice(0, 20);
+
+  const { data, error } = await supabase
+    .from("student_profiles")
+    .update({ mobile, updated_by: session.user.id })
+    .eq("id", before.id)
+    .eq("user_id", session.user.id)
+    .select("*")
+    .single();
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  await writeAuditLog({
+    institutionId: before.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "STUDENT",
+    action: "STUDENT_UPDATED",
+    entityType: "STUDENT_PROFILE",
+    entityId: before.id,
+    before: { mobile: before.mobile },
+    after: { mobile: data.mobile },
+    metadata: { self_service: true, fields: ["mobile"] },
+  });
+  return data as StudentProfile;
+}
+
 export async function updateStudent(id: string, input: unknown) {
   requireConfigured();
   const session = await requireAcademicAdmin();
