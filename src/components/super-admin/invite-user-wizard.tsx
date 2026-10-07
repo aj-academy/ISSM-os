@@ -1,14 +1,28 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
-import { moduleAccessLabel } from "@/lib/super-admin/role-labels";
+import {
+  admissionsRoleOwnershipNote,
+  describeModuleAccessState,
+  describeOnboardingRoleChoice,
+  onboardingRolesForModule,
+  type ModuleRoleSelection,
+} from "@/lib/super-admin/onboarding-roles";
+import { moduleAccessLabel, moduleRoleLabel } from "@/lib/super-admin/role-labels";
 import { invitePlatformUserAction } from "@/server/actions/super-admin-governance";
 
 type Step = 1 | 2 | 3 | 4;
+
+type SuccessState = {
+  message: string;
+  nextSteps: string[];
+  modules: OsModule[];
+  moduleRoles: ModuleRoleSelection;
+};
 
 export function InviteUserWizard({
   open,
@@ -24,9 +38,9 @@ export function InviteUserWizard({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [modules, setModules] = useState<OsModule[]>([]);
-  const [moduleAdminFor, setModuleAdminFor] = useState<OsModule[]>([]);
+  const [moduleRoles, setModuleRoles] = useState<ModuleRoleSelection>({});
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [success, setSuccess] = useState<SuccessState | null>(null);
 
   function reset() {
     setStep(1);
@@ -34,7 +48,7 @@ export function InviteUserWizard({
     setEmail("");
     setPhone("");
     setModules([]);
-    setModuleAdminFor([]);
+    setModuleRoles({});
     setError(null);
     setSuccess(null);
   }
@@ -44,22 +58,42 @@ export function InviteUserWizard({
     onClose();
   }
 
-  function toggleModule(module: OsModule) {
+  function toggleModule(osModule: OsModule) {
     setModules((current) => {
-      const next = current.includes(module)
-        ? current.filter((item) => item !== module)
-        : [...current, module];
-      setModuleAdminFor((admins) => admins.filter((item) => next.includes(item)));
+      const next = current.includes(osModule)
+        ? current.filter((item) => item !== osModule)
+        : [...current, osModule];
+      setModuleRoles((roles) => {
+        const updated: ModuleRoleSelection = { ...roles };
+        for (const code of OS_MODULES) {
+          if (!next.includes(code)) delete updated[code];
+        }
+        return updated;
+      });
       return next;
     });
   }
 
-  function toggleAdmin(module: OsModule) {
-    if (!modules.includes(module)) return;
-    setModuleAdminFor((current) =>
-      current.includes(module) ? current.filter((item) => item !== module) : [...current, module],
-    );
+  function setRole(osModule: OsModule, value: string) {
+    setModuleRoles((current) => {
+      const next = { ...current };
+      if (!value) {
+        delete next[osModule];
+      } else {
+        next[osModule] = value as ModuleRoleSelection[OsModule];
+      }
+      return next;
+    });
   }
+
+  const rolePayload = useMemo(() => {
+    const payload: Record<string, string> = {};
+    for (const osModule of modules) {
+      const role = moduleRoles[osModule];
+      if (role) payload[osModule] = role;
+    }
+    return payload;
+  }, [moduleRoles, modules]);
 
   function submit() {
     setError(null);
@@ -69,13 +103,18 @@ export function InviteUserWizard({
         email,
         phone: phone.trim() || undefined,
         modules,
-        moduleAdminFor,
+        moduleRoles: rolePayload,
       });
       if (!result.ok) {
         setError(result.message);
         return;
       }
-      setSuccess(result.data.message);
+      setSuccess({
+        message: result.data.message,
+        nextSteps: result.data.nextSteps,
+        modules: result.data.modules,
+        moduleRoles: result.data.moduleRoles,
+      });
       router.refresh();
     });
   }
@@ -93,7 +132,7 @@ export function InviteUserWizard({
             : step === 2
               ? "Module access"
               : step === 3
-                ? "Module Admin (optional)"
+                ? "Module roles"
                 : "Review"
       }
       onClose={close}
@@ -123,10 +162,7 @@ export function InviteUserWizard({
               <Button
                 type="button"
                 size="compact"
-                disabled={
-                  pending ||
-                  (step === 1 && (!fullName.trim() || !email.trim()))
-                }
+                disabled={pending || (step === 1 && (!fullName.trim() || !email.trim()))}
                 onClick={() => setStep((step + 1) as Step)}
               >
                 Continue
@@ -141,7 +177,43 @@ export function InviteUserWizard({
       }
     >
       {success ? (
-        <p className="text-sm">{success}</p>
+        <div className="space-y-4 text-sm">
+          <p className="font-medium">User created successfully</p>
+          <p>{success.message}</p>
+          <section className="space-y-2 rounded-md border border-border px-3 py-3">
+            <h3 className="font-semibold">Configured</h3>
+            <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+              <li>
+                Module access:{" "}
+                {success.modules.length
+                  ? success.modules.map(moduleAccessLabel).join(", ")
+                  : "None"}
+              </li>
+              <li>
+                Supported module roles:{" "}
+                {success.modules
+                  .map((osModule) => {
+                    const role = success.moduleRoles[osModule];
+                    return role
+                      ? `${moduleAccessLabel(osModule)} → ${moduleRoleLabel(role)}`
+                      : null;
+                  })
+                  .filter(Boolean)
+                  .join("; ") || "None assigned"}
+              </li>
+            </ul>
+          </section>
+          {success.nextSteps.length > 0 ? (
+            <section className="space-y-2 rounded-md border border-border px-3 py-3">
+              <h3 className="font-semibold">Still required</h3>
+              <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                {success.nextSteps.map((stepText) => (
+                  <li key={stepText}>{stepText}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
       ) : (
         <div className="space-y-4 text-sm">
           {step === 1 ? (
@@ -186,17 +258,18 @@ export function InviteUserWizard({
               <p className="text-muted-foreground">
                 Grant platform module access now, or leave empty and assign later from Module Access.
               </p>
-              {OS_MODULES.map((module) => (
-                <label key={module} className="flex items-start gap-3 rounded-md border border-border px-3 py-3">
+              {OS_MODULES.map((osModule) => (
+                <label
+                  key={osModule}
+                  className="flex items-start gap-3 rounded-md border border-border px-3 py-3"
+                >
                   <input
                     type="checkbox"
-                    checked={modules.includes(module)}
-                    onChange={() => toggleModule(module)}
+                    checked={modules.includes(osModule)}
+                    onChange={() => toggleModule(osModule)}
                     className="mt-1"
                   />
-                  <span>
-                    <span className="font-medium">{moduleAccessLabel(module)}</span>
-                  </span>
+                  <span className="font-medium">{moduleAccessLabel(osModule)}</span>
                 </label>
               ))}
             </div>
@@ -205,53 +278,71 @@ export function InviteUserWizard({
           {step === 3 ? (
             <div className="space-y-3">
               <p className="text-muted-foreground">
-                Optionally assign Module Admin for modules that already have access. Faculty, Student,
-                and Admissions staff roles remain managed inside each module.
+                Assign a supported module role where Super Admin owns the grant. Faculty profiles,
+                Admissions staff memberships, and Placement operational assignments stay in their
+                modules.
               </p>
               {modules.length === 0 ? (
                 <p className="text-muted-foreground">No module access selected — skip this step.</p>
               ) : (
-                modules.map((module) => (
-                  <label
-                    key={module}
-                    className="flex items-start gap-3 rounded-md border border-border px-3 py-3"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={moduleAdminFor.includes(module)}
-                      onChange={() => toggleAdmin(module)}
-                      className="mt-1"
-                    />
-                    <span>
-                      Module Admin — {moduleAccessLabel(module)}
-                    </span>
-                  </label>
+                modules.map((osModule) => (
+                  <div key={osModule} className="space-y-2 rounded-md border border-border px-3 py-3">
+                    <p className="font-medium">{moduleAccessLabel(osModule)}</p>
+                    <label className="block">
+                      <span className="mb-1 block text-muted-foreground">Module role</span>
+                      <select
+                        value={moduleRoles[osModule] ?? ""}
+                        onChange={(event) => setRole(osModule, event.target.value)}
+                        className="w-full rounded-md border border-border bg-background px-3 py-2"
+                      >
+                        <option value="">Not selected</option>
+                        {onboardingRolesForModule(osModule).map((role) => (
+                          <option key={role} value={role}>
+                            {moduleRoleLabel(role)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {osModule === "ADMISSIONS" ? (
+                      <p className="text-xs text-muted-foreground">{admissionsRoleOwnershipNote()}</p>
+                    ) : null}
+                  </div>
                 ))
               )}
             </div>
           ) : null}
 
           {step === 4 ? (
-            <div className="space-y-2">
-              <p>
-                <span className="text-muted-foreground">Name:</span> {fullName.trim()}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Email:</span> {email.trim()}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Phone:</span> {phone.trim() || "—"}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Module access:</span>{" "}
-                {modules.length ? modules.map(moduleAccessLabel).join(", ") : "None"}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Module Admin:</span>{" "}
-                {moduleAdminFor.length
-                  ? moduleAdminFor.map(moduleAccessLabel).join(", ")
-                  : "None"}
-              </p>
+            <div className="space-y-4">
+              <section className="space-y-1">
+                <h3 className="font-semibold">User</h3>
+                <p>
+                  <span className="text-muted-foreground">Name:</span> {fullName.trim()}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Email:</span> {email.trim()}
+                </p>
+              </section>
+              <section className="space-y-1">
+                <h3 className="font-semibold">Module access</h3>
+                {OS_MODULES.map((osModule) => (
+                  <p key={osModule}>
+                    {moduleAccessLabel(osModule)}:{" "}
+                    {describeModuleAccessState(modules.includes(osModule))}
+                  </p>
+                ))}
+              </section>
+              <section className="space-y-1">
+                <h3 className="font-semibold">Module roles</h3>
+                {OS_MODULES.map((osModule) => (
+                  <p key={osModule}>
+                    {moduleAccessLabel(osModule)}:{" "}
+                    {modules.includes(osModule)
+                      ? describeOnboardingRoleChoice(osModule, moduleRoles[osModule])
+                      : "Not applicable"}
+                  </p>
+                ))}
+              </section>
             </div>
           ) : null}
         </div>

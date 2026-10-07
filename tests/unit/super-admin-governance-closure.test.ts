@@ -85,7 +85,7 @@ describe("Super Admin Phase 3 — governance closure", () => {
     expect(usersUi).toContain('data-action="INVITE_USER"');
     expect(usersUi).toContain("InviteUserWizard");
     expect(inviteUi).toContain("Module access");
-    expect(inviteUi).toContain("Module Admin");
+    expect(inviteUi).toContain("Module roles");
     expect(inviteUi).toContain("Create / Invite");
     expect(inviteUi).toContain("Passwords are never");
     expect(inviteSvc).toContain("ensureAuthAppUser");

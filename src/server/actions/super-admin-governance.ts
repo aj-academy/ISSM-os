@@ -1,8 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isOsModule, type OsModule } from "@/lib/modules/catalog";
+import { isOsModule, OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
+import {
+  isOnboardingRoleForModule,
+  type ModuleRoleSelection,
+} from "@/lib/super-admin/onboarding-roles";
 import {
   getPermissionMatrix,
   listGovernanceRoles,
@@ -61,16 +65,28 @@ export async function invitePlatformUserAction(input: {
   email: string;
   phone?: string;
   modules: string[];
-  moduleAdminFor: string[];
+  moduleRoles?: Record<string, string>;
+  /** @deprecated Prefer moduleRoles. */
+  moduleAdminFor?: string[];
 }): Promise<SuperAdminActionResult<PlatformInviteResult>> {
   try {
     const modules = input.modules.filter(isOsModule) as OsModule[];
-    const moduleAdminFor = input.moduleAdminFor.filter(isOsModule) as OsModule[];
+    const moduleRoles: ModuleRoleSelection = {};
+    for (const osModule of OS_MODULES) {
+      const raw = input.moduleRoles?.[osModule];
+      if (!raw) continue;
+      if (!isOnboardingRoleForModule(osModule, raw)) {
+        return { ok: false, message: `Invalid role for ${osModule}.` };
+      }
+      moduleRoles[osModule] = raw;
+    }
+    const moduleAdminFor = (input.moduleAdminFor ?? []).filter(isOsModule) as OsModule[];
     const data = await invitePlatformUser({
       fullName: input.fullName,
       email: input.email,
       phone: input.phone ?? null,
       modules,
+      moduleRoles,
       moduleAdminFor,
     });
     revalidatePath("/super-admin/users");
