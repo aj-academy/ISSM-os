@@ -229,7 +229,7 @@ function PlaceholderTab({
 
 function TodayMetrics({ events }: { events: AdmissionIntegrationIntakeEvent[] }) {
   const today = events.filter((event) => isSameLocalDay(event.received_at));
-  let received = today.length;
+  const received = today.length;
   let newLeads = 0;
   let existingMatches = 0;
   let needsReview = 0;
