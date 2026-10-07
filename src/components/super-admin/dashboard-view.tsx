@@ -3,9 +3,12 @@ import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bar
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
+import { formatStorageBytes } from "@/components/super-admin/platform-storage-workspace";
 import { GSA_KPI_DEFINITIONS } from "@/lib/super-admin/kpi-definitions";
 import { moduleAccessLabel } from "@/lib/super-admin/role-labels";
 import type { GlobalSuperAdminDashboardDto } from "@/server/services/global-admin/dashboard";
+import type { PlatformDataOverviewDto } from "@/server/services/global-admin/platform-data";
+import type { PlatformStorageOverviewDto } from "@/server/services/global-admin/platform-storage";
 
 function formatWhen(iso: string) {
   try {
@@ -18,7 +21,15 @@ function formatWhen(iso: string) {
   }
 }
 
-export function SuperAdminDashboardView({ data }: { data: GlobalSuperAdminDashboardDto }) {
+export function SuperAdminDashboardView({
+  data,
+  platformData,
+  storageOverview,
+}: {
+  data: GlobalSuperAdminDashboardDto;
+  platformData?: PlatformDataOverviewDto | null;
+  storageOverview?: PlatformStorageOverviewDto | null;
+}) {
   const { kpis, moduleAdminByModule, attention, recentActivity } = data;
 
   return (
@@ -145,12 +156,68 @@ export function SuperAdminDashboardView({ data }: { data: GlobalSuperAdminDashbo
         )}
       </section>
 
+      {platformData ? (
+        <section className="space-y-2.5" aria-label="Platform data">
+          <SectionHeader
+            title="Platform data"
+            description="Read-only business oversight across modules."
+          />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <MetricCard
+              compact
+              label="Admissions leads"
+              value={platformData.admissions.leads}
+              href="/super-admin/data/admissions"
+            />
+            <MetricCard
+              compact
+              label="Active students"
+              value={platformData.academics.students}
+              href="/super-admin/data/academics"
+            />
+            <MetricCard
+              compact
+              label="Placement drives"
+              value={platformData.placements.drives}
+              href="/super-admin/data/placements"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <QuickAction href="/super-admin/data" label="View Data" variant="outline" />
+            <QuickAction href="/super-admin/data/admissions" label="Admissions" variant="outline" />
+            <QuickAction href="/super-admin/data/academics" label="Academics" variant="outline" />
+            <QuickAction href="/super-admin/data/placements" label="Placements" variant="outline" />
+          </div>
+        </section>
+      ) : null}
+
+      {storageOverview ? (
+        <section className="space-y-2.5" aria-label="Storage usage">
+          <SectionHeader title="File storage" description="Object storage from document metadata." />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <MetricCard
+              compact
+              label="Total file storage"
+              value={formatStorageBytes(storageOverview.totals.fileStorageBytes)}
+              href="/super-admin/storage"
+            />
+            <MetricCard
+              compact
+              label="Total files"
+              value={storageOverview.totals.fileCount}
+              href="/super-admin/storage"
+            />
+          </div>
+        </section>
+      ) : null}
+
       <section className="space-y-2.5">
         <SectionHeader title="Quick actions" />
         <div className="flex flex-wrap gap-2">
           <QuickAction href="/super-admin/users" label="Manage Users" />
-          <QuickAction href="/super-admin/module-access" label="Module Access" variant="outline" />
           <QuickAction href="/super-admin/admins" label="Module Admins" variant="outline" />
+          <QuickAction href="/super-admin/data" label="Data View" variant="outline" />
+          <QuickAction href="/super-admin/storage" label="Storage" variant="outline" />
           <QuickAction href="/super-admin/audit" label="View Audit" variant="outline" />
         </div>
       </section>

@@ -1,6 +1,6 @@
 import type { NavLink } from "@/lib/navigation/types";
 
-/** Lucide icon names — same pattern as Academics Admin sidebar. */
+/** Lucide icon names — Academics Admin sidebar pattern. */
 export const globalSuperAdminNavLinks: NavLink[] = [
   {
     href: "/super-admin/dashboard",
@@ -10,38 +10,59 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "Super Admin",
   },
   {
-    href: "/super-admin/users",
-    label: "Users / Staff",
-    key: "users",
-    icon: "Users",
-    group: "Platform",
-  },
-  {
-    href: "/super-admin/module-access",
-    label: "Module Access",
-    key: "module-access",
-    icon: "KeyRound",
-    group: "Platform",
-  },
-  {
     href: "/super-admin/admins",
-    label: "Admins",
+    label: "Module Admins",
     key: "admins",
     icon: "ShieldCheck",
     group: "Platform",
   },
   {
-    href: "/super-admin/roles",
-    label: "Roles",
-    key: "roles",
-    icon: "IdCard",
-    group: "Governance",
+    href: "/super-admin/users",
+    label: "Users / Access",
+    key: "users",
+    icon: "Users",
+    group: "Platform",
   },
   {
-    href: "/super-admin/permissions",
-    label: "Permissions",
-    key: "permissions",
-    icon: "Lock",
+    href: "/super-admin/data",
+    label: "Overview",
+    key: "data",
+    icon: "ChartNoAxesCombined",
+    group: "Data View",
+  },
+  {
+    href: "/super-admin/data/admissions",
+    label: "Admissions Data",
+    key: "data-admissions",
+    icon: "ClipboardList",
+    group: "Data View",
+  },
+  {
+    href: "/super-admin/data/academics",
+    label: "Academics Data",
+    key: "data-academics",
+    icon: "GraduationCap",
+    group: "Data View",
+  },
+  {
+    href: "/super-admin/data/placements",
+    label: "Placement Data",
+    key: "data-placements",
+    icon: "BriefcaseBusiness",
+    group: "Data View",
+  },
+  {
+    href: "/super-admin/storage",
+    label: "Storage",
+    key: "storage",
+    icon: "FolderOpen",
+    group: "Storage",
+  },
+  {
+    href: "/super-admin/roles",
+    label: "Roles & Permissions",
+    key: "roles",
+    icon: "IdCard",
     group: "Governance",
   },
   {

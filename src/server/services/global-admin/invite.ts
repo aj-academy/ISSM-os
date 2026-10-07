@@ -3,7 +3,6 @@ import "server-only";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
-import { logger } from "@/lib/logger/logger";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
 import {
   buildInviteNextSteps,
@@ -13,14 +12,12 @@ import {
 } from "@/lib/super-admin/onboarding-roles";
 import { moduleAccessLabel, moduleRoleLabel } from "@/lib/super-admin/role-labels";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   assignModuleAdmin,
   grantModuleAccessForUser,
 } from "@/server/services/global-admin/platform-access";
 import {
-  assignRole,
   ensureAuthAppUser,
   syncAppUserStatus,
   type AuthIdentityDelivery,
@@ -117,82 +114,22 @@ function inviteSuccessMessage(
   return `User created successfully. Invite sent so they can set their password. ${accessLine}${roleLine}${next}`;
 }
 
-async function upsertUserModuleRole(input: {
-  userId: string;
-  institutionId: string;
-  module: OsModule;
-  roleCode: OnboardingModuleRole;
-  actorUserId: string;
-}) {
-  const supabase = await createAuthenticatedServerClient();
-  const [{ data: moduleRow, error: moduleError }, { data: roleRow, error: roleError }] =
-    await Promise.all([
-      supabase.from("modules").select("id").eq("code", input.module).eq("status", "ACTIVE").maybeSingle(),
-      supabase.from("roles").select("id").eq("code", input.roleCode).maybeSingle(),
-    ]);
-  if (moduleError || roleError || !moduleRow || !roleRow) {
-    logger.error("Failed to resolve module role for onboarding", {
-      module: moduleError?.code,
-      role: roleError?.code,
-      moduleCode: input.module,
-      roleCode: input.roleCode,
-    });
-    throw new AppError("INTERNAL_ERROR", "Required module role could not be resolved.");
-  }
-
-  const { error } = await supabase.from("user_module_roles").upsert(
-    {
-      institution_id: input.institutionId,
-      user_id: input.userId,
-      module_id: moduleRow.id,
-      role_id: roleRow.id,
-      status: "ACTIVE",
-      assigned_by: input.actorUserId,
-    },
-    { onConflict: "user_id,module_id,role_id" },
-  );
-  if (error) {
-    logger.error("user_module_roles upsert failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
-}
-
 async function assignOnboardingRole(input: {
   userId: string;
-  institutionId: string;
   actorUserId: string;
   module: OsModule;
   role: OnboardingModuleRole;
 }) {
-  if (input.role === "MODULE_ADMIN") {
-    if (input.userId === input.actorUserId) {
-      throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
-    }
-    await assignModuleAdmin({ userId: input.userId, module: input.module });
-    return;
+  if (input.role !== "MODULE_ADMIN") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Role ${moduleRoleLabel(input.role)} is not supported for ${moduleAccessLabel(input.module)} onboarding.`,
+    );
   }
-
-  if (input.module === "ACADEMICS" && input.role === "FACULTY_COORDINATOR") {
-    await assignRole(input.userId, "FACULTY_COORDINATOR", input.actorUserId);
-    return;
+  if (input.userId === input.actorUserId) {
+    throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
   }
-
-  if (input.module === "PLACEMENTS" && input.role === "PLACEMENT_COORDINATOR") {
-    await assignRole(input.userId, "PLACEMENT_COORDINATOR", input.actorUserId);
-    await upsertUserModuleRole({
-      userId: input.userId,
-      institutionId: input.institutionId,
-      module: "PLACEMENTS",
-      roleCode: "PLACEMENT_COORDINATOR",
-      actorUserId: input.actorUserId,
-    });
-    return;
-  }
-
-  throw new AppError(
-    "VALIDATION_ERROR",
-    `Role ${moduleRoleLabel(input.role)} is not supported for ${moduleAccessLabel(input.module)} onboarding.`,
-  );
+  await assignModuleAdmin({ userId: input.userId, module: input.module });
 }
 
 /**
@@ -261,7 +198,6 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     if (!role) continue;
     await assignOnboardingRole({
       userId: identity.id,
-      institutionId: session.user.institution_id,
       actorUserId: session.user.id,
       module: osModule,
       role,

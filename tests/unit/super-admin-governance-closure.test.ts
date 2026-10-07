@@ -60,7 +60,9 @@ describe("Super Admin Phase 3 — governance closure", () => {
   });
 
   it("permissions matrix is read-only, grouped by module area, with detail modal", () => {
-    expect(permsPage).toContain("getPermissionMatrix");
+    expect(permsPage).toContain('redirect("/super-admin/roles?tab=permissions")');
+    expect(rolesPage).toContain("getPermissionMatrix");
+    expect(rolesPage).toContain("Roles & Permissions");
     expect(permsUi).toContain("Platform");
     expect(permsUi).toContain("Academics");
     expect(permsUi).toContain("Admissions");

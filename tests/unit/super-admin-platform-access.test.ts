@@ -30,9 +30,11 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(links).toContain('group: "Platform"');
     expect(links).toContain('group: "Governance"');
     expect(links).toContain('group: "System"');
-    expect(links).toContain('label: "Users / Staff"');
-    expect(links).toContain('label: "Module Access"');
-    expect(links).toContain('label: "Admins"');
+    expect(links).toContain('group: "Data View"');
+    expect(links).toContain('group: "Storage"');
+    expect(links).toContain('label: "Users / Access"');
+    expect(links).toContain('label: "Module Admins"');
+    expect(links).not.toContain('label: "Module Access"');
     expect(links).not.toContain("/super-admin/institutions");
   });
 
@@ -59,7 +61,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
   });
 
   it("module admins assign/revoke use existing RPCs via actions", () => {
-    expect(adminsUi).toContain("Assign Module Admin");
+    expect(adminsUi).toContain("Add Module Admin");
     expect(adminsUi).toContain("assignModuleAdminAction");
     expect(adminsUi).toContain("revokeModuleAdminAction");
     expect(adminsUi).toContain("does not delete the user");
@@ -91,7 +93,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(labels).toContain("ADMISSIONS_STAFF_ROLE_LABELS");
     expect(usersUi).toContain("Admissions staff — read-only here");
     expect(adminsUi).toContain("does not create");
-    expect(adminsUi).toContain("Admissions staff memberships");
+    expect(adminsUi).toContain("Lower operational roles are not");
   });
 
   it("does not introduce schema migrations in this phase", () => {

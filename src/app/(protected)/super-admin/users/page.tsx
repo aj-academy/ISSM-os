@@ -19,9 +19,9 @@ export default async function GlobalSuperAdminUsersPage() {
   return (
     <GlobalSuperAdminPageShell
       session={session}
-      title="Users / Staff"
+      title="Users / Access"
       sidebarCurrent="users"
-      description="Institution user directory with platform roles, module access, and status controls."
+      description="Platform user directory with roles, module access, Module Admin status, and existing module roles."
     >
       <SuperAdminUsersWorkspace initialUsers={users} loadError={loadError} />
     </GlobalSuperAdminPageShell>

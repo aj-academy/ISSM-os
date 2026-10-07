@@ -7,6 +7,7 @@ import {
   describeModuleAccessState,
   describeOnboardingRoleChoice,
   isOnboardingRoleForModule,
+  moduleAdminHandoffNote,
   ONBOARDING_ROLES_BY_MODULE,
 } from "@/lib/super-admin/onboarding-roles";
 
@@ -14,30 +15,30 @@ function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
 }
 
-describe("Super Admin final closure — onboarding module roles", () => {
+describe("Super Admin — Module Admin ownership model", () => {
   const inviteSvc = read("src/server/services/global-admin/invite.ts");
   const inviteUi = read("src/components/super-admin/invite-user-wizard.tsx");
   const actions = read("src/server/actions/super-admin-governance.ts");
   const catalog = read("src/lib/super-admin/onboarding-roles.ts");
+  const adminsUi = read("src/components/super-admin/module-admins-workspace.tsx");
 
-  it("classifies Academics and Placements as supported; Admissions staff as module-owned", () => {
-    expect(ONBOARDING_ROLES_BY_MODULE.ACADEMICS).toContain("FACULTY_COORDINATOR");
-    expect(ONBOARDING_ROLES_BY_MODULE.ACADEMICS).toContain("MODULE_ADMIN");
-    expect(ONBOARDING_ROLES_BY_MODULE.PLACEMENTS).toContain("PLACEMENT_COORDINATOR");
+  it("exposes Module Admin only for Super Admin onboarding", () => {
+    expect(ONBOARDING_ROLES_BY_MODULE.ACADEMICS).toEqual(["MODULE_ADMIN"]);
     expect(ONBOARDING_ROLES_BY_MODULE.ADMISSIONS).toEqual(["MODULE_ADMIN"]);
-    expect(isOnboardingRoleForModule("ACADEMICS", "FACULTY_COORDINATOR")).toBe(true);
-    expect(isOnboardingRoleForModule("ACADEMICS", "STUDENT")).toBe(false);
+    expect(ONBOARDING_ROLES_BY_MODULE.PLACEMENTS).toEqual(["MODULE_ADMIN"]);
+    expect(isOnboardingRoleForModule("ACADEMICS", "MODULE_ADMIN")).toBe(true);
+    expect(isOnboardingRoleForModule("ACADEMICS", "FACULTY")).toBe(false);
+    expect(isOnboardingRoleForModule("ACADEMICS", "FACULTY_COORDINATOR")).toBe(false);
     expect(isOnboardingRoleForModule("ADMISSIONS", "COUNSELLOR")).toBe(false);
-    expect(isOnboardingRoleForModule("PLACEMENTS", "FACULTY_COORDINATOR")).toBe(false);
-    expect(admissionsRoleOwnershipNote()).toContain("Admissions Staff Management");
+    expect(isOnboardingRoleForModule("PLACEMENTS", "PLACEMENT_COORDINATOR")).toBe(false);
+    expect(isOnboardingRoleForModule("ACADEMICS", "STUDENT")).toBe(false);
   });
 
-  it("assigns Academics Faculty Coordinator and Placement Coordinator via canonical paths", () => {
-    expect(inviteSvc).toContain('assignRole(input.userId, "FACULTY_COORDINATOR"');
-    expect(inviteSvc).toContain('assignRole(input.userId, "PLACEMENT_COORDINATOR"');
-    expect(inviteSvc).toContain("upsertUserModuleRole");
+  it("assigns Module Admin via canonical assignModuleAdmin only", () => {
     expect(inviteSvc).toContain("assignModuleAdmin");
     expect(inviteSvc).toContain("requireGlobalSuperAdmin");
+    expect(inviteSvc).not.toContain('assignRole(input.userId, "FACULTY_COORDINATOR"');
+    expect(inviteSvc).not.toContain('assignRole(input.userId, "PLACEMENT_COORDINATOR"');
     expect(inviteSvc).not.toContain("admissions_staff_memberships");
     expect(inviteSvc).not.toContain("password:");
   });
@@ -46,41 +47,44 @@ describe("Super Admin final closure — onboarding module roles", () => {
     expect(inviteSvc).toContain("Cannot assign a role for");
     expect(inviteSvc).toContain("Invalid role for");
     expect(actions).toContain("isOnboardingRoleForModule");
-    expect(actions).toContain('Invalid role for');
   });
 
-  it("review screen shows user, module access, and module roles in business language", () => {
+  it("review screen shows user, module access, and Module Admin choice", () => {
     expect(inviteUi).toContain(">User</h3>");
     expect(inviteUi).toContain(">Module access</h3>");
     expect(inviteUi).toContain(">Module roles</h3>");
-    expect(inviteUi).toContain("describeModuleAccessState");
-    expect(inviteUi).toContain("describeOnboardingRoleChoice");
-    expect(inviteUi).toContain("Not applicable");
-    expect(inviteUi).toContain("admissionsRoleOwnershipNote");
+    expect(inviteUi).toContain("Module Admin only");
     expect(describeModuleAccessState(true)).toBe("Enabled");
     expect(describeOnboardingRoleChoice("ADMISSIONS", null)).toBe("Configure in Admissions");
-    expect(describeOnboardingRoleChoice("ACADEMICS", "FACULTY_COORDINATOR")).toBe(
-      "Faculty Coordinator",
-    );
+    expect(describeOnboardingRoleChoice("ACADEMICS", "MODULE_ADMIN")).toBe("Module Admin");
   });
 
-  it("success screen includes configured roles and module-owned next steps", () => {
+  it("success screen includes Module Admin handoff guidance", () => {
     expect(inviteUi).toContain("User created successfully");
-    expect(inviteUi).toContain("Configured");
-    expect(inviteUi).toContain("Still required");
     expect(inviteUi).toContain("nextSteps");
+    expect(inviteUi).toContain("moduleAdminOpenHref");
     const steps = buildInviteNextSteps({
-      modules: ["ACADEMICS", "ADMISSIONS"],
-      roles: { ACADEMICS: "FACULTY_COORDINATOR" },
+      modules: ["ACADEMICS", "ADMISSIONS", "PLACEMENTS"],
+      roles: {
+        ACADEMICS: "MODULE_ADMIN",
+        ADMISSIONS: "MODULE_ADMIN",
+        PLACEMENTS: "MODULE_ADMIN",
+      },
     });
-    expect(steps.some((step) => step.includes("Admissions staff"))).toBe(true);
-    expect(steps.some((step) => step.includes("Academic programme"))).toBe(true);
+    expect(steps.some((step) => step.includes("Faculty Coordinators"))).toBe(true);
+    expect(steps.some((step) => step.includes("Admissions Staff Management"))).toBe(true);
+    expect(steps.some((step) => step.includes("Placement Coordinators"))).toBe(true);
+    expect(moduleAdminHandoffNote("ACADEMICS")).toContain("Academics module");
+    expect(admissionsRoleOwnershipNote()).toContain("Admissions Staff Management");
+    expect(catalog).toContain("ONBOARDING_ROLES_BY_MODULE");
   });
 
-  it("keeps multi-module role selections independent per module", () => {
-    expect(inviteUi).toContain("moduleRoles");
-    expect(inviteSvc).toContain("moduleRoles");
-    expect(catalog).toContain("ONBOARDING_ROLES_BY_MODULE");
-    expect(inviteSvc).not.toContain("create table");
+  it("Module Admins page is the primary staffing surface", () => {
+    expect(adminsUi).toContain("Add Module Admin");
+    expect(adminsUi).toContain("moduleAdminHandoffNote");
+    expect(adminsUi).toContain("Faculty, Faculty Coordinators, Counsellors");
+    expect(adminsUi).not.toContain("FACULTY_COORDINATOR");
+    expect(adminsUi).not.toContain("COUNSELLOR");
+    expect(adminsUi).not.toContain("PLACEMENT_COORDINATOR");
   });
 });
