@@ -111,13 +111,37 @@ const NEXT_LABEL: Record<AdmissionBusinessRoundId, string> = {
   HANDOVER: "Complete Academics handover",
 };
 
+/**
+ * Mark the single current open stage.
+ *
+ * Search starts after the rightmost *completed* stage so later terminal
+ * progress (e.g. Confirmed / Handover) cannot leave an earlier incomplete
+ * Pre-Screen/R3 stage as the operational current round.
+ * Optional `not_required` stages are skipped when finding the open pointer.
+ * Pending stages before that completed frontier are treated as completed
+ * (superseded) so currentStageFromStages cannot fall back into them.
+ */
 function markCurrent(stages: LifecycleStage[]): LifecycleStage[] {
-  const firstOpen = stages.findIndex(
-    (s) => s.state === "pending" || s.state === "current" || s.state === "blocked",
-  );
+  let lastCompleted = -1;
+  for (let i = 0; i < stages.length; i++) {
+    if (stages[i]!.state === "completed") lastCompleted = i;
+  }
+
+  let firstOpen = -1;
+  for (let i = lastCompleted + 1; i < stages.length; i++) {
+    const state = stages[i]!.state;
+    if (state === "pending" || state === "current" || state === "blocked") {
+      firstOpen = i;
+      break;
+    }
+  }
+
   return stages.map((stage, index) => {
     if (stage.state === "completed" || stage.state === "not_required" || stage.state === "blocked") {
       return stage;
+    }
+    if (lastCompleted >= 0 && index < lastCompleted && stage.state === "pending") {
+      return { ...stage, state: "completed" as const };
     }
     if (firstOpen === -1) return stage;
     if (index === firstOpen) return { ...stage, state: "current" };
@@ -536,8 +560,12 @@ export function getCurrentBusinessRound(
  * Reached-stage rule for funnel analytics.
  *
  * A student has REACHED a round when the derived journey shows that round as
- * completed, current, blocked, or not_required — or when a later round is
- * already active/completed (progression continued past it).
+ * completed, current, or blocked — or when a later round is already
+ * completed/current/blocked (progression continued past it).
+ *
+ * `not_required` alone does NOT mean reached. An optional/skipped round counts
+ * as reached only once journey progression has actually reached or passed that
+ * point (a later stage is completed/current/blocked).
  *
  * Cancelled / draft applications only "reach" APPLICATION.
  * Rejected-before / never-progressed pending rounds are NOT reached.
@@ -557,23 +585,13 @@ export function hasReachedBusinessRound(
   const index = rounds.findIndex((r) => r.id === roundId);
   if (index < 0) return false;
   const target = rounds[index]!;
-  if (
-    target.state === "completed" ||
-    target.state === "current" ||
-    target.state === "blocked" ||
-    target.state === "not_required"
-  ) {
+  if (target.state === "completed" || target.state === "current" || target.state === "blocked") {
     return true;
   }
+  // pending / not_required: reached only if progression has moved past this round
   return rounds
     .slice(index + 1)
-    .some(
-      (r) =>
-        r.state === "completed" ||
-        r.state === "current" ||
-        r.state === "blocked" ||
-        r.state === "not_required",
-    );
+    .some((r) => r.state === "completed" || r.state === "current" || r.state === "blocked");
 }
 
 /**
