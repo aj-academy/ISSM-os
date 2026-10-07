@@ -181,22 +181,94 @@ describe("reached-stage + current-round helpers", () => {
     expect(hasReachedBusinessRound(rejected, "ROUND_5_CONFIRMATION")).toBe(false);
   });
 
-  it("treats not_required MET / Interview as reached so journey can progress", () => {
-    const skipMet = baseSnapshot({
+  it("A: Pre-Screen current + MET not_required does not count as R1 reached", () => {
+    const snap = baseSnapshot({
+      documentsState: "INCOMPLETE",
+      eligibilityStatus: null,
       assessmentState: "not_required",
       interviewState: "pending",
-      eligibilityStatus: "ELIGIBLE",
-      documentsState: "COMPLETE",
     });
-    expect(hasReachedBusinessRound(skipMet, "ROUND_1_MET")).toBe(true);
-    expect(getCurrentBusinessRound(skipMet)).toBe("ROUND_2_INTERVIEW");
+    expect(getCurrentBusinessRound(snap)).toBe("PRE_SCREENING");
+    expect(hasReachedBusinessRound(snap, "ROUND_1_MET")).toBe(false);
+    expect(isBusinessQueuePending(snap, "PRE_SCREENING")).toBe(true);
+  });
 
-    const skipInterview = baseSnapshot({
+  it("B: Pre-Screen completed + MET not_required + Interview current ⇒ R1 reached", () => {
+    const snap = baseSnapshot({
+      assessmentState: "not_required",
+      interviewState: "pending",
+    });
+    expect(getCurrentBusinessRound(snap)).toBe("ROUND_2_INTERVIEW");
+    expect(hasReachedBusinessRound(snap, "ROUND_1_MET")).toBe(true);
+    expect(hasReachedBusinessRound(snap, "ROUND_2_INTERVIEW")).toBe(true);
+  });
+
+  it("C: Confirmed application is not in current Pre-Screen queue", () => {
+    const snap = baseSnapshot({
+      documentsState: "UNDER_REVIEW",
+      eligibilityStatus: "ELIGIBLE",
+      assessmentState: "not_required",
+      interviewState: "pending",
+      counsellorDiscussionStatus: "COMPLETED",
+      selectionDecision: "SELECTED",
+      feeDiscussionStatus: "COMPLETED",
+      offerStatus: "ACCEPTED",
+      confirmationStatus: "CONFIRMED",
+      handoverStatus: "COMPLETED",
+    });
+    expect(isBusinessQueuePending(snap, "PRE_SCREENING")).toBe(false);
+    expect(getCurrentBusinessRound(snap)).not.toBe("PRE_SCREENING");
+    expect(isActiveInJourney(snap)).toBe(false);
+  });
+
+  it("D: Confirmed application reaches R1–R5 via progression/skips", () => {
+    const snap = baseSnapshot({
+      assessmentState: "not_required",
+      interviewState: "not_required",
+      counsellorDiscussionStatus: "COMPLETED",
+      selectionDecision: "SELECTED",
+      feeDiscussionStatus: "COMPLETED",
+      offerStatus: "ACCEPTED",
+      confirmationStatus: "CONFIRMED",
+    });
+    expect(hasReachedBusinessRound(snap, "ROUND_1_MET")).toBe(true);
+    expect(hasReachedBusinessRound(snap, "ROUND_2_INTERVIEW")).toBe(true);
+    expect(hasReachedBusinessRound(snap, "ROUND_3_COUNSELLING")).toBe(true);
+    expect(hasReachedBusinessRound(snap, "ROUND_4_FEES")).toBe(true);
+    expect(hasReachedBusinessRound(snap, "ROUND_5_CONFIRMATION")).toBe(true);
+    expect(hasReachedBusinessRound(snap, "CONFIRMED")).toBe(true);
+  });
+
+  it("E: Cancelled in Pre-Screen does not reach R1", () => {
+    const snap = baseSnapshot({
+      applicationStatus: "CANCELLED",
+      documentsState: "INCOMPLETE",
+      eligibilityStatus: null,
+      assessmentState: "not_required",
+      interviewState: "pending",
+    });
+    expect(hasReachedBusinessRound(snap, "ROUND_1_MET")).toBe(false);
+    expect(isBusinessQueuePending(snap, "PRE_SCREENING")).toBe(false);
+  });
+
+  it("not_required MET/Interview is reached only after progression past that point", () => {
+    const stillPreScreen = baseSnapshot({
+      documentsState: "UNDER_REVIEW",
+      eligibilityStatus: null,
       assessmentState: "not_required",
       interviewState: "not_required",
     });
-    expect(hasReachedBusinessRound(skipInterview, "ROUND_2_INTERVIEW")).toBe(true);
-    expect(getCurrentBusinessRound(skipInterview)).toBe("ROUND_3_COUNSELLING");
+    expect(getCurrentBusinessRound(stillPreScreen)).toBe("PRE_SCREENING");
+    expect(hasReachedBusinessRound(stillPreScreen, "ROUND_1_MET")).toBe(false);
+    expect(hasReachedBusinessRound(stillPreScreen, "ROUND_2_INTERVIEW")).toBe(false);
+
+    const atCounselling = baseSnapshot({
+      assessmentState: "not_required",
+      interviewState: "not_required",
+    });
+    expect(getCurrentBusinessRound(atCounselling)).toBe("ROUND_3_COUNSELLING");
+    expect(hasReachedBusinessRound(atCounselling, "ROUND_1_MET")).toBe(true);
+    expect(hasReachedBusinessRound(atCounselling, "ROUND_2_INTERVIEW")).toBe(true);
   });
 
   it("R3 pending / completed / selection gate cases", () => {
