@@ -138,6 +138,9 @@ function AdmissionsFunnel({
                 {index > 0 ? (
                   <p className="m-0 mt-0.5 text-[11px] font-medium text-[var(--issm-navy)]">
                     {formatPct(stage.conversionFromPrevious)} stage conversion
+                    {stage.dropOffFromPrevious != null
+                      ? ` · −${stage.dropOffFromPrevious} drop-off`
+                      : ""}
                   </p>
                 ) : null}
               </ClickableSurface>
@@ -157,7 +160,13 @@ function AdmissionsFunnel({
                     {stage.key === "applications"
                       ? "Submitted applications"
                       : `${formatPct(stage.conversionFromFirst)} of applications`}
-                    {index > 0 ? ` · ${formatPct(stage.conversionFromPrevious)} from prior` : ""}
+                    {index > 0
+                      ? ` · ${formatPct(stage.conversionFromPrevious)} from prior${
+                          stage.dropOffFromPrevious != null
+                            ? ` · −${stage.dropOffFromPrevious} drop-off`
+                            : ""
+                        }`
+                      : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -746,6 +755,9 @@ export function AdmissionsCommandCenter({
   canManageSetup = false,
   configured,
   loadError,
+  scopeOptions,
+  scope,
+  scopeLabel,
 }: {
   metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
@@ -756,6 +768,12 @@ export function AdmissionsCommandCenter({
   canManageSetup?: boolean;
   configured: boolean;
   loadError?: string;
+  scopeOptions?: {
+    cycles: Array<{ id: string; code: string; name: string; academic_year_label: string }>;
+    programmes: Array<{ id: string; code: string; name: string }>;
+  };
+  scope?: { cycleId?: string; programmeId?: string; offeringId?: string };
+  scopeLabel?: string;
 }) {
   if (!configured) {
     return (
@@ -1033,10 +1051,10 @@ export function AdmissionsCommandCenter({
             icon: <Briefcase className="h-4 w-4" />,
           },
           {
-            label: "In admission rounds",
-            value: businessOverview?.inAdmissionRounds ?? 0,
+            label: "Active in journey",
+            value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
             href: "/admissions/applications?status=SUBMITTED",
-            hint: "Pre-screening through R5",
+            hint: "Not confirmed / stopped",
             shareOf: businessOverview?.applications ?? kpis.applications,
             icon: <Layers className="h-4 w-4" />,
           },
@@ -1054,14 +1072,23 @@ export function AdmissionsCommandCenter({
             value: businessOverview?.confirmed ?? kpis.confirmedAdmissions,
             href: "/admissions/confirmed",
             hint:
-              formatPct(
-                pct(
-                  businessOverview?.confirmed ?? kpis.confirmedAdmissions,
-                  businessOverview?.totalLeads ?? kpis.totalLeads,
-                ),
-              ) + " of leads",
+              businessJourney?.seatHealth?.seatCapacity != null
+                ? `${businessJourney.seatHealth.remaining ?? 0} seats remaining · ${formatPct(
+                    businessOverview?.conversionPercent ??
+                      pct(
+                        businessOverview?.confirmed ?? kpis.confirmedAdmissions,
+                        businessOverview?.applications ?? kpis.applications,
+                      ),
+                  )} app→confirmed`
+                : formatPct(
+                    businessOverview?.conversionPercent ??
+                      pct(
+                        businessOverview?.confirmed ?? kpis.confirmedAdmissions,
+                        businessOverview?.totalLeads ?? kpis.totalLeads,
+                      ),
+                  ) + " app→confirmed",
             tone: "success",
-            shareOf: businessOverview?.totalLeads ?? kpis.totalLeads,
+            shareOf: businessOverview?.applications ?? kpis.applications,
             icon: <BadgeCheck className="h-4 w-4" />,
           },
         ];
@@ -1075,7 +1102,7 @@ export function AdmissionsCommandCenter({
       <AdmissionsPageHeader
         leading={<AdmissionsBackButton fallbackHref="/" />}
         title="Admissions Command Center"
-        description={`${subtitle} · ${institutionLine}`}
+        description={`${subtitle} · ${institutionLine}${scopeLabel ? ` · ${scopeLabel}` : ""}`}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button asChild size="sm" className="min-h-[40px]">
@@ -1098,6 +1125,49 @@ export function AdmissionsCommandCenter({
           </div>
         }
       />
+
+      {scopeOptions ? (
+        <form
+          method="get"
+          action="/admissions/dashboard"
+          className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3"
+        >
+          <label className="min-w-[10rem] flex-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Admission cycle
+            <select
+              name="cycleId"
+              defaultValue={scope?.cycleId ?? ""}
+              className="mt-1 block w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px] text-[var(--issm-ink)]"
+            >
+              <option value="">All cycles</option>
+              {scopeOptions.cycles.map((cycle) => (
+                <option key={cycle.id} value={cycle.id}>
+                  {cycle.name}
+                  {cycle.academic_year_label ? ` (${cycle.academic_year_label})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-[10rem] flex-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Programme
+            <select
+              name="programmeId"
+              defaultValue={scope?.programmeId ?? ""}
+              className="mt-1 block w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px] text-[var(--issm-ink)]"
+            >
+              <option value="">All programmes</option>
+              {scopeOptions.programmes.map((programme) => (
+                <option key={programme.id} value={programme.id}>
+                  {programme.code} — {programme.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" size="sm">
+            Apply scope
+          </Button>
+        </form>
+      ) : null}
 
       <DashboardSection
         title={isCounsellor ? "Today's priorities" : isReviewer || isPanel ? "Needs attention" : "Today's priorities"}

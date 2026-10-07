@@ -24,6 +24,10 @@ import {
   resolveInstitutionId,
 } from "@/server/services/academic-masters/hierarchy";
 import {
+  hasReachedBusinessRound,
+  type AdmissionBusinessRoundId,
+} from "@/lib/admissions/business-journey";
+import {
   loadBusinessJourneySnapshots,
   presentBusinessJourneyForList,
 } from "@/server/services/admissions/business-journey-snapshots";
@@ -256,6 +260,9 @@ export async function listApplications(input: unknown) {
     if (query.programmeId) {
       next = next.eq("admission_program_offerings.programme_id", query.programmeId);
     }
+    if (query.offeringId) {
+      next = next.eq("admission_program_offering_id", query.offeringId);
+    }
     return next;
   }
 
@@ -281,9 +288,14 @@ export async function listApplications(input: unknown) {
     return request.ilike("application_number", `%${term}%`);
   }
 
-  // When filtering by college-facing business round or round status, enrich
-  // then paginate so Dashboard queue drill-down counts match Applications totals.
-  if (query.businessRound !== "ALL" || query.roundStatus !== "ALL") {
+  const needsJourneyEnrich =
+    query.businessRound !== "ALL" ||
+    query.reachedRound !== "ALL" ||
+    query.roundStatus !== "ALL";
+
+  // When filtering by college-facing journey fields, enrich then paginate so
+  // Dashboard funnel/queue drill-downs match Applications totals.
+  if (needsJourneyEnrich) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
     let idRequest: any = supabase
       .from("admission_applications")
@@ -305,6 +317,7 @@ export async function listApplications(input: unknown) {
       applications: mapped.map((row: AdmissionApplicationListItem) => ({
         id: row.id,
         status: row.status,
+        offeringId: row.admission_program_offering_id,
       })),
     });
     const enriched = mapped
@@ -324,17 +337,30 @@ export async function listApplications(input: unknown) {
           business_round_id: presentation.roundId,
           business_next_action: presentation.nextAction,
           business_round_status: presentation.roundStatus,
+          _snapshot: snap ?? null,
         };
       })
-      .filter((row: AdmissionApplicationListItem) => {
+      .filter((row) => {
         if (query.businessRound !== "ALL" && row.business_round_id !== query.businessRound) {
           return false;
         }
         if (query.roundStatus !== "ALL" && row.business_round_status !== query.roundStatus) {
           return false;
         }
+        if (query.reachedRound !== "ALL") {
+          if (
+            !row._snapshot ||
+            !hasReachedBusinessRound(
+              row._snapshot,
+              query.reachedRound as AdmissionBusinessRoundId,
+            )
+          ) {
+            return false;
+          }
+        }
         return true;
-      });
+      })
+      .map(({ _snapshot: _ignored, ...row }) => row);
 
     const total = enriched.length;
     const rows = enriched.slice(from, from + query.pageSize);
@@ -366,6 +392,7 @@ export async function listApplications(input: unknown) {
     applications: mapped.map((row: AdmissionApplicationListItem) => ({
       id: row.id,
       status: row.status,
+      offeringId: row.admission_program_offering_id,
     })),
   });
 

@@ -10,7 +10,10 @@ import {
   listApplications,
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
-import { getApplicationsCommandMetrics } from "@/server/services/admissions/application-operations";
+import {
+  applicationsScopeLabel,
+  getApplicationsOperationsAnalytics,
+} from "@/server/services/admissions/business-journey-analytics";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +40,9 @@ export default async function AdmissionsApplicationsPage({
     cycleId: first(params.cycleId),
     intakeId: first(params.intakeId),
     programmeId: first(params.programmeId),
+    offeringId: first(params.offeringId),
     businessRound: first(params.businessRound),
+    reachedRound: first(params.reachedRound),
     roundStatus: first(params.roundStatus),
   });
   const applicantSearch = (first(params.applicantSearch) ?? "").trim().slice(0, 80);
@@ -81,13 +86,19 @@ export default async function AdmissionsApplicationsPage({
     updated_by: string | null;
   }> = [];
   let programmes: Array<{ id: string; code: string; name: string }> = [];
-  let metrics: Awaited<ReturnType<typeof getApplicationsCommandMetrics>> | null = null;
+  let analytics: Awaited<ReturnType<typeof getApplicationsOperationsAnalytics>> | null = null;
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
       const institutionId = ctx.session.user.institution_id;
-      const [apps, offerings, cycleRows, intakeRows, programmeRows, applicantRows, commandMetrics] =
+      const scope = {
+        cycleId: query.cycleId || undefined,
+        programmeId: query.programmeId || undefined,
+        offeringId: query.offeringId || undefined,
+        intakeId: query.intakeId || undefined,
+      };
+      const [apps, offerings, cycleRows, intakeRows, programmeRows, applicantRows, opsAnalytics] =
         await Promise.all([
           listApplications(query),
           listOpenOfferingsForApplications(),
@@ -112,7 +123,7 @@ export default async function AdmissionsApplicationsPage({
           applicantSearch
             ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
             : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
-          getApplicationsCommandMetrics(institutionId).catch(() => null),
+          getApplicationsOperationsAnalytics(scope).catch(() => null),
         ]);
       applications = apps;
       openOfferings = offerings;
@@ -120,7 +131,7 @@ export default async function AdmissionsApplicationsPage({
       intakes = (intakeRows.data ?? []) as typeof intakes;
       programmes = (programmeRows.data ?? []) as typeof programmes;
       searchedApplicants = applicantRows.rows;
-      metrics = commandMetrics;
+      analytics = opsAnalytics;
       if (cycleRows.error || intakeRows.error || programmeRows.error) {
         loadError = "Some filter options could not be loaded.";
       }
@@ -138,13 +149,22 @@ export default async function AdmissionsApplicationsPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
+  const selectedCycle = cycles.find((cycle) => cycle.id === query.cycleId);
+  const selectedProgramme = programmes.find((programme) => programme.id === query.programmeId);
+  const selectedOffering = openOfferings.find((offering) => offering.id === query.offeringId);
+  const selectedIntake = intakes.find((intake) => intake.id === query.intakeId);
+  const scopeLabel = applicationsScopeLabel({
+    cycleName: selectedCycle ? `${selectedCycle.code} — ${selectedCycle.name}` : null,
+    programmeName: selectedProgramme
+      ? `${selectedProgramme.code} — ${selectedProgramme.name}`
+      : null,
+    offeringName: selectedOffering?.label ?? null,
+    intakeName: selectedIntake ? `${selectedIntake.code} — ${selectedIntake.name}` : null,
+  });
+
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Applications"
-        pageSubtitle="Admissions CRM"
-      />
-
+      <ShellPageChrome pageTitle="Applications" pageSubtitle="Admissions CRM" />
 
       <AdmissionsApplicationsWorkspace
         applications={applications.rows}
@@ -157,7 +177,9 @@ export default async function AdmissionsApplicationsPage({
           cycleId: query.cycleId,
           intakeId: query.intakeId,
           programmeId: query.programmeId,
+          offeringId: query.offeringId,
           businessRound: query.businessRound,
+          reachedRound: query.reachedRound,
           roundStatus: query.roundStatus,
           applicantSearch,
         }}
@@ -171,10 +193,10 @@ export default async function AdmissionsApplicationsPage({
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
-        metrics={metrics}
+        scopeLabel={scopeLabel}
+        analytics={analytics}
         initialMode={initialMode}
       />
-    
     </>
   );
 }

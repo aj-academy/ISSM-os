@@ -138,6 +138,55 @@ function round(
   };
 }
 
+/**
+ * Batch-safe MET state from offering requirement flag + attempt rows.
+ * Do not treat empty attempts alone as not_required — requirement comes from offering config.
+ */
+export function resolveBatchAssessmentState(input: {
+  hasRequiredMapping: boolean;
+  attempts: Array<{ result: string | null }>;
+}): {
+  state: BusinessJourneySnapshot["assessmentState"];
+  detail?: string | null;
+} {
+  const attempts = input.attempts;
+  if (!input.hasRequiredMapping && attempts.length === 0) {
+    return { state: "not_required", detail: "Not required" };
+  }
+  if (input.hasRequiredMapping && attempts.some((a) => a.result === "PASS")) {
+    return { state: "completed" };
+  }
+  if (attempts.some((a) => a.result === "FAIL")) {
+    return { state: "blocked", detail: "Failed attempt" };
+  }
+  if (attempts.length > 0) return { state: "pending", detail: "In progress" };
+  return { state: "pending" };
+}
+
+/**
+ * Batch-safe interview state from offering required-round flag + interview statuses.
+ */
+export function resolveBatchInterviewState(input: {
+  hasRequiredRound: boolean;
+  interviewStatuses: string[];
+}): {
+  state: BusinessJourneySnapshot["interviewState"];
+  detail?: string | null;
+} {
+  const statuses = input.interviewStatuses;
+  if (!input.hasRequiredRound && statuses.length === 0) {
+    return { state: "not_required", detail: "Not required" };
+  }
+  if (statuses.some((st) => st === "COMPLETED")) return { state: "completed" };
+  if (statuses.some((st) => st === "NO_SHOW" || st === "CANCELLED")) {
+    return { state: "blocked", detail: "Interview not completed" };
+  }
+  if (statuses.some((st) => st === "IN_PROGRESS" || st === "SCHEDULED")) {
+    return { state: "pending", detail: "Scheduled" };
+  }
+  return { state: "pending" };
+}
+
 function deriveAssessmentState(panel: AdmissionApplicationAssessmentPanel): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
@@ -177,6 +226,9 @@ function deriveInterviewState(panel: AdmissionApplicationInterviewPanel): {
     ),
   );
   if (completedRequired && requiredRounds.length > 0) return { state: "completed" };
+  if (panel.interviews.some((i) => i.status === "NO_SHOW" || i.status === "CANCELLED")) {
+    return { state: "blocked", detail: "Interview not completed" };
+  }
   if (panel.interviews.some((i) => i.status === "IN_PROGRESS" || i.status === "SCHEDULED")) {
     return { state: "pending", detail: "Scheduled" };
   }
@@ -592,7 +644,7 @@ export const BUSINESS_ROUND_STATUS_FILTERS = [
 
 export type BusinessRoundStatusFilter = (typeof BUSINESS_ROUND_STATUS_FILTERS)[number];
 
-/** Funnel stages shown on the college dashboard (reached-stage counts). */
+/** Funnel stages shown on college dashboard / Applications (reached-stage counts). */
 export const BUSINESS_FUNNEL_STAGE_ORDER = [
   { key: "applications" as const, label: "Applications", roundId: null },
   { key: "ROUND_1_MET" as const, label: "R1 MET", roundId: "ROUND_1_MET" as const },
@@ -612,6 +664,7 @@ export const BUSINESS_FUNNEL_STAGE_ORDER = [
     label: "R5 Confirmation",
     roundId: "ROUND_5_CONFIRMATION" as const,
   },
+  { key: "CONFIRMED" as const, label: "Confirmed", roundId: "CONFIRMED" as const },
 ];
 
 export type BusinessFunnelStageKey = (typeof BUSINESS_FUNNEL_STAGE_ORDER)[number]["key"];
@@ -624,8 +677,116 @@ export type BusinessFunnelStage = {
   count: number;
   conversionFromPrevious: number | null;
   conversionFromFirst: number | null;
+  /** previousReached − thisReached (null for Applications root). */
+  dropOffFromPrevious: number | null;
   href: string;
 };
+
+export type AdmissionsPopulationScope = {
+  cycleId?: string;
+  programmeId?: string;
+  intakeId?: string;
+  offeringId?: string;
+};
+
+export type SeatCapacityHealth = {
+  mode: "single" | "aggregated" | "unavailable";
+  seatCapacity: number | null;
+  confirmed: number;
+  remaining: number | null;
+  fillRatePercent: number | null;
+  overCapacity: boolean;
+  label: string;
+};
+
+/** Submitted/non-cancelled applications still in the journey (not confirmed/handover/stopped). */
+export function isActiveInJourney(snapshot: BusinessJourneySnapshot): boolean {
+  if (snapshot.applicationStatus === "DRAFT" || snapshot.applicationStatus === "CANCELLED") {
+    return false;
+  }
+  if (
+    snapshot.confirmationStatus === "CONFIRMED" ||
+    snapshot.handoverStatus === "COMPLETED"
+  ) {
+    return false;
+  }
+  const current = getCurrentBusinessRound(snapshot);
+  if (current === "CONFIRMED" || current === "HANDOVER") return false;
+  const status = businessRoundStatusLabel(snapshot);
+  if (
+    status === "Rejected" ||
+    status === "Cancelled" ||
+    status === "Not eligible" ||
+    status === "Failed" ||
+    status === "Declined"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function computeSeatCapacityHealth(input: {
+  capacities: Array<number | null | undefined>;
+  confirmed: number;
+}): SeatCapacityHealth {
+  const confirmed = Math.max(0, Math.floor(input.confirmed));
+  const numeric = input.capacities
+    .map((value) => (value == null ? null : Number(value)))
+    .filter((value): value is number => value != null && Number.isFinite(value) && value >= 0);
+
+  if (numeric.length === 0) {
+    return {
+      mode: "unavailable",
+      seatCapacity: null,
+      confirmed,
+      remaining: null,
+      fillRatePercent: null,
+      overCapacity: false,
+      label: "Capacity not set",
+    };
+  }
+
+  if (input.capacities.length > 1 && numeric.length !== input.capacities.length) {
+    return {
+      mode: "unavailable",
+      seatCapacity: null,
+      confirmed,
+      remaining: null,
+      fillRatePercent: null,
+      overCapacity: false,
+      label: "Multiple offerings",
+    };
+  }
+
+  const seatCapacity = numeric.reduce((sum, value) => sum + value, 0);
+  const remaining = seatCapacity - confirmed;
+  const overCapacity = remaining < 0;
+  const fillRatePercent =
+    seatCapacity === 0 ? null : Math.round((confirmed / seatCapacity) * 1000) / 10;
+
+  return {
+    mode: input.capacities.length === 1 ? "single" : "aggregated",
+    seatCapacity,
+    confirmed,
+    remaining: Math.max(0, remaining),
+    fillRatePercent,
+    overCapacity,
+    label: input.capacities.length === 1 ? "Seat capacity" : "Combined seat capacity",
+  };
+}
+
+export function appendScopeToHref(
+  baseHref: string,
+  scope?: AdmissionsPopulationScope | null,
+): string {
+  if (!scope) return baseHref;
+  const url = new URL(baseHref, "https://issm.local");
+  if (scope.cycleId) url.searchParams.set("cycleId", scope.cycleId);
+  if (scope.programmeId) url.searchParams.set("programmeId", scope.programmeId);
+  if (scope.intakeId) url.searchParams.set("intakeId", scope.intakeId);
+  if (scope.offeringId) url.searchParams.set("offeringId", scope.offeringId);
+  return `${url.pathname}${url.search}`;
+}
 
 /** Process-queue rounds (current workload, not reached-stage). */
 export const BUSINESS_QUEUE_STAGE_ORDER = [
@@ -662,9 +823,24 @@ export type BusinessQueueStageKey = (typeof BUSINESS_QUEUE_STAGE_ORDER)[number][
 
 export function applicationsHrefForBusinessRound(
   roundId: AdmissionBusinessRoundId | "ALL" = "ALL",
+  scope?: AdmissionsPopulationScope | null,
 ): string {
-  if (roundId === "ALL") return "/admissions/applications";
-  return `/admissions/applications?businessRound=${encodeURIComponent(roundId)}`;
+  if (roundId === "ALL") return appendScopeToHref("/admissions/applications", scope);
+  return appendScopeToHref(
+    `/admissions/applications?businessRound=${encodeURIComponent(roundId)}`,
+    scope,
+  );
+}
+
+/** Reached-stage funnel drill-down (distinct from current-round businessRound). */
+export function applicationsHrefForReachedRound(
+  roundId: AdmissionBusinessRoundId,
+  scope?: AdmissionsPopulationScope | null,
+): string {
+  return appendScopeToHref(
+    `/admissions/applications?reachedRound=${encodeURIComponent(roundId)}`,
+    scope,
+  );
 }
 
 function toConversionPercent(numerator: number, denominator: number | null | undefined): number | null {
@@ -674,13 +850,18 @@ function toConversionPercent(numerator: number, denominator: number | null | und
   return Math.round((numerator / denominator) * 1000) / 10;
 }
 
-export function buildBusinessFunnelStages(counts: BusinessFunnelCounts): BusinessFunnelStage[] {
+export function buildBusinessFunnelStages(
+  counts: BusinessFunnelCounts,
+  scope?: AdmissionsPopulationScope | null,
+): BusinessFunnelStage[] {
   return BUSINESS_FUNNEL_STAGE_ORDER.map((stage, index) => {
     const count = counts[stage.key] ?? 0;
     const previousKey =
       index === 0 ? null : BUSINESS_FUNNEL_STAGE_ORDER[index - 1]!.key;
     const previousCount = previousKey ? counts[previousKey] : null;
     const firstCount = counts.applications;
+    const dropOffFromPrevious =
+      previousCount == null ? null : Math.max(0, previousCount - count);
     return {
       key: stage.key,
       label: stage.label,
@@ -689,9 +870,10 @@ export function buildBusinessFunnelStages(counts: BusinessFunnelCounts): Busines
         index === 0 ? null : toConversionPercent(count, previousCount),
       conversionFromFirst:
         stage.key === "applications" ? null : toConversionPercent(count, firstCount),
+      dropOffFromPrevious,
       href: stage.roundId
-        ? applicationsHrefForBusinessRound(stage.roundId)
-        : "/admissions/applications?status=SUBMITTED",
+        ? applicationsHrefForReachedRound(stage.roundId, scope)
+        : appendScopeToHref("/admissions/applications", scope),
     };
   });
 }
@@ -706,6 +888,7 @@ export function countBusinessFunnelFromSnapshots(
     ROUND_3_COUNSELLING: 0,
     ROUND_4_FEES: 0,
     ROUND_5_CONFIRMATION: 0,
+    CONFIRMED: 0,
   };
   for (const snap of snapshots) {
     if (snap.applicationStatus === "CANCELLED" || snap.applicationStatus === "DRAFT") continue;
@@ -741,11 +924,14 @@ export function countBusinessOverviewFromSnapshots(
 ): {
   applications: number;
   inAdmissionRounds: number;
+  activeInJourney: number;
   readyToConfirm: number;
   confirmed: number;
+  conversionPercent: number | null;
 } {
   let applications = 0;
   let inAdmissionRounds = 0;
+  let activeInJourney = 0;
   let readyToConfirm = 0;
   let confirmed = 0;
   const activeRounds = new Set<AdmissionBusinessRoundId>([
@@ -761,10 +947,18 @@ export function countBusinessOverviewFromSnapshots(
     applications += 1;
     const current = getCurrentBusinessRound(snap);
     if (current && activeRounds.has(current)) inAdmissionRounds += 1;
+    if (isActiveInJourney(snap)) activeInJourney += 1;
     if (current === "ROUND_5_CONFIRMATION") readyToConfirm += 1;
     if (snap.confirmationStatus === "CONFIRMED" || current === "CONFIRMED" || current === "HANDOVER") {
       confirmed += 1;
     }
   }
-  return { applications, inAdmissionRounds, readyToConfirm, confirmed };
+  return {
+    applications,
+    inAdmissionRounds,
+    activeInJourney,
+    readyToConfirm,
+    confirmed,
+    conversionPercent: toConversionPercent(confirmed, applications),
+  };
 }

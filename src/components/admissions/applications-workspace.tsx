@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ChevronDown, Filter, Inbox, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -17,9 +18,15 @@ import {
   ADMISSION_BUSINESS_ROUND_LABELS,
   ADMISSION_BUSINESS_ROUNDS,
   BUSINESS_ROUND_STATUS_FILTERS,
+  type AdmissionBusinessRoundId,
+  type AdmissionsPopulationScope,
+  type BusinessFunnelStage,
+  type BusinessQueueStageKey,
+  type SeatCapacityHealth,
 } from "@/lib/admissions/business-journey";
 import {
   AdmissionsDataTable,
+  AdmissionsDrawer,
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsField,
@@ -40,7 +47,28 @@ import {
   type AdmissionCycle,
   type AdmissionIntake,
 } from "@/types/admissions";
-import type { ApplicationsCommandMetrics } from "@/server/services/admissions/application-operations";
+
+/** Client-safe mirror of BusinessJourneyDashboardAnalytics (server module is server-only). */
+type ApplicationsOperationsAnalytics = {
+  overview: {
+    totalLeads: number;
+    applications: number;
+    inAdmissionRounds: number;
+    activeInJourney: number;
+    readyToConfirm: number;
+    confirmed: number;
+    conversionPercent: number | null;
+  };
+  seatHealth: SeatCapacityHealth;
+  scope: AdmissionsPopulationScope;
+  funnel: BusinessFunnelStage[];
+  processQueue: Array<{
+    key: BusinessQueueStageKey;
+    label: string;
+    value: number;
+    href: string;
+  }>;
+};
 
 const BASE = "/admissions/applications";
 
@@ -48,10 +76,49 @@ type OfferingOption = {
   id: string;
   label: string;
   cycle_id: string;
+  cycle_code?: string;
+  cycle_name?: string;
   intake_id: string;
+  intake_code?: string;
+  intake_name?: string;
   programme_code: string;
   programme_name: string;
 };
+
+type WorkspaceFilters = {
+  search: string;
+  status: string;
+  cycleId: string;
+  intakeId: string;
+  programmeId: string;
+  offeringId: string;
+  businessRound: string;
+  reachedRound: string;
+  roundStatus: string;
+  applicantSearch: string;
+};
+
+const ROUND_ACTION: Partial<
+  Record<AdmissionBusinessRoundId, { label: string; tab: string }>
+> = {
+  APPLICATION: { label: "Complete", tab: "overview" },
+  PRE_SCREENING: { label: "Review docs", tab: "documents" },
+  ROUND_1_MET: { label: "Send MET", tab: "assessment" },
+  ROUND_2_INTERVIEW: { label: "Schedule Interview", tab: "interview" },
+  ROUND_3_COUNSELLING: { label: "Counselling", tab: "counselling" },
+  ROUND_4_FEES: { label: "Fees", tab: "fees" },
+  ROUND_5_CONFIRMATION: { label: "Confirm", tab: "confirmation" },
+  CONFIRMED: { label: "View confirmation", tab: "confirmation" },
+  HANDOVER: { label: "Handover", tab: "handover" },
+};
+
+const INTAKE_LINKS = [
+  { href: "/admissions/integrations", label: "Integrations", hint: "Website & channel intake" },
+  { href: `${BASE}/forms`, label: "Forms", hint: "Public application forms" },
+  { href: `${BASE}?mode=new`, label: "Manual entry", hint: "Create a draft application" },
+  { href: `${BASE}/import`, label: "Import", hint: "CSV / XLSX bulk import" },
+  { href: `${BASE}/intake-inbox`, label: "Intake inbox", hint: "Failed mapping retries" },
+] as const;
 
 function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
   return (
@@ -73,6 +140,22 @@ function formatDate(value: string | null) {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+function formatPct(value: number | null | undefined) {
+  return value === null || value === undefined ? "—" : `${value}%`;
+}
+
+function contextualRowAction(row: AdmissionApplicationListItem) {
+  if (row.status === "CANCELLED") return null;
+  const roundId = row.business_round_id as AdmissionBusinessRoundId | null | undefined;
+  if (!roundId) return null;
+  const mapped = ROUND_ACTION[roundId];
+  if (!mapped) return null;
+  return {
+    label: mapped.label,
+    href: `${BASE}/${row.id}?tab=${mapped.tab}`,
+  };
+}
+
 export function AdmissionsApplicationsWorkspace({
   applications,
   total,
@@ -89,23 +172,15 @@ export function AdmissionsApplicationsWorkspace({
   configured,
   loadError,
   roleLabel,
-  metrics,
+  scopeLabel,
+  analytics,
   initialMode = "list",
 }: {
   applications: AdmissionApplicationListItem[];
   total: number;
   page: number;
   pageSize: number;
-  filters: {
-    search: string;
-    status: string;
-    cycleId: string;
-    intakeId: string;
-    programmeId: string;
-    businessRound: string;
-    roundStatus: string;
-    applicantSearch: string;
-  };
+  filters: WorkspaceFilters;
   cycles: AdmissionCycle[];
   intakes: AdmissionIntake[];
   programmes: Array<{ id: string; code: string; name: string }>;
@@ -116,7 +191,8 @@ export function AdmissionsApplicationsWorkspace({
   configured: boolean;
   loadError?: string;
   roleLabel: string;
-  metrics?: ApplicationsCommandMetrics | null;
+  scopeLabel: string;
+  analytics?: ApplicationsOperationsAnalytics | null;
   initialMode?: "list" | "new";
 }) {
   const router = useRouter();
@@ -125,14 +201,46 @@ export function AdmissionsApplicationsWorkspace({
   );
   const [selectedApplicant, setSelectedApplicant] = useState<AdmissionApplicant | null>(null);
   const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [intakeOpen, setIntakeOpen] = useState(false);
+  const intakeRef = useRef<HTMLDivElement>(null);
 
-  const filteredIntakes = useMemo(
-    () =>
-      filters.cycleId
-        ? intakes.filter((intake) => intake.admission_cycle_id === filters.cycleId)
-        : intakes,
-    [filters.cycleId, intakes],
+  useEffect(() => {
+    if (!intakeOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (!intakeRef.current?.contains(event.target as Node)) {
+        setIntakeOpen(false);
+      }
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setIntakeOpen(false);
+    }
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [intakeOpen]);
+
+  const selectedProgramme = useMemo(
+    () => programmes.find((programme) => programme.id === filters.programmeId) ?? null,
+    [filters.programmeId, programmes],
   );
+
+  const scopedOfferings = useMemo(() => {
+    return openOfferings.filter((offering) => {
+      if (filters.cycleId && offering.cycle_id !== filters.cycleId) return false;
+      if (filters.intakeId && offering.intake_id !== filters.intakeId) return false;
+      if (
+        selectedProgramme &&
+        offering.programme_code !== selectedProgramme.code
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [filters.cycleId, filters.intakeId, openOfferings, selectedProgramme]);
 
   const [createApplicantResult, createApplicantFormAction, createApplicantPending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -173,7 +281,7 @@ export function AdmissionsApplicationsWorkspace({
     null,
   );
 
-  function hrefFor(next: Partial<typeof filters> & { page?: number }) {
+  function hrefFor(next: Partial<WorkspaceFilters> & { page?: number; mode?: "list" | "new" }) {
     const params = new URLSearchParams();
     const merged = { ...filters, ...next };
     if (merged.search) params.set("search", merged.search);
@@ -181,55 +289,186 @@ export function AdmissionsApplicationsWorkspace({
     if (merged.cycleId) params.set("cycleId", merged.cycleId);
     if (merged.intakeId) params.set("intakeId", merged.intakeId);
     if (merged.programmeId) params.set("programmeId", merged.programmeId);
+    if (merged.offeringId) params.set("offeringId", merged.offeringId);
     if (merged.businessRound && merged.businessRound !== "ALL") {
       params.set("businessRound", merged.businessRound);
+    }
+    if (merged.reachedRound && merged.reachedRound !== "ALL") {
+      params.set("reachedRound", merged.reachedRound);
     }
     if (merged.roundStatus && merged.roundStatus !== "ALL") {
       params.set("roundStatus", merged.roundStatus);
     }
     if (merged.applicantSearch) params.set("applicantSearch", merged.applicantSearch);
+    if (next.mode === "new" || (mode === "new" && next.mode !== "list")) {
+      params.set("mode", "new");
+    }
     if (next.page && next.page > 1) params.set("page", String(next.page));
     const qs = params.toString();
     return qs ? `${BASE}?${qs}` : BASE;
   }
 
+  function pushScope(next: Partial<WorkspaceFilters>) {
+    router.push(hrefFor({ ...next, page: 1 }));
+  }
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; clear: Partial<WorkspaceFilters> }> = [];
+    if (filters.businessRound && filters.businessRound !== "ALL") {
+      chips.push({
+        key: "businessRound",
+        label: `Round: ${ADMISSION_BUSINESS_ROUND_LABELS[filters.businessRound as AdmissionBusinessRoundId] ?? filters.businessRound}`,
+        clear: { businessRound: "ALL" },
+      });
+    }
+    if (filters.reachedRound && filters.reachedRound !== "ALL") {
+      chips.push({
+        key: "reachedRound",
+        label: `Reached: ${ADMISSION_BUSINESS_ROUND_LABELS[filters.reachedRound as AdmissionBusinessRoundId] ?? filters.reachedRound}`,
+        clear: { reachedRound: "ALL" },
+      });
+    }
+    if (filters.roundStatus && filters.roundStatus !== "ALL") {
+      chips.push({
+        key: "roundStatus",
+        label: `Round status: ${filters.roundStatus}`,
+        clear: { roundStatus: "ALL" },
+      });
+    }
+    if (filters.status && filters.status !== "ALL") {
+      chips.push({
+        key: "status",
+        label: `Outcome: ${ADMISSION_APPLICATION_STATUS_LABELS[filters.status as AdmissionApplicationStatus] ?? filters.status}`,
+        clear: { status: "ALL" },
+      });
+    }
+    if (filters.intakeId && !filters.offeringId) {
+      const intake = intakes.find((row) => row.id === filters.intakeId);
+      chips.push({
+        key: "intakeId",
+        label: `Intake: ${intake?.code ?? "Selected"}`,
+        clear: { intakeId: "" },
+      });
+    }
+    return chips;
+  }, [filters, intakes]);
+
+  const filterBadgeCount = activeFilterChips.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const creating = mode === "new";
+  const overview = analytics?.overview;
+  const seatHealth = analytics?.seatHealth;
+  const funnel = analytics?.funnel ?? [];
+  const processQueue = analytics?.processQueue ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-full min-w-0 space-y-3 overflow-x-hidden">
       <AdmissionsPageHeader
         title="Applications"
-        description={`Unified application intake · ${roleLabel}`}
+        description={scopeLabel}
+        size="compact"
+        meta={
+          <span className="text-[11px] text-[var(--issm-muted)]">{roleLabel}</span>
+        }
         actions={
-          canManageApplications ? (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <form
+              className="relative min-w-[10rem] max-w-[16rem] flex-1 sm:flex-none"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const formData = new FormData(event.currentTarget);
+                router.push(
+                  hrefFor({
+                    search: String(formData.get("search") ?? ""),
+                    page: 1,
+                    mode: "list",
+                  }),
+                );
+                setMode("list");
+              }}
+            >
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--issm-muted)]"
+                aria-hidden
+              />
+              <Input
+                id="header-search"
+                name="search"
+                defaultValue={filters.search}
+                placeholder="Search…"
+                className="h-8 pl-8 text-[12px]"
+              />
+            </form>
+            <Button
+              type="button"
+              size="sm"
+              variant={filtersOpen ? "default" : "outline"}
+              onClick={() => setFiltersOpen(true)}
+            >
+              <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Filters
+              {filterBadgeCount > 0 ? (
+                <span className="ml-1.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-[var(--issm-brand)] px-1 text-[10px] font-bold text-white">
+                  {filterBadgeCount}
+                </span>
+              ) : null}
+            </Button>
+            <div className="relative" ref={intakeRef}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setIntakeOpen((open) => !open)}
+                aria-expanded={intakeOpen}
+                aria-haspopup="menu"
+              >
+                <Inbox className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                Intake
+                <ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
+              </Button>
+              {intakeOpen ? (
+                <div
+                  role="menu"
+                  className="absolute right-0 z-40 mt-1 w-[16.5rem] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
+                >
+                  {INTAKE_LINKS.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      role="menuitem"
+                      className="block rounded-md px-2.5 py-2 no-underline hover:bg-[var(--issm-brand-soft)]/50"
+                      onClick={() => setIntakeOpen(false)}
+                    >
+                      <span className="block text-[12px] font-semibold text-[var(--issm-ink)]">
+                        {item.label}
+                      </span>
+                      <span className="block text-[11px] text-[var(--issm-muted)]">{item.hint}</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            {canManageApplications ? (
               <Button
                 type="button"
                 size="sm"
                 variant={creating ? "outline" : "default"}
                 onClick={() => {
-                  setMode(creating ? "list" : "new");
                   setSelectedApplicant(null);
                   setCreateApplicantOpen(false);
+                  if (creating) {
+                    setMode("list");
+                    router.push(hrefFor({ mode: "list", applicantSearch: "" }));
+                  } else {
+                    setMode("new");
+                    router.push(hrefFor({ mode: "new" }));
+                  }
                 }}
               >
                 {creating ? "Back to list" : "+ New Application"}
               </Button>
-              <Button asChild size="sm" variant="outline">
-                <Link href={`${BASE}/forms`}>Create Form</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline">
-                <Link href={`${BASE}/import`}>Import Applications</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline">
-                <Link href={`${BASE}/met-tests`}>MET Tests</Link>
-              </Button>
-              <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/integrations">Integrations</Link>
-              </Button>
-            </div>
-          ) : undefined
+            ) : null}
+          </div>
         }
       />
 
@@ -248,90 +487,202 @@ export function AdmissionsApplicationsWorkspace({
         />
       ) : null}
 
-      {!creating && metrics ? (
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-7">
+      {!creating ? (
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5">
+          <AdmissionsField id="scopeCycleId" label="Cycle" className="min-w-[10rem] flex-1">
+            <select
+              id="scopeCycleId"
+              className={admissionsControlClassName}
+              value={filters.cycleId}
+              onChange={(event) => {
+                const cycleId = event.target.value;
+                const offeringStillValid =
+                  filters.offeringId &&
+                  openOfferings.some(
+                    (offering) =>
+                      offering.id === filters.offeringId &&
+                      (!cycleId || offering.cycle_id === cycleId),
+                  );
+                pushScope({
+                  cycleId,
+                  offeringId: offeringStillValid ? filters.offeringId : "",
+                  intakeId: offeringStillValid ? filters.intakeId : "",
+                });
+              }}
+            >
+              <option value="">All cycles</option>
+              {cycles.map((cycle) => (
+                <option key={cycle.id} value={cycle.id}>
+                  {cycle.code} — {cycle.name}
+                </option>
+              ))}
+            </select>
+          </AdmissionsField>
+          <AdmissionsField id="scopeProgrammeId" label="Programme" className="min-w-[10rem] flex-1">
+            <select
+              id="scopeProgrammeId"
+              className={admissionsControlClassName}
+              value={filters.programmeId}
+              onChange={(event) => {
+                const programmeId = event.target.value;
+                const programme = programmes.find((row) => row.id === programmeId) ?? null;
+                const offeringStillValid =
+                  filters.offeringId &&
+                  openOfferings.some(
+                    (offering) =>
+                      offering.id === filters.offeringId &&
+                      (!programme || offering.programme_code === programme.code),
+                  );
+                pushScope({
+                  programmeId,
+                  offeringId: offeringStillValid ? filters.offeringId : "",
+                  intakeId: offeringStillValid ? filters.intakeId : "",
+                });
+              }}
+            >
+              <option value="">All programmes</option>
+              {programmes.map((programme) => (
+                <option key={programme.id} value={programme.id}>
+                  {programme.code} — {programme.name}
+                </option>
+              ))}
+            </select>
+          </AdmissionsField>
+          <AdmissionsField id="scopeOfferingId" label="Offering" className="min-w-[12rem] flex-[1.4]">
+            <select
+              id="scopeOfferingId"
+              className={admissionsControlClassName}
+              value={filters.offeringId}
+              onChange={(event) => {
+                const offeringId = event.target.value;
+                const offering = openOfferings.find((row) => row.id === offeringId) ?? null;
+                const programme =
+                  offering &&
+                  programmes.find((row) => row.code === offering.programme_code);
+                pushScope({
+                  offeringId,
+                  cycleId: offering?.cycle_id || filters.cycleId,
+                  intakeId: offering?.intake_id || "",
+                  programmeId: programme?.id || filters.programmeId,
+                });
+              }}
+            >
+              <option value="">All offerings</option>
+              {scopedOfferings.map((offering) => (
+                <option key={offering.id} value={offering.id}>
+                  {offering.label}
+                </option>
+              ))}
+            </select>
+          </AdmissionsField>
+        </div>
+      ) : null}
+
+      {!creating && analytics ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           <AdmissionsStatCard
-            label="New / Submitted"
-            value={metrics.draftCount + metrics.submittedCount}
-            hint={`${metrics.draftCount} draft · ${metrics.submittedCount} submitted (7d)`}
+            label="Applications"
+            value={overview?.applications ?? 0}
             tone="brand"
+            className="!py-2.5"
           />
-          <AdmissionsStatCard label="Documents Pending" value={metrics.pendingDocuments} tone="warning" />
-          <AdmissionsStatCard label="Eligibility Pending" value={metrics.pendingEligibility} />
-          <AdmissionsStatCard label="MET Pending" value={metrics.pendingAssessments} />
-          <AdmissionsStatCard label="Interview Pending" value={metrics.pendingInterviews} />
-          <AdmissionsStatCard label="Offers Pending" value={metrics.pendingOffers} tone="warning" />
-          <AdmissionsStatCard label="Confirmed" value={metrics.confirmedCount} tone="success" />
+          <AdmissionsStatCard
+            label="Active in journey"
+            value={overview?.activeInJourney ?? 0}
+            className="!py-2.5"
+          />
+          <AdmissionsStatCard
+            label="Confirmed"
+            value={overview?.confirmed ?? 0}
+            tone="success"
+            className="!py-2.5"
+          />
+          <AdmissionsStatCard
+            label="Capacity"
+            value={seatHealth?.seatCapacity ?? "—"}
+            hint={seatHealth?.label}
+            className="!py-2.5"
+          />
+          <AdmissionsStatCard
+            label="Remaining"
+            value={
+              seatHealth == null || seatHealth.seatCapacity == null
+                ? "—"
+                : seatHealth.overCapacity
+                  ? `Over by ${Math.max(0, seatHealth.confirmed - seatHealth.seatCapacity)}`
+                  : (seatHealth.remaining ?? 0)
+            }
+            tone={seatHealth?.overCapacity ? "danger" : "default"}
+            className="!py-2.5"
+          />
+          <AdmissionsStatCard
+            label="App → Confirmed %"
+            value={formatPct(overview?.conversionPercent)}
+            tone="brand"
+            className="!py-2.5"
+          />
         </div>
       ) : null}
 
-      {!creating ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-          {[
-            {
-              title: "External website",
-              body: "Secure Application Intake API for the ISSM website.",
-              href: "/admissions/integrations",
-              cta: "Configure",
-            },
-            {
-              title: "Public form builder",
-              body: "Publish APPLICATION / ENQUIRY forms with a public link.",
-              href: `${BASE}/forms`,
-              cta: "Open forms",
-            },
-            {
-              title: "Manual staff entry",
-              body: "Create draft or submit through canonical intake.",
-              href: `${BASE}?mode=new`,
-              cta: "New application",
-            },
-            {
-              title: "Bulk import",
-              body: "CSV and XLSX rows converge on the same applicant/application tables via canonical intake.",
-              href: `${BASE}/import`,
-              cta: "Import",
-            },
-            {
-              title: "Intake inbox",
-              body: "Review website and import rows that failed offering mapping, then retry.",
-              href: `${BASE}/intake-inbox`,
-              cta: "Open inbox",
-            },
-          ].map((card) => (
-            <AdmissionsSectionCard key={card.title} title={card.title} description={card.body}>
-              <Button asChild size="sm" variant="outline">
-                <Link href={card.href}>{card.cta}</Link>
-              </Button>
-            </AdmissionsSectionCard>
-          ))}
-        </div>
-      ) : null}
-
-      {!creating ? (
+      {!creating && funnel.length > 0 ? (
         <AdmissionsSectionCard
-          title="Application pipeline"
-          description="Derived stages via getApplicationJourney — not stored application status."
+          title="Reached funnel"
+          description="Applicants who reached each round — click to filter by reached stage."
         >
-          <p className="m-0 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-            {[
-              "SUBMITTED",
-              "DOCUMENTS",
-              "ELIGIBILITY",
-              "MET",
-              "INTERVIEW",
-              "SELECTION",
-              "OFFER",
-              "CONFIRMATION",
-            ].map((stage, index) => (
-              <span key={stage} className="inline-flex items-center gap-2">
-                {index > 0 ? <span aria-hidden>→</span> : null}
-                <span className="rounded border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2 py-1 text-[var(--issm-ink)]">
-                  {stage}
-                </span>
-              </span>
+          <ol className="m-0 flex gap-2 overflow-x-auto p-0 pb-1">
+            {funnel.map((stage, index) => (
+              <li key={stage.key} className="list-none min-w-[8.5rem] flex-1">
+                <Link
+                  href={stage.href}
+                  className="block h-full rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-2.5 py-2 no-underline transition hover:border-[var(--issm-brand)]/40"
+                >
+                  <p className="m-0 truncate text-[11px] font-semibold text-[var(--issm-ink)]">
+                    {stage.label}
+                  </p>
+                  <p className="m-0 mt-0.5 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
+                    {stage.count}
+                  </p>
+                  {index > 0 ? (
+                    <p className="m-0 mt-0.5 text-[10px] text-[var(--issm-muted)]">
+                      {formatPct(stage.conversionFromPrevious)} from prior
+                      {stage.dropOffFromPrevious != null
+                        ? ` · −${stage.dropOffFromPrevious} drop-off`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="m-0 mt-0.5 text-[10px] text-[var(--issm-muted)]">
+                      Submitted applications
+                    </p>
+                  )}
+                </Link>
+              </li>
             ))}
-          </p>
+          </ol>
+        </AdmissionsSectionCard>
+      ) : null}
+
+      {!creating && processQueue.length > 0 ? (
+        <AdmissionsSectionCard
+          title="Current workload"
+          description="Applications currently waiting in each business round."
+        >
+          <ul className="m-0 grid gap-1.5 p-0 sm:grid-cols-2 xl:grid-cols-4">
+            {processQueue.map((item) => (
+              <li key={item.key} className="list-none">
+                <Link
+                  href={item.href}
+                  className="flex items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] px-2.5 py-2 no-underline transition hover:border-[var(--issm-brand)]/40"
+                >
+                  <span className="truncate text-[12px] font-semibold text-[var(--issm-ink)]">
+                    {item.label}
+                  </span>
+                  <span className="tabular-nums text-[13px] font-bold text-[var(--issm-ink)]">
+                    {item.value}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </AdmissionsSectionCard>
       ) : null}
 
@@ -350,6 +701,7 @@ export function AdmissionsApplicationsWorkspace({
                 router.push(
                   hrefFor({
                     applicantSearch: typeof value === "string" ? value : "",
+                    mode: "new",
                   }),
                 );
                 setMode("new");
@@ -496,16 +848,18 @@ export function AdmissionsApplicationsWorkspace({
                     name="admissionProgramOfferingId"
                     required
                     className={admissionsControlClassName}
-                    defaultValue=""
+                    defaultValue={filters.offeringId || ""}
                   >
                     <option value="" disabled>
                       Select an OPEN offering
                     </option>
-                    {openOfferings.map((offering) => (
-                      <option key={offering.id} value={offering.id}>
-                        {offering.label}
-                      </option>
-                    ))}
+                    {(scopedOfferings.length > 0 ? scopedOfferings : openOfferings).map(
+                      (offering) => (
+                        <option key={offering.id} value={offering.id}>
+                          {offering.label}
+                        </option>
+                      ),
+                    )}
                   </select>
                 </AdmissionsField>
                 {openOfferings.length === 0 ? (
@@ -531,138 +885,38 @@ export function AdmissionsApplicationsWorkspace({
             ) : null}
           </div>
         </AdmissionsSectionCard>
-      ) : (
+      ) : null}
+
+      {!creating ? (
         <>
-          <AdmissionsSectionCard inset>
-            <form
-              className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const formData = new FormData(event.currentTarget);
-                router.push(
-                  hrefFor({
-                    search: String(formData.get("search") ?? ""),
-                    status: String(formData.get("status") ?? "ALL"),
-                    cycleId: String(formData.get("cycleId") ?? ""),
-                    intakeId: String(formData.get("intakeId") ?? ""),
-                    programmeId: String(formData.get("programmeId") ?? ""),
-                    businessRound: String(formData.get("businessRound") ?? "ALL"),
-                    roundStatus: String(formData.get("roundStatus") ?? "ALL"),
+          {activeFilterChips.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeFilterChips.map((chip) => (
+                <Link
+                  key={chip.key}
+                  href={hrefFor({ ...chip.clear, page: 1 })}
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 text-[11px] font-semibold text-[var(--issm-ink)] no-underline"
+                >
+                  {chip.label}
+                  <span aria-hidden>×</span>
+                </Link>
+              ))}
+              <Button asChild size="sm" variant="ghost">
+                <Link
+                  href={hrefFor({
+                    businessRound: "ALL",
+                    reachedRound: "ALL",
+                    roundStatus: "ALL",
+                    status: "ALL",
+                    intakeId: filters.offeringId ? filters.intakeId : "",
                     page: 1,
-                  }),
-                );
-              }}
-            >
-              <AdmissionsField id="search" label="Search" className="md:col-span-2 lg:col-span-3">
-                <Input
-                  id="search"
-                  name="search"
-                  defaultValue={filters.search}
-                  placeholder="Application ID, applicant, email, mobile…"
-                />
-              </AdmissionsField>
-              <AdmissionsField id="status" label="Status">
-                <select
-                  id="status"
-                  name="status"
-                  defaultValue={filters.status}
-                  className={admissionsControlClassName}
+                  })}
                 >
-                  <option value="ALL">All</option>
-                  {ADMISSION_APPLICATION_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {ADMISSION_APPLICATION_STATUS_LABELS[status]}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="cycleId" label="Cycle">
-                <select
-                  id="cycleId"
-                  name="cycleId"
-                  defaultValue={filters.cycleId}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All cycles</option>
-                  {cycles.map((cycle) => (
-                    <option key={cycle.id} value={cycle.id}>
-                      {cycle.code} — {cycle.name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="intakeId" label="Intake">
-                <select
-                  id="intakeId"
-                  name="intakeId"
-                  defaultValue={filters.intakeId}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All intakes</option>
-                  {filteredIntakes.map((intake) => (
-                    <option key={intake.id} value={intake.id}>
-                      {intake.code} — {intake.name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="programmeId" label="Programme">
-                <select
-                  id="programmeId"
-                  name="programmeId"
-                  defaultValue={filters.programmeId}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All programmes</option>
-                  {programmes.map((programme) => (
-                    <option key={programme.id} value={programme.id}>
-                      {programme.code} — {programme.name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="businessRound" label="Business Round">
-                <select
-                  id="businessRound"
-                  name="businessRound"
-                  defaultValue={filters.businessRound}
-                  className={admissionsControlClassName}
-                >
-                  <option value="ALL">All rounds</option>
-                  {ADMISSION_BUSINESS_ROUNDS.filter((round) => round !== "APPLICATION").map(
-                    (round) => (
-                      <option key={round} value={round}>
-                        {ADMISSION_BUSINESS_ROUND_LABELS[round]}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="roundStatus" label="Round Status">
-                <select
-                  id="roundStatus"
-                  name="roundStatus"
-                  defaultValue={filters.roundStatus}
-                  className={admissionsControlClassName}
-                >
-                  <option value="ALL">All statuses</option>
-                  {BUSINESS_ROUND_STATUS_FILTERS.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-                <Button type="submit" size="sm">
-                  Apply filters
-                </Button>
-                <Button type="button" size="sm" variant="outline" asChild>
-                  <Link href={BASE}>Reset</Link>
-                </Button>
-              </div>
-            </form>
-          </AdmissionsSectionCard>
+                  Clear filters
+                </Link>
+              </Button>
+            </div>
+          ) : null}
 
           <AdmissionsSectionCard
             title="Applications"
@@ -685,11 +939,12 @@ export function AdmissionsApplicationsWorkspace({
                 <thead>
                   <tr>
                     <th>Applicant</th>
-                    <th>Application ID</th>
+                    <th>App ID</th>
                     <th className="hidden md:table-cell">Programme</th>
+                    <th className="hidden xl:table-cell">Owner</th>
                     <th>Current Round</th>
                     <th className="hidden sm:table-cell">Round Status</th>
-                    <th className="hidden xl:table-cell">Next Action</th>
+                    <th className="hidden lg:table-cell">Next Action</th>
                     <th className="hidden lg:table-cell">Last Activity</th>
                     <th>Actions</th>
                   </tr>
@@ -701,12 +956,13 @@ export function AdmissionsApplicationsWorkspace({
                       roundStatus: row.business_round_status ?? "—",
                       nextAction: row.business_next_action ?? "Open application journey",
                     };
+                    const action = contextualRowAction(row);
                     return (
                       <tr key={row.id}>
                         <td>
                           <Link
                             href={`/admissions/applicants/${row.applicant_id}`}
-                            className="block max-w-[11rem] truncate font-semibold text-[var(--issm-ink)] no-underline hover:underline"
+                            className="block max-w-[10rem] truncate font-semibold text-[var(--issm-ink)] no-underline hover:underline"
                           >
                             {admissionApplicantDisplayName({
                               first_name: row.applicant_first_name,
@@ -719,8 +975,11 @@ export function AdmissionsApplicationsWorkspace({
                           </div>
                         </td>
                         <td className="font-mono text-[11px]">{row.application_number}</td>
-                        <td className="hidden max-w-[10rem] truncate text-[11px] md:table-cell">
+                        <td className="hidden max-w-[9rem] truncate text-[11px] md:table-cell">
                           {row.programme_code} — {row.programme_name}
+                        </td>
+                        <td className="hidden text-[11px] text-[var(--issm-muted)] xl:table-cell">
+                          —
                         </td>
                         <td className="text-[11px] font-semibold">
                           <div>{stage.currentStage}</div>
@@ -729,7 +988,7 @@ export function AdmissionsApplicationsWorkspace({
                           </div>
                         </td>
                         <td className="hidden text-[11px] sm:table-cell">{stage.roundStatus}</td>
-                        <td className="hidden max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)] xl:table-cell">
+                        <td className="hidden max-w-[9rem] truncate text-[11px] text-[var(--issm-muted)] lg:table-cell">
                           {stage.nextAction}
                         </td>
                         <td className="hidden whitespace-nowrap text-[11px] lg:table-cell">
@@ -740,21 +999,11 @@ export function AdmissionsApplicationsWorkspace({
                             <Button asChild size="sm" variant="outline">
                               <Link href={`${BASE}/${row.id}`}>Open</Link>
                             </Button>
-                            {row.status === "SUBMITTED" ? (
-                              <>
-                                <Button asChild size="sm" variant="ghost">
-                                  <Link href={`${BASE}/${row.id}?tab=assessment`}>Send MET</Link>
-                                </Button>
-                                <Button asChild size="sm" variant="ghost">
-                                  <Link href={`${BASE}/${row.id}?tab=interview`}>
-                                    Schedule Interview
-                                  </Link>
-                                </Button>
-                              </>
+                            {action ? (
+                              <Button asChild size="sm" variant="ghost">
+                                <Link href={action.href}>{action.label}</Link>
+                              </Button>
                             ) : null}
-                            <Button asChild size="sm" variant="ghost">
-                              <Link href={`${BASE}/${row.id}?tab=overview`}>More</Link>
-                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -764,7 +1013,7 @@ export function AdmissionsApplicationsWorkspace({
               </AdmissionsDataTable>
             )}
             {totalPages > 1 ? (
-              <div className="mt-4 flex gap-2">
+              <div className="mt-3 flex gap-2">
                 {page > 1 ? (
                   <Button asChild variant="outline" size="sm">
                     <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
@@ -779,7 +1028,166 @@ export function AdmissionsApplicationsWorkspace({
             ) : null}
           </AdmissionsSectionCard>
         </>
-      )}
+      ) : null}
+
+      <AdmissionsDrawer
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        description="Journey, academic scope, and outcome filters."
+        footer={
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setFiltersOpen(false);
+                router.push(
+                  hrefFor({
+                    businessRound: "ALL",
+                    reachedRound: "ALL",
+                    roundStatus: "ALL",
+                    status: "ALL",
+                    intakeId: filters.offeringId ? filters.intakeId : "",
+                    page: 1,
+                  }),
+                );
+              }}
+            >
+              Reset
+            </Button>
+            <Button type="submit" size="sm" form="applications-filters-form">
+              Apply filters
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="applications-filters-form"
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+            setFiltersOpen(false);
+            router.push(
+              hrefFor({
+                businessRound: String(formData.get("businessRound") ?? "ALL"),
+                reachedRound: String(formData.get("reachedRound") ?? "ALL"),
+                roundStatus: String(formData.get("roundStatus") ?? "ALL"),
+                status: String(formData.get("status") ?? "ALL"),
+                intakeId: String(formData.get("intakeId") ?? ""),
+                page: 1,
+              }),
+            );
+          }}
+        >
+          <div>
+            <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Journey
+            </p>
+            <div className="grid gap-3">
+              <AdmissionsField id="businessRound" label="Current round">
+                <select
+                  id="businessRound"
+                  name="businessRound"
+                  defaultValue={filters.businessRound}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All rounds</option>
+                  {ADMISSION_BUSINESS_ROUNDS.filter((round) => round !== "APPLICATION").map(
+                    (round) => (
+                      <option key={round} value={round}>
+                        {ADMISSION_BUSINESS_ROUND_LABELS[round]}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="roundStatus" label="Round status">
+                <select
+                  id="roundStatus"
+                  name="roundStatus"
+                  defaultValue={filters.roundStatus}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">All statuses</option>
+                  {BUSINESS_ROUND_STATUS_FILTERS.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="reachedRound" label="Reached round">
+                <select
+                  id="reachedRound"
+                  name="reachedRound"
+                  defaultValue={filters.reachedRound}
+                  className={admissionsControlClassName}
+                >
+                  <option value="ALL">Any</option>
+                  {ADMISSION_BUSINESS_ROUNDS.map((round) => (
+                    <option key={round} value={round}>
+                      {ADMISSION_BUSINESS_ROUND_LABELS[round]}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+            </div>
+          </div>
+
+          <div>
+            <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Academic
+            </p>
+            <p className="m-0 mb-2 text-[11px] text-[var(--issm-muted)]">
+              Cycle, programme, and offering are set in the page scope selectors. Optional intake
+              narrows further when no offering is selected.
+            </p>
+            <AdmissionsField id="intakeId" label="Intake (optional)">
+              <select
+                id="intakeId"
+                name="intakeId"
+                defaultValue={filters.intakeId}
+                className={admissionsControlClassName}
+                disabled={Boolean(filters.offeringId)}
+              >
+                <option value="">All intakes</option>
+                {(filters.cycleId
+                  ? intakes.filter((intake) => intake.admission_cycle_id === filters.cycleId)
+                  : intakes
+                ).map((intake) => (
+                  <option key={intake.id} value={intake.id}>
+                    {intake.code} — {intake.name}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+          </div>
+
+          <div>
+            <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Outcome
+            </p>
+            <AdmissionsField id="status" label="Application status">
+              <select
+                id="status"
+                name="status"
+                defaultValue={filters.status}
+                className={admissionsControlClassName}
+              >
+                <option value="ALL">All</option>
+                {ADMISSION_APPLICATION_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {ADMISSION_APPLICATION_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+          </div>
+        </form>
+      </AdmissionsDrawer>
     </div>
   );
 }

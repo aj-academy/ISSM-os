@@ -102,12 +102,15 @@ describe("admissions application intake orchestration", () => {
     const workspace = read("src/components/admissions/applications-workspace.tsx");
     const publicForm = read("src/app/forms/[slug]/page.tsx");
     const importPage = read("src/app/(protected)/admissions/applications/import/page.tsx");
-    expect(workspace).toContain("New / Submitted");
-    expect(workspace).toContain("Documents Pending");
-    expect(workspace).toContain("MET Pending");
-    expect(workspace).toContain("Create Form");
-    expect(workspace).toContain("Import Applications");
-    expect(workspace).toContain("getApplicationJourney");
+    // Operations redesign: health + reached funnel + workload; intake under menu.
+    expect(workspace).toContain("Reached funnel");
+    expect(workspace).toContain("Current workload");
+    expect(workspace).toContain("Active in journey");
+    expect(workspace).toContain("Intake");
+    expect(workspace).toContain("${BASE}/forms");
+    expect(workspace).toContain("${BASE}/import");
+    expect(workspace).toContain("${BASE}/intake-inbox");
+    expect(workspace).toContain("/admissions/integrations");
     expect(publicForm).toContain("PublicAdmissionForm");
     expect(importPage).toContain("AdmissionsApplicationImportWorkspace");
   });

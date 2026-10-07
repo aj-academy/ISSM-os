@@ -434,6 +434,18 @@ export const admissionApplicationIdSchema = z
   })
   .strict();
 
+const BUSINESS_ROUND_QUERY_VALUES = [
+  "APPLICATION",
+  "PRE_SCREENING",
+  "ROUND_1_MET",
+  "ROUND_2_INTERVIEW",
+  "ROUND_3_COUNSELLING",
+  "ROUND_4_FEES",
+  "ROUND_5_CONFIRMATION",
+  "CONFIRMED",
+  "HANDOVER",
+] as const;
+
 export const admissionsApplicationsListQuerySchema = z
   .object({
     page: z.unknown().optional(),
@@ -443,7 +455,9 @@ export const admissionsApplicationsListQuerySchema = z
     cycleId: z.unknown().optional(),
     intakeId: z.unknown().optional(),
     programmeId: z.unknown().optional(),
+    offeringId: z.unknown().optional(),
     businessRound: z.unknown().optional(),
+    reachedRound: z.unknown().optional(),
     roundStatus: z.unknown().optional(),
   })
   .transform((input) => {
@@ -467,22 +481,23 @@ export const admissionsApplicationsListQuerySchema = z
       typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
         ? input.programmeId
         : "";
+    const offeringId =
+      typeof input.offeringId === "string" && z.string().uuid().safeParse(input.offeringId).success
+        ? input.offeringId
+        : "";
     const businessRoundRaw =
       typeof input.businessRound === "string" ? input.businessRound.trim().toUpperCase() : "";
     const businessRound =
       businessRoundRaw &&
-      [
-        "APPLICATION",
-        "PRE_SCREENING",
-        "ROUND_1_MET",
-        "ROUND_2_INTERVIEW",
-        "ROUND_3_COUNSELLING",
-        "ROUND_4_FEES",
-        "ROUND_5_CONFIRMATION",
-        "CONFIRMED",
-        "HANDOVER",
-      ].includes(businessRoundRaw)
+      (BUSINESS_ROUND_QUERY_VALUES as readonly string[]).includes(businessRoundRaw)
         ? businessRoundRaw
+        : "ALL";
+    const reachedRoundRaw =
+      typeof input.reachedRound === "string" ? input.reachedRound.trim().toUpperCase() : "";
+    const reachedRound =
+      reachedRoundRaw &&
+      (BUSINESS_ROUND_QUERY_VALUES as readonly string[]).includes(reachedRoundRaw)
+        ? reachedRoundRaw
         : "ALL";
     const roundStatusRaw =
       typeof input.roundStatus === "string" ? input.roundStatus.trim() : "";
@@ -513,7 +528,9 @@ export const admissionsApplicationsListQuerySchema = z
       cycleId,
       intakeId,
       programmeId,
+      offeringId,
       businessRound: businessRound as string,
+      reachedRound: reachedRound as string,
       roundStatus: roundStatus as string,
     };
   });

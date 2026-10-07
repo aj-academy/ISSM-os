@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AdmissionsPopulationScope } from "@/lib/admissions/business-journey";
 import { getDashboardAnalytics } from "@/server/services/admissions/reporting";
 import type { AdmissionsDashboardAnalytics } from "@/server/services/admissions/reporting";
 
@@ -13,6 +14,8 @@ export type AdmissionsFunnelStage = AdmissionsDashboardAnalytics["funnel"][numbe
  */
 export type AdmissionsCommandCenterMetrics = AdmissionsDashboardAnalytics;
 
-export async function getAdmissionsCommandCenterMetrics(): Promise<AdmissionsCommandCenterMetrics> {
-  return getDashboardAnalytics();
+export async function getAdmissionsCommandCenterMetrics(
+  scope?: AdmissionsPopulationScope | null,
+): Promise<AdmissionsCommandCenterMetrics> {
+  return getDashboardAnalytics({ datePreset: "LAST_30_DAYS" }, scope);
 }
