@@ -4,8 +4,10 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  createPortalConnection,
   ensureDefaultIntegrations,
   generateWebsiteApiKey,
+  loadIntegrationSecrets,
   replaceFieldMappings,
   testIntegrationConnection,
   updateIntegrationConfig,
@@ -13,9 +15,13 @@ import {
   upsertProgrammeMapping,
 } from "@/server/services/admissions/integrations";
 import { syncGoogleSheetsIntegration } from "@/server/services/admissions/providers/google-sheets";
+import { processShikshaMockFixture } from "@/server/services/admissions/providers/shiksha";
+import { retryVendorAcknowledgement } from "@/server/services/admissions/vendor-acknowledgements";
 import {
   ADMISSION_INTAKE_RESULT_LABELS,
+  ADMISSION_PORTAL_PROVIDERS,
   type AdmissionIntegrationStatus,
+  type AdmissionPortalProvider,
 } from "@/types/admissions";
 
 export type AdmissionsIntegrationActionResult =
@@ -25,6 +31,7 @@ export type AdmissionsIntegrationActionResult =
 const BASE = "/admissions/integrations";
 
 function revalidateIntegrationPaths(integrationId?: string) {
+  revalidatePath(BASE, "layout");
   revalidatePath(BASE);
   revalidatePath(`${BASE}/history`);
   if (integrationId) revalidatePath(`${BASE}/${integrationId}`);
@@ -154,6 +161,100 @@ export async function saveProgrammeMappingAction(
     });
     revalidateIntegrationPaths(integrationId);
     return { ok: true, message: "Programme mapping saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createPortalConnectionAction(
+  formData: FormData,
+): Promise<AdmissionsIntegrationActionResult> {
+  const providerRaw = String(formData.get("provider") ?? "").trim();
+  const displayName = String(formData.get("displayName") ?? "").trim();
+  try {
+    if (
+      !(ADMISSION_PORTAL_PROVIDERS as readonly string[]).includes(providerRaw)
+    ) {
+      return { ok: false, message: "Unsupported portal provider." };
+    }
+    const row = await createPortalConnection({
+      provider: providerRaw as AdmissionPortalProvider,
+      displayName,
+    });
+    revalidateIntegrationPaths(row.id);
+    return { ok: true, message: "Portal connection created." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function retryVendorAcknowledgementAction(
+  formData: FormData,
+): Promise<AdmissionsIntegrationActionResult> {
+  const acknowledgementId = String(formData.get("acknowledgementId") ?? "").trim();
+  try {
+    const { requireAdmissionsLeadOpsManager } = await import("@/server/authz/admissions");
+    const ctx = await requireAdmissionsLeadOpsManager();
+    const result = await retryVendorAcknowledgement({
+      institutionId: ctx.session.user.institution_id,
+      acknowledgementId,
+    });
+    revalidateIntegrationPaths();
+    if (!result.queued) {
+      if (result.reason === "NOT_FOUND") {
+        return { ok: false, message: "Acknowledgement was not found." };
+      }
+      if (result.reason === "NOT_RETRYABLE") {
+        return { ok: false, message: "Only failed acknowledgements can be retried." };
+      }
+      return {
+        ok: false,
+        message: `Acknowledgement retry was not queued (${result.reason ?? "unknown"}).`,
+      };
+    }
+    return { ok: true, message: "Acknowledgement re-queued for delivery." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function processShikshaTestLeadAction(
+  formData: FormData,
+): Promise<AdmissionsIntegrationActionResult> {
+  const integrationId = String(formData.get("integrationId") ?? "").trim();
+  const payloadRaw = String(formData.get("payloadJson") ?? "").trim();
+  try {
+    const { requireAdmissionsLeadOpsManager } = await import("@/server/authz/admissions");
+    const ctx = await requireAdmissionsLeadOpsManager();
+    const institutionId = ctx.session.user.institution_id;
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(payloadRaw || "{}") as Record<string, unknown>;
+    } catch {
+      return { ok: false, message: "Test lead payload must be valid JSON." };
+    }
+    if (!integrationId) {
+      return { ok: false, message: "Connection is required." };
+    }
+    const secrets = await loadIntegrationSecrets(institutionId, integrationId);
+    const apiKey =
+      secrets.api_key ?? secrets.webhook_key ?? secrets.API_KEY ?? null;
+    const result = await processShikshaMockFixture({
+      institutionId,
+      integrationId,
+      apiKey,
+      payload,
+    });
+    revalidateIntegrationPaths(integrationId);
+    const receipt = result.body.receipt_id ? ` Receipt ${result.body.receipt_id}.` : "";
+    const status = result.body.status ? ` Status: ${result.body.status}.` : "";
+    return {
+      ok: result.ok,
+      message: `${result.body.message}${status}${receipt}`.trim(),
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
