@@ -1,0 +1,101 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Super Admin Phase 1 — platform access administration", () => {
+  const links = read("src/lib/navigation/global-super-admin-links.ts");
+  const service = read("src/server/services/global-admin/platform-access.ts");
+  const actions = read("src/server/actions/super-admin-platform.ts");
+  const usersPage = read("src/app/(protected)/super-admin/users/page.tsx");
+  const accessPage = read("src/app/(protected)/super-admin/module-access/page.tsx");
+  const adminsPage = read("src/app/(protected)/super-admin/admins/page.tsx");
+  const usersUi = read("src/components/super-admin/users-workspace.tsx");
+  const accessUi = read("src/components/super-admin/module-access-workspace.tsx");
+  const adminsUi = read("src/components/super-admin/module-admins-workspace.tsx");
+  const labels = read("src/lib/super-admin/role-labels.ts");
+  const layout = read("src/app/(protected)/super-admin/layout.tsx");
+
+  it("protects Super Admin routes with guardGlobalSuperAdminRoute", () => {
+    expect(layout).toContain("guardGlobalSuperAdminRoute");
+    expect(usersPage).toContain("guardGlobalSuperAdminRoute");
+    expect(accessPage).toContain("guardGlobalSuperAdminRoute");
+    expect(adminsPage).toContain("guardGlobalSuperAdminRoute");
+  });
+
+  it("groups Super Admin navigation into Platform / Governance / System", () => {
+    expect(links).toContain('group: "Platform"');
+    expect(links).toContain('group: "Governance"');
+    expect(links).toContain('group: "System"');
+    expect(links).toContain('label: "Users / Staff"');
+    expect(links).toContain('label: "Module Access"');
+    expect(links).toContain('label: "Admins"');
+    expect(links).not.toContain("/super-admin/institutions");
+  });
+
+  it("user directory renders searchable filters and action icons", () => {
+    expect(usersUi).toContain("Search");
+    expect(usersUi).toContain("Status");
+    expect(usersUi).toContain("Module");
+    expect(usersUi).toContain("Role");
+    expect(usersUi).toContain('data-action="VIEW"');
+    expect(usersUi).toContain('data-action="MANAGE_ACCESS"');
+    expect(usersUi).toContain('data-action="DEACTIVATE"');
+    expect(usersUi).toContain("AcademicsLargeModal");
+    expect(usersUi).toContain("Platform role");
+    expect(usersUi).toContain("Access summary");
+  });
+
+  it("module access grant/revoke are independent and confirm revoke", () => {
+    expect(accessUi).toContain("Grant access");
+    expect(accessUi).toContain("Revoke access");
+    expect(accessUi).toContain("AcademicConfirmDialog");
+    expect(accessUi).toContain("grantModuleAccessAction");
+    expect(accessUi).toContain("revokeModuleAccessAction");
+    expect(accessUi).toContain("does not automatically grant Module Admin");
+  });
+
+  it("module admins assign/revoke use existing RPCs via actions", () => {
+    expect(adminsUi).toContain("Assign Module Admin");
+    expect(adminsUi).toContain("assignModuleAdminAction");
+    expect(adminsUi).toContain("revokeModuleAdminAction");
+    expect(adminsUi).toContain("does not delete the user");
+    expect(service).toContain('rpc("assign_module_admin"');
+    expect(service).toContain('rpc("revoke_module_admin"');
+    expect(service).toContain("FORBIDDEN_SELF_ASSIGN");
+  });
+
+  it("status management protects the final Global Super Admin", () => {
+    expect(service).toContain("Cannot deactivate the final active Global Super Admin account");
+    expect(service).toContain("countActiveGlobalSuperAdmins");
+    expect(service).toContain("syncAppUserStatus");
+    expect(actions).toContain("setPlatformUserStatusAction");
+  });
+
+  it("mutations require GSA and write audits for access changes", () => {
+    expect(service).toContain("requireGlobalSuperAdmin");
+    expect(service).toContain("MODULE_ACCESS_GRANTED");
+    expect(service).toContain("MODULE_ACCESS_REVOKED");
+    expect(service).toContain("USER_STATUS_CHANGED");
+    expect(service).toContain("assertSameInstitution");
+    expect(actions).toContain("grantModuleAccessAction");
+    expect(actions).toContain("revokeModuleAccessAction");
+  });
+
+  it("role labels stay human-readable without inventing Admissions writes", () => {
+    expect(labels).toContain("Global Super Admin");
+    expect(labels).toContain("Faculty Coordinator");
+    expect(labels).toContain("ADMISSIONS_STAFF_ROLE_LABELS");
+    expect(usersUi).toContain("Admissions staff — read-only here");
+    expect(adminsUi).toContain("does not create");
+    expect(adminsUi).toContain("Admissions staff memberships");
+  });
+
+  it("does not introduce schema migrations in this phase", () => {
+    expect(service).not.toContain("create table");
+    expect(actions).not.toContain("create table");
+  });
+});

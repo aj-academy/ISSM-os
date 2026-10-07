@@ -1,0 +1,39 @@
+import { MODULE_LABEL, type OsModule } from "@/lib/modules/catalog";
+import { ADMISSIONS_STAFF_ROLE_LABELS, isAdmissionsStaffRole } from "@/types/admissions";
+
+const PLATFORM_ROLE_LABELS: Record<string, string> = {
+  GLOBAL_SUPER_ADMIN: "Global Super Admin",
+  SUPER_ADMIN: "Super Admin (deprecated)",
+  MODULE_ADMIN: "Module Admin",
+  FACULTY_COORDINATOR: "Faculty Coordinator",
+  FACULTY: "Faculty",
+  STUDENT: "Student",
+  PLACEMENT_COORDINATOR: "Placement Coordinator",
+};
+
+export function platformRoleLabel(code: string | null | undefined): string {
+  if (!code) return "—";
+  return PLATFORM_ROLE_LABELS[code] ?? code;
+}
+
+export function moduleRoleLabel(code: string | null | undefined): string {
+  if (!code) return "—";
+  if (code === "MODULE_ADMIN") return "Module Admin";
+  if (code === "PLACEMENT_COORDINATOR") return "Placement Coordinator";
+  if (code === "FACULTY_COORDINATOR") return "Faculty Coordinator";
+  if (code === "FACULTY") return "Faculty";
+  if (code === "STUDENT") return "Student";
+  if (isAdmissionsStaffRole(code)) return ADMISSIONS_STAFF_ROLE_LABELS[code];
+  return PLATFORM_ROLE_LABELS[code] ?? code;
+}
+
+export function moduleAccessLabel(code: OsModule): string {
+  return MODULE_LABEL[code];
+}
+
+export function userStatusLabel(status: string): string {
+  if (status === "ACTIVE") return "Active";
+  if (status === "INACTIVE") return "Inactive";
+  if (status === "SUSPENDED") return "Suspended";
+  return status;
+}
