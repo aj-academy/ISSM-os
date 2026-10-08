@@ -1,13 +1,13 @@
 import "server-only";
 
 import { resolveAppUrl } from "@/lib/env/app-url";
-import { getEmailWorkerBatchSize, isResendConfigured, isServiceRoleConfigured } from "@/lib/env/server";
+import { getEmailWorkerBatchSize, isOutboundEmailConfigured, isServiceRoleConfigured } from "@/lib/env/server";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { nextAttemptAt, sanitizeProviderError, shouldGiveUp } from "@/lib/notifications/retry";
 import { emailActionForUserStatus } from "@/lib/notifications/user-status";
 import { renderTimetableEmail, templateKeyForEvent } from "@/lib/notifications/templates";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import { createEmailProvider } from "@/server/services/email/resend-provider";
+import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider, ProviderResult } from "@/server/services/email/provider";
 import type { NotificationEventKey } from "@/types/notifications";
 
@@ -35,8 +35,8 @@ export function workerConfigError() {
   if (!isPublicSupabaseConfigured() || !isServiceRoleConfigured()) {
     return "Email worker cannot run because the database is not configured.";
   }
-  if (!isResendConfigured()) {
-    return "Email worker cannot send because RESEND_API_KEY or EMAIL_FROM is not configured.";
+  if (!isOutboundEmailConfigured()) {
+    return "Email worker cannot send because the selected email provider is not configured.";
   }
   return null;
 }

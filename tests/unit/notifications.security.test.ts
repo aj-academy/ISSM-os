@@ -67,13 +67,18 @@ describe("notification security and integration source contracts", () => {
   it("SEC-NOT-09 / EMAIL-08 server secrets stay off the public env helper", () => {
     expect(SERVER_ONLY_ENV_KEYS).toEqual(expect.arrayContaining([
       "SUPABASE_SECRET_KEY",
+      "EMAIL_PROVIDER",
       "RESEND_API_KEY",
       "CRON_SECRET",
       "RESEND_WEBHOOK_SECRET",
+      "SMTP_PASSWORD",
+      "SMTP_USER",
     ]));
     expect(publicEnv).not.toContain("process.env.RESEND_API_KEY");
     expect(publicEnv).not.toContain("process.env.CRON_SECRET");
+    expect(publicEnv).not.toContain("process.env.SMTP_PASSWORD");
     expect(resendProvider).toContain('import "server-only"');
+    expect(read("src/server/services/email/smtp-provider.ts")).toContain('import "server-only"');
   });
 
   it("EMAIL-01 / EMAIL-02 worker claim is atomic SKIP LOCKED", () => {
@@ -83,9 +88,12 @@ describe("notification security and integration source contracts", () => {
     expect(phase8).toContain("grant execute on function public.claim_email_deliveries(integer) to service_role");
   });
 
-  it("EMAIL-07 missing Resend config fails closed", () => {
-    expect(read("src/server/services/email/worker.ts")).toContain("RESEND_API_KEY or EMAIL_FROM is not configured");
+  it("EMAIL-07 missing outbound email config fails closed", () => {
+    expect(read("src/server/services/email/worker.ts")).toContain(
+      "selected email provider is not configured",
+    );
     expect(resendProvider).toContain("isResendConfigured");
+    expect(read("src/lib/env/server.ts")).toContain("isOutboundEmailConfigured");
   });
 
   it("NOT-10 to NOT-14 inbox is own-user only", () => {

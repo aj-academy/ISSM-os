@@ -81,9 +81,10 @@ Do not deploy production as part of this phase. Later production will need:
 - `SUPABASE_SECRET_KEY`
 - `NEXT_PUBLIC_APP_URL`
 - `CRON_SECRET`
-- `RESEND_API_KEY`
+- `EMAIL_PROVIDER` (`resend` default, or `smtp`)
+- `RESEND_API_KEY` / `RESEND_WEBHOOK_SECRET` (when using Resend)
+- `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASSWORD` (when using SMTP)
 - `EMAIL_FROM`
-- `RESEND_WEBHOOK_SECRET`
 
 Never print those values. Resend values may remain unset.
 

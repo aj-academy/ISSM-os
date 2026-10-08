@@ -153,15 +153,25 @@ They do not include student lists, marks, documents, phones, internal IDs, or au
 
 In-app bodies are plain text.
 
-## Resend adapter
+## Email providers
 
 `EmailProvider` in `src/server/services/email/provider.ts`.
 
-`ResendProvider` uses `fetch` to `https://api.resend.com/emails` with `Authorization` and `Idempotency-Key`. Timetable code never imports Resend.
+Factory: `createEmailProvider()` in `src/server/services/email/create-email-provider.ts` selects by `EMAIL_PROVIDER`:
 
-If `RESEND_API_KEY` or `EMAIL_FROM` is missing, the provider fails closed. No developer from-address is invented.
+| Value | Provider |
+|---|---|
+| missing / `resend` | `ResendProvider` |
+| `smtp` | `SmtpProvider` (nodemailer) |
+| anything else | fail-closed configuration error |
 
-The official Resend SDK is not installed. Database uniqueness is authoritative. The HTTP `Idempotency-Key` header is sent when a send is attempted.
+`ResendProvider` uses `fetch` to `https://api.resend.com/emails` with `Authorization` and `Idempotency-Key`. Timetable code never imports Resend directly.
+
+If the selected provider’s credentials or `EMAIL_FROM` are missing, the provider fails closed. No developer from-address is invented.
+
+SMTP/Gmail: when the SMTP server accepts the message the delivery is marked provider-accepted / SENT. SMTP does not provide Resend-style delivery webhooks; do not mark DELIVERED without a real delivery signal.
+
+The official Resend SDK is not installed. Database uniqueness is authoritative. The HTTP `Idempotency-Key` header is sent when a Resend send is attempted.
 
 ## Worker
 
@@ -175,7 +185,7 @@ Claim: `claim_email_deliveries` uses `FOR UPDATE SKIP LOCKED`. Batch default 25,
 
 `EXECUTE` is revoked from `authenticated` and granted to `service_role` only.
 
-Without Supabase or Resend, the application still builds. The worker returns a configuration error and does not send.
+Without Supabase or a configured outbound email provider (`EMAIL_PROVIDER=resend` + Resend keys, or `EMAIL_PROVIDER=smtp` + SMTP keys), the application still builds. The worker returns a configuration error and does not send.
 
 ## Retry / idempotency
 

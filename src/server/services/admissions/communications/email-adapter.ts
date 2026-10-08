@@ -7,7 +7,7 @@ import {
   renderTemplateHtml,
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
-import { createEmailProvider } from "@/server/services/email/resend-provider";
+import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider } from "@/server/services/email/provider";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
