@@ -6,32 +6,87 @@ import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 
 const serverEnvSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().optional().default(""),
+  EMAIL_PROVIDER: z.string().optional().default(""),
   RESEND_API_KEY: z.string().optional().default(""),
   EMAIL_FROM: z.string().optional().default(""),
   CRON_SECRET: z.string().optional().default(""),
   RESEND_WEBHOOK_SECRET: z.string().optional().default(""),
   EMAIL_WORKER_BATCH_SIZE: z.string().optional().default("25"),
   ADMISSIONS_SECRETS_ENCRYPTION_KEY: z.string().optional().default(""),
+  SMTP_HOST: z.string().optional().default(""),
+  SMTP_PORT: z.string().optional().default(""),
+  SMTP_SECURE: z.string().optional().default(""),
+  SMTP_USER: z.string().optional().default(""),
+  SMTP_PASSWORD: z.string().optional().default(""),
 });
+
+export type EmailProviderKind = "resend" | "smtp";
 
 export function getServerEnv() {
   return {
     ...getPublicEnv(),
     ...serverEnvSchema.parse({
       SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+      EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
       RESEND_API_KEY: process.env.RESEND_API_KEY,
       EMAIL_FROM: process.env.EMAIL_FROM,
       CRON_SECRET: process.env.CRON_SECRET,
       RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
       EMAIL_WORKER_BATCH_SIZE: process.env.EMAIL_WORKER_BATCH_SIZE,
       ADMISSIONS_SECRETS_ENCRYPTION_KEY: process.env.ADMISSIONS_SECRETS_ENCRYPTION_KEY,
+      SMTP_HOST: process.env.SMTP_HOST,
+      SMTP_PORT: process.env.SMTP_PORT,
+      SMTP_SECURE: process.env.SMTP_SECURE,
+      SMTP_USER: process.env.SMTP_USER,
+      SMTP_PASSWORD: process.env.SMTP_PASSWORD,
     }),
   };
+}
+
+/** Parse SMTP_SECURE safely (`true`/`1`/`yes` → true; everything else → false). */
+export function parseSmtpSecure(value: string | undefined | null): boolean {
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  return normalized === "true" || normalized === "1" || normalized === "yes";
+}
+
+/**
+ * Resolve configured email transport.
+ * Missing EMAIL_PROVIDER defaults to resend (preserve existing deployments).
+ * Does not silently choose SMTP.
+ */
+export function resolveEmailProviderKind(): EmailProviderKind | "invalid" {
+  const raw = getServerEnv().EMAIL_PROVIDER.trim().toLowerCase();
+  if (!raw || raw === "resend") return "resend";
+  if (raw === "smtp") return "smtp";
+  return "invalid";
 }
 
 export function isResendConfigured() {
   const env = getServerEnv();
   return env.RESEND_API_KEY.length > 0 && env.EMAIL_FROM.includes("@");
+}
+
+export function isSmtpConfigured() {
+  const env = getServerEnv();
+  const port = Number(env.SMTP_PORT);
+  return (
+    env.SMTP_HOST.trim().length > 0 &&
+    Number.isFinite(port) &&
+    port > 0 &&
+    env.SMTP_USER.trim().length > 0 &&
+    env.SMTP_PASSWORD.length > 0 &&
+    env.EMAIL_FROM.includes("@")
+  );
+}
+
+/** True when the active EMAIL_PROVIDER has the credentials it needs. */
+export function isOutboundEmailConfigured() {
+  const kind = resolveEmailProviderKind();
+  if (kind === "smtp") return isSmtpConfigured();
+  if (kind === "resend") return isResendConfigured();
+  return false;
 }
 
 export function getEmailWorkerBatchSize() {

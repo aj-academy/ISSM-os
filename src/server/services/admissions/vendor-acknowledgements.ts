@@ -11,7 +11,7 @@ import {
   type VendorAckSettings,
 } from "@/lib/admissions/vendor-acknowledgement";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import { createEmailProvider } from "@/server/services/email/resend-provider";
+import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider } from "@/server/services/email/provider";
 import type { AdmissionLeadIntakePayload, AdmissionLeadIntakeResult } from "@/types/admissions";
 

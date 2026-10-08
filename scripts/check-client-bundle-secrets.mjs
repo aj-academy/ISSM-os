@@ -20,6 +20,8 @@ const forbiddenNames = [
   "CRON_SECRET",
   "RESEND_WEBHOOK_SECRET",
   "ADMISSIONS_SECRETS_ENCRYPTION_KEY",
+  "SMTP_PASSWORD",
+  "SMTP_USER",
 ];
 const forbiddenValues = [
   process.env.SUPABASE_SECRET_KEY,
@@ -28,6 +30,8 @@ const forbiddenValues = [
   process.env.CRON_SECRET,
   process.env.RESEND_WEBHOOK_SECRET,
   process.env.ADMISSIONS_SECRETS_ENCRYPTION_KEY,
+  process.env.SMTP_PASSWORD,
+  process.env.SMTP_USER,
 ].filter((value) => typeof value === "string" && value.length > 8);
 
 function walk(dir) {
