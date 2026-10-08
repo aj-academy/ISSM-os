@@ -65,11 +65,22 @@ describe("placement drive service contracts", () => {
     expect(service).toContain("A drive with this code already exists.");
   });
 
-  it("uses conditional draft updates and an expected-status RPC for lifecycle transitions", () => {
-    expect(service).toContain('.eq("status", "DRAFT")');
+  it("uses conditional draft/open updates and an expected-status RPC for lifecycle transitions", () => {
+    expect(service).toContain('.in("status", ["DRAFT", "OPEN"])');
     expect(service).toContain("p_expected_status");
     expect(service).toContain("This drive was changed by another action. Refresh and try again.");
     expect(service).toContain("PLACEMENT_DRIVE_CONFLICT");
+  });
+
+  it("creates new requirements as OPEN without marking them IN_PROGRESS", () => {
+    expect(service).toContain('update({ status: "OPEN", updated_by: session.user.id })');
+    expect(service).toContain('.eq("status", "DRAFT")');
+    expect(service).toContain('if (!row || row.status !== "OPEN")');
+    expect(service).not.toMatch(/createPlacementDrive[\s\S]{0,1200}status:\s*"IN_PROGRESS"/);
+    expect(actions).toContain("Requirement created and opened.");
+    expect(actions).not.toContain("Drive created as a draft.");
+    expect(workspace).toContain('label="Open"');
+    expect(workspace).toContain('status === "DRAFT"');
   });
 
   it("does not send notifications or invite students", () => {

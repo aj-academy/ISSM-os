@@ -63,7 +63,7 @@ describe("placement UI-2 operational workflow UX contracts", () => {
     const workspace = read("src/components/placement/selection-stage-workspace.tsx");
     expect(workspace).toContain("sequence_no");
     expect(workspace).toContain("Record Results");
-    expect(workspace).toContain("Add Round");
+    expect(workspace).toContain("Add Stage");
     expect(workspace).toContain("GROUP_DISCUSSION");
     expect(workspace).toContain("gd_group_code");
     expect(workspace).toContain("PLACEMENT_SELECTION_CANDIDATE_SOURCE_LABELS");

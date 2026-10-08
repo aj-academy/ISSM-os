@@ -11,6 +11,7 @@ import {
 } from "@/server/services/placement/attendance";
 import type { PlacementAttendanceSummary } from "@/lib/placement/hiring-flow";
 import { getPlacementDrive } from "@/server/services/placement/drives";
+import { listPlacementStudentDataset } from "@/server/services/placement/student-dataset";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
@@ -55,23 +56,39 @@ export default async function PlacementsAttendancePage({
   let loadError: string | undefined;
   let timeZone: string | null = null;
   let summary: PlacementAttendanceSummary | null = null;
+  let enrichedRows: Array<(typeof rows)[number] & { campus?: string | null; specialization?: string | null }> =
+    [];
 
   if (configured) {
     try {
-      const [driveRow, roster, attendanceSummary, tz] = await Promise.all([
+      const [driveRow, roster, attendanceSummary, tz, dataset] = await Promise.all([
         getPlacementDrive(driveId),
         listPlacementDriveAttendanceRoster(query),
         summarizePlacementDriveAttendance(driveId),
         getInstitutionTimezone(session.user.institution_id).catch(() => null),
+        listPlacementStudentDataset().catch(() => []),
       ]);
       drive = driveRow as unknown as Record<string, unknown>;
       rows = roster.items;
       total = roster.total;
       timeZone = tz;
       summary = attendanceSummary;
+      const byId = new Map(dataset.map((student) => [student.studentId, student]));
+      enrichedRows = rows.map((row) => {
+        const profile = byId.get(row.student_id);
+        return {
+          ...row,
+          campus: profile?.campus ?? null,
+          specialization: profile?.specialization ?? null,
+        };
+      });
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Attendance could not be loaded.";
     }
+  }
+
+  if (enrichedRows.length === 0 && rows.length > 0) {
+    enrichedRows = rows;
   }
 
   return (
@@ -86,7 +103,7 @@ export default async function PlacementsAttendancePage({
         >
           <AttendanceWorkspace
             drive={drive}
-            rows={rows}
+            rows={enrichedRows}
             total={total}
             page={query.page}
             pageSize={query.pageSize}

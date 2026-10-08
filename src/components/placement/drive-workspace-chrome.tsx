@@ -143,28 +143,30 @@ export async function DriveWorkspaceChrome({
           </div>
         )}
 
-        <dl className="flex flex-wrap gap-x-4 gap-y-1">
-          {deadline && deadline !== "—" ? (
-            <MetaItem
-              icon={<CalendarClock className={iconClass} aria-hidden />}
-              label="Registration deadline"
-              value={deadline}
-            />
-          ) : null}
-          {driveStart && driveStart !== "—" ? (
-            <MetaItem
-              icon={<Clock3 className={iconClass} aria-hidden />}
-              label="Drive start"
-              value={driveStart}
-            />
-          ) : null}
-          {location ? (
-            <MetaItem icon={<MapPin className={iconClass} aria-hidden />} label="Location" value={location} />
-          ) : null}
-          {workMode ? (
-            <MetaItem icon={<Briefcase className={iconClass} aria-hidden />} label="Work mode" value={workMode} />
-          ) : null}
-        </dl>
+        {deadline || driveStart || location || workMode ? (
+          <dl className="flex flex-wrap gap-x-5 gap-y-2 rounded-[16px] border border-[#E5E7EB] bg-white px-4 py-3 shadow-[0_4px_14px_rgba(16,42,67,0.03)]">
+            {deadline && deadline !== "—" ? (
+              <MetaItem
+                icon={<CalendarClock className={iconClass} aria-hidden />}
+                label="Registration deadline"
+                value={deadline}
+              />
+            ) : null}
+            {driveStart && driveStart !== "—" ? (
+              <MetaItem
+                icon={<Clock3 className={iconClass} aria-hidden />}
+                label="Drive start"
+                value={driveStart}
+              />
+            ) : null}
+            {location ? (
+              <MetaItem icon={<MapPin className={iconClass} aria-hidden />} label="Location" value={location} />
+            ) : null}
+            {workMode ? (
+              <MetaItem icon={<Briefcase className={iconClass} aria-hidden />} label="Work mode" value={workMode} />
+            ) : null}
+          </dl>
+        ) : null}
       </header>
 
       {!placementsShell || modes.length > 0 ? (
@@ -195,7 +197,10 @@ export async function DriveWorkspaceChrome({
           </ul>
         )}
         {modes.length > 0 ? (
-          <ul className="-mb-px flex flex-wrap gap-1 border-b border-[var(--issm-line)]" aria-label="Workspace sections">
+          <ul
+            className="inline-flex max-w-full flex-wrap gap-1 rounded-[12px] border border-[#E5E7EB] bg-[#F6F8FB] p-1"
+            aria-label="Workspace sections"
+          >
             {modes.map((mode) => {
               const active = mode.tab === activeTab;
               return (
@@ -204,11 +209,11 @@ export async function DriveWorkspaceChrome({
                     href={driveWorkspaceHref(driveId, mode.tab, basePath)}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "inline-flex min-h-9 items-center border-b-2 px-3 py-1.5 text-sm",
+                      "inline-flex min-h-9 items-center rounded-[10px] px-3.5 py-1.5 text-sm transition-colors",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                       active
-                        ? "border-[var(--issm-brand)] font-semibold text-[var(--issm-navy)]"
-                        : "border-transparent text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
+                        ? "bg-[#102A43] font-semibold text-white shadow-sm"
+                        : "font-medium text-[#173B67] hover:bg-white/80",
                     )}
                   >
                     {mode.label}

@@ -426,7 +426,11 @@ export function OffersWorkspace({
       <MutationSuccessWatcher result={correctState} onSuccess={handleMutationSuccess} />
       <MutationSuccessWatcher result={transitionState} onSuccess={handleMutationSuccess} />
 
-      <div className="flex flex-wrap items-end justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-[#102A43]">Offers & Joining</h2>
+          <p className="text-sm text-[var(--issm-muted)]">Final outcomes for this requirement</p>
+        </div>
         <Button
           type="button"
           size="compact"

@@ -161,7 +161,7 @@ export function ReportsWorkspace({
         <div
           role="tablist"
           aria-label="Report type"
-          className="flex flex-wrap gap-2"
+          className="inline-flex max-w-full flex-wrap gap-1 rounded-[12px] border border-[#E5E7EB] bg-[#F6F8FB] p-1"
         >
           {(Object.keys(PLACEMENT_REPORT_TYPE_LABELS) as PlacementReportType[]).map((key) => {
             const selected = key === report;
@@ -182,8 +182,8 @@ export function ReportsWorkspace({
                 })}
                 className={
                   selected
-                    ? "inline-flex h-9 items-center rounded-md bg-[var(--issm-brand)] px-3 text-sm font-semibold text-white"
-                    : "inline-flex h-9 items-center rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm font-medium text-[var(--issm-navy)] hover:bg-[var(--issm-bg)]"
+                    ? "inline-flex h-9 items-center rounded-[10px] bg-[#102A43] px-3 text-sm font-semibold text-white shadow-sm"
+                    : "inline-flex h-9 items-center rounded-[10px] px-3 text-sm font-medium text-[#173B67] hover:bg-white/80"
                 }
               >
                 {PLACEMENT_REPORT_TYPE_LABELS[key]}

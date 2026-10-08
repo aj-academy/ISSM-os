@@ -1,8 +1,11 @@
 import { cn } from "@/lib/utils";
 import {
+  PLACEMENT_APPLICATION_AUDIENCE_LABELS,
+  PLACEMENT_APPLICATION_METHOD_LABELS,
   PLACEMENT_ASSESSMENT_OUTCOME_LABELS,
   PLACEMENT_ASSESSMENT_STATUS_LABELS,
   PLACEMENT_ATTENDANCE_STATUS_LABELS,
+  PLACEMENT_COMPANY_STATUS_LABELS,
   PLACEMENT_DRIVE_STATUS_LABELS,
   PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS,
   PLACEMENT_FINAL_SELECTION_STATUS_LABELS,
@@ -14,9 +17,12 @@ import {
   PLACEMENT_REGISTRATION_STATUS_LABELS,
   PLACEMENT_SELECTION_DECISION_LABELS,
   PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
+  type PlacementApplicationAudience,
+  type PlacementApplicationMethod,
   type PlacementAssessmentOutcome,
   type PlacementAssessmentStatus,
   type PlacementAttendanceStatus,
+  type PlacementCompanyStatus,
   type PlacementDriveStatus,
   type PlacementFinalSelectionResultStatus,
   type PlacementFinalSelectionStatus,
@@ -42,9 +48,9 @@ const TONE_CLASS: Record<Tone, string> = {
 
 function driveTone(status: string): Tone {
   switch (status) {
-    case "OPEN":
     case "IN_PROGRESS":
       return "info";
+    case "OPEN":
     case "COMPLETED":
       return "success";
     case "REGISTRATION_CLOSED":
@@ -154,7 +160,76 @@ export function PlacementDriveStatusBadge({
 }) {
   const label =
     PLACEMENT_DRIVE_STATUS_LABELS[status as PlacementDriveStatus] ?? status.replaceAll("_", " ");
+  if (status === "OPEN") {
+    return (
+      <PlacementStatusBadge
+        label={label}
+        className={cn(
+          "border-[#E31E24]/25 bg-[#FDEBEC] font-semibold uppercase tracking-wide text-[#E31E24]",
+          className,
+        )}
+      />
+    );
+  }
   return <PlacementStatusBadge label={label} tone={driveTone(status)} className={className} />;
+}
+
+export function PlacementCompanyStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_COMPANY_STATUS_LABELS[status as PlacementCompanyStatus] ??
+    status.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={status === "ACTIVE" ? "success" : "neutral"}
+      className={className}
+    />
+  );
+}
+
+/** Application audience — visually distinct from drive status OPEN. */
+export function PlacementAudienceBadge({
+  audience,
+  className,
+}: {
+  audience: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_APPLICATION_AUDIENCE_LABELS[audience as PlacementApplicationAudience] ??
+    audience.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={label}
+      tone={audience === "OPEN" ? "info" : "neutral"}
+      className={className}
+    />
+  );
+}
+
+export function PlacementApplicationMethodBadge({
+  method,
+  className,
+}: {
+  method: string;
+  className?: string;
+}) {
+  const label =
+    PLACEMENT_APPLICATION_METHOD_LABELS[method as PlacementApplicationMethod] ??
+    method.replaceAll("_", " ");
+  return (
+    <PlacementStatusBadge
+      label={method === "COMPANY_FORM" ? "Company Form" : label}
+      tone="neutral"
+      className={className}
+    />
+  );
 }
 
 export function PlacementAssessmentStatusBadge({
@@ -425,7 +500,7 @@ export function PlacementFinalSelectionResultBadge({
   className?: string;
 }) {
   if (status === "NOT_DECIDED") {
-    return <PlacementStatusBadge label="Not Decided" tone="neutral" className={className} />;
+    return <PlacementStatusBadge label="Pending" tone="neutral" className={className} />;
   }
   const label =
     PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS[

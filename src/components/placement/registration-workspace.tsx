@@ -2,12 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { CandidatePicker } from "@/components/placement/candidate-picker";
+import { Users } from "lucide-react";
 import {
   PlacementEmptyState,
+  PlacementPageHeader,
   PlacementSectionHeading,
+  PlacementStaffSurface,
   PlacementSummaryStats,
+  PlacementToolbar,
 } from "@/components/placement/placement-ui";
-import { PlacementRegistrationStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementRegistrationStatusBadge,
+  PlacementStatusBadge,
+} from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
   PlacementTablePagination,
@@ -21,13 +28,6 @@ import {
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import type { PlacementRegistrationStatus } from "@/types/placement";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
@@ -37,7 +37,7 @@ type RegistrationRow = {
   student_id: string;
   status: PlacementRegistrationStatus;
   responded_at: string;
-  eligibility_generation_id: string;
+  eligibility_generation_id: string | null;
   student_profiles?: {
     register_number: string;
     full_name: string;
@@ -87,13 +87,15 @@ export function RegistrationWorkspace({
     {
       label: "Total responses",
       value: total,
+      icon: Users,
     },
     {
       label: "Participating (this page)",
       value: registeredOnPage,
+      icon: Users,
     },
     {
-      label: "Not interested (on this page)",
+      label: "Not interested (this page)",
       value: notInterestedOnPage,
     },
   ];
@@ -101,103 +103,113 @@ export function RegistrationWorkspace({
   return (
     <div className="space-y-6">
       {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load registrations</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Users}
+          title="Unable to load registrations"
+          description={loadError}
+        />
       ) : null}
 
       <PlacementSummaryStats items={summaryItems} />
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <PlacementSectionHeading title="Participating" />
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {configured ? <CandidatePicker driveId={String(drive.id)} mode="participant" /> : null}
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  filter: String(form.get("filter") ?? "ALL"),
-                }),
-              );
-            }}
-          >
+      <PlacementStaffSurface className="space-y-4">
+        <PlacementPageHeader title="Participation" />
+        <PlacementSectionHeading title="Participating roster" />
+        {configured ? <CandidatePicker driveId={String(drive.id)} mode="participant" /> : null}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                page: 1,
+                search: String(form.get("search") ?? ""),
+                filter: String(form.get("filter") ?? "ALL"),
+              }),
+            );
+          }}
+        >
+          <PlacementToolbar className="sm:grid sm:grid-cols-[1fr_180px_auto] sm:items-center">
             <Input
               name="search"
               defaultValue={search}
               placeholder="Search student name or register number"
+              className="h-10 rounded-[10px] border-[#E5E7EB] bg-white"
             />
             <select
               name="filter"
               defaultValue={filter}
-              className={PLACEMENT_FILTER_SELECT}
+              className={`${PLACEMENT_FILTER_SELECT} h-10 rounded-[10px] border-[#E5E7EB] bg-white`}
             >
               <option value="ALL">All</option>
               <option value="REGISTERED">Participating</option>
               <option value="NOT_INTERESTED">Not Interested</option>
             </select>
-            <Button type="submit" variant="secondary">
+            <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
               Apply
             </Button>
-          </form>
+          </PlacementToolbar>
+        </form>
 
-          {configured && rows.length === 0 && !loadError ? (
-            <PlacementEmptyState
-              title={
-                search || filter !== "ALL"
-                  ? "No matching responses"
-                  : "No students participating yet."
-              }
-            />
-          ) : null}
-
-          {rows.length > 0 ? (
-            <PlacementTable minWidth={680}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Register no.</th>
-                  <th className={PLACEMENT_TH}>Student</th>
-                  <th className={PLACEMENT_TH}>Response</th>
-                  <th className={PLACEMENT_TH_LAST}>Responded at</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className={PLACEMENT_TR_BODY}>
-                    <td className={PLACEMENT_TD}>
-                      {row.student_profiles?.register_number || "—"}
-                    </td>
-                    <td className={PLACEMENT_TD}>{row.student_profiles?.full_name || "—"}</td>
-                    <td className={PLACEMENT_TD}>
-                      <PlacementRegistrationStatusBadge status={row.status} />
-                    </td>
-                    <td className={PLACEMENT_TD_LAST}>
-                      {row.responded_at ? new Date(row.responded_at).toLocaleString() : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </PlacementTable>
-          ) : null}
-
-          <PlacementTablePagination
-            total={total}
-            page={page}
-            pageCount={pageCount}
-            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-            nextHref={hrefFor({ page: page + 1 })}
+        {configured && rows.length === 0 && !loadError ? (
+          <PlacementEmptyState
+            icon={Users}
+            title={
+              search || filter !== "ALL"
+                ? "No matching responses"
+                : "No students participating yet"
+            }
+            description={
+              search || filter !== "ALL"
+                ? "Try a different search or filter."
+                : "Students appear here after they apply from the candidate pool."
+            }
           />
-        </CardContent>
-      </Card>
+        ) : null}
+
+        {rows.length > 0 ? (
+          <PlacementTable minWidth={680}>
+            <thead>
+              <tr className={PLACEMENT_TR_HEAD}>
+                <th className={PLACEMENT_TH}>Register no.</th>
+                <th className={PLACEMENT_TH}>Student</th>
+                <th className={PLACEMENT_TH}>Response</th>
+                <th className={PLACEMENT_TH_LAST}>Responded at</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                  <td className={PLACEMENT_TD}>
+                    {row.student_profiles?.register_number || "—"}
+                  </td>
+                  <td className={`${PLACEMENT_TD} font-medium text-[#102A43]`}>
+                    {row.student_profiles?.full_name || "—"}
+                  </td>
+                  <td className={PLACEMENT_TD}>
+                    {row.status === "REGISTERED" ? (
+                      <PlacementStatusBadge label="Participating" tone="success" />
+                    ) : (
+                      <PlacementRegistrationStatusBadge status={row.status} />
+                    )}
+                  </td>
+                  <td className={PLACEMENT_TD_LAST}>
+                    {row.responded_at ? new Date(row.responded_at).toLocaleString() : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </PlacementTable>
+        ) : null}
+
+        <PlacementTablePagination
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+          nextHref={hrefFor({ page: page + 1 })}
+        />
+      </PlacementStaffSurface>
     </div>
   );
 }
