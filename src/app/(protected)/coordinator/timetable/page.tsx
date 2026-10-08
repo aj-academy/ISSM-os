@@ -56,6 +56,7 @@ export default async function CoordinatorTimetablePage({
           programmes={masters?.programmes}
           semesters={masters?.semesters}
           sections={masters?.sections}
+          academicYears={masters?.academicYears}
         />
       ) : null}
     </>

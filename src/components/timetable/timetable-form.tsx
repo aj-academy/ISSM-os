@@ -15,171 +15,104 @@ type AssignmentOption = {
   sectionId: string;
   subjectId?: string;
   facultyProfileId?: string;
+  academicYearId?: string;
 };
 
 type MasterOption = { id: string; label: string };
-
-const STEPS = [
-  "Programme",
-  "Semester",
-  "Section",
-  "Day / Week",
-  "Subject & Faculty",
-  "Time / Room",
-] as const;
 
 export function TimetableCreateForm({
   assignments,
   programmes = [],
   semesters = [],
   sections = [],
+  academicYears = [],
 }: {
   assignments: AssignmentOption[];
   programmes?: MasterOption[];
   semesters?: Array<MasterOption & { programmeId?: string }>;
-  sections?: Array<MasterOption & { batchId?: string; semesterId?: string }>;
+  sections?: Array<MasterOption & { batchId?: string; semesterId?: string; academicYearId?: string }>;
+  academicYears?: MasterOption[];
 }) {
   const [result, formAction, pending] = useActionState(
     async (_prev: TimetableActionResult | null, formData: FormData) => createTimetableAction(formData),
     null,
   );
-  const [programmeId, setProgrammeId] = useState("");
-  const [semesterId, setSemesterId] = useState("");
+  const [academicYearId, setAcademicYearId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [assignmentId, setAssignmentId] = useState("");
   const [scheduleType, setScheduleType] = useState("WEEKLY");
 
-  const programmeOptions = useMemo(() => {
-    if (programmes.length > 0) return programmes;
-    const map = new Map<string, string>();
-    for (const row of assignments) {
-      if (!map.has(row.programmeId)) map.set(row.programmeId, row.programmeId);
-    }
-    return [...map.entries()].map(([id]) => ({ id, label: id }));
-  }, [assignments, programmes]);
-
-  const semesterOptions = useMemo(() => {
-    const fromMasters = semesters.filter((row) => !programmeId || row.programmeId === programmeId);
-    if (fromMasters.length > 0) return fromMasters;
-    const ids = new Set(
-      assignments.filter((row) => !programmeId || row.programmeId === programmeId).map((row) => row.semesterId),
-    );
-    return [...ids].map((id) => ({ id, label: id, programmeId }));
-  }, [assignments, programmeId, semesters]);
+  const yearOptions = useMemo(() => {
+    if (academicYears.length > 0) return academicYears;
+    return [];
+  }, [academicYears]);
 
   const sectionOptions = useMemo(() => {
-    const fromMasters = sections.filter((row) => !semesterId || row.semesterId === semesterId);
-    if (fromMasters.length > 0) {
-      return fromMasters.filter((row) =>
-        assignments.some(
-          (assignment) =>
-            assignment.sectionId === row.id &&
-            (!programmeId || assignment.programmeId === programmeId) &&
-            (!semesterId || assignment.semesterId === semesterId),
-        ),
-      );
-    }
-    const ids = new Set(
-      assignments
-        .filter(
-          (row) =>
-            (!programmeId || row.programmeId === programmeId) &&
-            (!semesterId || row.semesterId === semesterId),
-        )
-        .map((row) => row.sectionId),
+    const mapped = sections.filter((row) =>
+      assignments.some((assignment) => assignment.sectionId === row.id),
     );
-    return [...ids].map((id) => ({ id, label: id, semesterId }));
-  }, [assignments, programmeId, sections, semesterId]);
+    if (!academicYearId) return mapped;
+    const yearScoped = mapped.filter(
+      (row) => !row.academicYearId || row.academicYearId === academicYearId,
+    );
+    return yearScoped.length > 0 ? yearScoped : mapped;
+  }, [academicYearId, assignments, sections]);
 
   const matchingAssignments = useMemo(
-    () =>
-      assignments.filter((row) => {
-        if (programmeId && row.programmeId !== programmeId) return false;
-        if (semesterId && row.semesterId !== semesterId) return false;
-        if (sectionId && row.sectionId !== sectionId) return false;
-        return true;
-      }),
-    [assignments, programmeId, sectionId, semesterId],
+    () => assignments.filter((row) => !sectionId || row.sectionId === sectionId),
+    [assignments, sectionId],
   );
 
-  const stepIndex =
-    !programmeId ? 0 : !semesterId ? 1 : !sectionId ? 2 : !assignmentId ? 4 : 5;
+  const selectedAssignment = matchingAssignments.find((row) => row.id === assignmentId);
+  const derivedProgramme =
+    programmes.find((row) => row.id === selectedAssignment?.programmeId)?.label ??
+    selectedAssignment?.programmeId;
+  const derivedSemester =
+    semesters.find((row) => row.id === selectedAssignment?.semesterId)?.label ??
+    selectedAssignment?.semesterId;
 
   return (
     <form action={formAction} className="space-y-4">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-        <p className="text-[12px] font-semibold text-[var(--issm-ink)]">
-          Step {Math.min(stepIndex + 1, STEPS.length)} of {STEPS.length}: {STEPS[Math.min(stepIndex, STEPS.length - 1)]}
+        <p className="text-[13px] font-semibold text-[var(--issm-ink)]">Add class</p>
+        <p className="mt-0.5 text-[12px] text-[var(--issm-muted)]">
+          Academic Year → Section → Day → Time → Subject & Faculty. Programme and semester are
+          taken from the selected section mapping.
         </p>
-        <ol className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-[var(--issm-muted)]">
-          {STEPS.map((label, index) => (
-            <li
-              key={label}
-              className={
-                index === Math.min(stepIndex, STEPS.length - 1)
-                  ? "rounded-md bg-white px-2 py-0.5 font-semibold text-[var(--issm-ink)]"
-                  : "rounded-md px-2 py-0.5"
-              }
-            >
-              {index + 1}. {label}
-            </li>
-          ))}
-        </ol>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="programmeFilter" label="1. Programme">
+        <Field name="academicYearFilter" label="Academic Year">
           <select
-            id="programmeFilter"
-            value={programmeId}
+            id="academicYearFilter"
+            value={academicYearId}
             onChange={(event) => {
-              setProgrammeId(event.target.value);
-              setSemesterId("");
+              setAcademicYearId(event.target.value);
               setSectionId("");
               setAssignmentId("");
             }}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           >
-            <option value="">Select programme</option>
-            {programmeOptions.map((row) => (
+            <option value="">All years / select if available</option>
+            {yearOptions.map((row) => (
               <option key={row.id} value={row.id}>
                 {row.label}
               </option>
             ))}
           </select>
         </Field>
-        <Field name="semesterFilter" label="2. Semester">
-          <select
-            id="semesterFilter"
-            value={semesterId}
-            disabled={!programmeId}
-            onChange={(event) => {
-              setSemesterId(event.target.value);
-              setSectionId("");
-              setAssignmentId("");
-            }}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="">{programmeId ? "Select semester" : "Select programme first"}</option>
-            {semesterOptions.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field name="sectionFilter" label="3. Section">
+
+        <Field name="sectionFilter" label="Section">
           <select
             id="sectionFilter"
             value={sectionId}
-            disabled={!semesterId}
             onChange={(event) => {
               setSectionId(event.target.value);
               setAssignmentId("");
             }}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           >
-            <option value="">{semesterId ? "Select section" : "Select semester first"}</option>
+            <option value="">Select section</option>
             {sectionOptions.map((row) => (
               <option key={row.id} value={row.id}>
                 {row.label}
@@ -187,7 +120,8 @@ export function TimetableCreateForm({
             ))}
           </select>
         </Field>
-        <Field name="scheduleType" label="4. Day / Week type">
+
+        <Field name="scheduleType" label="Schedule">
           <select
             id="scheduleType"
             name="scheduleType"
@@ -195,24 +129,28 @@ export function TimetableCreateForm({
             onChange={(event) => setScheduleType(event.target.value)}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           >
-            <option value="WEEKLY">Weekly class</option>
-            <option value="ONE_OFF">One-off class</option>
+            <option value="WEEKLY">Weekly</option>
+            <option value="ONE_OFF">One-off</option>
           </select>
         </Field>
+
         {scheduleType === "WEEKLY" ? (
           <>
-            <Field name="dayOfWeek" label="Weekday">
+            <Field name="dayOfWeek" label="Day">
               <select
                 id="dayOfWeek"
                 name="dayOfWeek"
+                required
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">Select day</option>
-                {(Object.entries(ISO_WEEKDAY_LABELS) as Array<[string, string]>).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
+                {(Object.entries(ISO_WEEKDAY_LABELS) as Array<[string, string]>).map(
+                  ([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ),
+                )}
               </select>
             </Field>
             <Field name="effectiveFrom" label="Effective from">
@@ -220,6 +158,7 @@ export function TimetableCreateForm({
                 id="effectiveFrom"
                 name="effectiveFrom"
                 type="date"
+                required
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               />
             </Field>
@@ -230,43 +169,13 @@ export function TimetableCreateForm({
               id="specificDate"
               name="specificDate"
               type="date"
+              required
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             />
           </Field>
         )}
-        <Field name="facultyAssignmentId" label="5. Subject & Faculty">
-          <select
-            id="facultyAssignmentId"
-            name="facultyAssignmentId"
-            required
-            disabled={!sectionId}
-            value={assignmentId}
-            onChange={(event) => setAssignmentId(event.target.value)}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="">
-              {!sectionId
-                ? "Select section first"
-                : matchingAssignments.length === 0
-                  ? "No faculty mapping for this class"
-                  : "Select subject & faculty"}
-            </option>
-            {matchingAssignments.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field name="effectiveTo" label="Effective to (optional)">
-          <input
-            id="effectiveTo"
-            name="effectiveTo"
-            type="date"
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          />
-        </Field>
-        <Field name="startTime" label="6. Start time">
+
+        <Field name="startTime" label="Start time">
           <input
             id="startTime"
             name="startTime"
@@ -284,6 +193,32 @@ export function TimetableCreateForm({
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           />
         </Field>
+
+        <Field name="facultyAssignmentId" label="Subject & Faculty">
+          <select
+            id="facultyAssignmentId"
+            name="facultyAssignmentId"
+            required
+            disabled={!sectionId}
+            value={assignmentId}
+            onChange={(event) => setAssignmentId(event.target.value)}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm sm:col-span-2"
+          >
+            <option value="">
+              {!sectionId
+                ? "Select section first"
+                : matchingAssignments.length === 0
+                  ? "No faculty mapping for this section"
+                  : "Select subject & faculty"}
+            </option>
+            {matchingAssignments.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+
         <Field name="room" label="Room (optional)">
           <input
             id="room"
@@ -291,16 +226,18 @@ export function TimetableCreateForm({
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           />
         </Field>
-        <Field name="notes" label="Notes (optional)">
-          <input
-            id="notes"
-            name="notes"
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          />
-        </Field>
       </div>
+
+      {selectedAssignment ? (
+        <p className="text-[12px] text-[var(--issm-muted)]">
+          Derived: Programme {derivedProgramme ?? "—"} · Semester {derivedSemester ?? "—"}
+        </p>
+      ) : null}
+
       {result ? (
-        <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
+        <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
+          {result.message}
+        </p>
       ) : null}
       <Button type="submit" disabled={pending || !assignmentId}>
         {pending ? "Saving..." : "Save draft class"}

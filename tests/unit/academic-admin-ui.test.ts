@@ -41,7 +41,7 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
     expect(workspace).toContain("No academic programmes yet. Create MBA or PGPM first");
     expect(workspace).toContain("Add Academic Programme");
     expect(workspace).toContain(
-      "Academic Programme → Academic Year → Batch → Semester → Section → Subjects → Specializations",
+      "Academic Programme → Academic Year → Semester → Section → Subjects → Specializations",
     );
     expect(workspace).not.toContain("Manage programmes offered by the institution.");
   });

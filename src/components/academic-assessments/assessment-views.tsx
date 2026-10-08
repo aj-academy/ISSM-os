@@ -130,6 +130,26 @@ export function AssessmentListView({
 
   return (
     <div className="space-y-3">
+      <div
+        className="flex flex-wrap gap-2 border-b border-[var(--issm-line)] pb-2"
+        role="tablist"
+        aria-label="Assessment category"
+      >
+        <span className="rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground">
+          Academic
+        </span>
+        <Link
+          href="/placements/dashboard"
+          className="rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
+        >
+          Placement
+        </Link>
+      </div>
+      <p className="text-[12px] text-[var(--issm-muted)]">
+        Academic assessments are managed here. Placement / employability tests remain in the
+        Placements module (separate canonical engine). Question-bank authoring requires schema
+        before it can be enabled.
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
         <div className="flex flex-wrap gap-2">

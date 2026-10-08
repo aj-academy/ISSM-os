@@ -15,10 +15,11 @@ export async function listAcademicSelectOptions() {
   const session = await requireMappingManager();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
-  const [programmes, batches, semesters, sections, subjects, specializations, faculty] =
+  const [programmes, years, batches, semesters, sections, subjects, specializations, faculty] =
     await Promise.all([
       supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
-      supabase.from("batches").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
+      supabase.from("academic_years").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("starts_on", { ascending: false }).limit(200),
+      supabase.from("batches").select("id, name, programme_id, academic_year_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
       supabase.from("semesters").select("id, name, programme_id, sequence_no").eq("institution_id", institutionId).eq("status", "ACTIVE").order("sequence_no").limit(200),
       supabase.from("sections").select("id, name, batch_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400),
       supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400),
@@ -28,6 +29,7 @@ export async function listAcademicSelectOptions() {
 
   if (
     programmes.error ||
+    years.error ||
     batches.error ||
     semesters.error ||
     sections.error ||
@@ -41,12 +43,24 @@ export async function listAcademicSelectOptions() {
     (row) => !isProvenDummyProgrammeCode(String(row.code ?? "")),
   );
   const activeProgrammeIds = new Set(activeProgrammes.map((row) => row.id));
+  const batchYearById = new Map(
+    (batches.data ?? []).map((row) => [row.id, row.academic_year_id as string | null]),
+  );
 
   return {
     programmes: activeProgrammes.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
+    academicYears: (years.data ?? []).map((row) => ({
+      id: row.id,
+      label: `${row.code} — ${row.name}`,
+    })),
     batches: (batches.data ?? [])
       .filter((row) => activeProgrammeIds.has(row.programme_id))
-      .map((row) => ({ id: row.id, label: row.name, programmeId: row.programme_id })),
+      .map((row) => ({
+        id: row.id,
+        label: row.name,
+        programmeId: row.programme_id,
+        academicYearId: row.academic_year_id ?? null,
+      })),
     semesters: (semesters.data ?? [])
       .filter((row) => activeProgrammeIds.has(row.programme_id))
       .map((row) => ({
@@ -60,6 +74,7 @@ export async function listAcademicSelectOptions() {
       label: row.name,
       batchId: row.batch_id,
       semesterId: row.semester_id,
+      academicYearId: batchYearById.get(row.batch_id) ?? null,
     })),
     subjects: (subjects.data ?? [])
       .filter((row) => activeProgrammeIds.has(row.programme_id))
@@ -86,9 +101,12 @@ export async function listAcademicSelectOptions() {
 function emptyOptions() {
   return {
     programmes: [] as MasterOption[],
-    batches: [] as Array<MasterOption & { programmeId: string }>,
+    academicYears: [] as MasterOption[],
+    batches: [] as Array<MasterOption & { programmeId: string; academicYearId: string | null }>,
     semesters: [] as Array<MasterOption & { programmeId: string; sequenceNo: number }>,
-    sections: [] as Array<MasterOption & { batchId: string; semesterId: string }>,
+    sections: [] as Array<
+      MasterOption & { batchId: string; semesterId: string; academicYearId: string | null }
+    >,
     subjects: [] as Array<MasterOption & { programmeId: string; semesterId: string | null }>,
     specializations: [] as Array<MasterOption & { programmeId: string }>,
     faculty: [] as MasterOption[],

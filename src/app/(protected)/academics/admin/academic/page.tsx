@@ -19,7 +19,14 @@ export default async function AcademicMastersPage({
 }) {
   await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
-  const tab = isAcademicTab(String(params.tab ?? "")) ? (params.tab as AcademicTab) : "programmes";
+  const rawTab = String(params.tab ?? "");
+  // Batch is preserved in the data model but removed as a client-facing Setup subsection.
+  const tab: AcademicTab =
+    rawTab === "batches"
+      ? "academic-years"
+      : isAcademicTab(rawTab)
+        ? (rawTab as AcademicTab)
+        : "programmes";
   const query = parseListQuery({
     page: params.page,
     pageSize: params.pageSize,
@@ -34,7 +41,7 @@ export default async function AcademicMastersPage({
   let options: {
     programmes: MasterOption[];
     academicYears: MasterOption[];
-    batches: Array<MasterOption & { programmeId: string }>;
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
     semesters: Array<MasterOption & { programmeId: string }>;
   } = {
     programmes: [],

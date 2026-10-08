@@ -13,6 +13,16 @@ export const ACADEMIC_TABS = [
 
 export type AcademicTab = (typeof ACADEMIC_TABS)[number];
 
+/** Client-facing Setup tabs — Batch remains in schema but is not a top-level subsection. */
+export const SETUP_NAV_TABS = [
+  "programmes",
+  "academic-years",
+  "semesters",
+  "sections",
+  "subjects",
+  "specializations",
+] as const satisfies readonly AcademicTab[];
+
 export type MasterEntityType =
   | "PROGRAMME"
   | "ACADEMIC_YEAR"

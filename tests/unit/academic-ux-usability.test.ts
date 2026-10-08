@@ -121,7 +121,8 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-12 Admin sidebar labels are user friendly", () => {
     expect(adminLinks).toContain('label: "Setup"');
     expect(adminLinks).toContain('label: "Faculty Mapping"');
-    expect(adminLinks).toContain('label: "Assignments"');
+    // Standalone Assignments nav is hidden for client review; route/data preserved.
+    expect(adminLinks).not.toContain('label: "Assignments"');
     expect(adminLinks).toContain('label: "Staff Access"');
     expect(adminLinks).toContain('label: "Placement Data"');
     expect(adminLinks).toContain('label: "Attendance"');

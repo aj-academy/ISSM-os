@@ -92,9 +92,11 @@ describe("Academics client-review readiness", () => {
     expect(scopes).not.toContain(".slice(0, 8)");
 
     const timetable = read("src/components/timetable/timetable-form.tsx");
-    expect(timetable).toContain("Step");
-    expect(timetable).toContain("Programme");
+    expect(timetable).toContain("Academic Year");
+    expect(timetable).toContain("Section");
     expect(timetable).toContain("Subject & Faculty");
+    expect(timetable).toContain("Derived:");
+    expect(timetable).not.toContain("Step 1 of 6");
 
     const placement = read("src/app/(protected)/academics/admin/placement-data/page.tsx");
     expect(placement).toContain("Placement Data");

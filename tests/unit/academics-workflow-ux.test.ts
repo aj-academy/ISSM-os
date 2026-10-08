@@ -89,7 +89,9 @@ describe("Academics user-friendly workflow UX", () => {
 
   it("academic setup and mapping forms explain Programme→Section order without raw master IDs", () => {
     const academic = read("src/components/academic/academic-workspace.tsx");
-    expect(academic).toContain("Programme → Academic Year → Batch → Semester → Section");
+    expect(academic).toContain(
+      "Programme → Academic Year → Semester → Section → Subjects → Specializations",
+    );
     const placement = read("src/components/academic-mapping/placement-form.tsx");
     expect(placement).toContain("Choose Programme first");
     expect(placement).toContain("CascadingSelect");

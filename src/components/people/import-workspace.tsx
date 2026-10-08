@@ -80,12 +80,39 @@ export function ImportWorkspace({
 
       <Card>
         <CardHeader>
-          <CardTitle>Upload {type === "STUDENT" ? "student" : "faculty"} file</CardTitle>
+          <CardTitle>Bulk Import — {type === "STUDENT" ? "Students" : "Faculty"}</CardTitle>
           <CardDescription>
-            CSV or XLSX, 2 MB maximum. Invalid rows are never imported silently.
+            Upload → Validate → Preview → Confirm. CSV or XLSX, 2 MB maximum. Invalid rows are never
+            imported silently.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          {type === "STUDENT" ? (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="compact" variant="outline">
+                <a
+                  href="/academics/admin/students/import/template?format=xlsx"
+                  download="ISSM_Student_Bulk_Import_Template.xlsx"
+                >
+                  Download Excel Template
+                </a>
+              </Button>
+              <Button asChild size="compact" variant="outline">
+                <a
+                  href="/academics/admin/students/import/template?format=csv"
+                  download="ISSM_Student_Bulk_Import_Template.csv"
+                >
+                  Download CSV Template
+                </a>
+              </Button>
+            </div>
+          ) : null}
+          <ol className="list-decimal space-y-1 pl-5 text-[12px] text-[var(--issm-muted)]">
+            <li>Download the template and fill required identity fields</li>
+            <li>Upload the completed CSV / XLSX file</li>
+            <li>Review valid, invalid, and conflict rows</li>
+            <li>Confirm import — only valid rows are created</li>
+          </ol>
           <form action={previewAction} className="space-y-4">
             <input type="hidden" name="type" value={type} />
             <input

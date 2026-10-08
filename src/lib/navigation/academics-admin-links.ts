@@ -38,13 +38,6 @@ export const academicsAdminNavLinks: NavLink[] = [
     group: "Academic Setup",
   },
   {
-    href: academicsPath("/academics/admin/pending-mappings"),
-    label: "Assignments",
-    key: "pending",
-    icon: "ListTodo",
-    group: "Academic Setup",
-  },
-  {
     href: academicsPath("/academics/admin/timetable"),
     label: "Timetable",
     key: "timetable",

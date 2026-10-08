@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { createStudent, setStudentStatus, updateStudent } from "@/server/services/student-management/students";
+import {
+  createStudent,
+  setStudentStatus,
+  updateOwnStudentProfile,
+  updateStudent,
+} from "@/server/services/student-management/students";
 
 export type PeopleActionResult =
   | { ok: true; message: string; id?: string }
@@ -49,4 +54,18 @@ export async function updateStudentAction(formData: FormData) {
 
 export async function setStudentStatusAction(formData: FormData) {
   return run("Student status updated.", () => setStudentStatus(formObject(formData)));
+}
+
+export async function updateOwnStudentProfileAction(formData: FormData) {
+  try {
+    await updateOwnStudentProfile({
+      mobile: String(formData.get("mobile") ?? ""),
+    });
+    revalidatePath("/student/profile");
+    revalidatePath("/student");
+    return { ok: true as const, message: "Contact details saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message };
+  }
 }
