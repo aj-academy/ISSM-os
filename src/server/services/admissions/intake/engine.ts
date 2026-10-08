@@ -71,6 +71,10 @@ export type IntakeReceiptRecord = {
   receipt_ref: AdmissionIntakeReceiptRef;
   safe_retry_payload: Record<string, unknown>;
   is_test: boolean;
+  receipt_code?: string | null;
+  vendor_id?: string | null;
+  batch_id?: string | null;
+  acknowledgement_status?: string | null;
 };
 
 export type NewIntakeReceipt = {
@@ -85,7 +89,26 @@ export type NewIntakeReceipt = {
   isTest: boolean;
   /** Sanitized payload stored until a terminal outcome, so a crash can be reprocessed. */
   safeRetryPayload?: Record<string, unknown>;
+  receipt_code?: string | null;
+  vendor_id?: string | null;
+  batch_id?: string | null;
+  acknowledgement_status?: string | null;
+  vendorId?: string | null;
+  batchId?: string | null;
+  originalPayload?: Record<string, unknown> | null;
 };
+
+/** Providers that create vendor-facing receipts (VR- codes) by default. */
+export function isVendorPortalIntakeProvider(provider: string): boolean {
+  return (
+    provider === "SHIKSHA" ||
+    provider === "COLLEGEDUNIA" ||
+    provider === "CAREERS360" ||
+    provider === "COLLEGEDEKHO" ||
+    provider === "GETMYUNI" ||
+    provider === "OTHER_LEAD_SOURCE"
+  );
+}
 
 export type IntakeReceiptFinalize = {
   result: AdmissionIntakeResultCode;
@@ -360,6 +383,7 @@ export function intakeResultFromReceipt(
     needsReview: receipt.needs_review,
     retryEligible: receipt.retry_eligible,
     attemptNumber: receipt.attempt_number,
+    receiptCode: receipt.receipt_code ?? null,
     ...overrides,
   };
 }

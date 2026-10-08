@@ -34,6 +34,7 @@ import {
   type AdmissionIntegrationProvider,
   type AdmissionIntegrationStatus,
   type AdmissionLeadSource,
+  type AdmissionPortalProvider,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -190,6 +191,19 @@ export async function updateIntegrationConfig(input: {
       }
     }
     patch.config = safe;
+  }
+
+  // Never mark mock-only portals (e.g. Shiksha) as live CONNECTED.
+  if (patch.status === "CONNECTED") {
+    const { data: existing } = await supabase
+      .from("admission_integrations")
+      .select("provider")
+      .eq("id", input.integrationId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (existing?.provider === "SHIKSHA") {
+      patch.status = "DISCONNECTED";
+    }
   }
 
   const { data, error } = await supabase
@@ -598,7 +612,7 @@ export async function getIntakeEventForRetry(eventId: string): Promise<{
 
 export async function loadIntegrationForWebhook(input: {
   institutionId: string;
-  provider: AdmissionIntegrationProvider;
+  provider: AdmissionIntegrationProvider | AdmissionPortalProvider;
   integrationId?: string | null;
 }): Promise<AdmissionIntegration | null> {
   const service = createServiceRoleClient();
@@ -628,6 +642,110 @@ export async function loadFieldMappingsForIntake(
   return (data ?? []) as Array<{ external_field: string; issm_field: string }>;
 }
 
+export async function loadProgrammeMappingsForIntake(
+  institutionId: string,
+  integrationId: string,
+): Promise<
+  Array<{
+    external_value: string;
+    programme_id: string | null;
+    admission_program_offering_id: string | null;
+    programme_code: string | null;
+  }>
+> {
+  const service = createServiceRoleClient();
+  const { data } = await service
+    .from("admission_integration_programme_mappings")
+    .select(
+      "external_value, programme_id, admission_program_offering_id, programmes:programme_id(code)",
+    )
+    .eq("institution_id", institutionId)
+    .eq("integration_id", integrationId);
+  return (data ?? []).map((row) => {
+    const programme = row.programmes as { code?: string } | null;
+    return {
+      external_value: String(row.external_value ?? ""),
+      programme_id: (row.programme_id as string | null) ?? null,
+      admission_program_offering_id:
+        (row.admission_program_offering_id as string | null) ?? null,
+      programme_code: programme?.code ?? null,
+    };
+  });
+}
+
+/** Create a portal connection (e.g. Shiksha campaign). Does not invent live credentials. */
+export async function createPortalConnection(input: {
+  provider: AdmissionPortalProvider;
+  displayName: string;
+  config?: Record<string, unknown>;
+}): Promise<AdmissionIntegrationPublic> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const institutionId = ctx.session.user.institution_id;
+  const displayName = input.displayName.trim();
+  if (!displayName) {
+    throw new AppError("VALIDATION_ERROR", "Connection name is required.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  // Ensure a catalogue source exists so attribution can resolve (VENDOR category).
+  const sourceName = input.provider
+    .split("_")
+    .map((part) => part.charAt(0) + part.slice(1).toLowerCase())
+    .join(" ");
+  const { error: sourceError } = await supabase.from("admission_lead_sources").insert({
+    institution_id: institutionId,
+    code: input.provider,
+    name: sourceName,
+    category: "VENDOR",
+    is_active: true,
+    is_system: false,
+    created_by: ctx.session.user.id,
+    updated_by: ctx.session.user.id,
+  });
+  if (sourceError && sourceError.code !== "23505") {
+    logger.warn("createPortalConnection source seed skipped", { code: sourceError.code });
+  }
+
+  const { data, error } = await supabase
+    .from("admission_integrations")
+    .insert({
+      institution_id: institutionId,
+      provider: input.provider,
+      display_name: displayName,
+      status: "DISCONNECTED",
+      enabled: false,
+      config: {
+        default_source: input.provider,
+        acknowledgement: {
+          enabled: false,
+          individualEmail: false,
+          batchSummary: true,
+          notifyNewLead: true,
+          notifyMatched: true,
+          notifyReview: true,
+          notifyRejected: true,
+        },
+        ...(input.config ?? {}),
+      },
+      created_by: ctx.session.user.id,
+      updated_by: ctx.session.user.id,
+    })
+    .select("*")
+    .single();
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError("VALIDATION_ERROR", "A connection with this name already exists.");
+    }
+    logger.error("createPortalConnection failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  await audit(ctx.session, "INTEGRATION_CREATED", data.id as string, {
+    provider: input.provider,
+    display_name: displayName,
+  });
+  return toPublic(data as AdmissionIntegration);
+}
+
 export async function testIntegrationConnection(integrationId: string): Promise<{
   ok: boolean;
   message: string;
@@ -650,6 +768,15 @@ export async function testIntegrationConnection(integrationId: string): Promise<
 
   // Live provider calls are intentionally not made without verified credentials
   // and outbound network approval. Report honestly.
+  if (integration.provider === "SHIKSHA") {
+    return {
+      ok: false,
+      message:
+        "LIVE SHIKSHA CONNECTION BLOCKED — official API / webhook specification is not available. Use Test Lead (mock fixture) only.",
+      liveVerified: false,
+    };
+  }
+
   if (integration.provider === "WEBSITE_API") {
     const secrets = await loadIntegrationSecrets(
       ctx.session.user.institution_id,

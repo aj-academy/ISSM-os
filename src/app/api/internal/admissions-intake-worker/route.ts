@@ -1,20 +1,42 @@
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/env/server";
 import { processPendingIntakeReceipts } from "@/server/services/admissions/lead-intake";
+import { processVendorAcknowledgementQueue } from "@/server/services/admissions/vendor-acknowledgements";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Bounded automatic retry pass for Admissions intake receipts (RECEIVED,
- * FAILED, PROVIDER_ERROR, RATE_LIMITED, stale PROCESSING). CRON_SECRET only.
+ * Bounded automatic pass for:
+ *  1) Admissions intake receipts (RECEIVED / retryable failures / stale PROCESSING)
+ *  2) Vendor acknowledgement email queue (QUEUED / stale PROCESSING)
+ *
+ * Auth: CRON_SECRET bearer only.
+ * Acknowledgement failures never roll back intake outcomes.
  */
 export async function POST(request: Request) {
   if (!isCronAuthorized(request.headers.get("authorization"))) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
   try {
-    const summary = await processPendingIntakeReceipts({ limit: 25 });
-    return NextResponse.json({ ok: true, ...summary });
+    const intake = await processPendingIntakeReceipts({ limit: 25 });
+    let acknowledgements: Awaited<ReturnType<typeof processVendorAcknowledgementQueue>>;
+    try {
+      acknowledgements = await processVendorAcknowledgementQueue({ limit: 25 });
+    } catch {
+      acknowledgements = {
+        ok: false,
+        processed: 0,
+        sent: 0,
+        failed: 0,
+        skipped: 0,
+        message: "Vendor acknowledgement worker failed.",
+      };
+    }
+    return NextResponse.json({
+      ok: true,
+      intake,
+      acknowledgements,
+    });
   } catch {
     return NextResponse.json({ ok: false }, { status: 503 });
   }

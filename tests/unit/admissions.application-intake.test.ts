@@ -56,7 +56,7 @@ describe("admissions application intake orchestration", () => {
     const workspace = read("src/components/admissions/applications-workspace.tsx");
     const importUi = read("src/components/admissions/application-import-workspace.tsx");
     const importAction = read("src/server/actions/admissions-application-intake.ts");
-    const integrations = read("src/components/admissions/integrations-workspace.tsx");
+    const integrations = read("src/components/admissions/integration-connection-panel.tsx");
     const inbox = read("src/server/services/admissions/application-intake-inbox.ts");
     const inboxPage = read(
       "src/app/(protected)/admissions/applications/intake-inbox/page.tsx",

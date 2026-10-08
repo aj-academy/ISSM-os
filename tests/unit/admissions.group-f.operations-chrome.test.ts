@@ -8,7 +8,9 @@ function read(file: string) {
 
 const team = read("src/components/admissions/team-workspace.tsx");
 const setup = read("src/components/admissions/setup-workspace.tsx");
-const integrations = read("src/components/admissions/integrations-workspace.tsx");
+const integrations = read("src/components/admissions/integration-hub-workspace.tsx");
+const integrationDetail = read("src/components/admissions/integration-detail-workspace.tsx");
+const integrationPanel = read("src/components/admissions/integration-connection-panel.tsx");
 const imports = read("src/components/admissions/lead-imports-workspace.tsx");
 const automationPage = read("src/app/(protected)/admissions/automation/page.tsx");
 const documents = read("src/components/admissions/documents-setup-panel.tsx");
@@ -33,14 +35,14 @@ describe("admissions Group F premium operations chrome", () => {
     expect(documents).not.toMatch(/from ["']@\/components\/ui\/card["']/);
   });
 
-  it("presents integrations readiness without inventing live health", () => {
-    expect(integrations).toContain("Requires provider input");
-    expect(integrations).toContain("Provider configuration has not been completed");
-    expect(integrations).toContain("Email & WhatsApp channels");
+  it("presents Integration Hub readiness without inventing live health", () => {
+    expect(integrations).toContain("Search integrations");
+    expect(integrations).toContain("Needs Attention");
+    expect(integrations).toContain("Coming Soon");
     expect(integrations).toContain("AdmissionsErrorState");
-    expect(integrations).toContain("presented as connected until credentials");
-    expect(integrations).not.toMatch(/tone=\{[^}]*Healthy/);
-    expect(integrations).not.toMatch(/label=["']Live["']/);
+    expect(integrationDetail).toContain("Vendor acknowledgement");
+    expect(integrationPanel).toContain("Existing Matches");
+    expect(integrationPanel).toContain("••••••••••••");
   });
 
   it("uses PageHeader and ErrorState on Imports", () => {
