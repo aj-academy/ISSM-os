@@ -176,6 +176,49 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
     .select("id, code, name, starts_on, ends_on, status")
     .single();
   if (error) mapMasterWriteError(error);
+
+  // Link Programme via hidden cohort when Programme is provided on create.
+  if (data.programmeId && row) {
+    const { data: programme } = await supabase
+      .from("programmes")
+      .select("id, code, name, institution_id, status")
+      .eq("id", data.programmeId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!programme || programme.status !== "ACTIVE") {
+      throw new AppError("VALIDATION_ERROR", "Select an active programme.", {
+        fieldErrors: { programmeId: "Select an active programme." },
+      });
+    }
+    const cohortName = `${programme.code} ${data.name}`.slice(0, 120);
+    const cohortCode = `${programme.code}-${data.code}`.slice(0, 32);
+    const { data: existingCohort } = await supabase
+      .from("batches")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("programme_id", programme.id)
+      .eq("academic_year_id", row.id)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (!existingCohort) {
+      const { data: cohort, error: cohortError } = await supabase
+        .from("batches")
+        .insert({
+          institution_id: institutionId,
+          programme_id: programme.id,
+          academic_year_id: row.id,
+          name: cohortName,
+          code: cohortCode,
+          created_by: session.user.id,
+          updated_by: session.user.id,
+        })
+        .select("id, name, programme_id, status")
+        .single();
+      if (cohortError) mapMasterWriteError(cohortError);
+      await audit(session, "MASTER_CREATED", "BATCH", cohort!.id, null, cohort ?? undefined);
+    }
+  }
+
   await audit(session, "MASTER_CREATED", "ACADEMIC_YEAR", row!.id, null, row ?? undefined);
   return row;
 }

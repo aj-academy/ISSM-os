@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
@@ -11,6 +11,7 @@ import {
 } from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { MasterForm } from "@/components/academic/master-forms";
+import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -62,16 +63,12 @@ const EMPTY_MESSAGES: Record<AcademicTab, string> = {
     "No specializations yet. Create college-configured specializations for Semester 3 onward.",
 };
 
-const SETUP_ORDER =
-  "Setup order: Academic Programme → Academic Year → Semester → Section → Subjects → Specializations. Programme cohorts stay linked under Academic Year.";
+const SETUP_BLURB = "Configure your programme structure from Academic Year through Subjects.";
 
 const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
   programmes: "ISSM currently offers MBA and PGPM.",
-  "academic-years":
-    "Each Academic Year can list linked programme cohorts (for example MBA 2026–28). Cohorts are no longer a separate Setup page.",
+  "academic-years": "Link each year to a programme. The programme cohort is maintained automatically.",
   specializations: "Applicable from Semester 3 onward. Not required for Semesters 1–2.",
-  subjects:
-    "Syllabus persistence requires a schema update before editable syllabus content can be stored safely.",
 };
 
 const ADD_LABELS: Record<AcademicTab, string> = {
@@ -138,15 +135,19 @@ export function AcademicWorkspace({
   configured: boolean;
   loadError?: string;
   options: {
-    programmes: MasterOption[];
-    academicYears: MasterOption[];
-    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
-    semesters: Array<MasterOption & { programmeId: string }>;
+    programmes: Array<MasterOption & { code?: string }>;
+    academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null; code?: string | null }>;
+    semesters: Array<MasterOption & { programmeId: string; sequenceNo?: number }>;
+    sections?: Array<MasterOption & { batchId: string; semesterId: string; studentCount: number }>;
+    specializations?: Array<MasterOption & { programmeId: string }>;
+    syllabusSubjectIds?: string[];
   };
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
+  const [syllabusSubject, setSyllabusSubject] = useState<Row | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activeCount = status === "ACTIVE" ? total : null;
@@ -169,22 +170,8 @@ export function AcademicWorkspace({
   return (
     <div className="space-y-3">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Setup</h1>
-        <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_ORDER}</p>
-        <ol className="mt-2 flex flex-wrap gap-1.5 text-[12px] text-[var(--issm-muted)]">
-          {SETUP_NAV_TABS.map((item, index) => (
-            <li
-              key={item}
-              className={
-                item === tab
-                  ? "rounded-md bg-white px-2 py-0.5 font-semibold text-[var(--issm-ink)]"
-                  : "rounded-md px-2 py-0.5"
-              }
-            >
-              {index + 1}. {TAB_LABELS[item]}
-            </li>
-          ))}
-        </ol>
+        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Academic Setup</h1>
+        <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_BLURB}</p>
       </div>
       <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2" aria-label="Academic masters">
         {SETUP_NAV_TABS.map((item) => (
@@ -286,51 +273,47 @@ export function AcademicWorkspace({
             <table className="academic-table table-fixed">
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th className="w-[140px]">Code</th>
-                  {tab === "academic-years" ? <th>Programme cohorts</th> : null}
-                  <th className="w-[110px]">Status</th>
-                  <th className="academic-col-actions w-[180px]">Actions</th>
+                  {tabHeaders(tab).map((header) => (
+                    <th key={header} className={header === "Actions" ? "academic-col-actions w-[200px]" : undefined}>
+                      {header}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => {
-                  const cohorts =
-                    tab === "academic-years"
-                      ? options.batches
-                          .filter((batch) => batch.academicYearId === String(row.id))
-                          .map((batch) => batch.label)
-                      : [];
-                  return (
-                    <tr key={String(row.id)}>
-                      <td>{String(row.name ?? "—")}</td>
-                      <td>{String(row.code ?? "—")}</td>
-                      {tab === "academic-years" ? (
-                        <td className="text-[13px] text-[var(--issm-muted)]">
-                          {cohorts.length > 0 ? cohorts.join(", ") : "No linked cohort yet"}
-                        </td>
-                      ) : null}
-                      <td>{String(row.status)}</td>
-                      <td className="academic-col-actions">
-                        <AcademicIconActions>
-                          <AcademicIconAction
-                            label={`Edit ${String(row.name ?? "record")}`}
-                            icon="edit"
-                            onClick={() => {
-                              setEditing(row);
-                              setMode("edit");
-                            }}
-                          />
-                          <StatusButton
-                            tab={tab}
-                            id={String(row.id)}
-                            nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
-                          />
-                        </AcademicIconActions>
+                {rows.map((row) => (
+                  <tr key={String(row.id)}>
+                    {tabCells(tab, row, options).map((cell, index) => (
+                      <td key={`${String(row.id)}-${index}`} className="text-[13px]">
+                        {cell}
                       </td>
-                    </tr>
-                  );
-                })}
+                    ))}
+                    <td className="academic-col-actions">
+                      <AcademicIconActions>
+                        <AcademicIconAction
+                          label={`Edit ${String(row.name ?? "record")}`}
+                          icon="edit"
+                          onClick={() => {
+                            setEditing(row);
+                            setMode("edit");
+                          }}
+                        />
+                        {tab === "subjects" ? (
+                          <AcademicIconAction
+                            label={`Syllabus ${String(row.name ?? "subject")}`}
+                            icon="view"
+                            onClick={() => setSyllabusSubject(row)}
+                          />
+                        ) : null}
+                        <StatusButton
+                          tab={tab}
+                          id={String(row.id)}
+                          nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
+                        />
+                      </AcademicIconActions>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -358,8 +341,151 @@ export function AcademicWorkspace({
           }}
         />
       ) : null}
+
+      {syllabusSubject ? (
+        <SubjectSyllabusModal
+          key={String(syllabusSubject.id)}
+          subjectId={String(syllabusSubject.id)}
+          subjectName={String(syllabusSubject.name ?? "Subject")}
+          subjectCode={String(syllabusSubject.code ?? "—")}
+          programmeLabel={
+            options.programmes.find((row) => row.id === String(syllabusSubject.programme_id ?? ""))
+              ?.label
+          }
+          semesterLabel={
+            options.semesters.find((row) => row.id === String(syllabusSubject.semester_id ?? ""))
+              ?.label
+          }
+          onClose={() => {
+            setSyllabusSubject(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
+}
+
+function tabHeaders(tab: AcademicTab): string[] {
+  switch (tab) {
+    case "programmes":
+      return ["Programme", "Code", "Status", "Actions"];
+    case "academic-years":
+      return ["Academic Year", "Programme(s)", "Cohort", "Start", "End", "Status", "Actions"];
+    case "semesters":
+      return ["Semester", "Programme", "Academic Year", "Status", "Actions"];
+    case "sections":
+      return ["Section", "Programme", "Academic Year", "Semester", "Students", "Status", "Actions"];
+    case "subjects":
+      return ["Subject", "Code", "Programme", "Semester", "Syllabus", "Status", "Actions"];
+    case "specializations":
+      return ["Specialization", "Code", "Programme", "Status", "Actions"];
+    default:
+      return ["Name", "Code", "Status", "Actions"];
+  }
+}
+
+function chip(text: string) {
+  return (
+    <span className="mr-1 inline-flex rounded-md bg-[#eef1f7] px-1.5 py-0.5 text-[11px] font-medium text-[var(--issm-ink)]">
+      {text}
+    </span>
+  );
+}
+
+function tabCells(
+  tab: AcademicTab,
+  row: Row,
+  options: {
+    programmes: Array<MasterOption & { code?: string }>;
+    academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
+    semesters: Array<MasterOption & { programmeId: string; sequenceNo?: number }>;
+    sections?: Array<MasterOption & { batchId: string; semesterId: string; studentCount: number }>;
+    syllabusSubjectIds?: string[];
+  },
+): Array<string | ReactNode> {
+  const programmeLabel = (id: string | null | undefined) =>
+    options.programmes.find((item) => item.id === String(id ?? ""))?.label ?? "—";
+  const semesterLabel = (id: string | null | undefined) =>
+    options.semesters.find((item) => item.id === String(id ?? ""))?.label ?? "—";
+  const yearLabel = (id: string | null | undefined) =>
+    options.academicYears.find((item) => item.id === String(id ?? ""))?.label ?? "—";
+
+  if (tab === "programmes") {
+    return [String(row.name ?? "—"), String(row.code ?? "—"), String(row.status)];
+  }
+
+  if (tab === "academic-years") {
+    const linkedBatches = options.batches.filter((batch) => batch.academicYearId === String(row.id));
+    const programmes = [
+      ...new Set(
+        linkedBatches.map((batch) => programmeLabel(batch.programmeId)).filter((label) => label !== "—"),
+      ),
+    ];
+    return [
+      String(row.name ?? "—"),
+      programmes.length > 0 ? programmes.map((label) => chip(label.split(" — ")[0] ?? label)) : "—",
+      linkedBatches.length > 0 ? linkedBatches.map((batch) => batch.label).join(", ") : "—",
+      String(row.starts_on ?? "—"),
+      String(row.ends_on ?? "—"),
+      String(row.status),
+    ];
+  }
+
+  if (tab === "semesters") {
+    const programmeId = String(row.programme_id ?? "");
+    const years = [
+      ...new Set(
+        options.batches
+          .filter((batch) => batch.programmeId === programmeId && batch.academicYearId)
+          .map((batch) => yearLabel(batch.academicYearId)),
+      ),
+    ].filter((label) => label !== "—");
+    return [
+      String(row.name ?? "—"),
+      programmeLabel(programmeId),
+      years.length > 0 ? years.join(", ") : "—",
+      String(row.status),
+    ];
+  }
+
+  if (tab === "sections") {
+    const batch = options.batches.find((item) => item.id === String(row.batch_id ?? ""));
+    const students =
+      options.sections?.find((item) => item.id === String(row.id))?.studentCount ?? "—";
+    return [
+      String(row.name ?? "—"),
+      programmeLabel(batch?.programmeId),
+      yearLabel(batch?.academicYearId),
+      semesterLabel(String(row.semester_id ?? "")),
+      String(students),
+      String(row.status),
+    ];
+  }
+
+  if (tab === "subjects") {
+    const hasSyllabus = (options.syllabusSubjectIds ?? []).includes(String(row.id));
+    return [
+      String(row.name ?? "—"),
+      String(row.code ?? "—"),
+      programmeLabel(String(row.programme_id ?? "")),
+      semesterLabel(String(row.semester_id ?? "")),
+      hasSyllabus ? "Ready" : "Not set",
+      String(row.status),
+    ];
+  }
+
+  if (tab === "specializations") {
+    return [
+      String(row.name ?? "—"),
+      String(row.code ?? "—"),
+      programmeLabel(String(row.programme_id ?? "")),
+      String(row.status),
+    ];
+  }
+
+  return [String(row.name ?? "—"), String(row.code ?? "—"), String(row.status)];
 }
 
 function MasterFormDialog({
@@ -372,10 +498,11 @@ function MasterFormDialog({
   tab: AcademicTab;
   editing: Row | null;
   options: {
-    programmes: MasterOption[];
-    academicYears: MasterOption[];
+    programmes: Array<MasterOption & { code?: string }>;
+    academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
     batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
-    semesters: Array<MasterOption & { programmeId: string }>;
+    semesters: Array<MasterOption & { programmeId: string; sequenceNo?: number }>;
+    specializations?: Array<MasterOption & { programmeId: string }>;
   };
   onClose: () => void;
   onSuccess: () => void;
