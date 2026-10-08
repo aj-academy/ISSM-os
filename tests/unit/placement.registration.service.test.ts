@@ -11,19 +11,27 @@ const actions = read("src/server/actions/placement.ts");
 const studentDashboard = read("src/app/(protected)/student/page.tsx");
 
 describe("placement registration service contracts", () => {
+  const respondService = service.slice(
+    service.indexOf("export async function respondToPlacementDrive"),
+    service.indexOf("export async function listStudentEligibleOpenDrives"),
+  );
+
   it("uses student session auth and rejects service-role shortcuts", () => {
-    expect(service).toContain('requireRole(["STUDENT"])');
-    expect(service).toContain("assertCanRespondToPlacementDrive");
-    expect(service).toContain("createAuthenticatedServerClient");
-    expect(service).not.toContain("createServiceRoleClient");
+    expect(respondService).toContain('requireRole(["STUDENT"])');
+    expect(respondService).toContain("assertCanRespondToPlacementDrive");
+    expect(respondService).toContain("createAuthenticatedServerClient");
+    expect(respondService).toContain('rpc("respond_to_placement_drive"');
+    expect(respondService).not.toContain("createServiceRoleClient");
+    expect(respondService).not.toMatch(/\.insert\(/);
+    expect(respondService).not.toMatch(/\.update\(/);
+    expect(respondService).not.toMatch(/\.delete\(/);
   });
 
   it("calls the registration RPC with only drive id and response", () => {
-    expect(service).toContain('rpc("respond_to_placement_drive"');
-    expect(service).toContain("p_drive_id: parsed.data.driveId");
-    expect(service).toContain("p_response: parsed.data.response");
-    expect(service).not.toContain("p_student_id");
-    expect(service).not.toContain("p_institution_id");
+    expect(respondService).toContain("p_drive_id: parsed.data.driveId");
+    expect(respondService).toContain("p_response: parsed.data.response");
+    expect(respondService).not.toContain("p_student_id");
+    expect(respondService).not.toContain("p_institution_id");
     expect(actions).toContain("respondToPlacementDriveAction");
     const respondStart = actions.indexOf("respondToPlacementDriveAction");
     const respondEnd = actions.indexOf("\nexport async function", respondStart + 1);

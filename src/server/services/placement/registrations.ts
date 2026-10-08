@@ -369,8 +369,8 @@ export async function getStudentOpportunityDetail(driveId: string): Promise<Stud
   const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
   const registration = await getStudentPlacementRegistration(driveId);
 
-  const service = createServiceRoleClient();
-  const { data: drive, error } = await service
+  // Student session auth + open-drive RLS — no service-role shortcut for opportunity reads.
+  const { data: drive, error } = await supabase
     .from("placement_drives")
     .select(
       "id, institution_id, employment_type, ctc_min, ctc_max, ctc_currency, job_description, jd_source, jd_pdf_file_name, application_method, company_application_url, application_audience",

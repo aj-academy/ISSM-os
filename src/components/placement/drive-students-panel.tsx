@@ -290,11 +290,14 @@ export function DriveStudentsPanel({
                   : "Mark Participating"}
               </Button>
             ) : null}
-            {canMarkAttendance ? (
-              <Button type="button" variant="outline" onClick={() => setAttendanceOpen(true)}>
-                Mark Attendance
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!canMarkAttendance}
+              onClick={() => setAttendanceOpen(true)}
+            >
+              Mark Attendance
+            </Button>
             {canAdd ? (
               <Button
                 type="button"
