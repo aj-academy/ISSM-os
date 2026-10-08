@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { Field } from "@/components/academic/fields";
 import { Button } from "@/components/ui/button";
+import { PERIOD_MINUTES, addMinutesToTime } from "@/lib/timetable/periods";
 import { createTimetableAction, type TimetableActionResult } from "@/server/actions/timetable";
 import { ISO_WEEKDAY_LABELS } from "@/types/timetable";
 
@@ -30,6 +31,8 @@ export function TimetableCreateForm({
   initialSectionId,
   initialWeekday,
   initialStartTime,
+  initialEndTime,
+  compactContext = false,
   onCreated,
 }: {
   assignments: AssignmentOption[];
@@ -43,6 +46,8 @@ export function TimetableCreateForm({
   initialSectionId?: string;
   initialWeekday?: number;
   initialStartTime?: string;
+  initialEndTime?: string;
+  compactContext?: boolean;
   onCreated?: () => void;
 }) {
   const [result, formAction, pending] = useActionState(
@@ -57,11 +62,13 @@ export function TimetableCreateForm({
   const [sectionId, setSectionId] = useState(initialSectionId ?? "");
   const [assignmentId, setAssignmentId] = useState("");
   const [scheduleType, setScheduleType] = useState("WEEKLY");
+  const [startTime, setStartTime] = useState(initialStartTime ?? "");
+  const [endTime, setEndTime] = useState(
+    initialEndTime ?? (initialStartTime ? addMinutesToTime(initialStartTime, PERIOD_MINUTES) : ""),
+  );
+  const [durationPeriods, setDurationPeriods] = useState(1);
 
-  const yearOptions = useMemo(() => {
-    if (academicYears.length > 0) return academicYears;
-    return [];
-  }, [academicYears]);
+  const yearOptions = useMemo(() => academicYears, [academicYears]);
 
   const sectionOptions = useMemo(() => {
     const mapped = sections.filter((row) =>
@@ -86,56 +93,77 @@ export function TimetableCreateForm({
   const derivedSemester =
     semesters.find((row) => row.id === selectedAssignment?.semesterId)?.label ??
     selectedAssignment?.semesterId;
+  const sectionLabel = sections.find((row) => row.id === sectionId)?.label;
+  const yearLabel = academicYears.find((row) => row.id === academicYearId)?.label;
+
+  function applyDuration(periods: number, start: string) {
+    setDurationPeriods(periods);
+    if (!start) return;
+    setEndTime(addMinutesToTime(start, periods * PERIOD_MINUTES));
+  }
 
   return (
     <form action={formAction} className="space-y-4">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
         <p className="text-[13px] font-semibold text-[var(--issm-ink)]">Add class</p>
         <p className="mt-0.5 text-[12px] text-[var(--issm-muted)]">
-          Academic Year → Section → Day → Time → Subject & Faculty. Programme and semester are
-          taken from the selected section mapping.
+          {compactContext
+            ? "Select Subject & Faculty. Day, time, and section context come from the calendar."
+            : "Academic Year → Section → Day → Time → Subject & Faculty."}
         </p>
+        {compactContext ? (
+          <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
+            {[yearLabel, sectionLabel, derivedProgramme, derivedSemester].filter(Boolean).join(" · ") ||
+              "Context from calendar filters"}
+          </p>
+        ) : null}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="academicYearFilter" label="Academic Year">
-          <select
-            id="academicYearFilter"
-            value={academicYearId}
-            onChange={(event) => {
-              setAcademicYearId(event.target.value);
-              setSectionId("");
-              setAssignmentId("");
-            }}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="">All years / select if available</option>
-            {yearOptions.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!compactContext ? (
+          <>
+            <Field name="academicYearFilter" label="Academic Year">
+              <select
+                id="academicYearFilter"
+                value={academicYearId}
+                onChange={(event) => {
+                  setAcademicYearId(event.target.value);
+                  setSectionId("");
+                  setAssignmentId("");
+                }}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">All years / select if available</option>
+                {yearOptions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
 
-        <Field name="sectionFilter" label="Section">
-          <select
-            id="sectionFilter"
-            value={sectionId}
-            onChange={(event) => {
-              setSectionId(event.target.value);
-              setAssignmentId("");
-            }}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="">Select section</option>
-            {sectionOptions.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+            <Field name="sectionFilter" label="Section">
+              <select
+                id="sectionFilter"
+                value={sectionId}
+                onChange={(event) => {
+                  setSectionId(event.target.value);
+                  setAssignmentId("");
+                }}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Select section</option>
+                {sectionOptions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        ) : (
+          <input type="hidden" value={sectionId} readOnly />
+        )}
 
         <Field name="scheduleType" label="Schedule">
           <select
@@ -161,13 +189,11 @@ export function TimetableCreateForm({
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">Select day</option>
-                {(Object.entries(ISO_WEEKDAY_LABELS) as Array<[string, string]>).map(
-                  ([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ),
-                )}
+                {(Object.entries(ISO_WEEKDAY_LABELS) as Array<[string, string]>).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
               </select>
             </Field>
             <Field name="effectiveFrom" label="Effective from">
@@ -198,9 +224,26 @@ export function TimetableCreateForm({
             name="startTime"
             type="time"
             required
-            defaultValue={initialStartTime ?? ""}
+            value={startTime}
+            onChange={(event) => {
+              const next = event.target.value;
+              setStartTime(next);
+              applyDuration(durationPeriods, next);
+            }}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           />
+        </Field>
+        <Field name="duration" label="Duration">
+          <select
+            id="duration"
+            value={durationPeriods}
+            onChange={(event) => applyDuration(Number(event.target.value), startTime)}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          >
+            <option value={1}>45 minutes</option>
+            <option value={2}>90 minutes</option>
+            <option value={3}>135 minutes</option>
+          </select>
         </Field>
         <Field name="endTime" label="End time">
           <input
@@ -208,6 +251,8 @@ export function TimetableCreateForm({
             name="endTime"
             type="time"
             required
+            value={endTime}
+            onChange={(event) => setEndTime(event.target.value)}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           />
         </Field>
@@ -253,12 +298,10 @@ export function TimetableCreateForm({
       ) : null}
 
       {result ? (
-        <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
-          {result.message}
-        </p>
+        <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
       ) : null}
       <Button type="submit" disabled={pending || !assignmentId}>
-        {pending ? "Saving..." : "Save draft class"}
+        {pending ? "Saving..." : "Save class"}
       </Button>
     </form>
   );

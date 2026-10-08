@@ -1,5 +1,5 @@
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
-import { WeekSchedule } from "@/components/timetable/week-schedule";
+import { MyTimetableCalendar } from "@/components/timetable/my-timetable-calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -9,6 +9,14 @@ import { resolveOwnFacultyWeek } from "@/server/services/timetable/resolve";
 
 export const dynamic = "force-dynamic";
 
+function defaultWeekStart() {
+  const base = new Date();
+  const day = base.getDay();
+  const mondayOffset = day === 0 ? -6 : 1 - day;
+  base.setDate(base.getDate() + mondayOffset);
+  return base.toISOString().slice(0, 10);
+}
+
 export default async function FacultyTimetablePage({
   searchParams,
 }: {
@@ -16,12 +24,12 @@ export default async function FacultyTimetablePage({
 }) {
   await guardRoleRoute(["FACULTY"]);
   const params = await searchParams;
-  const weekStart = parseWeekStart(params);
+  const weekStart = parseWeekStart(params) ?? defaultWeekStart();
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let week: Awaited<ReturnType<typeof resolveOwnFacultyWeek>> = [];
 
-  if (configured && weekStart) {
+  if (configured) {
     try {
       week = await resolveOwnFacultyWeek(weekStart);
     } catch (error) {
@@ -30,37 +38,22 @@ export default async function FacultyTimetablePage({
   }
 
   return (
-    <>
-
-      <Card>
-        <CardHeader className="space-y-1 p-4 pb-2">
-          <CardTitle className="text-base">Published classes</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 p-4 pt-0">
-          {!configured ? <DashboardUnconfigured /> : null}
-          {loadError ? <DashboardError message={loadError} /> : null}
-          <form className="flex flex-wrap gap-2">
-            <input
-              name="week"
-              type="date"
-              defaultValue={weekStart ?? undefined}
-              className="h-[34px] rounded-md border border-input px-3 text-[13px]"
-            />
-            <button
-              type="submit"
-              className="h-8 rounded-md border border-input px-3 text-[13px] font-semibold"
-            >
-              Show week
-            </button>
-          </form>
-          {weekStart ? (
-            <WeekSchedule occurrences={week} showFaculty={false} />
-          ) : (
-            <p className="text-muted-foreground">Choose a date in the week you want to view.</p>
-          )}
-        </CardContent>
-      </Card>
-    
-    </>
+    <Card>
+      <CardHeader className="space-y-1 p-4 pb-2">
+        <CardTitle className="text-base">My Timetable</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 p-4 pt-0">
+        {!configured ? <DashboardUnconfigured /> : null}
+        {loadError ? <DashboardError message={loadError} /> : null}
+        {configured && !loadError ? (
+          <MyTimetableCalendar
+            week={week}
+            weekStart={weekStart}
+            basePath="/faculty/timetable"
+            showFaculty={false}
+          />
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
