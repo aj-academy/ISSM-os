@@ -10,6 +10,7 @@ import {
 } from "@/server/authz/placement";
 import { getPlacementDrive } from "@/server/services/placement/drives";
 import {
+  createOrGetPlacementFinalSelection,
   getPlacementFinalSelectionForDrive,
   listPlacementFinalSelectionPool,
   listPlacementFinalSelectionResults,
@@ -66,7 +67,7 @@ export default async function PlacementsFinalSelectionPage({
       ]);
       drive = driveRow as unknown as Record<string, unknown>;
       stages = stageRows;
-      header = headerRow;
+      header = headerRow ?? (await createOrGetPlacementFinalSelection(driveId));
       timeZone = tz;
 
       if (header) {

@@ -83,7 +83,7 @@ function mapOfferRpcError(error: { message?: string; code?: string } | null): ne
   if (message.includes("PLACEMENT_OFFER_SOURCE_NOT_SELECTED")) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Only SELECTED final selection results can receive a placement offer.",
+      "Only students with Final Result Cleared can receive a placement offer.",
     );
   }
   if (message.includes("PLACEMENT_OFFER_SOURCE_NOT_PUBLISHED")) {

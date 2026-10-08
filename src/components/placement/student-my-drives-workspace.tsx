@@ -1,14 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { Briefcase, CalendarDays, MapPin } from "lucide-react";
-import { useActionState, useState } from "react";
 import {
   PlacementDriveStatusBadge,
   PlacementRegistrationStatusBadge,
   PlacementStatusBadge,
 } from "@/components/placement/placement-status-badge";
 import {
-  StudentConfirmDialog,
   StudentEmptyCopy,
   StudentJourneyNav,
   StudentMetaList,
@@ -17,11 +16,8 @@ import {
   formatStudentDateTime,
 } from "@/components/placement/student-journey";
 import { placementReadableLabel } from "@/lib/placement/display-label";
+import { PLACEMENTS_MY_DRIVES } from "@/lib/placement/paths";
 import { Button } from "@/components/ui/button";
-import {
-  respondToPlacementDriveAction,
-  type PlacementActionResult,
-} from "@/server/actions/placement";
 import {
   PLACEMENT_WORK_MODE_LABELS,
   type PlacementRegistrationStatus,
@@ -45,65 +41,6 @@ export type StudentDriveCard = {
   existing_response: PlacementRegistrationStatus | null;
 };
 
-function DriveActions({ driveId }: { driveId: string }) {
-  const [result, formAction, pending] = useActionState(
-    async (_prev: PlacementActionResult | null, formData: FormData) =>
-      respondToPlacementDriveAction(formData),
-    null,
-  );
-  const [confirm, setConfirm] = useState<"REGISTERED" | "NOT_INTERESTED" | null>(null);
-
-  function submit(response: "REGISTERED" | "NOT_INTERESTED") {
-    const formData = new FormData();
-    formData.set("driveId", driveId);
-    formData.set("response", response);
-    formAction(formData);
-    setConfirm(null);
-  }
-
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" disabled={pending} onClick={() => setConfirm("REGISTERED")}>
-          Apply
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={pending}
-          onClick={() => setConfirm("NOT_INTERESTED")}
-        >
-          Not interested
-        </Button>
-      </div>
-      {result ? (
-        <p className={`text-sm ${result.ok ? "text-emerald-700" : "text-destructive"}`}>
-          {result.message}
-        </p>
-      ) : null}
-      <StudentConfirmDialog
-        open={confirm === "REGISTERED"}
-        title="Apply for this drive?"
-        description="Apply."
-        confirmLabel="Apply"
-        pending={pending}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => submit("REGISTERED")}
-      />
-      <StudentConfirmDialog
-        open={confirm === "NOT_INTERESTED"}
-        title="Mark as not interested?"
-        description="Not interested."
-        confirmLabel="Not interested"
-        pending={pending}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => submit("NOT_INTERESTED")}
-      />
-    </div>
-  );
-}
-
 export function StudentMyDrivesWorkspace({
   rows,
   configured,
@@ -117,6 +54,16 @@ export function StudentMyDrivesWorkspace({
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentJourneyNav current="my-drives" />
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-[var(--student-navy)]">
+            Opportunities
+          </h1>
+          {configured && !loadError ? (
+            <p className="mt-0.5 text-sm text-[var(--student-muted)]">
+              {rows.length} open {rows.length === 1 ? "opportunity" : "opportunities"}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       {!configured ? (
@@ -135,78 +82,83 @@ export function StudentMyDrivesWorkspace({
 
       {configured && !loadError && rows.length === 0 ? (
         <StudentEmptyCopy
-          title="No opportunities."
-          description=""
+          title="No opportunities right now"
+          description="New hiring requirements will appear here when they open."
         />
       ) : null}
 
-      {rows.map((row) => {
-        const responded = Boolean(row.existing_response);
-        return (
-          <StudentSurface key={row.drive_id} className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                {row.company_name ? (
-                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">
-                    {placementReadableLabel(row.company_name)}
-                  </h2>
-                ) : (
-                  <h2 className="text-base font-semibold text-[var(--issm-navy)]">
-                    {placementReadableLabel(row.title)}
-                  </h2>
-                )}
-                {row.job_role ? (
-                  <p className="mt-0.5 text-sm text-[var(--issm-navy)]">
-                    {placementReadableLabel(row.job_role)}
+      <div className="grid gap-3">
+        {rows.map((row) => {
+          return (
+            <StudentSurface
+              key={row.drive_id}
+              className="space-y-4 transition-colors hover:border-[var(--student-blue)]/35"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--student-muted)]">
+                    Opportunity
                   </p>
-                ) : null}
-                {row.company_name && row.title && row.title !== row.job_role ? (
-                  <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
-                    {placementReadableLabel(row.title)}
-                  </p>
-                ) : null}
+                  <h2 className="mt-0.5 text-base font-semibold text-[var(--student-navy)]">
+                    {placementReadableLabel(row.company_name || row.title)}
+                  </h2>
+                  {row.job_role ? (
+                    <p className="mt-0.5 text-sm font-medium text-[var(--student-blue)]">
+                      {placementReadableLabel(row.job_role)}
+                    </p>
+                  ) : null}
+                  {row.company_name && row.title && row.title !== row.job_role ? (
+                    <p className="mt-0.5 text-xs text-[var(--student-muted)]">
+                      {placementReadableLabel(row.title)}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {row.is_eligible ? (
+                    <PlacementStatusBadge label="Eligible" tone="success" />
+                  ) : null}
+                  <PlacementDriveStatusBadge status={row.status ?? "OPEN"} />
+                  {row.existing_response === "REGISTERED" ? (
+                    <PlacementStatusBadge label="Applied" tone="success" />
+                  ) : row.existing_response ? (
+                    <PlacementRegistrationStatusBadge status={row.existing_response} />
+                  ) : null}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {row.is_eligible ? <PlacementStatusBadge label="Eligible" tone="success" /> : null}
-                <PlacementDriveStatusBadge status={row.status ?? "OPEN"} />
-                {row.existing_response === "REGISTERED" ? (
-                  <PlacementStatusBadge label="Applied" tone="success" />
-                ) : row.existing_response ? (
-                  <PlacementRegistrationStatusBadge status={row.existing_response} />
-                ) : (
-                  <PlacementStatusBadge label="Response pending" tone="info" />
-                )}
+
+              <StudentMetaList
+                items={[
+                  { label: "Location", value: row.job_location || "—", icon: MapPin },
+                  {
+                    label: "Work mode",
+                    value:
+                      row.work_mode && row.work_mode in PLACEMENT_WORK_MODE_LABELS
+                        ? PLACEMENT_WORK_MODE_LABELS[row.work_mode as PlacementWorkMode]
+                        : row.work_mode || "—",
+                    icon: Briefcase,
+                  },
+                  {
+                    label: "Deadline",
+                    value: formatStudentDateTime(row.registration_deadline),
+                    icon: CalendarDays,
+                  },
+                  {
+                    label: "Drive date",
+                    value: formatStudentDateTime(row.drive_start_at ?? null),
+                    icon: CalendarDays,
+                  },
+                ]}
+              />
+
+              <div className="flex flex-wrap gap-2 border-t border-[var(--student-border)] pt-3">
+                <Button asChild size="sm">
+                  <Link href={`${PLACEMENTS_MY_DRIVES}/${row.drive_id}`}>View Opportunity</Link>
+                </Button>
               </div>
-            </div>
-
-            <StudentMetaList
-              items={[
-                { label: "Location", value: row.job_location || "—", icon: MapPin },
-                {
-                  label: "Work mode",
-                  value:
-                    row.work_mode && row.work_mode in PLACEMENT_WORK_MODE_LABELS
-                      ? PLACEMENT_WORK_MODE_LABELS[row.work_mode as PlacementWorkMode]
-                      : row.work_mode || "—",
-                  icon: Briefcase,
-                },
-                {
-                  label: "Drive date",
-                  value: formatStudentDateTime(row.drive_start_at ?? null),
-                  icon: CalendarDays,
-                },
-                {
-                  label: "Registration deadline",
-                  value: formatStudentDateTime(row.registration_deadline),
-                  icon: CalendarDays,
-                },
-              ]}
-            />
-
-            {responded ? null : <DriveActions driveId={row.drive_id} />}
-          </StudentSurface>
-        );
-      })}
+            </StudentSurface>
+          );
+        })}
+      </div>
     </StudentPaletteScope>
   );
 }

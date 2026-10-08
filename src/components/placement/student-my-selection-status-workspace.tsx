@@ -352,6 +352,14 @@ export function StudentMySelectionStatusWorkspace({
     <StudentPaletteScope className="space-y-4">
       <div className="space-y-3">
         <StudentJourneyNav current="my-selection-status" />
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-[var(--student-navy)]">
+            My Placement Journey
+          </h1>
+          <p className="mt-0.5 text-sm text-[var(--student-muted)]">
+            Track participation, stages, final result, and offers
+          </p>
+        </div>
       </div>
       {historyCards.length > 0 ? (
         <div className="space-y-3">
@@ -414,8 +422,8 @@ export function StudentMySelectionStatusWorkspace({
 
       {configured && !loadError && !hasVisibleContent ? (
         <StudentEmptyCopy
-          title="No updates yet."
-          description=""
+          title="No journey updates yet"
+          description="Progress appears here after you apply and stages are published."
         />
       ) : null}
 

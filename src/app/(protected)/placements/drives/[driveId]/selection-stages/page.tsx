@@ -13,7 +13,9 @@ import {
   type DriveRoundRosterEntry,
 } from "@/server/services/placement/drive-round-roster";
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
-import { previousRoundForStudents } from "@/lib/placement/hiring-flow";
+import { previousRoundForStudents, type HiringPresentStudent } from "@/lib/placement/hiring-flow";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadPlacementJourneyStudentDisplays } from "@/server/services/placement/journey-student-display";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
@@ -56,6 +58,7 @@ export default async function PlacementsSelectionStagesPage({
   let publishedAssessments: { id: string; name: string }[] = [];
   let studentOptions: { id: string; name: string; registerNumber: string }[] = [];
   let journeyRows: PlacementStudentJourneyRow[] = [];
+  let presentStudents: HiringPresentStudent[] = [];
   let roster: DriveRoundRosterEntry[] = [];
 
   const canPublish = canPublishPlacementSelectionResults(session.roles, session.moduleRoles);
@@ -73,10 +76,13 @@ export default async function PlacementsSelectionStagesPage({
       roundCounts = Object.fromEntries(roster.map((entry) => [entry.stage.id, entry.counts]));
       timeZone = tz;
 
+      const orderedStageIds = [...stages]
+        .filter((row) => row.status !== "CANCELLED")
+        .sort((a, b) => a.sequence_no - b.sequence_no);
       const activeId =
         selectedStageId && stages.some((row) => row.id === selectedStageId)
           ? selectedStageId
-          : null;
+          : (orderedStageIds[0]?.id ?? null);
       const active = rosterRows.find((entry) => entry.stage.id === activeId);
       candidates = active?.candidates ?? [];
       decisions = active?.decisions ?? [];
@@ -104,6 +110,24 @@ export default async function PlacementsSelectionStagesPage({
             name: row.full_name,
             registerNumber: row.register_number,
           }));
+        const present = journey.filter((row) => row.attendance === "PRESENT");
+        const supabase = await createAuthenticatedServerClient();
+        const displays = await loadPlacementJourneyStudentDisplays(
+          supabase,
+          session.user.institution_id,
+          present.map((row) => row.student_id),
+        );
+        presentStudents = present.map((row) => {
+          const display = displays.get(row.student_id);
+          return {
+            studentId: row.student_id,
+            name: display?.name || row.full_name,
+            registerNumber: display?.registerNumber || row.register_number,
+            campus: display?.campus ?? null,
+            specialization: display?.specialization ?? null,
+            finalSelection: row.final_selection,
+          };
+        });
       } catch {
         publishedAssessments = [];
         studentOptions = [];
@@ -111,10 +135,13 @@ export default async function PlacementsSelectionStagesPage({
     }
   }
 
+  const orderedStages = [...stages]
+    .filter((row) => row.status !== "CANCELLED")
+    .sort((a, b) => a.sequence_no - b.sequence_no);
   const activeSelectedId =
     selectedStageId && stages.some((row) => row.id === selectedStageId)
       ? selectedStageId
-      : null;
+      : (orderedStages[0]?.id ?? null);
 
   return (
     <>
@@ -140,6 +167,16 @@ export default async function PlacementsSelectionStagesPage({
             publishedAssessments={publishedAssessments}
             studentOptions={studentOptions}
             journeyRows={journeyRows}
+            presentStudents={presentStudents}
+            decisionsByStage={Object.fromEntries(
+              roster.map((entry) => [
+                entry.stage.id,
+                entry.decisions.map((row) => ({
+                  studentId: row.student_id,
+                  decision: row.decision,
+                })),
+              ]),
+            )}
             enteredStudentIds={[
               ...new Set(
                 roster

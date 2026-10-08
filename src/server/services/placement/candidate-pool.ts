@@ -33,6 +33,9 @@ function mapCandidateError(error: { message?: string; code?: string } | null): n
   if (message.includes("PLACEMENT_PARTICIPANT_NOT_CANDIDATE")) {
     throw new AppError("VALIDATION_ERROR", "Student is not in the candidate pool.");
   }
+  if (message.includes("PLACEMENT_PARTICIPANT_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "Student was not found.");
+  }
   if (message.includes("PLACEMENT_PARTICIPANT_DRIVE_NOT_OPEN")) {
     throw new AppError("VALIDATION_ERROR", "Schedule and open the drive first.");
   }

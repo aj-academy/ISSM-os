@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Search } from "lucide-react";
+import { Briefcase, Pencil, Plus, Search } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
@@ -11,8 +11,18 @@ import {
   PlacementModal,
   PlacementModalFooter,
 } from "@/components/placement/placement-modal";
-import { PlacementFeedback } from "@/components/placement/placement-ui";
-import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementEmptyState,
+  PlacementFeedback,
+  PlacementPageHeader,
+  PlacementStaffSurface,
+  PlacementToolbar,
+} from "@/components/placement/placement-ui";
+import {
+  PlacementApplicationMethodBadge,
+  PlacementAudienceBadge,
+  PlacementDriveStatusBadge,
+} from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
   PlacementTablePagination,
@@ -28,13 +38,6 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { placementReadableLabel } from "@/lib/placement/display-label";
 import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
@@ -109,75 +112,71 @@ export function DriveWorkspace({
   return (
     <div className="space-y-6">
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Drive Master is ready in code. Connect a development Supabase project and apply the
-              Placement Drive Master migration before entering data.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Briefcase}
+          title="Database is not configured"
+          description="Connect a development Supabase project and apply the Placement Drive Master migration before entering data."
+        />
       ) : null}
 
       {configured && !timeZone ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Institution timezone required</CardTitle>
-            <CardDescription>
-              Institution timezone must be configured before scheduling placement drives.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Briefcase}
+          title="Institution timezone required"
+          description="Institution timezone must be configured before scheduling placement drives."
+        />
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load drives</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Briefcase}
+          title="Unable to load drives"
+          description={loadError}
+        />
       ) : null}
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-          <CardTitle className="text-lg">Drives</CardTitle>
-          {configured ? (
-            <Button
-              onClick={() => {
-                setNotice(null);
-                setModal({ mode: "create" });
-              }}
-              disabled={companies.length === 0}
-            >
-              <Plus className="h-4 w-4" aria-hidden />
-              New Requirement
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice ? <PlacementFeedback ok message={notice} /> : null}
-          {configured && companies.length === 0 && !loadError ? (
-            <p className="text-sm text-muted-foreground">
-              Add an active company before creating a drive.
-            </p>
-          ) : null}
-          <form
-            className="grid grid-cols-1 items-center gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.5fr)_minmax(7.5rem,1fr)_minmax(10rem,2.45fr)_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  status: String(form.get("status") ?? "ALL"),
-                  companyId: String(form.get("companyId") ?? ""),
-                }),
-              );
-            }}
-          >
+      <PlacementStaffSurface className="space-y-4">
+        <PlacementPageHeader
+          title="Hiring Drives"
+          description={configured ? `${total} requirements` : undefined}
+          actions={
+            configured ? (
+              <Button
+                onClick={() => {
+                  setNotice(null);
+                  setModal({ mode: "create" });
+                }}
+                disabled={companies.length === 0}
+              >
+                <Plus className="h-4 w-4" aria-hidden />
+                New Requirement
+              </Button>
+            ) : null
+          }
+        />
+        {notice ? <PlacementFeedback ok message={notice} /> : null}
+        {configured && companies.length === 0 && !loadError ? (
+          <PlacementEmptyState
+            icon={Briefcase}
+            title="Add a company first"
+            description="Create an active company before opening a hiring requirement."
+          />
+        ) : null}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                page: 1,
+                search: String(form.get("search") ?? ""),
+                status: String(form.get("status") ?? "ALL"),
+                companyId: String(form.get("companyId") ?? ""),
+              }),
+            );
+          }}
+        >
+          <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(7.5rem,1fr)_minmax(10rem,2fr)_auto] lg:items-center">
             <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
@@ -187,14 +186,10 @@ export function DriveWorkspace({
                 name="search"
                 defaultValue={search}
                 placeholder="Search drive title or company"
-                className="pl-9"
+                className="h-10 rounded-[10px] border-[#E5E7EB] bg-white pl-9"
               />
             </div>
-            <select
-              name="status"
-              defaultValue={status}
-              className={DRIVE_FILTER_CONTROL}
-            >
+            <select name="status" defaultValue={status} className={DRIVE_FILTER_CONTROL}>
               <option value="ALL">All statuses</option>
               {PLACEMENT_DRIVE_STATUSES.map((item) => (
                 <option key={item} value={item}>
@@ -202,11 +197,7 @@ export function DriveWorkspace({
                 </option>
               ))}
             </select>
-            <select
-              name="companyId"
-              defaultValue={companyId}
-              className={DRIVE_FILTER_CONTROL}
-            >
+            <select name="companyId" defaultValue={companyId} className={DRIVE_FILTER_CONTROL}>
               <option value="">All companies</option>
               {companies.map((company) => (
                 <option key={company.id} value={company.id}>
@@ -217,81 +208,120 @@ export function DriveWorkspace({
             <Button type="submit" variant="secondary" className="h-10 w-fit rounded-[10px] px-4">
               Apply
             </Button>
-          </form>
+          </PlacementToolbar>
+        </form>
 
-          {configured && rows.length === 0 && !loadError && !search && status === "ALL" && !companyId ? (
-            <p className="text-sm text-muted-foreground">No placement drives available.</p>
-          ) : null}
-          {configured &&
-          rows.length === 0 &&
-          !loadError &&
-          (search || status !== "ALL" || companyId) ? (
-            <p className="text-sm text-muted-foreground">No records match this filter.</p>
-          ) : null}
+        {configured && rows.length === 0 && !loadError && !search && status === "ALL" && !companyId ? (
+          <PlacementEmptyState
+            icon={Briefcase}
+            title="No active drives"
+            description="Create a hiring requirement to start a new placement opportunity."
+            action={
+              companies.length > 0 ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setNotice(null);
+                    setModal({ mode: "create" });
+                  }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  New Requirement
+                </Button>
+              ) : null
+            }
+          />
+        ) : null}
+        {configured &&
+        rows.length === 0 &&
+        !loadError &&
+        (search || status !== "ALL" || companyId) ? (
+          <PlacementEmptyState
+            icon={Search}
+            title="No matching drives"
+            description="Try a different search, status, or company filter."
+          />
+        ) : null}
 
-          {rows.length > 0 ? (
-            <PlacementTable minWidth={1424} className="[&_table]:table-fixed">
-              <colgroup>
-                <col className="w-[11rem]" />
-                <col className="w-[13rem]" />
-                <col className="w-[11rem]" />
-                <col className="w-[12rem]" />
-                <col className="w-[11rem]" />
-                <col className="w-[9rem]" />
-                <col className="w-[22rem]" />
-              </colgroup>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Company</th>
-                  <th className={PLACEMENT_TH}>Drive title</th>
-                  <th className={PLACEMENT_TH}>Job role</th>
-                  <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Registration deadline</th>
-                  <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Drive date</th>
-                  <th className={cn(PLACEMENT_TH, "w-[9rem] whitespace-nowrap")}>Status</th>
-                  <th className={cn(PLACEMENT_TH_LAST, "academic-col-actions w-[22rem] whitespace-nowrap")}>
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const driveStatus = String(row.status) as PlacementDriveStatus;
-                  return (
-                    <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
-                      <td className={PLACEMENT_TD}>{companyLabel(row)}</td>
-                      <td className={PLACEMENT_TD}>{placementReadableLabel(String(row.title))}</td>
-                      <td className={PLACEMENT_TD}>{String(row.job_role)}</td>
-                      <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
-                        {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
-                      </td>
-                      <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
-                        {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
-                      </td>
-                      <td className={cn(PLACEMENT_TD, "w-[9rem] whitespace-nowrap")}>
-                        <PlacementDriveStatusBadge status={driveStatus} className="whitespace-nowrap" />
-                      </td>
-                      <td className={cn(PLACEMENT_TD_LAST, "academic-col-actions w-[22rem] whitespace-nowrap")}>
-                        <DriveActions
-                          row={row}
-                          basePath={basePath}
-                          onEdit={() => {
-                            setNotice(null);
-                            setModal({ mode: "edit", row });
-                          }}
-                          onSchedule={() => {
-                            setNotice(null);
-                            setModal({ mode: "schedule", row });
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </PlacementTable>
-          ) : null}
+        {rows.length > 0 ? (
+          <PlacementTable minWidth={1280} className="[&_table]:table-fixed">
+            <colgroup>
+              <col className="w-[13rem]" />
+              <col className="w-[11rem]" />
+              <col className="w-[7.5rem]" />
+              <col className="w-[8.5rem]" />
+              <col className="w-[8rem]" />
+              <col className="w-[10rem]" />
+              <col className="w-[9.5rem]" />
+              <col className="w-[18rem]" />
+            </colgroup>
+            <thead>
+              <tr className={PLACEMENT_TR_HEAD}>
+                <th className={PLACEMENT_TH}>Company</th>
+                <th className={PLACEMENT_TH}>Role</th>
+                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Status</th>
+                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Audience</th>
+                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Application</th>
+                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Deadline</th>
+                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Drive date</th>
+                <th className={cn(PLACEMENT_TH_LAST, "academic-col-actions whitespace-nowrap")}>
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const driveStatus = String(row.status) as PlacementDriveStatus;
+                const audience = String(row.application_audience ?? "RESTRICTED");
+                const method = String(row.application_method ?? "ISSM");
+                return (
+                  <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
+                    <td className={PLACEMENT_TD}>
+                      <p className="text-sm font-semibold text-[#102A43]">{companyLabel(row)}</p>
+                      <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
+                        {placementReadableLabel(String(row.title))}
+                      </p>
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <span className="text-sm text-[#102A43]">{String(row.job_role)}</span>
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <PlacementDriveStatusBadge status={driveStatus} className="whitespace-nowrap" />
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <PlacementAudienceBadge audience={audience} />
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <PlacementApplicationMethodBadge method={method} />
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap text-xs")}>
+                      {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap text-xs")}>
+                      {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
+                    </td>
+                    <td className={cn(PLACEMENT_TD_LAST, "academic-col-actions whitespace-nowrap")}>
+                      <DriveActions
+                        row={row}
+                        basePath={basePath}
+                        onEdit={() => {
+                          setNotice(null);
+                          setModal({ mode: "edit", row });
+                        }}
+                        onSchedule={() => {
+                          setNotice(null);
+                          setModal({ mode: "schedule", row });
+                        }}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </PlacementTable>
+        ) : null}
 
-          <div className="px-3">
+        <div className="px-1">
           <PlacementTablePagination
             total={total}
             page={page}
@@ -299,9 +329,8 @@ export function DriveWorkspace({
             prevHref={hrefFor({ page: Math.max(1, page - 1) })}
             nextHref={hrefFor({ page: page + 1 })}
           />
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </PlacementStaffSurface>
 
       {modal ? (
         <DriveFormModal
@@ -351,17 +380,26 @@ function DriveFormModal({
     <PlacementModal
       title={mode === "schedule" ? "Schedule Drive" : mode === "edit" ? "Edit requirement" : "New Requirement"}
       size="lg"
+      contained={mode !== "schedule"}
       onClose={onClose}
     >
-      <form action={formAction} className="space-y-4">
+      <form
+        action={formAction}
+        className={mode === "schedule" ? "space-y-4" : "flex min-h-0 flex-1 flex-col gap-4"}
+      >
         {row?.id ? <input type="hidden" name="id" value={String(row.id)} /> : null}
-        <DriveForm
-          companies={companies}
-          defaults={driveDefaults(row, timeZone)}
-          result={result}
-          variant={mode === "schedule" ? "schedule" : mode === "edit" ? "full" : "requirement"}
-        />
-        <PlacementModalFooter>
+        <div className={mode === "schedule" ? undefined : "min-h-0 flex-1 overflow-y-auto scrollbar-hidden"}>
+          <DriveForm
+            companies={companies}
+            defaults={driveDefaults(row, timeZone)}
+            result={result}
+            variant={mode === "schedule" ? "schedule" : mode === "edit" ? "full" : "requirement"}
+          />
+        </div>
+        <PlacementModalFooter
+          sticky={mode !== "schedule"}
+          className={mode === "schedule" ? undefined : "shrink-0"}
+        >
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
@@ -405,7 +443,7 @@ function DriveActions({
           <Pencil className="h-4 w-4" aria-hidden />
         </Button>
       ) : null}
-      {status === "DRAFT" && !row.drive_start_at ? (
+      {(status === "DRAFT" || status === "OPEN") && !row.drive_start_at ? (
         <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} onClick={onSchedule}>
           Schedule Drive
         </Button>
@@ -548,6 +586,9 @@ function driveDefaults(row: Row | null, timeZone: string | null) {
     title: String(row.title ?? ""),
     jobRole: String(row.job_role ?? ""),
     jobDescription: String(row.job_description ?? ""),
+    jdSource: String(row.jd_source ?? "TYPED"),
+    jdPdfFileName: String(row.jd_pdf_file_name ?? ""),
+    jdPdfSizeBytes: row.jd_pdf_size_bytes == null ? "" : String(row.jd_pdf_size_bytes),
     employmentType: String(row.employment_type ?? "FULL_TIME"),
     ctcMin: row.ctc_min == null ? "" : String(row.ctc_min),
     ctcMax: row.ctc_max == null ? "" : String(row.ctc_max),
@@ -555,6 +596,8 @@ function driveDefaults(row: Row | null, timeZone: string | null) {
     jobLocation: String(row.job_location ?? ""),
     workMode: String(row.work_mode ?? "ONSITE"),
     applicationAudience: String(row.application_audience ?? "RESTRICTED"),
+    applicationMethod: String(row.application_method ?? "ISSM"),
+    companyApplicationUrl: String(row.company_application_url ?? ""),
     registrationOpensAt: timeZone
       ? toDateTimeLocalValue(asOptionalString(row.registration_opens_at), timeZone)
       : "",

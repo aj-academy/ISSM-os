@@ -4,6 +4,7 @@ import {
   assertCanTransitionDrive,
   assertDraftEditable,
   assertDriveSchedule,
+  assertDriveUpdatable,
   canTransitionDrive,
 } from "@/lib/placement/drive-lifecycle";
 
@@ -51,6 +52,14 @@ describe("placement drive lifecycle", () => {
     expect(() => assertDraftEditable("DRAFT")).not.toThrow();
     expect(() => assertDraftEditable("OPEN")).toThrow(AppError);
     expect(() => assertDraftEditable("COMPLETED")).toThrow(AppError);
+  });
+
+  it("allows requirement updates on DRAFT or OPEN, not later statuses", () => {
+    expect(() => assertDriveUpdatable("DRAFT")).not.toThrow();
+    expect(() => assertDriveUpdatable("OPEN")).not.toThrow();
+    expect(() => assertDriveUpdatable("REGISTRATION_CLOSED")).toThrow(AppError);
+    expect(() => assertDriveUpdatable("IN_PROGRESS")).toThrow(AppError);
+    expect(() => assertDriveUpdatable("COMPLETED")).toThrow(AppError);
   });
 
   it("enforces OPEN schedule requirements", () => {

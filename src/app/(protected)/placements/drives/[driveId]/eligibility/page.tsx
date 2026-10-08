@@ -5,6 +5,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { getPlacementEligibilityWorkspace } from "@/server/services/placement/eligibility";
+import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
 import { listPlacementStudentDataset } from "@/server/services/placement/student-dataset";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
@@ -27,6 +28,7 @@ export default async function PlacementsEligibilityPage({
   let loadError: string | undefined;
   let timeZone: string | null = null;
   let dataset: Awaited<ReturnType<typeof listPlacementStudentDataset>> = [];
+  let participatingCount = 0;
 
   if (configured) {
     try {
@@ -43,6 +45,12 @@ export default async function PlacementsEligibilityPage({
       dataset = await listPlacementStudentDataset();
     } catch {
       dataset = [];
+    }
+    try {
+      const journey = await collectPlacementStudentJourneyReportRows({ driveId });
+      participatingCount = journey.filter((row) => row.registration === "REGISTERED").length;
+    } catch {
+      participatingCount = 0;
     }
   }
 
@@ -61,6 +69,7 @@ export default async function PlacementsEligibilityPage({
             dataset={dataset}
             configured={configured}
             loadError={loadError}
+            participatingCount={participatingCount}
           />
         </DriveWorkspaceChrome>
       ) : (

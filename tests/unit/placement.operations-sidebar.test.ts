@@ -123,8 +123,7 @@ describe("placement operations sidebar", () => {
       "Attendance",
     ]);
     expect(driveWorkspaceModes("hiring").map((mode) => mode.label)).toEqual([
-      "Rounds",
-      "Company tests",
+      "Stages",
       "Final Result",
     ]);
     expect(driveWorkspaceModes("outcomes").map((mode) => mode.label)).toEqual(["Offers & Joining"]);

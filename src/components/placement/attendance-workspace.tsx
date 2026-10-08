@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   PlacementConfirmActionButton,
@@ -8,10 +8,14 @@ import {
   PlacementModalFooter,
 } from "@/components/placement/placement-modal";
 import { PlacementAttendanceStatusBadge } from "@/components/placement/placement-status-badge";
+import { CheckCircle2, Search, UserCheck, UserX, Users } from "lucide-react";
 import {
   PlacementEmptyState,
   PlacementFeedback,
-  PlacementSectionHeading,
+  PlacementPageHeader,
+  PlacementStaffSurface,
+  PlacementSummaryStats,
+  PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
@@ -27,13 +31,6 @@ import {
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   closePlacementDriveRegistrationAction,
   markPlacementDriveAttendanceAction,
@@ -65,6 +62,8 @@ type RosterRow = {
   marked_at: string | null;
   marked_by_user_id: string | null;
   remarks: string | null;
+  campus?: string | null;
+  specialization?: string | null;
 };
 
 export function AttendanceWorkspace({
@@ -102,6 +101,8 @@ export function AttendanceWorkspace({
   const [noticeOk, setNoticeOk] = useState(true);
   const [bulkPending, setBulkPending] = useState(false);
   const [bulkReason, setBulkReason] = useState("");
+  const [rosterCampus, setRosterCampus] = useState("");
+  const [rosterSpec, setRosterSpec] = useState("");
   const selected = rows.find((row) => row.student_id === selectedStudentId) ?? null;
   const counts = summary ?? {
     participating: total,
@@ -115,6 +116,31 @@ export function AttendanceWorkspace({
         needsReason: row.attendance_status != null,
       })),
   };
+
+  const campusOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(rows.map((row) => row.campus).filter((value): value is string => Boolean(value))),
+      ).sort(),
+    [rows],
+  );
+  const specOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          rows.map((row) => row.specialization).filter((value): value is string => Boolean(value)),
+        ),
+      ).sort(),
+    [rows],
+  );
+
+  const visibleRows = useMemo(() => {
+    return rows.filter((row) => {
+      if (rosterCampus && (row.campus || "") !== rosterCampus) return false;
+      if (rosterSpec && (row.specialization || "") !== rosterSpec) return false;
+      return true;
+    });
+  }, [rosterCampus, rosterSpec, rows]);
 
   async function markAllPresent() {
     if (!canMark || bulkPending || counts.markPresent.length === 0) return;
@@ -146,14 +172,13 @@ export function AttendanceWorkspace({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load attendance</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Users}
+          title="Unable to load attendance"
+          description={loadError}
+        />
       ) : null}
 
       {status === "DRAFT" ? (
@@ -164,7 +189,7 @@ export function AttendanceWorkspace({
 
       {status !== "DRAFT" && !canMark ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--issm-navy)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--issm-navy)]"
           role="status"
         >
           <div>
@@ -199,98 +224,207 @@ export function AttendanceWorkspace({
       ) : null}
 
       {status === "DRAFT" ? null : (
-      <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-[var(--issm-muted)]">
-          Participating {counts.participating} · Present {counts.present} · Absent {counts.absent} ·
-          Not Marked {counts.unmarked}
-        </p>
-        {canMark ? (
-          <Button type="button" disabled={bulkPending || counts.markPresent.length === 0} onClick={markAllPresent}>
-            Mark All Present
-          </Button>
-        ) : null}
-      </div>
-      {canMark ? (
-        <label className="block text-xs text-[var(--issm-muted)]" htmlFor="attendance-bulk-reason">
-          Correction reason
-          <Input
-            id="attendance-bulk-reason"
-            value={bulkReason}
-            onChange={(event) => setBulkReason(event.target.value)}
-            placeholder="Required when changing a saved mark"
-            className="mt-1"
+        <>
+          <PlacementPageHeader
+            title="Attendance"
+            description="Mark attendance for participating students."
+            actions={
+              canMark ? (
+                <Button
+                  type="button"
+                  disabled={bulkPending || counts.markPresent.length === 0}
+                  onClick={markAllPresent}
+                >
+                  {bulkPending ? "Marking…" : "Mark All Present"}
+                </Button>
+              ) : null
+            }
           />
-        </label>
-      ) : null}
 
-      <Card>
-        <CardHeader>
-          <PlacementSectionHeading title="Attendance" />
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice ? <PlacementFeedback ok={noticeOk} message={notice} /> : null}
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  filter: String(form.get("filter") ?? "ALL"),
-                }),
-              );
-            }}
-          >
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder="Search student name or register number"
-            />
-            <select
-              name="filter"
-              defaultValue={filter}
-              className={PLACEMENT_FILTER_SELECT}
-            >
-              <option value="ALL">All roster</option>
-              <option value="PRESENT">Present</option>
-              <option value="ABSENT">Absent</option>
-              <option value="UNMARKED">Not marked</option>
-            </select>
-            <Button type="submit" variant="secondary">
-              Apply
-            </Button>
-          </form>
+          <PlacementSummaryStats
+            items={[
+              { label: "Participating", value: counts.participating, icon: Users },
+              { label: "Present", value: counts.present, icon: CheckCircle2 },
+              { label: "Absent", value: counts.absent, icon: UserX },
+              { label: "Not Marked", value: counts.unmarked, icon: UserCheck },
+            ]}
+          />
 
-          {configured && rows.length === 0 && !loadError ? (
-            <PlacementEmptyState title="No students found." />
+          {canMark && counts.markPresent.some((target) => target.needsReason) ? (
+            <label className="block text-xs text-[var(--issm-muted)]" htmlFor="attendance-bulk-reason">
+              Correction reason
+              <Input
+                id="attendance-bulk-reason"
+                value={bulkReason}
+                onChange={(event) => setBulkReason(event.target.value)}
+                placeholder="Required when changing a saved mark"
+                className="mt-1 max-w-md"
+              />
+            </label>
           ) : null}
 
-          {rows.length > 0 ? (
-            <PlacementTable minWidth={720}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Register no.</th>
-                  <th className={PLACEMENT_TH}>Student</th>
-                  <th className={PLACEMENT_TH}>Attendance</th>
-                  <th className={PLACEMENT_TH}>Marked at</th>
-                  <th className={PLACEMENT_TH_LAST}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
-                    <td className={PLACEMENT_TD}>{row.register_number || "—"}</td>
-                    <td className={PLACEMENT_TD}>{row.full_name || "—"}</td>
-                    <td className={PLACEMENT_TD}>
-                      <PlacementAttendanceStatusBadge status={row.attendance_status} />
-                    </td>
-                    <td className={PLACEMENT_TD}>
-                      {row.marked_at ? new Date(row.marked_at).toLocaleString() : "—"}
-                    </td>
-                    <td className={PLACEMENT_TD_LAST}>
+          {notice ? <PlacementFeedback ok={noticeOk} message={notice} /> : null}
+
+          <PlacementStaffSurface className="space-y-4">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                router.push(
+                  hrefFor({
+                    page: 1,
+                    search: String(form.get("search") ?? ""),
+                    filter: String(form.get("filter") ?? "ALL"),
+                  }),
+                );
+              }}
+            >
+              <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(7rem,1fr)_minmax(8rem,1.1fr)_minmax(8rem,1fr)_auto] lg:items-end">
+                <label className="relative min-w-0 block">
+                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+                    Search
+                  </span>
+                  <Search
+                    className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 text-[var(--issm-muted)]"
+                    aria-hidden
+                  />
+                  <Input
+                    name="search"
+                    defaultValue={search}
+                    placeholder="Search students..."
+                    className="h-10 rounded-[10px] border-[#E5E7EB] pl-9"
+                  />
+                </label>
+                <label className="block min-w-0">
+                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+                    Campus
+                  </span>
+                  <select
+                    className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+                    value={rosterCampus}
+                    onChange={(event) => setRosterCampus(event.target.value)}
+                  >
+                    <option value="">All</option>
+                    {campusOptions.map((campus) => (
+                      <option key={campus} value={campus}>
+                        {campus}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block min-w-0">
+                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+                    Specialization
+                  </span>
+                  <select
+                    className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+                    value={rosterSpec}
+                    onChange={(event) => setRosterSpec(event.target.value)}
+                  >
+                    <option value="">All</option>
+                    {specOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block min-w-0">
+                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+                    Attendance Status
+                  </span>
+                  <select
+                    name="filter"
+                    defaultValue={filter}
+                    className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+                  >
+                    <option value="ALL">All</option>
+                    <option value="PRESENT">Present</option>
+                    <option value="ABSENT">Absent</option>
+                    <option value="UNMARKED">Not Marked</option>
+                  </select>
+                </label>
+                <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
+                  Apply
+                </Button>
+              </PlacementToolbar>
+            </form>
+
+            {configured && total === 0 && !loadError ? (
+              <PlacementEmptyState
+                icon={Users}
+                title="No participating students yet"
+                description="Students who confirm participation will appear here."
+              />
+            ) : null}
+
+            {visibleRows.length > 0 ? (
+              <>
+                <div className="hidden md:block">
+                  <PlacementTable minWidth={780}>
+                    <thead>
+                      <tr className={PLACEMENT_TR_HEAD}>
+                        <th className={PLACEMENT_TH}>Student</th>
+                        <th className={PLACEMENT_TH}>Campus</th>
+                        <th className={PLACEMENT_TH}>Specialization</th>
+                        <th className={PLACEMENT_TH}>Participation</th>
+                        <th className={PLACEMENT_TH}>Attendance Status</th>
+                        <th className={PLACEMENT_TH_LAST}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleRows.map((row) => (
+                        <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
+                          <td className={PLACEMENT_TD}>
+                            <p className="font-semibold text-[#102A43]">
+                              {row.full_name || "—"}
+                            </p>
+                            <p className="text-xs text-[var(--issm-muted)]">
+                              {row.register_number || "—"}
+                            </p>
+                          </td>
+                          <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
+                          <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
+                          <td className={PLACEMENT_TD}>
+                            <span className="text-sm text-[#173B67]">Participating</span>
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            <PlacementAttendanceStatusBadge status={row.attendance_status} />
+                          </td>
+                          <td className={PLACEMENT_TD_LAST}>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className={PLACEMENT_ROW_ACTION}
+                              disabled={!canMark}
+                              onClick={() => {
+                                setNotice(null);
+                                setSelectedStudentId(row.student_id);
+                              }}
+                            >
+                              {row.attendance_status ? "Correct" : "Mark"}
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </PlacementTable>
+                </div>
+
+                <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] md:hidden">
+                  {visibleRows.map((row) => (
+                    <li key={row.registration_id} className="space-y-2 px-3 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-[#102A43]">
+                            {row.full_name || "—"}
+                          </p>
+                          <p className="text-xs text-[var(--issm-muted)]">
+                            {row.register_number || "—"}
+                          </p>
+                        </div>
+                        <PlacementAttendanceStatusBadge status={row.attendance_status} />
+                      </div>
                       <Button
                         size="sm"
                         variant="outline"
@@ -303,35 +437,42 @@ export function AttendanceWorkspace({
                       >
                         {row.attendance_status ? "Correct" : "Mark"}
                       </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </PlacementTable>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+
+            {total > 0 && visibleRows.length === 0 ? (
+              <PlacementEmptyState
+                icon={Search}
+                title="No students match these filters"
+                description="Try clearing campus or specialization filters."
+              />
+            ) : null}
+
+            <PlacementTablePagination
+              total={total}
+              page={page}
+              pageCount={pageCount}
+              prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+              nextHref={hrefFor({ page: page + 1 })}
+            />
+          </PlacementStaffSurface>
+
+          {selected && canMark ? (
+            <AttendanceMarkModal
+              driveId={driveId}
+              row={selected}
+              onClose={() => setSelectedStudentId(null)}
+              onSuccess={(message) => {
+                setNotice(message);
+                setNoticeOk(true);
+                setSelectedStudentId(null);
+              }}
+            />
           ) : null}
-
-          <PlacementTablePagination
-            total={total}
-            page={page}
-            pageCount={pageCount}
-            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-            nextHref={hrefFor({ page: page + 1 })}
-          />
-        </CardContent>
-      </Card>
-
-      {selected && canMark ? (
-        <AttendanceMarkModal
-          driveId={driveId}
-          row={selected}
-          onClose={() => setSelectedStudentId(null)}
-          onSuccess={(message) => {
-            setNotice(message);
-            setSelectedStudentId(null);
-          }}
-        />
-      ) : null}
-      </>
+        </>
       )}
     </div>
   );

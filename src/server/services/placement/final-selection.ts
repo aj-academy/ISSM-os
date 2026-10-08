@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AUTO_FINAL_CLEAR_REMARK } from "@/lib/placement/hiring-flow";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -271,6 +272,36 @@ export async function upsertPlacementFinalSelectionResult(input: unknown) {
   });
   if (error) mapFinalSelectionRpcError(error);
   return mapResult((data ?? {}) as Record<string, unknown>);
+}
+
+export async function syncAutoFinalClear(input: {
+  driveId: string;
+  studentId: string;
+  action: "set-cleared" | "revert-auto-cleared";
+}) {
+  if (input.action === "set-cleared") {
+    const header = await createOrGetPlacementFinalSelection(input.driveId);
+    if (header.status !== "DRAFT" && header.status !== "RESULTS_DRAFT") return;
+    const results = await listPlacementFinalSelectionResults(header.id);
+    const existing = results.find((row) => row.student_id === input.studentId);
+    if (existing?.status === "SELECTED") return;
+    await upsertPlacementFinalSelectionResult({
+      finalSelectionId: header.id,
+      studentId: input.studentId,
+      status: "SELECTED",
+      remarks: AUTO_FINAL_CLEAR_REMARK,
+    });
+    return;
+  }
+
+  const header = await getPlacementFinalSelectionForDrive(input.driveId);
+  if (!header) return;
+  if (header.status !== "DRAFT" && header.status !== "RESULTS_DRAFT") return;
+  const results = await listPlacementFinalSelectionResults(header.id);
+  const existing = results.find((row) => row.student_id === input.studentId);
+  if (existing?.status === "SELECTED" && existing.remarks === AUTO_FINAL_CLEAR_REMARK) {
+    await deletePlacementFinalSelectionResult(existing.id);
+  }
 }
 
 export async function deletePlacementFinalSelectionResult(resultId: string) {

@@ -55,7 +55,7 @@ export function OpenedRoundBar({
 
 export function HiringJourneyBoard({
   driveId,
-  assessments,
+  assessments: _assessments,
   stages,
   roundCounts: _roundCounts,
   availability,
@@ -98,18 +98,21 @@ export function HiringJourneyBoard({
 
   return (
     <div className="space-y-3">
-      <ol className="space-y-3">
+      <ol className="space-y-2">
         {steps.map((step, index) => (
-          <li key={step.key} className="space-y-2">
+          <li key={step.key} className="relative">
             {index > 0 ? (
-              <div className="flex pl-6" aria-hidden>
-                <span className="block h-4 w-px bg-[var(--issm-line)]" />
-              </div>
+              <div className="absolute -top-2 left-5 h-2 w-px bg-[#E5E7EB]" aria-hidden />
             ) : null}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--issm-line)] bg-white px-4 py-3">
-              <div>
-                <p className="text-sm font-semibold text-[var(--issm-navy)]">{step.name}</p>
-                <p className="text-xs text-[var(--issm-muted)]">{step.detail}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E5E7EB] bg-white px-4 py-3 shadow-[0_2px_8px_rgba(16,42,67,0.03)]">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F6F8FB] text-xs font-semibold tabular-nums text-[#173B67]">
+                  {index + 1}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#102A43]">{step.name}</p>
+                  <p className="text-xs text-[var(--issm-muted)]">{step.detail}</p>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {"stage" in step && step.stage.status === "DRAFT" ? (
@@ -164,7 +167,7 @@ export function HiringJourneyBoard({
                 ) : null}
                 <Link
                   href={step.href}
-                  className="inline-flex min-h-10 items-center text-sm font-medium text-[var(--issm-navy)] underline-offset-2 hover:underline"
+                  className="inline-flex min-h-9 items-center rounded-[10px] bg-[#102A43] px-3 text-sm font-medium text-white hover:bg-[#173B67]"
                 >
                   Open
                 </Link>
@@ -173,16 +176,6 @@ export function HiringJourneyBoard({
           </li>
         ))}
       </ol>
-      {assessments.length > 0 ? (
-        <p className="text-xs text-[var(--issm-muted)]">
-          <Link
-            href={`${basePath}/${driveId}/assessments`}
-            className="font-medium text-[var(--issm-navy)] underline-offset-2 hover:underline"
-          >
-            Company tests
-          </Link>
-        </p>
-      ) : null}
     </div>
   );
 }

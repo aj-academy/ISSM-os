@@ -5,7 +5,13 @@ import { Check, ChevronLeft, ChevronRight, Plus, Search, Upload } from "lucide-r
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
-import { PlacementFeedback } from "@/components/placement/placement-ui";
+import {
+  PlacementFeedback,
+  PlacementPageHeader,
+  PlacementStaffSurface,
+  PlacementSummaryStats,
+  PlacementToolbar,
+} from "@/components/placement/placement-ui";
 import {
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
@@ -308,13 +314,32 @@ export function PlacementStudentDataWorkspace() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="grid flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+      <PlacementStaffSurface className="space-y-4">
+      <PlacementPageHeader
+        title="Student Data"
+        description={`${filtered.length} students`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={pending} onClick={() => void onFetch()}>
+              {fetching ? "Fetching..." : "Fetch from Academics"}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setUploadOpen(true)}>
+              <Upload className="h-4 w-4" aria-hidden />
+              Bulk Upload
+            </Button>
+            <Button type="button" onClick={openAdd}>
+              <Plus className="h-4 w-4" aria-hidden />
+              Add Student Data
+            </Button>
+          </div>
+        }
+      />
+      <PlacementToolbar className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
           <label className="relative sm:col-span-2">
             <span className="sr-only">Search students</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]" />
             <input
-              className={`${selectClass} w-full pl-9`}
+              className={`${selectClass} w-full rounded-[10px] border-[#E5E7EB] bg-white pl-9`}
               placeholder="Search students"
               value={search}
               onChange={(event) => {
@@ -378,20 +403,7 @@ export function PlacementStudentDataWorkspace() {
               });
             }}
           />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={pending} onClick={() => void onFetch()}>
-            {fetching ? "Fetching..." : "Fetch from Academics"}
-          </Button>
-          <Button type="button" variant="outline" onClick={() => setUploadOpen(true)}>
-            Bulk Upload
-          </Button>
-          <Button type="button" onClick={openAdd}>
-            <Plus className="h-4 w-4" aria-hidden />
-            Add Student Data
-          </Button>
-        </div>
-      </div>
+      </PlacementToolbar>
       <div className="flex items-center gap-3">
         <button type="button" className="text-sm text-[var(--issm-blue)]" onClick={() => setMoreFilters((open) => !open)}>
           More Filters
@@ -456,19 +468,14 @@ export function PlacementStudentDataWorkspace() {
       ) : null}
       {message ? <PlacementFeedback ok message={message} /> : null}
       {error ? <PlacementFeedback ok={false} message={error} /> : null}
-      <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--issm-border)] bg-white px-4 py-3 sm:grid-cols-4">
-        {[
-          ["Total Students", summary.total],
-          ["ALU", summary.alu],
-          ["MUST", summary.must],
-          ["Not Set", summary.unset],
-        ].map(([label, value]) => (
-          <div key={String(label)}>
-            <dt className="text-xs text-[var(--issm-muted)]">{label}</dt>
-            <dd className="text-lg font-semibold text-[var(--issm-navy)]">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <PlacementSummaryStats
+        items={[
+          { label: "Total Students", value: summary.total },
+          { label: "ALU", value: summary.alu },
+          { label: "MUST", value: summary.must },
+          { label: "Not Set", value: summary.unset },
+        ]}
+      />
       {selectedIds.length > 0 ? (
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm">{selectedIds.length} selected</span>
@@ -489,6 +496,11 @@ export function PlacementStudentDataWorkspace() {
           </select>
           {assigning ? <span className="text-sm text-[var(--issm-muted)]">Updating...</span> : null}
         </div>
+      ) : null}
+      {filtered.length === 0 ? (
+        <p className="rounded-[14px] border border-dashed border-[#E5E7EB] bg-[#F6F8FB] px-4 py-6 text-sm text-[var(--issm-muted)]">
+          No students match these filters.
+        </p>
       ) : null}
       <PlacementTable>
         <thead>
@@ -549,6 +561,7 @@ export function PlacementStudentDataWorkspace() {
         </tbody>
       </PlacementTable>
       <Pager page={safePage} pageCount={pageCount} total={filtered.length} onPage={setPage} />
+      </PlacementStaffSurface>
       {uploadOpen ? (
         <BulkUploadDialog
           onClose={() => setUploadOpen(false)}

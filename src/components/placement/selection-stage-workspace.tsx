@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,16 +34,17 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
-import { HiringJourneyBoard, OpenedRoundBar } from "@/components/placement/hiring-journey-board";
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
 import {
   defaultRoundCandidateSource,
+  eligibleHiringStudentIds,
   emptyBulkSave,
   formatBulkSave,
   recordBulkSave,
+  type HiringPresentStudent,
   type RecruitmentFunnelRow,
   recruitmentFunnelCounts,
-  roundAvailability,
+  staffFinalResult,
   staffRoundResult,
 } from "@/lib/placement/hiring-flow";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
@@ -68,10 +70,8 @@ import {
   PLACEMENT_SELECTION_DECISIONS,
   PLACEMENT_WORK_MODE_LABELS,
   PLACEMENT_SELECTION_STAGE_MODE_LABELS,
-  PLACEMENT_SELECTION_STAGE_MODES,
   PLACEMENT_SELECTION_STAGE_STATUS_LABELS,
   PLACEMENT_SELECTION_STAGE_TYPE_LABELS,
-  PLACEMENT_SELECTION_STAGE_TYPES,
   selectionDecisionLabelForStage,
   type PlacementAssessmentListItem,
   type PlacementSelectionCandidate,
@@ -133,13 +133,15 @@ export function SelectionStageWorkspace({
   configured,
   loadError,
   canPublish,
-  roundCounts = {},
-  assessments = [],
+  roundCounts: _roundCounts = {},
+  assessments: _assessments = [],
   publishedAssessments = [],
   studentOptions = [],
   journeyRows = [],
+  presentStudents = [],
+  decisionsByStage = {},
   enteredStudentIds = [],
-  previousByStudent = {},
+  previousByStudent: _previousByStudent = {},
   timeZone: _timeZone,
   basePath = PLACEMENTS_DRIVES,
 }: {
@@ -156,6 +158,8 @@ export function SelectionStageWorkspace({
   publishedAssessments?: { id: string; name: string }[];
   studentOptions?: { id: string; name: string; registerNumber: string }[];
   journeyRows?: RecruitmentFunnelRow[];
+  presentStudents?: HiringPresentStudent[];
+  decisionsByStage?: Record<string, Array<{ studentId: string; decision: string }>>;
   enteredStudentIds?: string[];
   previousByStudent?: Record<string, { name: string; decision: string | null }>;
   timeZone: string | null;
@@ -227,34 +231,89 @@ export function SelectionStageWorkspace({
   const activeStages = sortedStages.filter((stage) => stage.status !== "CANCELLED");
   const roundIndex = selected ? activeStages.findIndex((stage) => stage.id === selected.id) : 0;
   const defaultSource = defaultRoundCandidateSource(roundIndex < 0 ? 0 : roundIndex);
-  const presentCount = journeyRows.filter((row) => row.attendance === "PRESENT").length;
-  const availability = useMemo(
-    () =>
-      roundAvailability({
-        presentCount,
-        stages: sortedStages.map((stage) => ({
-          id: stage.id,
-          sequence: stage.sequence_no,
-          status: stage.status,
-          entered: roundCounts[stage.id]?.students ?? 0,
-          cleared: roundCounts[stage.id]?.progressed ?? 0,
-        })),
-      }),
-    [presentCount, roundCounts, sortedStages],
-  );
   const funnel = recruitmentFunnelCounts({
     rows: journeyRows,
     enteredStudentIds,
   });
-  const selectedAvailability = selected
-    ? (availability[selected.id] ?? { available: presentCount, entered: candidates.length })
-    : null;
   const company = companyName(drive);
+  const stageIndex = selected ? activeStages.findIndex((stage) => stage.id === selected.id) : -1;
+  const previousStage = stageIndex > 0 ? activeStages[stageIndex - 1] : null;
+  const eligibleIds = selected
+    ? eligibleHiringStudentIds({
+        stageIndex: stageIndex < 0 ? 0 : stageIndex,
+        presentStudentIds: presentStudents.map((row) => row.studentId),
+        previousDecisions: previousStage ? (decisionsByStage[previousStage.id] ?? []) : [],
+      })
+    : presentStudents.map((row) => row.studentId);
+  const presentById = useMemo(
+    () => new Map(presentStudents.map((row) => [row.studentId, row])),
+    [presentStudents],
+  );
+  const candidateById = useMemo(
+    () => new Map(candidates.map((row) => [row.student_id, row])),
+    [candidates],
+  );
+  const rosterLines = eligibleIds.map((studentId) => {
+    const student = presentById.get(studentId);
+    const candidate = candidateById.get(studentId);
+    const decision = decisionsByStudent.get(studentId);
+    return {
+      studentId,
+      name: candidate?.student_profiles?.full_name || student?.name || "Name unavailable",
+      registerNumber: candidate?.student_profiles?.register_number || student?.registerNumber || "—",
+      campus: candidate?.student_profiles?.campus || student?.campus || "—",
+      specialization: candidate?.student_profiles?.specialization || student?.specialization || "—",
+      decision: decision?.decision ?? null,
+      finalSelection: student?.finalSelection ?? "NONE",
+    };
+  });
+  const enteredCount = candidates.filter((row) => eligibleIds.includes(row.student_id)).length;
+  const canMarkStage =
+    selected != null &&
+    (selected.status === "DRAFT" || selected.status === "OPEN" || selected.status === "RESULTS_DRAFT");
+
+  async function prepareStageForMarks() {
+    if (!selected) return false;
+    if (selected.status === "DRAFT") {
+      const openBody = new FormData();
+      openBody.set("driveId", driveId);
+      openBody.set("id", selected.id);
+      openBody.set("expectedStatus", "DRAFT");
+      openBody.set("nextStatus", "OPEN");
+      const opened = await transitionPlacementSelectionStageAction(openBody);
+      if (!opened.ok) {
+        setPoolNotice(opened.message);
+        return false;
+      }
+    } else if (!canEnterSelectionDecisions(selected.status)) {
+      setPoolNotice("Results can be recorded while this stage is open.");
+      return false;
+    }
+    const missing = eligibleIds.some((id) => !candidateById.has(id));
+    if (missing || candidates.length === 0) {
+      const generateBody = new FormData();
+      generateBody.set("driveId", driveId);
+      generateBody.set("stageId", selected.id);
+      generateBody.set("source", defaultSource);
+      generateBody.set("sourceRefId", "");
+      const generated = await generatePlacementSelectionCandidatesAction(generateBody);
+      if (!generated.ok) {
+        setPoolNotice(generated.message);
+        return false;
+      }
+    }
+    return true;
+  }
 
   async function markDecisions(studentIds: string[], decision: "PROGRESSED" | "NOT_PROGRESSED") {
     if (!selected || studentIds.length === 0 || bulkPending) return;
     setBulkPending(true);
     setPoolNotice(null);
+    const ready = await prepareStageForMarks();
+    if (!ready) {
+      setBulkPending(false);
+      return;
+    }
     let tally = emptyBulkSave();
     for (const studentId of studentIds) {
       const current = decisionsByStudent.get(studentId);
@@ -305,47 +364,48 @@ export function SelectionStageWorkspace({
         </p>
         <p className="text-xs text-[var(--issm-muted)]">
           Candidates {funnel.candidates} · Participating {funnel.participating} · Present{" "}
-          {funnel.present} · Hiring Journey {funnel.hiringJourney} · Final Selected{" "}
+          {funnel.present} · Hiring Journey {funnel.present} · Final Cleared{" "}
           {funnel.finalSelected} · Offers {funnel.offers} · Accepted {funnel.accepted} · Joined{" "}
           {funnel.joined}
         </p>
       </div>
-      {selected ? (
-        <OpenedRoundBar
-          driveId={driveId}
-          stageId={selected.id}
-          stageName={selected.display_name}
-          stageType={selected.stage_type}
-          available={selectedAvailability?.available ?? 0}
-          entered={selectedAvailability?.entered ?? candidates.length}
-          basePath={basePath}
-        />
-      ) : (
-        <>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={!configured}
-              onClick={() => {
-                setCreateNotice(null);
-                setShowCreateForm(true);
-              }}
+      <div className="flex flex-wrap items-center gap-2">
+        {activeStages.map((stage) => {
+          const active = selected?.id === stage.id;
+          return (
+            <Link
+              key={stage.id}
+              href={`${basePath}/${driveId}/selection-stages?stageId=${stage.id}`}
+              className={
+                active
+                  ? "inline-flex min-h-10 items-center rounded-md bg-[var(--issm-navy)] px-3 text-sm font-medium text-white"
+                  : "inline-flex min-h-10 items-center rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm font-medium text-[var(--issm-navy)]"
+              }
             >
-              <Plus className="h-4 w-4" aria-hidden />
-              Add Round
-            </Button>
-          </div>
-          {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
-          <HiringJourneyBoard
-            driveId={driveId}
-            assessments={assessments}
-            stages={stages}
-            roundCounts={roundCounts}
-            availability={availability}
-            basePath={basePath}
-          />
-        </>
-      )}
+              {stage.display_name}
+            </Link>
+          );
+        })}
+        <Link
+          href={`${basePath}/${driveId}/final-selection`}
+          className="inline-flex min-h-10 items-center rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm font-medium text-[var(--issm-navy)]"
+        >
+          Final Result
+        </Link>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!configured}
+          onClick={() => {
+            setCreateNotice(null);
+            setShowCreateForm(true);
+          }}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          Add Stage
+        </Button>
+      </div>
+      {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
       {loadError ? (
         <Card>
           <CardHeader>
@@ -360,6 +420,49 @@ export function SelectionStageWorkspace({
           title="Database not configured"
           description="Selection stages cannot be loaded or created until the database is configured."
         />
+      ) : null}
+
+      {!selected ? (
+        <div className="space-y-3">
+          <p className="text-xs text-[var(--issm-muted)]">
+            Available {presentStudents.length} · Entered 0
+          </p>
+          {presentStudents.length === 0 ? (
+            <p className="text-sm text-[var(--issm-muted)]">No present students.</p>
+          ) : (
+            <PlacementTable minWidth={720}>
+              <thead>
+                <tr className={PLACEMENT_TR_HEAD}>
+                  <th className={PLACEMENT_TH}>Student</th>
+                  <th className={PLACEMENT_TH}>Campus</th>
+                  <th className={PLACEMENT_TH}>Specialization</th>
+                  <th className={PLACEMENT_TH}>Attendance</th>
+                  <th className={PLACEMENT_TH}>Hiring Progress</th>
+                  <th className={PLACEMENT_TH}>Current Result</th>
+                  <th className={PLACEMENT_TH_LAST}>Final Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {presentStudents.map((row) => (
+                  <tr key={row.studentId} className={PLACEMENT_TR_BODY}>
+                    <td className={PLACEMENT_TD}>
+                      <div className="font-medium text-[var(--issm-navy)]">{row.name || "Name unavailable"}</div>
+                      <div className="text-xs text-[var(--issm-muted)]">{row.registerNumber || "—"}</div>
+                    </td>
+                    <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
+                    <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
+                    <td className={PLACEMENT_TD}>Present</td>
+                    <td className={PLACEMENT_TD}>—</td>
+                    <td className={PLACEMENT_TD}>Pending</td>
+                    <td className={PLACEMENT_TD_LAST}>
+                      {staffFinalResult(row.finalSelection)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </PlacementTable>
+          )}
+        </div>
       ) : null}
 
       {selected ? (
@@ -448,6 +551,60 @@ export function SelectionStageWorkspace({
                   message={transitionResult.message}
                 />
               ) : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!canGenerate || bulkPending}
+                  onClick={() => {
+                    const body = new FormData();
+                    body.set("driveId", driveId);
+                    body.set("stageId", selected.id);
+                    body.set("source", defaultSource);
+                    body.set("sourceRefId", "");
+                    setPoolNotice(null);
+                    setBulkPending(true);
+                    void generatePlacementSelectionCandidatesAction(body).then((result) => {
+                      setBulkPending(false);
+                      setPoolNotice(result.ok ? result.message : result.message);
+                      if (result.ok) router.refresh();
+                    });
+                  }}
+                >
+                  Start Round
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canDecide}
+                  onClick={() => {
+                    setPoolNotice(null);
+                    const pending = candidates.find(
+                      (row) => !decisionsByStudent.has(row.student_id),
+                    );
+                    setDecisionModal(
+                      pending
+                        ? { kind: "candidate", studentId: pending.student_id }
+                        : { kind: "manual" },
+                    );
+                  }}
+                >
+                  Record Results
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!canGenerate}
+                  onClick={() => {
+                    setPoolNotice(null);
+                    setGenerateOpen(true);
+                  }}
+                >
+                  Add students
+                </Button>
+              </div>
               </details>
             </CardContent>
           </Card>
@@ -458,18 +615,17 @@ export function SelectionStageWorkspace({
                 <div>
                   <h3 className="text-base font-semibold text-[var(--issm-navy)]">Students</h3>
                   <p className="text-xs text-[var(--issm-muted)]">
-                    Available {selectedAvailability?.available ?? 0} · Entered{" "}
-                    {selectedAvailability?.entered ?? candidates.length}
+                    Available {rosterLines.length} · Entered {enteredCount}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"
-                    disabled={!canDecide || bulkPending || candidates.length === 0}
+                    disabled={!canMarkStage || bulkPending || rosterLines.length === 0}
                     onClick={() =>
                       markDecisions(
-                        candidates.map((row) => row.student_id),
+                        rosterLines.map((row) => row.studentId),
                         "PROGRESSED",
                       )
                     }
@@ -480,7 +636,8 @@ export function SelectionStageWorkspace({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!canDecide || bulkPending || checkedIds.length === 0}
+                    className={PLACEMENT_ROW_ACTION}
+                    disabled={!canMarkStage || bulkPending || checkedIds.length === 0}
                     onClick={() => markDecisions(checkedIds, "PROGRESSED")}
                   >
                     Mark Cleared
@@ -489,62 +646,11 @@ export function SelectionStageWorkspace({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!canDecide || bulkPending || checkedIds.length === 0}
+                    className={PLACEMENT_ROW_ACTION}
+                    disabled={!canMarkStage || bulkPending || checkedIds.length === 0}
                     onClick={() => markDecisions(checkedIds, "NOT_PROGRESSED")}
                   >
                     Mark Not Cleared
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!canGenerate || bulkPending}
-                    onClick={() => {
-                      const body = new FormData();
-                      body.set("driveId", driveId);
-                      body.set("stageId", selected.id);
-                      body.set("source", defaultSource);
-                      body.set("sourceRefId", "");
-                      setPoolNotice(null);
-                      setBulkPending(true);
-                      void generatePlacementSelectionCandidatesAction(body).then((result) => {
-                        setBulkPending(false);
-                        setPoolNotice(result.ok ? result.message : result.message);
-                        if (result.ok) router.refresh();
-                      });
-                    }}
-                  >
-                    Start Round
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!canDecide}
-                    onClick={() => {
-                      setPoolNotice(null);
-                      const pending = candidates.find(
-                        (row) => !decisionsByStudent.has(row.student_id),
-                      );
-                      setDecisionModal(
-                        pending
-                          ? { kind: "candidate", studentId: pending.student_id }
-                          : { kind: "manual" },
-                      );
-                    }}
-                  >
-                    Record Results
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!canGenerate}
-                    onClick={() => {
-                      setPoolNotice(null);
-                      setGenerateOpen(true);
-                    }}
-                  >
-                    Add students
                   </Button>
                 </div>
               </div>
@@ -561,10 +667,14 @@ export function SelectionStageWorkspace({
                 placeholder="Required when changing a saved result"
               />
 
-              {candidates.length === 0 ? (
-                <p className="text-sm text-[var(--issm-muted)]">No students found.</p>
+              {rosterLines.length === 0 ? (
+                <p className="text-sm text-[var(--issm-muted)]">
+                  {presentStudents.length === 0
+                    ? "No present students."
+                    : "No cleared students from the previous stage."}
+                </p>
               ) : (
-                <PlacementTable minWidth={640}>
+                <PlacementTable minWidth={720}>
                   <thead>
                     <tr className={PLACEMENT_TR_HEAD}>
                       <th className={PLACEMENT_TH}>
@@ -573,68 +683,43 @@ export function SelectionStageWorkspace({
                       <th className={PLACEMENT_TH}>Student</th>
                       <th className={PLACEMENT_TH}>Campus</th>
                       <th className={PLACEMENT_TH}>Specialization</th>
-                      <th className={PLACEMENT_TH}>Previous Stage</th>
-                      <th className={PLACEMENT_TH}>Result</th>
-                      <th className={PLACEMENT_TH_LAST}>Action</th>
+                      <th className={PLACEMENT_TH}>Attendance</th>
+                      <th className={PLACEMENT_TH}>Hiring Progress</th>
+                      <th className={PLACEMENT_TH}>Current Result</th>
+                      <th className={PLACEMENT_TH_LAST}>Final Result</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {candidates.map((row) => {
-                      const decision = decisionsByStudent.get(row.student_id);
-                      const previous = previousByStudent[row.student_id];
-                      const previousResult = staffRoundResult(previous?.decision) ?? "—";
+                    {rosterLines.map((row) => {
+                      const finalLabel = staffFinalResult(row.finalSelection);
                       return (
-                        <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                        <tr key={row.studentId} className={PLACEMENT_TR_BODY}>
                           <td className={PLACEMENT_TD}>
                             <input
                               type="checkbox"
-                              checked={checkedIds.includes(row.student_id)}
+                              checked={checkedIds.includes(row.studentId)}
                               onChange={(event) =>
                                 setCheckedIds((current) =>
                                   event.target.checked
-                                    ? [...current, row.student_id]
-                                    : current.filter((id) => id !== row.student_id),
+                                    ? [...current, row.studentId]
+                                    : current.filter((id) => id !== row.studentId),
                                 )
                               }
-                              aria-label={`Select ${row.student_profiles?.full_name || "student"}`}
+                              aria-label={`Select ${row.name}`}
                             />
                           </td>
                           <td className={PLACEMENT_TD}>
-                            <div className="font-medium text-[var(--issm-navy)]">
-                              {row.student_profiles?.full_name || "Name unavailable"}
-                            </div>
-                            <div className="text-xs text-[var(--issm-muted)]">
-                              {row.student_profiles?.register_number || "—"}
-                            </div>
+                            <div className="font-medium text-[var(--issm-navy)]">{row.name}</div>
+                            <div className="text-xs text-[var(--issm-muted)]">{row.registerNumber}</div>
                           </td>
-                          <td className={PLACEMENT_TD}>{row.student_profiles?.campus || "—"}</td>
+                          <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
+                          <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
+                          <td className={PLACEMENT_TD}>Present</td>
+                          <td className={PLACEMENT_TD}>{selected.display_name}</td>
                           <td className={PLACEMENT_TD}>
-                            {row.student_profiles?.specialization || "—"}
+                            {roundResultLabel(selected.stage_type, row.decision)}
                           </td>
-                          <td className={PLACEMENT_TD}>
-                            <div>{previous?.name ?? "—"}</div>
-                            <div className="text-xs text-[var(--issm-muted)]">{previousResult}</div>
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            {roundResultLabel(selected.stage_type, decision?.decision)}
-                          </td>
-                          <td className={PLACEMENT_TD_LAST}>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className={PLACEMENT_ROW_ACTION}
-                              disabled={!canDecide}
-                              onClick={() => {
-                                setPoolNotice(null);
-                                setDecisionModal({
-                                  kind: "candidate",
-                                  studentId: row.student_id,
-                                });
-                              }}
-                            >
-                              {decision ? "Edit decision" : "Set decision"}
-                            </Button>
-                          </td>
+                          <td className={PLACEMENT_TD_LAST}>{finalLabel}</td>
                         </tr>
                       );
                     })}
@@ -716,8 +801,6 @@ export function SelectionStageWorkspace({
             </div>
           </details>
         </>
-      ) : configured && !loadError && sortedStages.length > 0 ? (
-        <PlacementEmptyState title="No round open" description="Open a round to record results." />
       ) : null}
 
       {showCreateForm ? (
@@ -726,9 +809,14 @@ export function SelectionStageWorkspace({
           configured={configured}
           nextSequence={(sortedStages[sortedStages.length - 1]?.sequence_no ?? 0) + 1}
           onClose={() => setShowCreateForm(false)}
-          onSuccess={(message) => {
+          onSuccess={(message, stageId) => {
             setCreateNotice(message);
             setShowCreateForm(false);
+            if (stageId) {
+              router.push(`${basePath}/${driveId}/selection-stages?stageId=${stageId}`);
+            } else {
+              router.refresh();
+            }
           }}
         />
       ) : null}
@@ -777,7 +865,7 @@ function CreateStageModal({
   configured: boolean;
   nextSequence: number;
   onClose: () => void;
-  onSuccess: (message: string) => void;
+  onSuccess: (message: string, stageId?: string) => void;
 }) {
   const [result, formAction, pending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
@@ -787,78 +875,29 @@ function CreateStageModal({
 
   useEffect(() => {
     if (result?.ok) {
-      onSuccess(result.message);
+      onSuccess(result.message, result.id);
     }
   }, [result, onSuccess]);
 
   return (
     <PlacementModal
-      title="Add Round"
+      title="Add Stage"
       size="md"
       onClose={onClose}
     >
       <form action={formAction} className="grid gap-3">
         <input type="hidden" name="driveId" value={driveId} />
+        <input type="hidden" name="sequenceNo" value={String(nextSequence)} />
+        <input type="hidden" name="stageMode" value="" />
+        <input type="hidden" name="scheduledAt" value="" />
+        <input type="hidden" name="venue" value="" />
+        <input type="hidden" name="instructions" value="" />
         <label className="grid gap-1 text-sm">
-          Display name
+          Stage name
           <Input name="displayName" required minLength={2} maxLength={160} />
           <FieldError result={result} name="displayName" />
         </label>
-        <label className="grid gap-1 text-sm">
-          Stage type
-          <select
-            name="stageType"
-            className="rounded-md border border-input bg-background px-3 py-2"
-            defaultValue="OTHER"
-          >
-            {PLACEMENT_SELECTION_STAGE_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[type]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">
-          Sequence
-          <Input
-            name="sequenceNo"
-            type="number"
-            min={1}
-            required
-            defaultValue={String(nextSequence)}
-          />
-          <FieldError result={result} name="sequenceNo" />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Mode (optional)
-          <select
-            name="stageMode"
-            className="rounded-md border border-input bg-background px-3 py-2"
-            defaultValue=""
-          >
-            <option value="">—</option>
-            {PLACEMENT_SELECTION_STAGE_MODES.map((mode) => (
-              <option key={mode} value={mode}>
-                {PLACEMENT_SELECTION_STAGE_MODE_LABELS[mode]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">
-          Scheduled at (optional)
-          <Input name="scheduledAt" type="datetime-local" />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Venue (optional)
-          <Input name="venue" maxLength={240} />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Instructions
-          <textarea
-            name="instructions"
-            className="min-h-20 rounded-md border border-input bg-background px-3 py-2"
-          />
-        </label>
+        <input type="hidden" name="stageType" value="OTHER" />
         {result && !result.ok ? (
           <PlacementFeedback ok={false} message={result.message} />
         ) : null}
@@ -867,7 +906,7 @@ function CreateStageModal({
             Cancel
           </Button>
           <Button type="submit" disabled={!configured || pending}>
-            {pending ? "Saving..." : "Add Round"}
+            {pending ? "Saving..." : "Add Stage"}
           </Button>
         </PlacementModalFooter>
       </form>

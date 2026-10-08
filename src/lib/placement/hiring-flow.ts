@@ -74,6 +74,33 @@ export function roundAvailability(input: {
   return availability;
 }
 
+export type HiringPresentStudent = {
+  studentId: string;
+  name: string;
+  registerNumber: string;
+  campus: string | null;
+  specialization: string | null;
+  finalSelection: string;
+};
+
+export function presentHiringStudents<T extends { attendance: string }>(rows: T[]) {
+  return rows.filter((row) => row.attendance === "PRESENT");
+}
+
+export function eligibleHiringStudentIds(input: {
+  stageIndex: number;
+  presentStudentIds: readonly string[];
+  previousDecisions: ReadonlyArray<{ studentId: string; decision: string }>;
+}) {
+  if (input.stageIndex <= 0) return [...input.presentStudentIds];
+  const cleared = new Set(
+    input.previousDecisions
+      .filter((row) => row.decision === "PROGRESSED")
+      .map((row) => row.studentId),
+  );
+  return input.presentStudentIds.filter((id) => cleared.has(id));
+}
+
 export function explicitFinalStudentIds(selectedIds: readonly string[], rosterIds: readonly string[]) {
   const allowed = new Set(rosterIds);
   const seen = new Set<string>();
@@ -120,6 +147,38 @@ export function staffRoundResult(decision: string | null | undefined) {
   if (decision === "NOT_PROGRESSED") return "Not Cleared";
   if (decision == null || decision === "" || decision === "PENDING") return "Pending";
   return null;
+}
+
+export const AUTO_FINAL_CLEAR_REMARK =
+  "Cleared automatically after the final hiring stage.";
+
+export function staffFinalResult(status: string | null | undefined) {
+  if (status === "SELECTED") return "Cleared";
+  if (status === "NOT_SELECTED") return "Not Cleared";
+  if (status === "WAITLISTED") return "Waitlisted";
+  if (status === "WITHDRAWN") return "Withdrawn";
+  return "Pending";
+}
+
+export function finalResultAllowsOffer(status: string | null | undefined) {
+  return status === "SELECTED";
+}
+
+export type FinalResultSyncAction = "set-cleared" | "revert-auto-cleared" | "none";
+
+export function finalResultSyncForStageDecision(input: {
+  stageId: string;
+  nextDecision: string;
+  stages: Array<{ id: string; sequenceNo: number; status: string }>;
+}): FinalResultSyncAction {
+  const active = input.stages.filter((stage) => stage.status !== "CANCELLED");
+  if (active.length === 0) return "none";
+  const last = active.reduce((best, stage) =>
+    stage.sequenceNo > best.sequenceNo ? stage : best,
+  );
+  if (last.id !== input.stageId) return "none";
+  if (input.nextDecision === "PROGRESSED") return "set-cleared";
+  return "revert-auto-cleared";
 }
 
 export type RecruitmentFunnelRow = {

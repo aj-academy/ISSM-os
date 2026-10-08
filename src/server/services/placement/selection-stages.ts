@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { parseCsv } from "@/lib/imports/csv";
 import { logger } from "@/lib/logger/logger";
+import { finalResultSyncForStageDecision } from "@/lib/placement/hiring-flow";
 import { toInstitutionInstant } from "@/lib/placement/institution-datetime";
 import {
   assertCanTransitionSelectionStage,
@@ -27,6 +28,7 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { syncAutoFinalClear } from "@/server/services/placement/final-selection";
 import {
   currentPlacementJourneyIdentityId,
   journeyProfileLabel,
@@ -453,6 +455,36 @@ export async function listPlacementSelectionDecisions(stageId: string) {
   );
 }
 
+async function syncFinalResultForStageDecision(input: {
+  stageId: string;
+  studentId: string;
+  decision: string;
+}) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data: stage, error } = await supabase
+    .from("placement_selection_stages")
+    .select("id, drive_id, status")
+    .eq("id", input.stageId)
+    .maybeSingle();
+  if (error || !stage) return;
+  const stages = await listPlacementSelectionStagesForDrive(String(stage.drive_id));
+  const action = finalResultSyncForStageDecision({
+    stageId: input.stageId,
+    nextDecision: input.decision,
+    stages: stages.map((row) => ({
+      id: row.id,
+      sequenceNo: row.sequence_no,
+      status: row.status,
+    })),
+  });
+  if (action === "none") return;
+  await syncAutoFinalClear({
+    driveId: String(stage.drive_id),
+    studentId: input.studentId,
+    action,
+  });
+}
+
 export async function upsertPlacementSelectionDecision(input: unknown) {
   const session = await requirePlacementOperator();
   assertCanManagePlacementSelectionDecisions(session.roles);
@@ -475,7 +507,13 @@ export async function upsertPlacementSelectionDecision(input: unknown) {
   if (error) {
     mapSelectionRpcError(error);
   }
-  return mapDecision((data ?? {}) as Record<string, unknown>);
+  const decision = mapDecision((data ?? {}) as Record<string, unknown>);
+  await syncFinalResultForStageDecision({
+    stageId: parsed.data.stageId,
+    studentId: decision.student_id || parsed.data.studentId,
+    decision: decision.decision,
+  });
+  return decision;
 }
 
 export type SelectionDecisionImportSummary = {
@@ -604,8 +642,15 @@ export async function bulkImportPlacementSelectionDecisions(
         });
         continue;
       }
-      imported += 1;
       candidateStudentIds.add(studentId);
+      if (parsed.data.decision) {
+        await syncFinalResultForStageDecision({
+          stageId,
+          studentId,
+          decision: parsed.data.decision,
+        });
+      }
+      imported += 1;
     } catch {
       failed += 1;
       errors.push({ row: rowNumber, message: "Decision could not be saved." });

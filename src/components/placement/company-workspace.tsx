@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Globe, Mail, Pencil, Plus, Search } from "lucide-react";
+import { Building2, Globe, Mail, Pencil, Plus, Search } from "lucide-react";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
@@ -11,7 +11,14 @@ import {
   PlacementModal,
   PlacementModalFooter,
 } from "@/components/placement/placement-modal";
-import { PlacementFeedback } from "@/components/placement/placement-ui";
+import { PlacementCompanyStatusBadge } from "@/components/placement/placement-status-badge";
+import {
+  PlacementEmptyState,
+  PlacementFeedback,
+  PlacementPageHeader,
+  PlacementStaffSurface,
+  PlacementToolbar,
+} from "@/components/placement/placement-ui";
 import {
   PlacementTable,
   PlacementTablePagination,
@@ -28,13 +35,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   createPlacementCompanyAction,
   setPlacementCompanyStatusAction,
   updatePlacementCompanyAction,
@@ -43,7 +43,6 @@ import {
 import {
   PLACEMENT_COMPANY_STATUS_LABELS,
   PLACEMENT_COMPANY_STATUSES,
-  type PlacementCompanyStatus,
 } from "@/types/placement";
 import { companyContactActions } from "@/lib/placement/company-contact";
 import { placementReadableLabel } from "@/lib/placement/display-label";
@@ -90,58 +89,55 @@ export function CompanyWorkspace({
   return (
     <div className="space-y-6">
       {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>
-              Company Master is ready in code. Connect a development Supabase project and apply the
-              Placement Company Master migration before entering data.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Building2}
+          title="Database is not configured"
+          description="Connect a development Supabase project and apply the Placement Company Master migration before entering data."
+        />
       ) : null}
 
       {configured && loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load companies</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
+        <PlacementEmptyState
+          icon={Building2}
+          title="Unable to load companies"
+          description={loadError}
+        />
       ) : null}
 
-      <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <CardTitle className="text-lg">Companies</CardTitle>
-          {configured ? (
-            <Button
-              onClick={() => {
-                setNotice(null);
-                setModal({ mode: "create" });
-              }}
-            >
-              <Plus className="h-4 w-4" aria-hidden />
-              Add Company
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice ? <PlacementFeedback ok message={notice} /> : null}
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  status: String(form.get("status") ?? "ACTIVE"),
-                }),
-              );
-            }}
-          >
-            <div className="relative">
+      <PlacementStaffSurface className="space-y-4">
+        <PlacementPageHeader
+          title="Companies"
+          description={configured ? `${total} total` : undefined}
+          actions={
+            configured ? (
+              <Button
+                onClick={() => {
+                  setNotice(null);
+                  setModal({ mode: "create" });
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden />
+                Add Company
+              </Button>
+            ) : null
+          }
+        />
+        {notice ? <PlacementFeedback ok message={notice} /> : null}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                page: 1,
+                search: String(form.get("search") ?? ""),
+                status: String(form.get("status") ?? "ACTIVE"),
+              }),
+            );
+          }}
+        >
+          <PlacementToolbar className="sm:grid sm:grid-cols-[1fr_160px_auto] sm:items-center">
+            <div className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
                 aria-hidden
@@ -150,13 +146,13 @@ export function CompanyWorkspace({
                 name="search"
                 defaultValue={search}
                 placeholder="Search company name or code"
-                className="pl-9"
+                className="h-10 rounded-[10px] border-[#E5E7EB] bg-white pl-9"
               />
             </div>
             <select
               name="status"
               defaultValue={status}
-              className={PLACEMENT_FILTER_SELECT}
+              className={`${PLACEMENT_FILTER_SELECT} h-10 rounded-[10px] border-[#E5E7EB] bg-white`}
             >
               {PLACEMENT_COMPANY_STATUSES.map((item) => (
                 <option key={item} value={item}>
@@ -165,89 +161,108 @@ export function CompanyWorkspace({
               ))}
               <option value="ALL">All</option>
             </select>
-            <Button type="submit" variant="secondary">
+            <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
               Apply
             </Button>
-          </form>
+          </PlacementToolbar>
+        </form>
 
-          {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
-            <p className="text-sm text-muted-foreground">No companies added yet.</p>
-          ) : null}
-          {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
-            <p className="text-sm text-muted-foreground">No records match this filter.</p>
-          ) : null}
-
-          {rows.length > 0 ? (
-            <PlacementTable minWidth={720}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Name</th>
-                  <th className={PLACEMENT_TH}>Code</th>
-                  <th className={PLACEMENT_TH}>Industry</th>
-                  <th className={PLACEMENT_TH}>Status</th>
-                  <th className={PLACEMENT_TH}>Contact</th>
-                  <th className={PLACEMENT_TH_LAST}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
-                    <td className={PLACEMENT_TD}>
-                      <Link
-                        href={`${basePath}/${String(row.id)}`}
-                        className="font-medium text-[var(--issm-navy)] underline-offset-4 hover:underline"
-                      >
-                        {placementReadableLabel(String(row.company_name))}
-                      </Link>
-                    </td>
-                    <td className={`${PLACEMENT_TD} text-[var(--issm-muted)]`}>
-                      {String(row.company_code)}
-                    </td>
-                    <td className={PLACEMENT_TD}>{row.industry ? String(row.industry) : "—"}</td>
-                    <td className={PLACEMENT_TD}>
-                      {PLACEMENT_COMPANY_STATUS_LABELS[String(row.status) as PlacementCompanyStatus] ??
-                        String(row.status)}
-                    </td>
-                    <td className={PLACEMENT_TD}>
-                      <CompanyContactActions
-                        mobile={row.contact_person_mobile ? String(row.contact_person_mobile) : null}
-                        email={row.contact_person_email ? String(row.contact_person_email) : null}
-                        website={row.website ? String(row.website) : null}
-                      />
-                    </td>
-                    <td className={PLACEMENT_TD_LAST}>
-                      <div className={PLACEMENT_ROW_ACTIONS_CELL}>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-9 w-9 p-0"
-                          title="Edit"
-                          aria-label={`Edit ${String(row.company_name ?? "company")}`}
-                          onClick={() => {
-                            setNotice(null);
-                            setModal({ mode: "edit", row });
-                          }}
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden />
-                        </Button>
-                        <StatusButton id={String(row.id)} current={String(row.status)} />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </PlacementTable>
-          ) : null}
-
-          <PlacementTablePagination
-            total={total}
-            page={page}
-            pageCount={pageCount}
-            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-            nextHref={hrefFor({ page: page + 1 })}
+        {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
+          <PlacementEmptyState
+            icon={Building2}
+            title="No companies yet"
+            description="Add a company to start creating hiring requirements."
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  setNotice(null);
+                  setModal({ mode: "create" });
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden />
+                Add Company
+              </Button>
+            }
           />
-        </CardContent>
-      </Card>
+        ) : null}
+        {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
+          <PlacementEmptyState
+            icon={Search}
+            title="No matching companies"
+            description="Try a different search or status filter."
+          />
+        ) : null}
+
+        {rows.length > 0 ? (
+          <PlacementTable minWidth={720}>
+            <thead>
+              <tr className={PLACEMENT_TR_HEAD}>
+                <th className={PLACEMENT_TH}>Company</th>
+                <th className={PLACEMENT_TH}>Code</th>
+                <th className={PLACEMENT_TH}>Industry</th>
+                <th className={PLACEMENT_TH}>Status</th>
+                <th className={PLACEMENT_TH}>Contact</th>
+                <th className={PLACEMENT_TH_LAST}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
+                  <td className={PLACEMENT_TD}>
+                    <Link
+                      href={`${basePath}/${String(row.id)}`}
+                      className="text-sm font-semibold text-[#102A43] underline-offset-4 hover:underline"
+                    >
+                      {placementReadableLabel(String(row.company_name))}
+                    </Link>
+                  </td>
+                  <td className={`${PLACEMENT_TD} text-[var(--issm-muted)]`}>
+                    {String(row.company_code)}
+                  </td>
+                  <td className={PLACEMENT_TD}>{row.industry ? String(row.industry) : "—"}</td>
+                  <td className={PLACEMENT_TD}>
+                    <PlacementCompanyStatusBadge status={String(row.status)} />
+                  </td>
+                  <td className={PLACEMENT_TD}>
+                    <CompanyContactActions
+                      mobile={row.contact_person_mobile ? String(row.contact_person_mobile) : null}
+                      email={row.contact_person_email ? String(row.contact_person_email) : null}
+                      website={row.website ? String(row.website) : null}
+                    />
+                  </td>
+                  <td className={PLACEMENT_TD_LAST}>
+                    <div className={PLACEMENT_ROW_ACTIONS_CELL}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 w-8 p-0"
+                        title="Edit"
+                        aria-label={`Edit ${String(row.company_name ?? "company")}`}
+                        onClick={() => {
+                          setNotice(null);
+                          setModal({ mode: "edit", row });
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden />
+                      </Button>
+                      <StatusButton id={String(row.id)} current={String(row.status)} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </PlacementTable>
+        ) : null}
+
+        <PlacementTablePagination
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          prevHref={hrefFor({ page: Math.max(1, page - 1) })}
+          nextHref={hrefFor({ page: page + 1 })}
+        />
+      </PlacementStaffSurface>
 
       {modal ? (
         <CompanyFormModal

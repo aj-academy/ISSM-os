@@ -1,10 +1,19 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Plus, Search, UserPlus, UserRound, Users } from "lucide-react";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
-import { PlacementFeedback } from "@/components/placement/placement-ui";
+import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
 import {
+  PlacementEmptyState,
+  PlacementFeedback,
+  PlacementPageHeader,
+  PlacementStaffSurface,
+  PlacementSummaryStats,
+  PlacementToolbar,
+} from "@/components/placement/placement-ui";
+import {
+  PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
   PLACEMENT_TH,
   PLACEMENT_TR_BODY,
@@ -51,15 +60,17 @@ export function QualificationCandidatePool({
   dataset,
   configured,
   loadError,
+  participatingCount = 0,
 }: {
   drive: Record<string, unknown>;
   dataset: ConsolidatedStudent[];
   configured: boolean;
   loadError?: string;
+  participatingCount?: number;
 }) {
   const driveId = String(drive.id);
   const status = String(drive.status) as PlacementDriveStatus;
-  const readOnly = status !== "DRAFT";
+  const readOnly = status !== "DRAFT" && status !== "OPEN";
   const audience = (drive.application_audience === "OPEN" ? "OPEN" : "RESTRICTED") as PlacementApplicationAudience;
   const audienceLocked = status === "COMPLETED" || status === "CANCELLED";
   const [criteriaOpen, setCriteriaOpen] = useState(false);
@@ -77,6 +88,10 @@ export function QualificationCandidatePool({
   const [detailId, setDetailId] = useState<string | null>(null);
   const addingLock = useRef(false);
   const [search, setSearch] = useState("");
+  const [rosterCampus, setRosterCampus] = useState("");
+  const [rosterYear, setRosterYear] = useState("");
+  const [rosterSpec, setRosterSpec] = useState("");
+  const [rosterStatus, setRosterStatus] = useState<"ALL" | "CRITERIA" | "MANUAL">("ALL");
   const [audienceResult, audienceAction, audiencePending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) => updatePlacementDriveAudienceAction(formData),
     null,
@@ -89,11 +104,39 @@ export function QualificationCandidatePool({
     () => mergeCandidateStudents(generated, manualStudents),
     [generated, manualStudents],
   );
+  const generatedIds = useMemo(
+    () => new Set(generated.map((student) => student.studentId)),
+    [generated],
+  );
+  const manualIds = useMemo(
+    () => new Set(manualStudents.map((student) => student.studentId)),
+    [manualStudents],
+  );
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return poolStudents;
-    return poolStudents.filter((student) => student.name.toLowerCase().includes(term));
-  }, [poolStudents, search]);
+    return poolStudents.filter((student) => {
+      if (term && !student.name.toLowerCase().includes(term)) return false;
+      if (rosterCampus === "NOT_SET") {
+        if (student.campus) return false;
+      } else if (rosterCampus && student.campus !== rosterCampus) {
+        return false;
+      }
+      if (rosterYear && student.year !== rosterYear) return false;
+      if (rosterSpec && student.specialization !== rosterSpec) return false;
+      if (rosterStatus === "CRITERIA" && !generatedIds.has(student.studentId)) return false;
+      if (rosterStatus === "MANUAL" && !manualIds.has(student.studentId)) return false;
+      return true;
+    });
+  }, [
+    generatedIds,
+    manualIds,
+    poolStudents,
+    rosterCampus,
+    rosterSpec,
+    rosterStatus,
+    rosterYear,
+    search,
+  ]);
   const addedIds = useMemo(() => new Set(poolStudents.map((student) => student.studentId)), [poolStudents]);
   const manualHits = useMemo(
     () => dataset.filter((student) => matchesQualificationFilter(student, { ...manualFilter, name: manualQuery })),
@@ -106,6 +149,12 @@ export function QualificationCandidatePool({
     setApplied({ ...draft, name: "" });
     setCriteriaOpen(false);
     setSearch("");
+  }
+
+  function openAddCandidates() {
+    setSelecting(true);
+    setPickedIds([]);
+    setDetailId(null);
   }
 
   function selectVisible() {
@@ -150,9 +199,32 @@ export function QualificationCandidatePool({
   return (
     <div className="space-y-4">
       {loadError ? <p className="text-sm text-[var(--issm-muted)]">{loadError}</p> : null}
-      <section className="grid gap-3 lg:grid-cols-3">
-        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <p className="text-sm font-medium text-[var(--issm-navy)]">Qualification Based</p>
+
+      <PlacementPageHeader
+        title="Candidate Pool"
+        description="Discover and select candidates for this drive."
+        actions={
+          readOnly ? null : (
+            <Button type="button" onClick={openAddCandidates}>
+              <Plus className="h-4 w-4" aria-hidden />
+              Add Candidates
+            </Button>
+          )
+        }
+      />
+
+      <PlacementSummaryStats
+        items={[
+          { label: "Total Students", value: dataset.length, icon: Users },
+          { label: "Qualified Candidates", value: generated.length, icon: Search },
+          { label: "Selected Candidates", value: poolStudents.length, icon: UserPlus },
+          { label: "Participating", value: participatingCount, icon: UserRound },
+        ]}
+      />
+
+      <section className="grid gap-3 lg:grid-cols-3" aria-label="Candidate entry methods">
+        <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4">
+          <p className="text-sm font-semibold text-[#102A43]">Qualification Based</p>
           {applied ? (
             <p className="mt-1 text-sm text-[var(--issm-navy)]">{summary || "All students"}</p>
           ) : (
@@ -179,24 +251,30 @@ export function QualificationCandidatePool({
             ) : null}
           </div>
         </div>
-        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <p className="text-sm font-medium text-[var(--issm-navy)]">Manual Selection</p>
+        <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4">
+          <p className="text-sm font-semibold text-[#102A43]">Manual Selection</p>
           <p className="mt-1 text-sm text-[var(--issm-muted)]">
             {manualStudents.length > 0 ? `${manualStudents.length} selected` : "Not selected"}
           </p>
           {readOnly ? null : (
-            <Button type="button" className="mt-3" variant="outline" onClick={() => setSelecting(true)}>
+            <Button type="button" className="mt-3" variant="outline" onClick={openAddCandidates}>
               Select Students
             </Button>
           )}
         </div>
-        <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <p className="text-sm font-medium text-[var(--issm-navy)]">Open to Students</p>
-          <p className="mt-1 text-sm text-[var(--issm-muted)]">{audience === "OPEN" ? "On" : "Off"}</p>
+        <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4">
+          <p className="text-sm font-semibold text-[#102A43]">Open to Students</p>
+          <p className="mt-1 text-sm text-[var(--issm-muted)]">
+            Audience · {audience === "OPEN" ? "Open" : "Restricted"}
+          </p>
           {audienceLocked ? null : (
             <form action={audienceAction} className="mt-3">
               <input type="hidden" name="id" value={driveId} />
-              <input type="hidden" name="applicationAudience" value={audience === "OPEN" ? "RESTRICTED" : "OPEN"} />
+              <input
+                type="hidden"
+                name="applicationAudience"
+                value={audience === "OPEN" ? "RESTRICTED" : "OPEN"}
+              />
               <Button type="submit" variant="outline" disabled={!configured || audiencePending}>
                 {audiencePending ? "Saving..." : audience === "OPEN" ? "Turn Off" : "Turn On"}
               </Button>
@@ -210,64 +288,206 @@ export function QualificationCandidatePool({
         </div>
       </section>
 
+      {applied ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[var(--issm-muted)]">Qualification Criteria</p>
+            <p className="mt-0.5 text-sm font-medium text-[#102A43]">{summary || "All students"}</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setDraft(applied);
+              setCriteriaOpen(true);
+            }}
+          >
+            Edit Criteria
+          </Button>
+        </div>
+      ) : null}
+
       {manualNotice ? <PlacementFeedback ok={manualOk} message={manualNotice} /> : null}
 
-      {applied || manualStudents.length > 0 ? (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Candidate Pool</h2>
-            <p className="text-sm text-[var(--issm-muted)]">{poolStudents.length} students</p>
-          </div>
-          <label className="relative block max-w-sm">
-            <span className="sr-only">Search students</span>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]" />
+      <PlacementStaffSurface className="space-y-4">
+        <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(7rem,1fr)_minmax(7rem,1fr)_minmax(8rem,1.1fr)_minmax(8rem,1fr)] lg:items-end">
+          <label className="relative min-w-0 block">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Search</span>
+            <Search
+              className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 text-[var(--issm-muted)]"
+              aria-hidden
+            />
             <input
-              className={`${fieldClass} pl-9`}
+              className={`${fieldClass} h-10 rounded-[10px] border-[#E5E7EB] pl-9`}
               placeholder="Search students..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
-          {applied && generated.length === 0 && manualStudents.length === 0 ? (
-            <div className="space-y-3 rounded-md border border-[var(--issm-line)] bg-white p-4">
-              <p className="text-sm">No students match these criteria.</p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setDraft(applied);
-                  setCriteriaOpen(true);
-                }}
-              >
-                Edit Criteria
-              </Button>
-            </div>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Campus</span>
+            <select
+              className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+              value={rosterCampus}
+              onChange={(event) => setRosterCampus(event.target.value)}
+            >
+              <option value="">All</option>
+              {PLACEMENT_CAMPUSES.map((campus) => (
+                <option key={campus} value={campus}>
+                  {campus}
+                </option>
+              ))}
+              <option value="NOT_SET">Not Set</option>
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Year</span>
+            <select
+              className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+              value={rosterYear}
+              onChange={(event) => setRosterYear(event.target.value)}
+            >
+              <option value="">All</option>
+              {PLACEMENT_YEARS.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+              Specialization
+            </span>
+            <select
+              className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+              value={rosterSpec}
+              onChange={(event) => setRosterSpec(event.target.value)}
+            >
+              <option value="">All</option>
+              {PLACEMENT_SPECIALIZATIONS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Status</span>
+            <select
+              className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+              value={rosterStatus}
+              onChange={(event) =>
+                setRosterStatus(event.target.value as "ALL" | "CRITERIA" | "MANUAL")
+              }
+            >
+              <option value="ALL">All</option>
+              <option value="CRITERIA">Qualified</option>
+              <option value="MANUAL">Manual</option>
+            </select>
+          </label>
+        </PlacementToolbar>
+
+        {!applied && manualStudents.length === 0 ? (
+          <PlacementEmptyState
+            icon={Users}
+            title="No candidates identified yet"
+            description="Set qualification criteria or select students manually to build the candidate pool."
+            action={
+              readOnly ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDraft(emptyQualificationFilter());
+                      setCriteriaOpen(true);
+                    }}
+                  >
+                    Set Criteria
+                  </Button>
+                  <Button type="button" size="sm" onClick={openAddCandidates}>
+                    Select Students
+                  </Button>
+                </div>
+              )
+            }
+          />
+        ) : null}
+
+        {applied && generated.length === 0 && manualStudents.length === 0 ? (
+          <div className="space-y-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] p-4">
+            <p className="text-sm">No students match these criteria.</p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDraft(applied);
+                setCriteriaOpen(true);
+              }}
+            >
+              Edit Criteria
+            </Button>
+          </div>
+        ) : null}
+
+        {(applied || manualStudents.length > 0) &&
+        !(applied && generated.length === 0 && manualStudents.length === 0) ? (
+          visible.length === 0 ? (
+            <PlacementEmptyState
+              icon={Search}
+              title="No candidates match these filters"
+              description="Try clearing search or filters."
+            />
           ) : (
-            <PlacementTable>
+            <PlacementTable minWidth={800}>
               <thead>
                 <tr className={PLACEMENT_TR_HEAD}>
-                  {["Name", "Campus", "Year", "Specialization", "Section"].map((label) => (
-                    <th key={label} className={PLACEMENT_TH}>
-                      {label}
-                    </th>
-                  ))}
+                  {["Student", "Campus", "Year", "Specialization", "Qualification", "Candidate Status"].map(
+                    (label) => (
+                      <th key={label} className={PLACEMENT_TH}>
+                        {label}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>
-                {visible.map((student) => (
-                  <tr key={student.studentId} className={PLACEMENT_TR_BODY}>
-                    <td className={PLACEMENT_TD}>{student.name}</td>
-                    <td className={PLACEMENT_TD}>{placementCampusLabel(student.campus)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(student.year)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(student.specialization)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(student.section)}</td>
-                  </tr>
-                ))}
+                {visible.map((student) => {
+                  const byCriteria = generatedIds.has(student.studentId);
+                  const byManual = manualIds.has(student.studentId);
+                  return (
+                    <tr key={student.studentId} className={PLACEMENT_TR_BODY}>
+                      <td className={PLACEMENT_TD}>
+                        <p className="font-semibold text-[#102A43]">{student.name}</p>
+                        <p className="text-xs text-[var(--issm-muted)]">
+                          {placementDisplayValue(student.section)}
+                        </p>
+                      </td>
+                      <td className={PLACEMENT_TD}>{placementCampusLabel(student.campus)}</td>
+                      <td className={PLACEMENT_TD}>{placementDisplayValue(student.year)}</td>
+                      <td className={PLACEMENT_TD}>
+                        {placementDisplayValue(student.specialization)}
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        <PlacementStatusBadge
+                          label={byCriteria ? "Qualified" : byManual ? "Manual" : "Candidate"}
+                          tone={byCriteria ? "success" : "info"}
+                        />
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        <PlacementStatusBadge label="Selected" tone="info" />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </PlacementTable>
-          )}
-        </section>
-      ) : null}
+          )
+        ) : null}
+      </PlacementStaffSurface>
 
       {selecting ? (
         <PlacementModal title="Select Students" size="xl" contained onClose={() => setSelecting(false)}>
