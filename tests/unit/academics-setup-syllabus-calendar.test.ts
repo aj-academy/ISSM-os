@@ -50,10 +50,55 @@ describe("Academics setup + syllabus + calendar", () => {
     expect(parsed.success, JSON.stringify(parsed.success ? {} : parsed.error.format())).toBe(true);
   });
 
-  it("includes syllabus migration", () => {
+  it("includes syllabus migration with admin write policies", () => {
     const migration = read("supabase/migrations/20261008120000_academics_subject_syllabi.sql");
     expect(migration).toContain("academic_subject_syllabi");
     expect(migration).toContain("enable row level security");
+    expect(migration).toContain("academic_subject_syllabi_select_admin_or_coordinator");
+    expect(migration).toContain("academic_subject_syllabi_insert_admin_or_coordinator");
+    expect(migration).toContain("academic_subject_syllabi_update_admin_or_coordinator");
+    expect(migration).toContain("academic_subject_syllabi_select_faculty_linked");
+    expect(migration).toContain("academic_subject_syllabi_select_student_enrolled");
+    expect(migration).toContain("academic_subject_syllabi_write_super_admin");
+    const selectBlock = migration.slice(
+      migration.indexOf("academic_subject_syllabi_select_admin_or_coordinator"),
+      migration.indexOf("academic_subject_syllabi_insert_admin_or_coordinator"),
+    );
+    const insertBlock = migration.slice(
+      migration.indexOf("academic_subject_syllabi_insert_admin_or_coordinator"),
+      migration.indexOf("academic_subject_syllabi_update_admin_or_coordinator"),
+    );
+    const updateBlock = migration.slice(
+      migration.indexOf("academic_subject_syllabi_update_admin_or_coordinator"),
+      migration.indexOf("academic_subject_syllabi_select_faculty_linked"),
+    );
+    const adminPredicate = "public.is_super_admin() or public.is_faculty_coordinator()";
+    expect(selectBlock).toContain(adminPredicate);
+    expect(insertBlock).toContain("for insert");
+    expect(insertBlock).toContain(adminPredicate);
+    expect(updateBlock).toContain("for update");
+    expect(updateBlock).toContain(adminPredicate);
+    expect(updateBlock.match(new RegExp(adminPredicate.replace(/[()]/g, "\\$&"), "g"))?.length ?? 0).toBeGreaterThanOrEqual(2);
+  });
+
+  it("serializes and reorders syllabus units in validation order", () => {
+    const units = [
+      { unitNumber: 3, title: "Applications", topics: ["Practical applications"] },
+      { unitNumber: 1, title: "Introduction", topics: ["Introduction and fundamentals"] },
+      { unitNumber: 2, title: "Advanced Core Concepts", topics: ["Core subject concepts"] },
+    ];
+    const parsed = subjectSyllabusInputSchema.safeParse({
+      subjectId: "11111111-1111-4111-8111-111111111111",
+      overview: "Syllabus verification overview",
+      units,
+    });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.units.map((u) => u.title)).toEqual([
+      "Applications",
+      "Introduction",
+      "Advanced Core Concepts",
+    ]);
   });
 
   it("renders weekly calendar grid with time columns", () => {

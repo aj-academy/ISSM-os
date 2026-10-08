@@ -72,6 +72,27 @@ using (
   and (public.is_super_admin() or public.is_faculty_coordinator())
 );
 
+create policy academic_subject_syllabi_insert_admin_or_coordinator
+on public.academic_subject_syllabi for insert to authenticated
+with check (
+  public.current_app_user_is_active()
+  and institution_id = public.current_app_user_institution_id()
+  and (public.is_super_admin() or public.is_faculty_coordinator())
+);
+
+create policy academic_subject_syllabi_update_admin_or_coordinator
+on public.academic_subject_syllabi for update to authenticated
+using (
+  public.current_app_user_is_active()
+  and institution_id = public.current_app_user_institution_id()
+  and (public.is_super_admin() or public.is_faculty_coordinator())
+)
+with check (
+  public.current_app_user_is_active()
+  and institution_id = public.current_app_user_institution_id()
+  and (public.is_super_admin() or public.is_faculty_coordinator())
+);
+
 create policy academic_subject_syllabi_select_faculty_linked
 on public.academic_subject_syllabi for select to authenticated
 using (
