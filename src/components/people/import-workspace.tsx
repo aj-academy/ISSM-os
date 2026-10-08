@@ -90,12 +90,20 @@ export function ImportWorkspace({
           {type === "STUDENT" ? (
             <div className="flex flex-wrap gap-2">
               <Button asChild size="compact" variant="outline">
-                <a href="/academics/admin/students/import/template?format=xlsx">
+                <a
+                  href="/academics/admin/students/import/template?format=xlsx"
+                  download="ISSM_Student_Bulk_Import_Template.xlsx"
+                >
                   Download Excel Template
                 </a>
               </Button>
               <Button asChild size="compact" variant="outline">
-                <a href="/academics/admin/students/import/template?format=csv">Download CSV Template</a>
+                <a
+                  href="/academics/admin/students/import/template?format=csv"
+                  download="ISSM_Student_Bulk_Import_Template.csv"
+                >
+                  Download CSV Template
+                </a>
               </Button>
             </div>
           ) : null}
