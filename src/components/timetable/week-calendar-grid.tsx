@@ -2,18 +2,22 @@
 
 import { useMemo } from "react";
 import { isoWeekdayFromCivilDate } from "@/lib/timetable/day-of-week";
+import {
+  DEFAULT_DAY_END_MINUTES,
+  DEFAULT_DAY_START_MINUTES,
+  PERIOD_MINUTES,
+  PX_PER_PERIOD,
+  addMinutesToTime,
+  displayRangeForOccurrences,
+  minutesToTime,
+  periodLabels,
+  slotStartFromOffset,
+  timeToMinutes,
+} from "@/lib/timetable/periods";
 import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
 import { ISO_WEEKDAY_LABELS } from "@/types/timetable";
 
-const DAY_ORDER: IsoWeekday[] = [1, 2, 3, 4, 5, 6];
-const SLOT_START = 8; // 08:00
-const SLOT_END = 17; // 17:00
-const PX_PER_HOUR = 72;
-
-function timeToMinutes(value: string) {
-  const [h, m] = value.slice(0, 5).split(":").map(Number);
-  return h * 60 + m;
-}
+const DEFAULT_DAYS: IsoWeekday[] = [1, 2, 3, 4, 5, 6];
 
 function blockColor(subjectName: string) {
   const palette = [
@@ -31,25 +35,36 @@ function blockColor(subjectName: string) {
 export function WeekCalendarGrid({
   occurrences,
   weekStart,
+  days = DEFAULT_DAYS,
   onEmptySlot,
   onClassClick,
   showFaculty = true,
 }: {
   occurrences: EffectiveOccurrence[];
   weekStart: string | null;
-  onEmptySlot?: (input: { date: string; weekday: IsoWeekday; startTime: string }) => void;
+  days?: IsoWeekday[];
+  onEmptySlot?: (input: {
+    date: string;
+    weekday: IsoWeekday;
+    startTime: string;
+    endTime: string;
+  }) => void;
   onClassClick?: (occurrence: EffectiveOccurrence) => void;
   showFaculty?: boolean;
 }) {
-  const hours = useMemo(() => {
-    const list: number[] = [];
-    for (let hour = SLOT_START; hour < SLOT_END; hour += 1) list.push(hour);
-    return list;
-  }, []);
+  const range = useMemo(
+    () => displayRangeForOccurrences(occurrences, DEFAULT_DAY_START_MINUTES, DEFAULT_DAY_END_MINUTES),
+    [occurrences],
+  );
+  const labels = useMemo(
+    () => periodLabels(range.startMinutes, range.endMinutes),
+    [range.endMinutes, range.startMinutes],
+  );
+  const gridHeight = labels.length * PX_PER_PERIOD;
 
   const byWeekday = useMemo(() => {
     const map = new Map<IsoWeekday, EffectiveOccurrence[]>();
-    for (const day of DAY_ORDER) map.set(day, []);
+    for (const day of days) map.set(day, []);
     for (const row of occurrences) {
       const weekday = isoWeekdayFromCivilDate(row.date);
       if (!map.has(weekday)) continue;
@@ -59,13 +74,13 @@ export function WeekCalendarGrid({
       list.sort((a, b) => a.startTime.localeCompare(b.startTime));
     }
     return map;
-  }, [occurrences]);
+  }, [days, occurrences]);
 
   const datesByWeekday = useMemo(() => {
     const map = new Map<IsoWeekday, string>();
     if (!weekStart) return map;
     const base = new Date(`${weekStart}T00:00:00`);
-    for (const day of DAY_ORDER) {
+    for (const day of DEFAULT_DAYS) {
       const date = new Date(base);
       date.setDate(base.getDate() + (day - 1));
       map.set(day, date.toISOString().slice(0, 10));
@@ -73,18 +88,18 @@ export function WeekCalendarGrid({
     return map;
   }, [weekStart]);
 
-  const gridHeight = (SLOT_END - SLOT_START) * PX_PER_HOUR;
-
   return (
     <div className="overflow-x-auto rounded-md border border-[var(--issm-line)]">
       <div
-        className="grid min-w-[900px]"
-        style={{ gridTemplateColumns: `72px repeat(${DAY_ORDER.length}, minmax(120px, 1fr))` }}
+        className="grid min-w-[720px]"
+        style={{
+          gridTemplateColumns: `72px repeat(${days.length}, minmax(${days.length === 1 ? 220 : 120}px, 1fr))`,
+        }}
       >
         <div className="sticky left-0 z-10 border-b border-[var(--issm-line)] bg-[#f7f8fb] px-2 py-2 text-[12px] font-semibold">
           Time
         </div>
-        {DAY_ORDER.map((day) => (
+        {days.map((day) => (
           <div
             key={day}
             className="border-b border-l border-[var(--issm-line)] bg-[#f7f8fb] px-2 py-2 text-center text-[12px] font-semibold"
@@ -99,18 +114,18 @@ export function WeekCalendarGrid({
         ))}
 
         <div className="relative border-r border-[var(--issm-line)] bg-white" style={{ height: gridHeight }}>
-          {hours.map((hour) => (
+          {labels.map((label, index) => (
             <div
-              key={hour}
+              key={label}
               className="absolute left-0 right-0 border-t border-[var(--issm-line)] px-2 text-[11px] text-[var(--issm-muted)]"
-              style={{ top: (hour - SLOT_START) * PX_PER_HOUR }}
+              style={{ top: index * PX_PER_PERIOD }}
             >
-              {String(hour).padStart(2, "0")}:00
+              {label}
             </div>
           ))}
         </div>
 
-        {DAY_ORDER.map((day) => {
+        {days.map((day) => {
           const classes = byWeekday.get(day) ?? [];
           const date = datesByWeekday.get(day);
           return (
@@ -122,29 +137,32 @@ export function WeekCalendarGrid({
                 if (!onEmptySlot || !date) return;
                 const rect = event.currentTarget.getBoundingClientRect();
                 const y = event.clientY - rect.top;
-                const hour = Math.min(
-                  SLOT_END - 1,
-                  Math.max(SLOT_START, SLOT_START + Math.floor(y / PX_PER_HOUR)),
+                const startTime = slotStartFromOffset(
+                  y,
+                  range.startMinutes,
+                  range.endMinutes,
+                  PX_PER_PERIOD,
                 );
                 onEmptySlot({
                   date,
                   weekday: day,
-                  startTime: `${String(hour).padStart(2, "0")}:00`,
+                  startTime,
+                  endTime: addMinutesToTime(startTime, PERIOD_MINUTES),
                 });
               }}
             >
-              {hours.map((hour) => (
+              {labels.map((label, index) => (
                 <div
-                  key={`${day}-${hour}`}
+                  key={`${day}-${label}`}
                   className="absolute left-0 right-0 border-t border-[var(--issm-line)]/70"
-                  style={{ top: (hour - SLOT_START) * PX_PER_HOUR, height: PX_PER_HOUR }}
+                  style={{ top: index * PX_PER_PERIOD, height: PX_PER_PERIOD }}
                 />
               ))}
               {classes.map((row) => {
                 const start = timeToMinutes(row.startTime);
                 const end = timeToMinutes(row.endTime);
-                const top = ((start - SLOT_START * 60) / 60) * PX_PER_HOUR;
-                const height = Math.max(28, ((end - start) / 60) * PX_PER_HOUR - 4);
+                const top = ((start - range.startMinutes) / PERIOD_MINUTES) * PX_PER_PERIOD;
+                const height = Math.max(28, ((end - start) / PERIOD_MINUTES) * PX_PER_PERIOD - 4);
                 const cancelled = row.status === "CANCELLED";
                 return (
                   <button
@@ -166,6 +184,7 @@ export function WeekCalendarGrid({
                     ) : (
                       <p className="leading-tight opacity-80">{row.sectionName}</p>
                     )}
+                    {row.room ? <p className="leading-tight opacity-70">{row.room}</p> : null}
                   </button>
                 );
               })}
@@ -173,6 +192,10 @@ export function WeekCalendarGrid({
           );
         })}
       </div>
+      <p className="border-t border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-1.5 text-[11px] text-[var(--issm-muted)]">
+        Periods are {PERIOD_MINUTES} minutes · Display {minutesToTime(range.startMinutes)}–
+        {minutesToTime(range.endMinutes)}
+      </p>
     </div>
   );
 }

@@ -29,7 +29,7 @@ import {
 import { archiveProvenDummyProgrammes } from "@/server/services/academic-masters/client-programme-cleanup";
 
 export type MasterActionResult =
-  | { ok: true; message: string }
+  | { ok: true; message: string; id?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 function formObject(formData: FormData) {
@@ -38,9 +38,13 @@ function formObject(formData: FormData) {
 
 async function run(label: string, work: () => Promise<unknown>): Promise<MasterActionResult> {
   try {
-    await work();
+    const result = await work();
     revalidatePath("/academics/admin/academic");
-    return { ok: true, message: label };
+    const id =
+      result && typeof result === "object" && "id" in result && typeof (result as { id: unknown }).id === "string"
+        ? (result as { id: string }).id
+        : undefined;
+    return { ok: true, message: label, id };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
