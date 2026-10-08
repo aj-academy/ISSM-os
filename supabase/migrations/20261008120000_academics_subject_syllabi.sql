@@ -64,12 +64,47 @@ grant insert, update on table public.academic_subject_syllabi to authenticated;
 
 alter table public.academic_subject_syllabi enable row level security;
 
+-- Student syllabus visibility. SECURITY DEFINER because students cannot SELECT
+-- subjects under masters RLS. Returns boolean only; identity via auth.uid().
+create or replace function public.student_can_read_subject_syllabus(p_subject_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.subjects s
+    join public.student_academic_enrolments e
+      on e.student_profile_id = public.current_student_profile_id()
+     and e.status = 'ACTIVE'
+     and e.institution_id = s.institution_id
+     and e.programme_id = s.programme_id
+     and (s.semester_id is null or e.semester_id = s.semester_id)
+    where s.id = p_subject_id
+      and public.current_app_user_is_active()
+      and s.institution_id = public.current_app_user_institution_id()
+      and public.current_student_profile_id() is not null
+  );
+$$;
+
+revoke all on function public.student_can_read_subject_syllabus(uuid) from public, anon;
+grant execute on function public.student_can_read_subject_syllabus(uuid) to authenticated;
+
+comment on function public.student_can_read_subject_syllabus(uuid) is
+  'SECURITY DEFINER. True when the signed-in student has an ACTIVE enrolment matching the subject programme/semester in the same institution.';
+
 create policy academic_subject_syllabi_select_admin_or_coordinator
 on public.academic_subject_syllabi for select to authenticated
 using (
   public.current_app_user_is_active()
   and institution_id = public.current_app_user_institution_id()
-  and (public.is_super_admin() or public.is_faculty_coordinator())
+  and (
+    public.is_super_admin()
+    or public.is_academic_admin()
+    or public.is_faculty_coordinator()
+  )
 );
 
 create policy academic_subject_syllabi_insert_admin_or_coordinator
@@ -77,7 +112,11 @@ on public.academic_subject_syllabi for insert to authenticated
 with check (
   public.current_app_user_is_active()
   and institution_id = public.current_app_user_institution_id()
-  and (public.is_super_admin() or public.is_faculty_coordinator())
+  and (
+    public.is_super_admin()
+    or public.is_academic_admin()
+    or public.is_faculty_coordinator()
+  )
 );
 
 create policy academic_subject_syllabi_update_admin_or_coordinator
@@ -85,12 +124,20 @@ on public.academic_subject_syllabi for update to authenticated
 using (
   public.current_app_user_is_active()
   and institution_id = public.current_app_user_institution_id()
-  and (public.is_super_admin() or public.is_faculty_coordinator())
+  and (
+    public.is_super_admin()
+    or public.is_academic_admin()
+    or public.is_faculty_coordinator()
+  )
 )
 with check (
   public.current_app_user_is_active()
   and institution_id = public.current_app_user_institution_id()
-  and (public.is_super_admin() or public.is_faculty_coordinator())
+  and (
+    public.is_super_admin()
+    or public.is_academic_admin()
+    or public.is_faculty_coordinator()
+  )
 );
 
 create policy academic_subject_syllabi_select_faculty_linked
@@ -112,15 +159,7 @@ on public.academic_subject_syllabi for select to authenticated
 using (
   public.current_app_user_is_active()
   and institution_id = public.current_app_user_institution_id()
-  and exists (
-    select 1
-    from public.student_academic_enrolments e
-    join public.subjects s on s.id = academic_subject_syllabi.subject_id
-    where e.student_profile_id = public.current_student_profile_id()
-      and e.status = 'ACTIVE'
-      and e.programme_id = s.programme_id
-      and (s.semester_id is null or e.semester_id = s.semester_id)
-  )
+  and public.student_can_read_subject_syllabus(subject_id)
 );
 
 create policy academic_subject_syllabi_write_super_admin

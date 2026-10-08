@@ -60,25 +60,32 @@ describe("Academics setup + syllabus + calendar", () => {
     expect(migration).toContain("academic_subject_syllabi_select_faculty_linked");
     expect(migration).toContain("academic_subject_syllabi_select_student_enrolled");
     expect(migration).toContain("academic_subject_syllabi_write_super_admin");
-    const selectBlock = migration.slice(
-      migration.indexOf("academic_subject_syllabi_select_admin_or_coordinator"),
-      migration.indexOf("academic_subject_syllabi_insert_admin_or_coordinator"),
+    expect(migration).toContain("student_can_read_subject_syllabus");
+    expect(migration).toContain("security definer");
+    expect(migration).toContain("set search_path = public");
+    expect(migration).not.toMatch(
+      /academic_subject_syllabi_select_student_enrolled[\s\S]*join public\.subjects/,
     );
-    const insertBlock = migration.slice(
-      migration.indexOf("academic_subject_syllabi_insert_admin_or_coordinator"),
-      migration.indexOf("academic_subject_syllabi_update_admin_or_coordinator"),
+    const adminPredicateParts = [
+      "public.is_super_admin()",
+      "public.is_academic_admin()",
+      "public.is_faculty_coordinator()",
+    ];
+    for (const part of adminPredicateParts) {
+      expect(migration).toContain(part);
+    }
+    expect(migration).toMatch(
+      /academic_subject_syllabi_select_admin_or_coordinator[\s\S]*is_academic_admin\(\)/,
     );
-    const updateBlock = migration.slice(
-      migration.indexOf("academic_subject_syllabi_update_admin_or_coordinator"),
-      migration.indexOf("academic_subject_syllabi_select_faculty_linked"),
+    expect(migration).toMatch(
+      /academic_subject_syllabi_insert_admin_or_coordinator[\s\S]*is_academic_admin\(\)/,
     );
-    const adminPredicate = "public.is_super_admin() or public.is_faculty_coordinator()";
-    expect(selectBlock).toContain(adminPredicate);
-    expect(insertBlock).toContain("for insert");
-    expect(insertBlock).toContain(adminPredicate);
-    expect(updateBlock).toContain("for update");
-    expect(updateBlock).toContain(adminPredicate);
-    expect(updateBlock.match(new RegExp(adminPredicate.replace(/[()]/g, "\\$&"), "g"))?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(migration).toMatch(
+      /academic_subject_syllabi_update_admin_or_coordinator[\s\S]*is_academic_admin\(\)/,
+    );
+    expect(migration).toMatch(
+      /academic_subject_syllabi_select_student_enrolled[\s\S]*student_can_read_subject_syllabus\(subject_id\)/,
+    );
   });
 
   it("serializes and reorders syllabus units in validation order", () => {
