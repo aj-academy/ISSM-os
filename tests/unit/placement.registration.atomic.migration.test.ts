@@ -51,11 +51,15 @@ describe("placement registration atomic migration", () => {
   });
 
   it("wires the service to the RPC without direct table writes", () => {
-    expect(service).toContain('rpc("respond_to_placement_drive"');
-    expect(service).toContain("requireRole([\"STUDENT\"])");
-    expect(service).not.toContain("createServiceRoleClient");
-    expect(service).not.toMatch(/\.insert\(/);
-    expect(service).not.toMatch(/\.update\(/);
-    expect(service).not.toMatch(/\.delete\(/);
+    const respondService = service.slice(
+      service.indexOf("export async function respondToPlacementDrive"),
+      service.indexOf("export async function listStudentEligibleOpenDrives"),
+    );
+    expect(respondService).toContain('rpc("respond_to_placement_drive"');
+    expect(respondService).toContain('requireRole(["STUDENT"])');
+    expect(respondService).not.toContain("createServiceRoleClient");
+    expect(respondService).not.toMatch(/\.insert\(/);
+    expect(respondService).not.toMatch(/\.update\(/);
+    expect(respondService).not.toMatch(/\.delete\(/);
   });
 });

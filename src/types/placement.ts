@@ -114,6 +114,27 @@ export const PLACEMENT_APPLICATION_AUDIENCE_LABELS: Record<PlacementApplicationA
   OPEN: "Open to Students",
 };
 
+export const PLACEMENT_JD_SOURCES = ["TYPED", "PDF"] as const;
+export type PlacementJdSource = (typeof PLACEMENT_JD_SOURCES)[number];
+
+export const PLACEMENT_JD_SOURCE_LABELS: Record<PlacementJdSource, string> = {
+  TYPED: "Type JD",
+  PDF: "Upload JD PDF",
+};
+
+export const PLACEMENT_APPLICATION_METHODS = ["ISSM", "COMPANY_FORM"] as const;
+export type PlacementApplicationMethod = (typeof PLACEMENT_APPLICATION_METHODS)[number];
+
+export const PLACEMENT_APPLICATION_METHOD_LABELS: Record<PlacementApplicationMethod, string> = {
+  ISSM: "ISSM Application",
+  COMPANY_FORM: "Company Application Form",
+};
+
+export const PLACEMENT_DOCUMENTS_BUCKET = "placement-documents";
+export const PLACEMENT_JD_PDF_MAX_BYTES = 10 * 1024 * 1024;
+export const PLACEMENT_JD_PDF_MIME = "application/pdf";
+export const PLACEMENT_JD_SIGNED_URL_TTL_SECONDS = 120;
+
 export const PLACEMENT_DRIVE_AUDIT_ACTIONS = [
   "PLACEMENT_DRIVE_CREATED",
   "PLACEMENT_DRIVE_UPDATED",
@@ -133,12 +154,21 @@ export type PlacementDrive = {
   title: string;
   job_role: string;
   job_description: string | null;
+  jd_source?: PlacementJdSource;
+  jd_pdf_storage_bucket?: string | null;
+  jd_pdf_storage_path?: string | null;
+  jd_pdf_file_name?: string | null;
+  jd_pdf_mime_type?: string | null;
+  jd_pdf_size_bytes?: number | null;
   employment_type: PlacementEmploymentType;
   ctc_min: number | string | null;
   ctc_max: number | string | null;
   ctc_currency: string;
   job_location: string;
   work_mode: PlacementWorkMode;
+  application_audience?: PlacementApplicationAudience;
+  application_method?: PlacementApplicationMethod;
+  company_application_url?: string | null;
   registration_opens_at: string | null;
   registration_deadline: string | null;
   drive_start_at: string | null;
@@ -268,9 +298,10 @@ export type PlacementRegistration = {
   institution_id: string;
   drive_id: string;
   student_id: string;
-  eligibility_generation_id: string;
+  eligibility_generation_id: string | null;
   status: PlacementRegistrationStatus;
   responded_at: string;
+  company_form_opened_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1124,8 +1155,8 @@ export const PLACEMENT_FINAL_SELECTION_RESULT_STATUS_LABELS: Record<
   PlacementFinalSelectionResultStatus,
   string
 > = {
-  SELECTED: "Selected",
-  NOT_SELECTED: "Not selected",
+  SELECTED: "Cleared",
+  NOT_SELECTED: "Not Cleared",
   WAITLISTED: "Waitlisted",
   WITHDRAWN: "Withdrawn",
 };

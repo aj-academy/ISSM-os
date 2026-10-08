@@ -86,9 +86,9 @@ export function PlacementModal({
         if (beforeClose && !beforeClose()) event.preventDefault();
       }}
       className={cn(
-        "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] whitespace-normal rounded-lg border border-[var(--issm-line)] bg-white p-0 text-[var(--issm-navy)] shadow-xl",
+        "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] whitespace-normal rounded-[20px] border border-[#E5E7EB] bg-white p-0 text-[var(--issm-navy)] shadow-[0_16px_40px_rgba(16,42,67,0.12)]",
         contained ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto scrollbar-hidden",
-        "backdrop:bg-[rgba(23,35,58,0.35)]",
+        "backdrop:bg-[rgba(16,42,67,0.35)]",
         MODAL_SIZE[size],
       )}
     >
@@ -126,12 +126,21 @@ export function PlacementModal({
 export function PlacementModalFooter({
   children,
   className,
+  sticky = false,
 }: {
   children: ReactNode;
   className?: string;
+  sticky?: boolean;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-center justify-end gap-2 pt-4", className)}>
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-end gap-2 pt-4",
+        sticky &&
+          "sticky bottom-0 z-10 -mx-5 mt-2 border-t border-[#E5E7EB] bg-white px-5 pb-1 pt-3",
+        className,
+      )}
+    >
       {children}
     </div>
   );

@@ -54,6 +54,7 @@ function formatStudentDate(value: string | null | undefined) {
   const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
   if (Number.isNaN(date.getTime())) return value.length >= 10 ? value.slice(0, 10) : "—";
   return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
     day: "2-digit",
     month: "short",
     year: "numeric",

@@ -141,6 +141,7 @@ export const driveInputSchema = z
     title: trimmed(2, 160),
     jobRole: trimmed(2, 160),
     jobDescription: optionalTrimmed(4000),
+    jdSource: z.enum(["TYPED", "PDF"]).default("TYPED"),
     employmentType: z.enum(PLACEMENT_EMPLOYMENT_TYPES),
     ctcMin: optionalMoney,
     ctcMax: optionalMoney,
@@ -156,6 +157,8 @@ export const driveInputSchema = z
     jobLocation: trimmed(2, 160),
     workMode: z.enum(PLACEMENT_WORK_MODES),
     applicationAudience: z.enum(PLACEMENT_APPLICATION_AUDIENCES).default("RESTRICTED"),
+    applicationMethod: z.enum(["ISSM", "COMPANY_FORM"]).default("ISSM"),
+    companyApplicationUrl: optionalTrimmed(2000),
     registrationOpensAt: optionalInstant,
     registrationDeadline: optionalInstant,
     driveStartAt: optionalInstant,
@@ -163,6 +166,47 @@ export const driveInputSchema = z
     internalNotes: optionalTrimmed(2000),
   })
   .superRefine((data, ctx) => {
+    if (data.applicationMethod === "COMPANY_FORM") {
+      const url = String(data.companyApplicationUrl ?? "").trim();
+      if (!url) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["companyApplicationUrl"],
+          message: "Enter the company application form URL.",
+        });
+      } else {
+        const lower = url.toLowerCase();
+        if (
+          lower.startsWith("javascript:") ||
+          lower.startsWith("data:") ||
+          lower.startsWith("file:") ||
+          lower.startsWith("vbscript:")
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["companyApplicationUrl"],
+            message: "Enter an http or https company form URL.",
+          });
+        } else {
+          try {
+            const parsed = new URL(url);
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+              ctx.addIssue({
+                code: "custom",
+                path: ["companyApplicationUrl"],
+                message: "Enter an http or https company form URL.",
+              });
+            }
+          } catch {
+            ctx.addIssue({
+              code: "custom",
+              path: ["companyApplicationUrl"],
+              message: "Enter a valid company application form URL.",
+            });
+          }
+        }
+      }
+    }
     if (data.ctcMin !== null && data.ctcMax !== null && data.ctcMax < data.ctcMin) {
       ctx.addIssue({
         code: "custom",

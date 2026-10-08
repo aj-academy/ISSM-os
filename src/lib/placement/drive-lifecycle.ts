@@ -48,6 +48,13 @@ export function assertDraftEditable(status: PlacementDriveStatus) {
   }
 }
 
+/** Requirement/schedule updates remain allowed while the drive is draft or open. */
+export function assertDriveUpdatable(status: PlacementDriveStatus) {
+  if (status !== "DRAFT" && status !== "OPEN") {
+    throw new AppError("VALIDATION_ERROR", "Only a draft or open drive can be updated.");
+  }
+}
+
 export function parseInstant(value: string | null | undefined) {
   if (!value) return null;
   const parsed = Date.parse(value);

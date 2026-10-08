@@ -26,7 +26,16 @@ import {
   startPlacementDrive,
   updateDraftPlacementDrive,
   updatePlacementDriveAudience,
+  type PlacementJdPdfUpload,
 } from "@/server/services/placement/drives";
+import {
+  getStaffPlacementJdPdfSignedUrl,
+  getStudentPlacementJdPdfSignedUrl,
+} from "@/server/services/placement/jd-documents";
+import {
+  applyCompanyFormPlacementDrive,
+  respondToPlacementDrive,
+} from "@/server/services/placement/registrations";
 import {
   generatePlacementEligibilitySnapshot,
   savePlacementEligibilityRule,
@@ -91,7 +100,6 @@ import {
   includePlacementCandidate,
   searchPlacementAcademicStudents,
 } from "@/server/services/placement/candidate-pool";
-import { respondToPlacementDrive } from "@/server/services/placement/registrations";
 import {
   assignPlacementStudentCampus,
   confirmPlacementStudentImport,
@@ -105,8 +113,15 @@ import { placementImportResultMessage } from "@/lib/placement/student-dataset";
 import type { PlacementCampus, PlacementQualificationInput } from "@/lib/placement/student-dataset";
 
 export type PlacementActionResult =
-  | { ok: true; message: string }
+  | { ok: true; message: string; id?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+export type PlacementParticipantActionResult = PlacementActionResult & {
+  saved?: number;
+  failed?: number;
+  already?: number;
+  failedIds?: string[];
+};
 
 export type PlacementCompanyActionResult = PlacementActionResult;
 
@@ -162,20 +177,76 @@ export async function setPlacementCompanyStatusAction(formData: FormData) {
   );
 }
 
-export async function createPlacementDriveAction(formData: FormData) {
-  return run(
-    "Drive created as a draft.",
-    () => createPlacementDrive(formObject(formData), String(formData.get("institutionId") ?? "")),
-    placementDrivesPaths(),
-  );
+async function readOptionalJdPdf(formData: FormData): Promise<PlacementJdPdfUpload | null> {
+  const file = formData.get("jdPdf");
+  if (!(file instanceof File) || file.size === 0) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return {
+    fileName: file.name,
+    mimeType: file.type || "application/pdf",
+    byteSize: file.size,
+    bytes,
+  };
 }
 
-export async function updateDraftPlacementDriveAction(formData: FormData) {
-  return run(
-    "Draft drive updated.",
-    () => updateDraftPlacementDrive(String(formData.get("id")), formObject(formData)),
-    placementDrivesPaths(),
-  );
+function driveFormFields(formData: FormData) {
+  const raw = formObject(formData) as Record<string, FormDataEntryValue>;
+  delete raw.jdPdf;
+  return raw;
+}
+
+export async function createPlacementDriveAction(formData: FormData): Promise<PlacementActionResult> {
+  try {
+    const jdPdf = await readOptionalJdPdf(formData);
+    const row = await createPlacementDrive(
+      driveFormFields(formData),
+      String(formData.get("institutionId") ?? ""),
+      jdPdf,
+    );
+    revalidateAll(placementDrivesPaths());
+    return { ok: true, message: "Requirement created and opened.", id: row.id };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement drive create action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function updateDraftPlacementDriveAction(formData: FormData): Promise<PlacementActionResult> {
+  try {
+    const jdPdf = await readOptionalJdPdf(formData);
+    await updateDraftPlacementDrive(String(formData.get("id")), driveFormFields(formData), jdPdf);
+    revalidateAll(placementDrivesPaths());
+    return { ok: true, message: "Requirement updated." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement drive update action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function getStaffPlacementJdPdfUrlAction(formData: FormData): Promise<PlacementActionResult & { url?: string }> {
+  try {
+    const result = await getStaffPlacementJdPdfSignedUrl(String(formData.get("driveId") ?? ""));
+    return { ok: true, message: "JD PDF ready.", url: result.url };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function getStudentPlacementJdPdfUrlAction(formData: FormData): Promise<PlacementActionResult & { url?: string }> {
+  try {
+    const result = await getStudentPlacementJdPdfSignedUrl(String(formData.get("driveId") ?? ""));
+    return { ok: true, message: "JD PDF ready.", url: result.url };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function updatePlacementDriveAudienceAction(formData: FormData) {
@@ -286,26 +357,89 @@ export async function includePlacementCandidateAction(formData: FormData) {
   );
 }
 
-export async function addPlacementDriveParticipantAction(formData: FormData) {
+export async function addPlacementDriveParticipantAction(
+  formData: FormData,
+): Promise<PlacementParticipantActionResult> {
   const driveId = String(formData.get("driveId") ?? "");
-  const studentIds = formData.getAll("studentId").map(String).filter(Boolean);
+  const studentIds = [...new Set(formData.getAll("studentId").map(String).filter(Boolean))];
   if (studentIds.length === 0) {
-    return { ok: false as const, message: "Select a student." };
+    return { ok: false as const, message: "Select a student.", saved: 0, failed: 0, already: 0, failedIds: [] };
   }
-  return run(
-    studentIds.length === 1 ? "Student is participating." : "Selected students are participating.",
-    async () => {
-      for (const studentId of studentIds) {
-        try {
-          await addPlacementDriveParticipant({ driveId, studentId });
-        } catch (error) {
-          if (isAppError(error) && error.safeMessage === "Student is already participating.") continue;
-          throw error;
-        }
+
+  let saved = 0;
+  let failed = 0;
+  let already = 0;
+  const failedIds: string[] = [];
+  let lastError = "";
+
+  for (const studentId of studentIds) {
+    try {
+      await addPlacementDriveParticipant({ driveId, studentId });
+      saved += 1;
+    } catch (error) {
+      if (isAppError(error) && error.safeMessage === "Student is already participating.") {
+        already += 1;
+        continue;
       }
-    },
-    placementDriveChildPaths(driveId, "registrations"),
-  );
+      failed += 1;
+      failedIds.push(studentId);
+      const safe = toSafeClientError(error);
+      lastError = safe.message;
+      if (safe.code === "INTERNAL_ERROR") {
+        logger.error("Placement participant action failed", { label: "addPlacementDriveParticipant" });
+      }
+    }
+  }
+
+  // Refresh after successes and after eligibility failures so a stale Candidates roster reconciles.
+  if (saved + already + failed > 0) {
+    revalidateAll(placementDriveChildPaths(driveId, "registrations"));
+  }
+
+  if (failed === 0) {
+    if (saved === 0 && already > 0) {
+      return {
+        ok: true as const,
+        message:
+          already === 1
+            ? "Student is already participating."
+            : "Selected students are already participating.",
+        saved,
+        failed,
+        already,
+        failedIds,
+      };
+    }
+    return {
+      ok: true as const,
+      message:
+        saved === 1 ? "Student is participating." : `${saved} students are participating.`,
+      saved,
+      failed,
+      already,
+      failedIds,
+    };
+  }
+
+  if (saved + already === 0) {
+    return {
+      ok: false as const,
+      message: lastError || "Students could not be marked participating.",
+      saved,
+      failed,
+      already,
+      failedIds,
+    };
+  }
+
+  return {
+    ok: false as const,
+    message: `Successfully marked: ${saved}\nFailed: ${failed}`,
+    saved,
+    failed,
+    already,
+    failedIds,
+  };
 }
 
 export async function respondToPlacementDriveAction(formData: FormData) {
@@ -321,6 +455,28 @@ export async function respondToPlacementDriveAction(formData: FormData) {
       logger.error("Placement registration action failed");
     }
     return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function applyCompanyFormPlacementDriveAction(formData: FormData): Promise<
+  PlacementActionResult & { companyApplicationUrl?: string; companyFormOpenedAt?: string | null }
+> {
+  const driveId = String(formData.get("driveId") ?? "");
+  try {
+    const result = await applyCompanyFormPlacementDrive(driveId);
+    revalidateAll([PLACEMENTS_MY_DRIVES, `${PLACEMENTS_MY_DRIVES}/${driveId}`, ...placementDrivesPaths()]);
+    return {
+      ok: true,
+      message: "Continue to the company application form.",
+      companyApplicationUrl: result.companyApplicationUrl,
+      companyFormOpenedAt: result.companyFormOpenedAt,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement company-form apply failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }
 
@@ -425,11 +581,17 @@ export async function bulkImportPlacementAssessmentResultsAction(
 
 export async function createPlacementSelectionStageAction(formData: FormData) {
   const driveId = String(formData.get("driveId") ?? "");
-  return run(
-    "Selection stage created.",
-    () => createPlacementSelectionStage(formObject(formData)),
-    placementDriveChildPaths(driveId, "selection-stages"),
-  );
+  try {
+    const stage = await createPlacementSelectionStage(formObject(formData));
+    revalidateAll(placementDriveChildPaths(driveId, "selection-stages"));
+    return { ok: true as const, message: "Selection stage created.", id: stage.id };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Placement action failed", { label: "Selection stage created." });
+    }
+    return { ok: false as const, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function updatePlacementSelectionStageDraftAction(formData: FormData) {
@@ -497,7 +659,10 @@ export async function upsertPlacementSelectionDecisionAction(formData: FormData)
         gdGroupCode: formData.get("gdGroupCode"),
         ensureCompanyShortlist: formData.get("ensureCompanyShortlist"),
       }),
-    placementDriveChildPaths(driveId, "selection-stages"),
+    [
+      ...placementDriveChildPaths(driveId, "selection-stages"),
+      ...placementDriveChildPaths(driveId, "final-selection"),
+    ],
   );
 }
 
@@ -524,7 +689,10 @@ export async function bulkImportPlacementSelectionDecisionsAction(
     const summary = await bulkImportPlacementSelectionDecisions(stageId, csvText, {
       allowCompanyShortlist,
     });
-    revalidateAll(placementDriveChildPaths(driveId, "selection-stages"));
+    revalidateAll([
+      ...placementDriveChildPaths(driveId, "selection-stages"),
+      ...placementDriveChildPaths(driveId, "final-selection"),
+    ]);
     return {
       ok: true,
       message: `Imported ${summary.imported} decision${summary.imported === 1 ? "" : "s"}${

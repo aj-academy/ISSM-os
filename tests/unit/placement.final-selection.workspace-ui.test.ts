@@ -66,10 +66,11 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
   it("9-16. summary, disposition, search, filter, Not Decided, set/edit modals", () => {
     const workspace = read(workspacePath);
     expect(workspace).toContain("Present");
-    expect(workspace).toContain("Selected");
+    expect(workspace).toContain("Cleared");
     expect(workspace).toContain("Waitlisted");
     expect(workspace).toContain("Pending");
-    expect(workspace).toContain("Mark Selected");
+    expect(workspace).toContain("Mark Cleared");
+    expect(workspace).not.toContain("Initialize Final Selection");
     expect(workspace).toContain("Pending");
     expect(workspace).toContain('value: "NOT_DECIDED"');
     expect(workspace).toContain("Register number or student name");
@@ -97,7 +98,7 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(workspace).toContain("WAITLISTED");
     expect(workspace).toContain("Publication readiness");
     expect(workspace).toContain("Pending students stay pending");
-    expect(workspace).toContain("does not mark them Not Selected");
+    expect(workspace).toContain("does not mark them Not Cleared");
     expect(workspace).toContain("Publish Final Selection");
     expect(workspace).toContain("Publishing makes these final outcomes visible to students");
     expect(workspace).toContain(
@@ -132,7 +133,9 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
   it("39-41. empty states, Academics visual primitives, no Phase 10; student P9 uses My Selection Status", () => {
     const workspace = read(workspacePath);
     const page = read(pagePath);
-    expect(workspace).toContain("Final Selection is not initialized");
+    expect(workspace).not.toContain("Final Selection is not initialized");
+    expect(workspace).toContain("No stages are configured. Final result can still be recorded.");
+    expect(page).toContain("createOrGetPlacementFinalSelection");
     expect(workspace).toContain("No present students");
     expect(workspace).toContain("No candidates match");
     expect(workspace).toContain("PlacementTable");
@@ -147,7 +150,9 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
 
   it("42. uses real server actions and does not modify applied migration", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain("createOrGetPlacementFinalSelectionAction");
+    const page = read(pagePath);
+    expect(workspace).not.toContain("createOrGetPlacementFinalSelectionAction");
+    expect(page).toContain("createOrGetPlacementFinalSelection");
     expect(workspace).toContain("upsertPlacementFinalSelectionResultAction");
     expect(workspace).toContain("deletePlacementFinalSelectionResultAction");
     expect(workspace).toContain("transitionPlacementFinalSelectionAction");

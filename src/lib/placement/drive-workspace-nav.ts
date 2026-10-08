@@ -70,7 +70,7 @@ const SECONDARY_LABELS: Partial<Record<DriveWorkspaceTabKey, string>> = {
   registrations: "Registration",
   attendance: "Attendance",
   assessments: "Assessments",
-  "selection-stages": "Hiring rounds",
+  "selection-stages": "Stages",
   interviews: "Interviews",
   "final-selection": "Final result",
   offers: "Offers",
@@ -100,8 +100,7 @@ export function driveWorkspaceModes(workspaceKey: DrivePrimaryWorkspaceKey) {
   }
   if (workspaceKey === "hiring") {
     return [
-      { tab: "selection-stages" as const, label: "Rounds" },
-      { tab: "assessments" as const, label: "Company tests" },
+      { tab: "selection-stages" as const, label: "Stages" },
       { tab: "final-selection" as const, label: "Final Result" },
     ];
   }

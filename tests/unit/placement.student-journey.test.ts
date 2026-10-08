@@ -9,11 +9,23 @@ function read(file: string) {
 const dashboard = read("src/components/placement/student-placement-dashboard.tsx");
 const dashboardPage = read("src/app/(protected)/placements/dashboard/page.tsx");
 const drives = read("src/components/placement/student-my-drives-workspace.tsx");
+const opportunityDetail = read(
+  "src/components/placement/student-opportunity-detail-workspace.tsx",
+);
 const assessments = read("src/components/placement/student-my-assessments-workspace.tsx");
 const selection = read("src/components/placement/student-my-selection-status-workspace.tsx");
 const offers = read("src/components/placement/student-my-offers-workspace.tsx");
 const journey = read("src/components/placement/student-journey.tsx");
-const studentFiles = [dashboard, dashboardPage, drives, assessments, selection, offers, journey];
+const studentFiles = [
+  dashboard,
+  dashboardPage,
+  drives,
+  opportunityDetail,
+  assessments,
+  selection,
+  offers,
+  journey,
+];
 
 describe("placement UI-4 student journey", () => {
   it("uses the ISSM red, blue and white student palette", () => {
@@ -55,15 +67,25 @@ describe("placement UI-4 student journey", () => {
   });
 
   it("keeps registration on the existing student RPC action with confirmation", () => {
-    expect(drives).toContain("respondToPlacementDriveAction");
-    expect(drives).toContain("REGISTERED");
-    expect(drives).toContain("NOT_INTERESTED");
-    expect(drives).toContain("StudentConfirmDialog");
+    // List cards route into the opportunity detail workspace for Apply / Not interested.
+    expect(drives).toContain("${PLACEMENTS_MY_DRIVES}/${row.drive_id}");
+    expect(drives).toContain("View Opportunity");
     expect(drives).toContain("is_eligible");
     expect(drives).toContain("Eligible");
-    expect(drives).toContain("Apply");
+    expect(drives).toContain("REGISTERED");
     expect(drives).toContain("Applied");
-    expect(drives).toContain("Not interested");
+
+    expect(opportunityDetail).toContain("respondToPlacementDriveAction");
+    expect(opportunityDetail).toContain("applyCompanyFormPlacementDriveAction");
+    expect(opportunityDetail).toContain("REGISTERED");
+    expect(opportunityDetail).toContain("NOT_INTERESTED");
+    expect(opportunityDetail).toContain("StudentConfirmDialog");
+    expect(opportunityDetail).toContain("is_eligible");
+    expect(opportunityDetail).toContain("Eligible");
+    expect(opportunityDetail).toContain("Apply");
+    expect(opportunityDetail).toContain("Applied");
+    expect(opportunityDetail).toContain("Not interested");
+    expect(opportunityDetail).toContain('formData.set("response", response)');
   });
 
   it("hides unpublished assessment scores and maps outcomes to student labels", () => {

@@ -19,6 +19,9 @@ const addParticipant = poolMigration.slice(
   poolMigration.indexOf("function public.respond_to_placement_drive"),
 );
 const opportunities = read("src/components/placement/student-my-drives-workspace.tsx");
+const opportunityDetail = read(
+  "src/components/placement/student-opportunity-detail-workspace.tsx",
+);
 const registrations = read("src/components/placement/registration-workspace.tsx");
 const journey = read("src/app/(protected)/placements/my-selection-status/page.tsx");
 const journeyCard = read("src/components/placement/student-my-selection-status-workspace.tsx");
@@ -80,11 +83,21 @@ describe("placement open opportunity self-application", () => {
   });
 
   it("puts Apply on the student opportunity card and Applied only after registration", () => {
-    expect(opportunities).toContain("confirmLabel=\"Apply\"");
-    expect(opportunities).toContain('label="Applied"');
+    // List cards route to the opportunity detail workspace for Apply confirmation.
+    expect(opportunities).toContain("View Opportunity");
+    expect(opportunities).toContain("${PLACEMENTS_MY_DRIVES}/${row.drive_id}");
     expect(opportunities).toContain("row.is_eligible");
     expect(opportunities).toContain('row.existing_response === "REGISTERED"');
+    expect(opportunities).toContain('label="Applied"');
     expect(opportunities).not.toContain("Self Apply");
+
+    expect(opportunityDetail).toContain('confirmLabel="Apply"');
+    expect(opportunityDetail).toContain("respondToPlacementDriveAction");
+    expect(opportunityDetail).toContain("REGISTERED");
+    expect(opportunityDetail).toContain("NOT_INTERESTED");
+    expect(opportunityDetail).toContain('label="Applied"');
+    expect(opportunityDetail).not.toContain("Self Apply");
+
     expect(form).toContain("Application audience");
     expect(form).toContain("PLACEMENT_APPLICATION_AUDIENCE_LABELS");
     expect(audienceLabels).toContain('OPEN: "Open to Students"');

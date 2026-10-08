@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   attendanceTargetsForMarkAllPresent,
   defaultRoundCandidateSource,
+  eligibleHiringStudentIds,
   explicitFinalStudentIds,
+  finalResultAllowsOffer,
+  finalResultSyncForStageDecision,
+  presentHiringStudents,
+  staffFinalResult,
   formatBulkSave,
   participatingAttendanceRows,
   recordBulkSave,
@@ -82,6 +87,48 @@ describe("simplified placement hiring flow", () => {
     expect(afterClear.r2.available).toBe(70);
     expect(journeyUi).toContain("Available");
     expect(journeyUi).toContain("Entered");
+    expect(journeyUi).toContain("Add Stage");
+    expect(journeyUi).not.toContain("Add Round");
+    expect(journeyUi).toContain('name="stageType" value="OTHER"');
+    expect(journeyUi).not.toContain("Stage type");
+    expect(journeyUi).not.toContain("Company tests");
+    const nav = read("src/lib/placement/drive-workspace-nav.ts");
+    expect(nav).toContain('label: "Stages"');
+    expect(nav).toContain('label: "Final Result"');
+    expect(nav).not.toContain('label: "Rounds"');
+    expect(nav).not.toContain('label: "Company tests"');
+    expect(read("src/server/services/placement/assessments.ts")).toContain("placement_assessments");
+    const rows = [
+      { studentId: "a", attendance: "PRESENT" },
+      { studentId: "b", attendance: "PRESENT" },
+      { studentId: "c", attendance: "ABSENT" },
+    ];
+    expect(presentHiringStudents(rows).map((row) => row.studentId)).toEqual(["a", "b"]);
+    expect(
+      eligibleHiringStudentIds({
+        stageIndex: 0,
+        presentStudentIds: ["a", "b"],
+        previousDecisions: [],
+      }),
+    ).toEqual(["a", "b"]);
+    expect(
+      eligibleHiringStudentIds({
+        stageIndex: 1,
+        presentStudentIds: ["a", "b"],
+        previousDecisions: [
+          { studentId: "a", decision: "PROGRESSED" },
+          { studentId: "b", decision: "NOT_PROGRESSED" },
+          { studentId: "c", decision: "PROGRESSED" },
+        ],
+      }),
+    ).toEqual(["a"]);
+    const page = read("src/app/(protected)/placements/drives/[driveId]/selection-stages/page.tsx");
+    expect(page).toContain('row.attendance === "PRESENT"');
+    expect(page).toContain("loadPlacementJourneyStudentDisplays");
+    expect(finalUi).toContain("No stages are configured. Final result can still be recorded.");
+    expect(finalUi).not.toContain("Initialize Final Selection");
+    expect(finalUi).not.toContain("Final Selection is not initialized");
+    expect(finalUi).toContain("Pending students stay pending");
   });
 
   it("keeps final result independent of round completion", () => {
@@ -109,8 +156,10 @@ describe("simplified placement hiring flow", () => {
     expect(transition).toContain("PLACEMENT_FINAL_SELECTION_EMPTY_POOL");
     expect(migration).not.toContain("upsert_placement_selection_decision");
     expect(migration).not.toContain("generate_placement_selection_candidates");
-    expect(finalUi).toContain("Mark Selected");
-    expect(finalUi).toContain("Mark Not Selected");
+    expect(finalUi).toContain("Mark Cleared");
+    expect(finalUi).toContain("Mark Not Cleared");
+    expect(finalUi).toContain('markFinal("SELECTED")');
+    expect(finalUi).toContain('markFinal("NOT_SELECTED")');
     expect(finalUi).toContain("explicitFinalStudentIds");
   });
 
@@ -125,6 +174,12 @@ describe("simplified placement hiring flow", () => {
   it("still requires an explicit selected result for offers", () => {
     expect(offers).toContain("v_result.status <> 'SELECTED'");
     expect(offers).toContain("PLACEMENT_OFFER_SOURCE_NOT_SELECTED");
+    expect(finalResultAllowsOffer("SELECTED")).toBe(true);
+    expect(finalResultAllowsOffer(null)).toBe(false);
+    expect(finalResultAllowsOffer("NOT_SELECTED")).toBe(false);
+    expect(staffFinalResult("SELECTED")).toBe("Cleared");
+    expect(staffFinalResult("NOT_SELECTED")).toBe("Not Cleared");
+    expect(staffFinalResult(null)).toBe("Pending");
     expect(migration).not.toContain("placement_offer_assert_selected_source");
     expect(migration).not.toContain("placement_assessments");
   });
@@ -169,5 +224,78 @@ describe("simplified placement hiring flow", () => {
       accepted: 1,
       joined: 1,
     });
+  });
+
+  it("clears final result only when the last configured stage is cleared", () => {
+    const stages = [
+      { id: "aptitude", sequenceNo: 1, status: "OPEN" },
+      { id: "technical", sequenceNo: 2, status: "OPEN" },
+      { id: "hr", sequenceNo: 3, status: "OPEN" },
+    ];
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "aptitude",
+        nextDecision: "PROGRESSED",
+        stages,
+      }),
+    ).toBe("none");
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "technical",
+        nextDecision: "NOT_PROGRESSED",
+        stages,
+      }),
+    ).toBe("none");
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "technical",
+        nextDecision: "PENDING",
+        stages,
+      }),
+    ).toBe("none");
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "hr",
+        nextDecision: "PROGRESSED",
+        stages,
+      }),
+    ).toBe("set-cleared");
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "hr",
+        nextDecision: "NOT_PROGRESSED",
+        stages,
+      }),
+    ).toBe("revert-auto-cleared");
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "hr",
+        nextDecision: "PENDING",
+        stages,
+      }),
+    ).toBe("revert-auto-cleared");
+    expect(
+      finalResultSyncForStageDecision({
+        stageId: "hr",
+        nextDecision: "PROGRESSED",
+        stages: [],
+      }),
+    ).toBe("none");
+    const decisionService = read("src/server/services/placement/selection-stages.ts");
+    const finalService = read("src/server/services/placement/final-selection.ts");
+    expect(decisionService).toContain("syncFinalResultForStageDecision");
+    expect(finalService).toContain('status: "SELECTED"');
+    expect(finalService).toContain("AUTO_FINAL_CLEAR_REMARK");
+    const sync = finalService.slice(
+      finalService.indexOf("export async function syncAutoFinalClear"),
+      finalService.indexOf("export async function deletePlacementFinalSelectionResult"),
+    );
+    expect(sync).not.toContain("NOT_SELECTED");
+    expect(finalService).toContain('existing?.status === "SELECTED"');
+    expect(read("src/app/(protected)/placements/drives/[driveId]/final-selection/page.tsx")).toContain(
+      "createOrGetPlacementFinalSelection",
+    );
+    expect(read("src/types/placement.ts")).toContain('SELECTED: "Cleared"');
+    expect(journeyUi).toContain("staffFinalResult");
   });
 });

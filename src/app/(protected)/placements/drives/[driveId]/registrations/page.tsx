@@ -23,6 +23,7 @@ import {
   studentRoundsFromRoster,
 } from "@/server/services/placement/drive-round-roster";
 import { collectPlacementStudentJourneyReportRows } from "@/server/services/placement/reports";
+import { listDriveCompanyFormOpenedStudentIds } from "@/server/services/placement/registrations";
 import { listPlacementStudentDataset } from "@/server/services/placement/student-dataset";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
@@ -66,6 +67,7 @@ export default async function PlacementsRegistrationsPage({
   let studentMetrics = { candidates: 0, participating: 0, present: 0, selected: 0 };
   let eligibleIds: string[] = [];
   let manualIds: string[] = [];
+  let companyFormOpenedStudentIds: string[] = [];
   let attendanceRows: PlacementStudentJourneyRow[] = [];
   let dataset: Awaited<ReturnType<typeof listPlacementStudentDataset>> = [];
 
@@ -176,6 +178,12 @@ export default async function PlacementsRegistrationsPage({
       } catch {
         studentRounds = [];
       }
+
+      try {
+        companyFormOpenedStudentIds = await listDriveCompanyFormOpenedStudentIds(driveId);
+      } catch {
+        companyFormOpenedStudentIds = [];
+      }
     }
   }
 
@@ -205,6 +213,8 @@ export default async function PlacementsRegistrationsPage({
               metrics={studentMetrics}
               eligibleIds={eligibleIds}
               manualIds={manualIds}
+              applicationMethod={String(drive.application_method ?? "ISSM")}
+              companyFormOpenedStudentIds={companyFormOpenedStudentIds}
               loadError={studentError}
               dataset={dataset}
               basePath={PLACEMENTS_DRIVES}

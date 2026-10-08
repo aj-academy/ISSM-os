@@ -16,6 +16,7 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   currentPlacementJourneyIdentityId,
   journeyIdentityIdsMatchingSearch,
@@ -23,6 +24,8 @@ import {
   loadPlacementJourneyStudentDisplays,
 } from "@/server/services/placement/journey-student-display";
 import {
+  type PlacementApplicationMethod,
+  type PlacementJdSource,
   type PlacementRegistration,
   type PlacementRegistrationListItem,
   type PlacementRegistrationStatus,
@@ -92,9 +95,14 @@ function mapRegistration(row: Record<string, unknown>): PlacementRegistration {
     institution_id: String(row.institution_id),
     drive_id: String(row.drive_id),
     student_id: String(row.student_id),
-    eligibility_generation_id: String(row.eligibility_generation_id),
+    eligibility_generation_id: row.eligibility_generation_id
+      ? String(row.eligibility_generation_id)
+      : null,
     status: String(row.status) as PlacementRegistrationStatus,
     responded_at: String(row.responded_at),
+    company_form_opened_at: row.company_form_opened_at
+      ? String(row.company_form_opened_at)
+      : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -327,4 +335,135 @@ export async function listOwnPlacementDriveCards() {
   }
   const rows = Array.isArray(data) ? data : [];
   return rows as OwnPlacementDriveCard[];
+}
+
+export type StudentOpportunityDetail = StudentEligibleDriveRow & {
+  employment_type: string | null;
+  ctc_min: number | string | null;
+  ctc_max: number | string | null;
+  ctc_currency: string | null;
+  job_description: string | null;
+  jd_source: PlacementJdSource;
+  jd_pdf_file_name: string | null;
+  application_method: PlacementApplicationMethod;
+  company_application_url: string | null;
+  company_form_opened_at: string | null;
+  application_audience: string | null;
+};
+
+export async function getStudentOpportunityDetail(driveId: string): Promise<StudentOpportunityDetail> {
+  requireConfigured();
+  assertDriveId(driveId);
+  const opportunities = await listStudentEligibleOpenDrives();
+  const card = opportunities.find((row) => row.drive_id === driveId);
+  if (!card) {
+    throw new AppError("NOT_FOUND", "This opportunity is not available.");
+  }
+
+  const session = await requireRole(["STUDENT"]);
+  const supabase = await createAuthenticatedServerClient();
+  const profile = await loadStudentProfile(supabase, session.user.id);
+  if (!profile || profile.status !== "ACTIVE") {
+    throw new AppError("FORBIDDEN", "Only an active student can view opportunities.");
+  }
+  const identityId = await currentPlacementJourneyIdentityId(supabase, String(profile.id));
+  const registration = await getStudentPlacementRegistration(driveId);
+
+  // Student session auth + open-drive RLS — no service-role shortcut for opportunity reads.
+  const { data: drive, error } = await supabase
+    .from("placement_drives")
+    .select(
+      "id, institution_id, employment_type, ctc_min, ctc_max, ctc_currency, job_description, jd_source, jd_pdf_file_name, application_method, company_application_url, application_audience",
+    )
+    .eq("id", driveId)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (error) {
+    logger.error("Student opportunity detail load failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!drive) {
+    throw new AppError("NOT_FOUND", "This opportunity is not available.");
+  }
+  void identityId;
+
+  return {
+    ...card,
+    existing_response: registration?.status ?? card.existing_response,
+    employment_type: drive.employment_type ? String(drive.employment_type) : null,
+    ctc_min: (drive.ctc_min as number | string | null) ?? null,
+    ctc_max: (drive.ctc_max as number | string | null) ?? null,
+    ctc_currency: drive.ctc_currency ? String(drive.ctc_currency) : null,
+    job_description: drive.job_description ? String(drive.job_description) : null,
+    jd_source: (drive.jd_source as PlacementJdSource | null) ?? "TYPED",
+    jd_pdf_file_name: drive.jd_pdf_file_name ? String(drive.jd_pdf_file_name) : null,
+    application_method: (drive.application_method as PlacementApplicationMethod | null) ?? "ISSM",
+    company_application_url: drive.company_application_url
+      ? String(drive.company_application_url)
+      : null,
+    company_form_opened_at: registration?.company_form_opened_at ?? null,
+    application_audience: drive.application_audience ? String(drive.application_audience) : null,
+  };
+}
+
+export async function listDriveCompanyFormOpenedStudentIds(driveId: string) {
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  assertCanViewPlacementRegistrations(session.roles);
+  assertDriveId(driveId);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("placement_registrations")
+    .select("student_id")
+    .eq("drive_id", driveId)
+    .eq("institution_id", session.user.institution_id)
+    .not("company_form_opened_at", "is", null);
+  if (error) {
+    logger.error("Company form opened list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []).map((row) => String(row.student_id));
+}
+
+export async function applyCompanyFormPlacementDrive(driveId: string) {
+  requireConfigured();
+  assertDriveId(driveId);
+  const detail = await getStudentOpportunityDetail(driveId);
+  if (detail.application_method !== "COMPANY_FORM") {
+    throw new AppError("VALIDATION_ERROR", "This opportunity uses the ISSM application flow.");
+  }
+  if (!detail.company_application_url) {
+    throw new AppError("VALIDATION_ERROR", "Company application form is not configured.");
+  }
+
+  let registration = await getStudentPlacementRegistration(driveId);
+  if (!registration) {
+    registration = await respondToPlacementDrive({ driveId, response: "REGISTERED" });
+  } else if (registration.status !== "REGISTERED") {
+    throw new AppError("CONFLICT", "You have already responded to this drive.");
+  }
+
+  let openedAt = registration.company_form_opened_at ?? null;
+  if (!openedAt) {
+    const service = createServiceRoleClient();
+    const now = new Date().toISOString();
+    const { data, error } = await service
+      .from("placement_registrations")
+      .update({ company_form_opened_at: now })
+      .eq("id", registration.id)
+      .is("company_form_opened_at", null)
+      .select("company_form_opened_at")
+      .maybeSingle();
+    if (error) {
+      logger.error("Company form opened timestamp update failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR", "Could not record company form access.");
+    }
+    openedAt = data?.company_form_opened_at ? String(data.company_form_opened_at) : now;
+  }
+
+  return {
+    companyApplicationUrl: detail.company_application_url,
+    companyFormOpenedAt: openedAt,
+    registrationId: registration.id,
+  };
 }
