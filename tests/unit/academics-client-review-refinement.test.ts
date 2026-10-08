@@ -23,7 +23,7 @@ describe("Academics client review refinement", () => {
     ]);
     const workspace = read("src/components/academic/academic-workspace.tsx");
     expect(workspace).toContain("SETUP_NAV_TABS");
-    expect(workspace).toContain("Programme cohorts");
+    expect(workspace).toContain("Academic Setup");
     const page = read("src/app/(protected)/academics/admin/academic/page.tsx");
     expect(page).toContain('rawTab === "batches"');
   });
@@ -80,9 +80,10 @@ describe("Academics client review refinement", () => {
     expect(people).toContain("Set Academic Placement");
   });
 
-  it("marks syllabus and question bank as schema-gated in UI copy", () => {
+  it("exposes syllabus modal and keeps question bank schema-gated", () => {
     const workspace = read("src/components/academic/academic-workspace.tsx");
-    expect(workspace).toContain("Syllabus persistence requires a schema update");
+    expect(workspace).toContain("SubjectSyllabusModal");
+    expect(workspace).not.toContain("Syllabus persistence requires a schema update");
     const assessments = read("src/components/academic-assessments/assessment-views.tsx");
     expect(assessments).toContain("Academic");
     expect(assessments).toContain("Placement");

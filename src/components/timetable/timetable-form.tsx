@@ -26,19 +26,35 @@ export function TimetableCreateForm({
   semesters = [],
   sections = [],
   academicYears = [],
+  initialAcademicYearId,
+  initialSectionId,
+  initialWeekday,
+  initialStartTime,
+  onCreated,
 }: {
   assignments: AssignmentOption[];
   programmes?: MasterOption[];
   semesters?: Array<MasterOption & { programmeId?: string }>;
-  sections?: Array<MasterOption & { batchId?: string; semesterId?: string; academicYearId?: string }>;
+  sections?: Array<
+    MasterOption & { batchId?: string; semesterId?: string; academicYearId?: string | null }
+  >;
   academicYears?: MasterOption[];
+  initialAcademicYearId?: string;
+  initialSectionId?: string;
+  initialWeekday?: number;
+  initialStartTime?: string;
+  onCreated?: () => void;
 }) {
   const [result, formAction, pending] = useActionState(
-    async (_prev: TimetableActionResult | null, formData: FormData) => createTimetableAction(formData),
+    async (_prev: TimetableActionResult | null, formData: FormData) => {
+      const next = await createTimetableAction(formData);
+      if (next.ok) onCreated?.();
+      return next;
+    },
     null,
   );
-  const [academicYearId, setAcademicYearId] = useState("");
-  const [sectionId, setSectionId] = useState("");
+  const [academicYearId, setAcademicYearId] = useState(initialAcademicYearId ?? "");
+  const [sectionId, setSectionId] = useState(initialSectionId ?? "");
   const [assignmentId, setAssignmentId] = useState("");
   const [scheduleType, setScheduleType] = useState("WEEKLY");
 
@@ -141,6 +157,7 @@ export function TimetableCreateForm({
                 id="dayOfWeek"
                 name="dayOfWeek"
                 required
+                defaultValue={initialWeekday ? String(initialWeekday) : ""}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">Select day</option>
@@ -181,6 +198,7 @@ export function TimetableCreateForm({
             name="startTime"
             type="time"
             required
+            defaultValue={initialStartTime ?? ""}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           />
         </Field>

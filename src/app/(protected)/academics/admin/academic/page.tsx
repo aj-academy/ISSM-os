@@ -4,7 +4,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { listAcademicMasters, listMasterOptions } from "@/server/services/academic-masters/list";
-import { ACADEMIC_TABS, type AcademicTab, type MasterOption } from "@/types/academic-masters";
+import { ACADEMIC_TABS, type AcademicTab } from "@/types/academic-masters";
 
 export const dynamic = "force-dynamic";
 
@@ -38,16 +38,14 @@ export default async function AcademicMastersPage({
   let rows: Record<string, string | number | null>[] = [];
   let total = 0;
   let loadError: string | undefined;
-  let options: {
-    programmes: MasterOption[];
-    academicYears: MasterOption[];
-    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
-    semesters: Array<MasterOption & { programmeId: string }>;
-  } = {
+  let options: Awaited<ReturnType<typeof listMasterOptions>> = {
     programmes: [],
     academicYears: [],
     batches: [],
     semesters: [],
+    sections: [],
+    specializations: [],
+    syllabusSubjectIds: [],
   };
 
   if (configured) {

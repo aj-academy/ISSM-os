@@ -1,16 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextField } from "@/components/academic/fields";
 import type { MasterActionResult } from "@/server/actions/academic-masters";
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
 
 type Options = {
-  programmes: MasterOption[];
-  academicYears: MasterOption[];
-  batches: Array<MasterOption & { programmeId: string }>;
-  semesters: Array<MasterOption & { programmeId: string }>;
+  programmes: Array<MasterOption & { code?: string }>;
+  academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
+  batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
+  semesters: Array<MasterOption & { programmeId: string; sequenceNo?: number }>;
+  specializations?: Array<MasterOption & { programmeId: string }>;
 };
 
 export function MasterForm({
@@ -31,15 +32,32 @@ export function MasterForm({
   hideSubmit?: boolean;
 }) {
   const [programmeId, setProgrammeId] = useState(defaults?.programmeId ?? "");
-  const batches = useMemo(
-    () => options.batches.filter((item) => !programmeId || item.programmeId === programmeId),
-    [options.batches, programmeId],
-  );
-  const semesters = useMemo(
-    () => options.semesters.filter((item) => !programmeId || item.programmeId === programmeId),
-    [options.semesters, programmeId],
-  );
+  const [academicYearId, setAcademicYearId] = useState(defaults?.academicYearId ?? "");
+  const [semesterId, setSemesterId] = useState(defaults?.semesterId ?? "");
   const errors = result && !result.ok ? result.fieldErrors : undefined;
+
+  const batchesForProgramme = options.batches.filter(
+    (item) => !programmeId || item.programmeId === programmeId,
+  );
+  const yearIds = new Set(
+    batchesForProgramme.map((batch) => batch.academicYearId).filter(Boolean) as string[],
+  );
+  const linkedYears = options.academicYears.filter((year) => yearIds.has(year.id));
+  const yearsForProgramme =
+    programmeId && linkedYears.length > 0 ? linkedYears : options.academicYears;
+  const semesters = options.semesters.filter(
+    (item) => !programmeId || item.programmeId === programmeId,
+  );
+  const resolvedBatchId = defaults?.batchId
+    ? defaults.batchId
+    : !programmeId || !academicYearId
+      ? ""
+      : (batchesForProgramme.find((batch) => batch.academicYearId === academicYearId)?.id ?? "");
+  const selectedSemester = semesters.find((row) => row.id === semesterId);
+  const specializationRequired = (selectedSemester?.sequenceNo ?? 0) >= 3;
+  const specializations = (options.specializations ?? []).filter(
+    (item) => !programmeId || item.programmeId === programmeId,
+  );
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -48,8 +66,8 @@ export function MasterForm({
           <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
             ISSM currently offers MBA and PGPM.
           </p>
-          <TextField name="code" label="Code" defaultValue={defaults?.code} error={errors?.code} />
-          <TextField name="name" label="Name" defaultValue={defaults?.name} error={errors?.name} />
+          <TextField name="code" label="Programme code" defaultValue={defaults?.code} error={errors?.code} />
+          <TextField name="name" label="Programme" defaultValue={defaults?.name} error={errors?.name} />
           <div className="sm:col-span-2">
             <TextField
               name="description"
@@ -63,22 +81,33 @@ export function MasterForm({
 
       {tab === "academic-years" ? (
         <>
+          <SelectField
+            name="programmeId"
+            label="Programme"
+            options={options.programmes}
+            defaultValue={defaults?.programmeId}
+            error={errors?.programmeId}
+            onChange={setProgrammeId}
+          />
+          <TextField name="name" label="Academic year" defaultValue={defaults?.name} error={errors?.name} />
           <TextField name="code" label="Code" defaultValue={defaults?.code} error={errors?.code} />
-          <TextField name="name" label="Display name" defaultValue={defaults?.name} error={errors?.name} />
           <TextField
             name="startsOn"
-            label="Starts on"
+            label="Start date"
             type="date"
             defaultValue={defaults?.startsOn}
             error={errors?.startsOn}
           />
           <TextField
             name="endsOn"
-            label="Ends on"
+            label="End date"
             type="date"
             defaultValue={defaults?.endsOn}
             error={errors?.endsOn}
           />
+          <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+            Selecting a programme links this year to a programme cohort automatically.
+          </p>
         </>
       ) : null}
 
@@ -112,8 +141,17 @@ export function MasterForm({
             options={options.programmes}
             defaultValue={defaults?.programmeId}
             error={errors?.programmeId}
+            onChange={setProgrammeId}
           />
-          <TextField name="name" label="Name" defaultValue={defaults?.name} error={errors?.name} />
+          <SelectField
+            name="academicYearContext"
+            label="Academic year"
+            options={yearsForProgramme}
+            defaultValue={academicYearId}
+            error={errors?.programmeId}
+            onChange={setAcademicYearId}
+          />
+          <TextField name="name" label="Semester" defaultValue={defaults?.name} error={errors?.name} />
           <TextField
             name="sequenceNo"
             label="Sequence number"
@@ -121,6 +159,9 @@ export function MasterForm({
             defaultValue={defaults?.sequenceNo}
             error={errors?.sequenceNo}
           />
+          <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+            Semesters belong to a programme. Academic year helps keep Setup context clear for sections.
+          </p>
         </>
       ) : null}
 
@@ -132,22 +173,46 @@ export function MasterForm({
             options={options.programmes}
             defaultValue={programmeId}
             error={errors?.batchId}
-            onChange={setProgrammeId}
+            onChange={(value) => {
+              setProgrammeId(value);
+              setAcademicYearId("");
+            }}
           />
           <SelectField
-            name="batchId"
-            label="Batch"
-            options={batches}
-            defaultValue={defaults?.batchId}
+            name="academicYearContext"
+            label="Academic year"
+            options={yearsForProgramme}
+            defaultValue={academicYearId}
             error={errors?.batchId}
+            onChange={setAcademicYearId}
           />
+          <input type="hidden" name="batchId" value={resolvedBatchId} />
+          {!resolvedBatchId ? (
+            <p className="sm:col-span-2 text-[12px] text-destructive">
+              No programme cohort is linked for this academic year yet. Create the Academic Year with
+              the programme selected first.
+            </p>
+          ) : null}
           <SelectField
             name="semesterId"
             label="Semester"
             options={semesters}
             defaultValue={defaults?.semesterId}
             error={errors?.semesterId}
+            onChange={setSemesterId}
           />
+          {specializationRequired ? (
+            <SelectField
+              name="specializationContext"
+              label="Specialization"
+              options={specializations}
+              defaultValue={defaults?.specializationId}
+            />
+          ) : (
+            <p className="text-[12px] text-[var(--issm-muted)] sm:col-span-1 sm:self-end">
+              Specialization: General (Semesters 1–2)
+            </p>
+          )}
           <TextField name="name" label="Section name" defaultValue={defaults?.name} error={errors?.name} />
           <TextField name="code" label="Code (optional)" defaultValue={defaults?.code} error={errors?.code} />
         </>
@@ -165,13 +230,13 @@ export function MasterForm({
           />
           <SelectField
             name="semesterId"
-            label="Semester (optional)"
+            label="Semester"
             options={semesters}
             defaultValue={defaults?.semesterId}
             error={errors?.semesterId}
           />
           <TextField name="code" label="Code" defaultValue={defaults?.code} error={errors?.code} />
-          <TextField name="name" label="Name" defaultValue={defaults?.name} error={errors?.name} />
+          <TextField name="name" label="Subject" defaultValue={defaults?.name} error={errors?.name} />
         </>
       ) : null}
 

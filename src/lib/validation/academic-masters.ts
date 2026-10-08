@@ -32,6 +32,15 @@ export const academicYearInputSchema = z
     name: trimmed(2, 120),
     startsOn: z.string().min(1, "Start date is required."),
     endsOn: z.string().min(1, "End date is required."),
+    /** Optional on create — links Programme via a hidden cohort/batch. */
+    programmeId: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => (value && value.length > 0 ? value : null))
+      .refine((value) => value === null || z.string().uuid().safeParse(value).success, {
+        message: "Select a valid programme.",
+      }),
   })
   .refine((data) => data.endsOn > data.startsOn, {
     message: "End date must be after start date.",
