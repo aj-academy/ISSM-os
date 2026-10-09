@@ -96,7 +96,10 @@ export default async function PlacementsSelectionStagesPage({
       try {
         const [assessmentRows, journey] = await Promise.all([
           listPlacementAssessmentsForDrive(driveId),
-          collectPlacementStudentJourneyReportRows({ driveId }),
+          collectPlacementStudentJourneyReportRows(
+            { driveId },
+            { finalSelectionVisibility: "operational" },
+          ),
         ]);
         assessments = assessmentRows;
         journeyRows = journey;

@@ -308,6 +308,56 @@ describe("placement reports aggregation", () => {
     expect(selected.get(DRIVE_2)?.has(STUDENT_B)).toBeFalsy(); // RESULTS_DRAFT excluded
   });
 
+  it("keeps draft Final Cleared visible in operational journey views but not published reports", () => {
+    const facts = baseFacts();
+    const publishedJourney = buildStudentJourneyRows(facts, parsePlacementReportQuery({}));
+    const draftSelected = publishedJourney.find(
+      (r) => r.student_id === STUDENT_A && r.drive_id === DRIVE_2,
+    );
+    expect(draftSelected?.final_selection).toBe("NONE");
+
+    const operationalJourney = buildStudentJourneyRows(facts, parsePlacementReportQuery({}), {
+      finalSelectionVisibility: "operational",
+    });
+    const operationalDraft = operationalJourney.find(
+      (r) => r.student_id === STUDENT_A && r.drive_id === DRIVE_2,
+    );
+    expect(operationalDraft?.final_selection).toBe("SELECTED");
+
+    const resultsDraft = operationalJourney.find(
+      (r) => r.student_id === STUDENT_B && r.drive_id === DRIVE_2,
+    );
+    expect(resultsDraft?.final_selection).toBe("SELECTED");
+
+    // Published KPI counts remain publish-gated.
+    const selected = finalSelectedStudentsByDrive(facts);
+    expect(selected.get(DRIVE_2)?.has(STUDENT_A)).toBeFalsy();
+    expect(selected.get(DRIVE_2)?.has(STUDENT_B)).toBeFalsy();
+  });
+
+  it("preserves Not Cleared and Pending under operational visibility", () => {
+    const facts = baseFacts({
+      finalSelectionResults: [
+        {
+          final_selection_id: FS_DRAFT,
+          drive_id: DRIVE_2,
+          student_id: STUDENT_A,
+          status: "NOT_SELECTED",
+        },
+      ],
+    });
+    const operational = buildStudentJourneyRows(facts, parsePlacementReportQuery({}), {
+      finalSelectionVisibility: "operational",
+    });
+    expect(
+      operational.find((r) => r.student_id === STUDENT_A && r.drive_id === DRIVE_2)?.final_selection,
+    ).toBe("NOT_SELECTED");
+    expect(
+      operational.find((r) => r.student_id === STUDENT_B && r.drive_id === DRIVE_2)?.final_selection ??
+        "NONE",
+    ).toBe("NONE");
+  });
+
   it("defines Offers Issued via published_at across terminal statuses and excludes draft/ready", () => {
     const summary = buildDashboardSummary(baseFacts());
     // ACCEPTED×2 + PUBLISHED + DECLINED + WITHDRAWN + EXPIRED = 6
