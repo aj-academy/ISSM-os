@@ -51,6 +51,7 @@ export default async function FacultyTimetablePage({
             weekStart={weekStart}
             basePath="/faculty/timetable"
             showFaculty={false}
+            allowAttendance
           />
         ) : null}
       </CardContent>
