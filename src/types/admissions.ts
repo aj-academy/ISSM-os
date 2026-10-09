@@ -2139,7 +2139,12 @@ export type AdmissionApplicationOfferPanel = {
   selectionDecision: AdmissionSelectionDecisionStatus | null;
 };
 
-export const ADMISSION_COUNSELLOR_DISCUSSION_STATUSES = ["DRAFT", "COMPLETED"] as const;
+export const ADMISSION_COUNSELLOR_DISCUSSION_STATUSES = [
+  "DRAFT",
+  "SCHEDULED",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
 export type AdmissionCounsellorDiscussionStatus =
   (typeof ADMISSION_COUNSELLOR_DISCUSSION_STATUSES)[number];
 
@@ -2148,14 +2153,23 @@ export const ADMISSION_COUNSELLOR_DISCUSSION_STATUS_LABELS: Record<
   string
 > = {
   DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
   COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
 };
+
+export const ADMISSION_DISCUSSION_MEETING_MODES = ["ONLINE", "IN_PERSON", "PHONE"] as const;
+export type AdmissionDiscussionMeetingMode = (typeof ADMISSION_DISCUSSION_MEETING_MODES)[number];
 
 export type AdmissionCounsellorDiscussion = {
   id: string;
   institution_id: string;
   application_id: string;
   status: AdmissionCounsellorDiscussionStatus;
+  scheduled_at: string | null;
+  meeting_mode: AdmissionDiscussionMeetingMode | null;
+  meeting_link: string | null;
+  meeting_venue: string | null;
   interest_level: string | null;
   concerns: string | null;
   recommendation: string | null;
@@ -2172,7 +2186,12 @@ export type AdmissionApplicationCounsellorPanel = {
   discussion: AdmissionCounsellorDiscussion | null;
 };
 
-export const ADMISSION_FEE_DISCUSSION_STATUSES = ["DRAFT", "COMPLETED"] as const;
+export const ADMISSION_FEE_DISCUSSION_STATUSES = [
+  "DRAFT",
+  "SCHEDULED",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
 export type AdmissionFeeDiscussionStatus = (typeof ADMISSION_FEE_DISCUSSION_STATUSES)[number];
 
 export const ADMISSION_FEE_DISCUSSION_STATUS_LABELS: Record<
@@ -2180,7 +2199,9 @@ export const ADMISSION_FEE_DISCUSSION_STATUS_LABELS: Record<
   string
 > = {
   DRAFT: "Draft",
+  SCHEDULED: "Scheduled",
   COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
 };
 
 export type AdmissionFeeDiscussion = {
@@ -2188,6 +2209,10 @@ export type AdmissionFeeDiscussion = {
   institution_id: string;
   application_id: string;
   status: AdmissionFeeDiscussionStatus;
+  scheduled_at: string | null;
+  meeting_mode: AdmissionDiscussionMeetingMode | null;
+  meeting_link: string | null;
+  meeting_venue: string | null;
   proposed_amount: number | null;
   agreed_amount: number | null;
   currency_code: string;

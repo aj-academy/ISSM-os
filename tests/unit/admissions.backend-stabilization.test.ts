@@ -256,8 +256,14 @@ describe("student self-application foundation", () => {
     expect(migration).toContain("APPLICATION_INVITED");
     expect(migration).toContain("APPLICATION_STARTED");
 
+    expect(migration).toMatch(/APPLICATION_INVITED/);
+    expect(migration).toMatch(/APPLICATION_STARTED/);
+    // Latest domain-event type CHECK (includes Phase 1 counselling/fee/docs events).
+    const latestTypesMigration = read(
+      "supabase/migrations/20261009160000_admissions_comm_phase1_scheduling.sql",
+    );
     const typeList =
-      migration.match(
+      latestTypesMigration.match(
         /admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/,
       )?.[1] ?? "";
     expect(typeList.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(

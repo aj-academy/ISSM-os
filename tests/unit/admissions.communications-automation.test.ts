@@ -39,19 +39,24 @@ function read(file: string) {
 
 const SQL = read("supabase/migrations/20260927180000_admissions_communications_automation.sql");
 const OUTBOX_SQL = read("supabase/migrations/20260927120000_admissions_lead_tracker_reliability.sql");
+const PHASE1_SCHEDULING_SQL = read(
+  "supabase/migrations/20261009160000_admissions_comm_phase1_scheduling.sql",
+);
 
 describe("communications migration contract", () => {
   it("expands domain event type and aggregate CHECKs to match TS policy", () => {
-    const types = SQL.match(/admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/)?.[1] ?? "";
+    // Latest expansion (counselling/fee/documents-required) is the Phase 1 scheduling migration.
+    const types =
+      PHASE1_SCHEDULING_SQL.match(
+        /admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/,
+      )?.[1] ?? "";
     expect(types.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
-      // APPLICATION_INVITED / APPLICATION_STARTED are added by the self-apply migration
-      // (asserted in admissions.backend-stabilization.test.ts).
-      [...ADMISSION_DOMAIN_EVENT_TYPES]
-        .filter((t) => t !== "APPLICATION_INVITED" && t !== "APPLICATION_STARTED")
-        .sort(),
+      [...ADMISSION_DOMAIN_EVENT_TYPES].sort(),
     );
     const aggregates =
-      SQL.match(/admission_domain_events_aggregate_check check \(\s*aggregate_type in \(([^)]*)\)/)?.[1] ?? "";
+      PHASE1_SCHEDULING_SQL.match(
+        /admission_domain_events_aggregate_check check \(\s*aggregate_type in \(([^)]*)\)/,
+      )?.[1] ?? "";
     expect(aggregates.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
       [...ADMISSION_DOMAIN_EVENT_AGGREGATE_TYPES].sort(),
     );

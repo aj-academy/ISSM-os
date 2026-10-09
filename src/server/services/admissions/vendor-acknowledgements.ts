@@ -226,9 +226,229 @@ export async function maybeQueueVendorAckAfterIntake(input: {
       isBatchMember: Boolean(input.payload.batchId),
       reason: input.result.reason,
     });
+
+    if (input.payload.batchId) {
+      await maybeFinalizeVendorBatchAcknowledgement({
+        institutionId: input.payload.institutionId,
+        batchId: input.payload.batchId,
+        integrationId: input.payload.integrationId,
+        institutionName: input.institutionName,
+      });
+    }
+
+    // Terminal technical/business processing failure → vendor + staff alerts (once).
+    if (input.result.result === "FAILED" && input.result.intakeEventId) {
+      try {
+        const { notifyVendorProcessingFailure } = await import(
+          "@/server/services/admissions/vendor-operational-alerts"
+        );
+        await notifyVendorProcessingFailure({
+          institutionId: input.payload.institutionId,
+          integrationId: input.payload.integrationId,
+          receiptCode: input.result.receiptCode,
+          batchReference: input.payload.batchId,
+          safeErrorCategory: input.result.errorCategory ?? input.result.reason ?? null,
+        });
+      } catch {
+        /* best-effort */
+      }
+      try {
+        const { notifyStaffCriticalIntakeFailure } = await import(
+          "@/server/services/admissions/communications/staff-operational-alerts"
+        );
+        await notifyStaffCriticalIntakeFailure({
+          institutionId: input.payload.institutionId,
+          intakeEventId: input.result.intakeEventId,
+          receiptCode: input.result.receiptCode,
+          safeErrorCategory: input.result.errorCategory ?? input.result.reason ?? null,
+        });
+      } catch {
+        /* best-effort */
+      }
+    }
   } catch {
     safeLog("maybeQueueVendorAckAfterIntake failed");
   }
+}
+
+/**
+ * When every intake event for a batch is terminal, queue exactly one BATCH_SUMMARY.
+ * Idempotent via acknowledgement uniqueness + batch acknowledgement_status.
+ */
+export async function maybeFinalizeVendorBatchAcknowledgement(input: {
+  institutionId: string;
+  batchId: string;
+  integrationId?: string | null;
+  institutionName?: string | null;
+}): Promise<VendorAckQueueResult> {
+  try {
+    const supabase = createServiceRoleClient();
+    const { data: batch } = await supabase
+      .from("admission_integration_batches")
+      .select(
+        "id, batch_code, vendor_id, integration_id, acknowledgement_status, received_count, created_count, duplicate_count, invalid_count, failed_count, needs_review_count",
+      )
+      .eq("id", input.batchId)
+      .eq("institution_id", input.institutionId)
+      .maybeSingle();
+    if (!batch) {
+      return { queued: false, acknowledgementId: null, reason: "BATCH_NOT_FOUND" };
+    }
+    if (batch.acknowledgement_status !== "PENDING") {
+      return { queued: false, acknowledgementId: null, reason: "ALREADY_QUEUED" };
+    }
+
+    const { data: events } = await supabase
+      .from("admission_integration_intake_events")
+      .select("result, needs_review")
+      .eq("institution_id", input.institutionId)
+      .eq("batch_id", input.batchId);
+
+    const rows = events ?? [];
+    if (rows.length === 0) {
+      return { queued: false, acknowledgementId: null, reason: "NO_EVENTS" };
+    }
+
+    const open = rows.some((row) => {
+      const result = String(row.result ?? "");
+      return result === "RECEIVED" || result === "PROCESSING" || result === "";
+    });
+    if (open) {
+      return { queued: false, acknowledgementId: null, reason: "BATCH_IN_PROGRESS" };
+    }
+
+    let created = 0;
+    let duplicate = 0;
+    let invalid = 0;
+    let failed = 0;
+    let needsReview = 0;
+    for (const row of rows) {
+      const result = String(row.result ?? "");
+      if (result === "CREATED") created += 1;
+      else if (result === "DUPLICATE" || result === "AMBIGUOUS_DUPLICATE") duplicate += 1;
+      else if (result === "INVALID") invalid += 1;
+      else if (result === "FAILED") failed += 1;
+      if (row.needs_review === true) needsReview += 1;
+    }
+
+    await supabase
+      .from("admission_integration_batches")
+      .update({
+        received_count: rows.length,
+        created_count: created,
+        duplicate_count: duplicate,
+        invalid_count: invalid,
+        failed_count: failed,
+        needs_review_count: needsReview,
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", input.batchId)
+      .eq("institution_id", input.institutionId)
+      .eq("acknowledgement_status", "PENDING");
+
+    return queueBatchAcknowledgementSafe({
+      institutionId: input.institutionId,
+      batchId: input.batchId,
+      batchCode: (batch.batch_code as string | null) ?? null,
+      vendorId: (batch.vendor_id as string | null) ?? null,
+      integrationId:
+        input.integrationId ?? (batch.integration_id as string | null) ?? null,
+      institutionName: input.institutionName,
+      receivedCount: rows.length,
+      createdCount: created,
+      duplicateCount: duplicate,
+      needsReviewCount: needsReview,
+      invalidCount: invalid,
+      failedCount: failed,
+    });
+  } catch {
+    safeLog("maybeFinalizeVendorBatchAcknowledgement failed");
+    return { queued: false, acknowledgementId: null, reason: "INTERNAL_ERROR" };
+  }
+}
+
+/** Sweep PENDING batches that became terminal (worker / cron). */
+export async function finalizePendingVendorBatchAcknowledgements(options: {
+  limit?: number;
+} = {}): Promise<{ scanned: number; queued: number }> {
+  const supabase = createServiceRoleClient();
+  const { data: batches } = await supabase
+    .from("admission_integration_batches")
+    .select("id, institution_id, integration_id")
+    .eq("acknowledgement_status", "PENDING")
+    .order("received_at", { ascending: true })
+    .limit(options.limit ?? 25);
+
+  let queued = 0;
+  for (const batch of batches ?? []) {
+    const result = await maybeFinalizeVendorBatchAcknowledgement({
+      institutionId: String(batch.institution_id),
+      batchId: String(batch.id),
+      integrationId: (batch.integration_id as string | null) ?? null,
+    });
+    if (result.queued) queued += 1;
+  }
+  return { scanned: (batches ?? []).length, queued };
+}
+
+/**
+ * Consolidated vendor ack backlog alert per institution (once per day key).
+ */
+export async function scanVendorAckBacklogAndAlert(): Promise<{ institutions: number }> {
+  const supabase = createServiceRoleClient();
+  const stuckBefore = new Date(Date.now() - 30 * 60_000).toISOString();
+
+  const [{ data: failedRows }, { data: stuckAck }, { data: stuckReceipts }] = await Promise.all([
+    supabase
+      .from(ACK_TABLE)
+      .select("institution_id")
+      .eq("status", "FAILED")
+      .limit(500),
+    supabase
+      .from(ACK_TABLE)
+      .select("institution_id")
+      .eq("status", "PROCESSING")
+      .lt("last_attempt_at", stuckBefore)
+      .limit(500),
+    supabase
+      .from("admission_integration_intake_events")
+      .select("institution_id")
+      .eq("acknowledgement_status", "PROCESSING")
+      .lt("last_attempt_at", stuckBefore)
+      .limit(500),
+  ]);
+
+  const byInst = new Map<
+    string,
+    { failed: number; stuckProcessing: number; stuckReceipt: number }
+  >();
+  const bump = (
+    rows: Array<{ institution_id: string }> | null | undefined,
+    key: "failed" | "stuckProcessing" | "stuckReceipt",
+  ) => {
+    for (const row of rows ?? []) {
+      const id = String(row.institution_id);
+      const cur = byInst.get(id) ?? { failed: 0, stuckProcessing: 0, stuckReceipt: 0 };
+      cur[key] += 1;
+      byInst.set(id, cur);
+    }
+  };
+  bump(failedRows as Array<{ institution_id: string }> | null, "failed");
+  bump(stuckAck as Array<{ institution_id: string }> | null, "stuckProcessing");
+  bump(stuckReceipts as Array<{ institution_id: string }> | null, "stuckReceipt");
+
+  const { notifyStaffVendorAckBacklog } = await import(
+    "@/server/services/admissions/communications/staff-operational-alerts"
+  );
+  for (const [institutionId, counts] of byInst) {
+    await notifyStaffVendorAckBacklog({
+      institutionId,
+      failedCount: counts.failed,
+      stuckProcessingCount: counts.stuckProcessing,
+      stuckReceiptCount: counts.stuckReceipt,
+    });
+  }
+  return { institutions: byInst.size };
 }
 
 /**

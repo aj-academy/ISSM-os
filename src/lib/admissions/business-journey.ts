@@ -49,8 +49,8 @@ export const ADMISSION_BUSINESS_ROUND_LABELS: Record<AdmissionBusinessRoundId, s
   HANDOVER: "Handover",
 };
 
-export type CounsellorDiscussionStatus = "DRAFT" | "COMPLETED";
-export type FeeDiscussionStatus = "DRAFT" | "COMPLETED";
+export type CounsellorDiscussionStatus = "DRAFT" | "SCHEDULED" | "COMPLETED" | "CANCELLED";
+export type FeeDiscussionStatus = "DRAFT" | "SCHEDULED" | "COMPLETED" | "CANCELLED";
 
 /** Compact snapshot usable by list/report batch paths and full detail panels. */
 export type BusinessJourneySnapshot = {

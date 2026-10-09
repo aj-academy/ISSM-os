@@ -196,3 +196,53 @@ export async function requestApplicationDocuments(input: {
     message: `Documents request email queued for ${requested.map((d) => d.name).join(", ")}.`,
   };
 }
+
+/**
+ * After APPLICATION_SUBMITTED: if mandatory documents are outstanding, emit
+ * APPLICATION_DOCUMENTS_REQUIRED exactly once for that outstanding set.
+ * Does not fire when nothing is missing. Safe under re-submit / retries.
+ */
+export async function maybeEmitDocumentsRequiredAfterSubmission(input: {
+  institutionId: string;
+  applicationId: string;
+}): Promise<{ emitted: boolean }> {
+  if (!isPublicSupabaseConfigured()) return { emitted: false };
+  const service = createServiceRoleClient();
+  const missing = await listMissingRequiredDocuments(
+    service,
+    input.institutionId,
+    input.applicationId,
+  );
+  if (missing.length === 0) return { emitted: false };
+
+  const setKey = missing
+    .map((doc) => doc.documentTypeId)
+    .sort()
+    .join(",");
+  const eventKey = `APPLICATION_DOCUMENTS_REQUIRED:${input.applicationId}:${setKey}`;
+
+  try {
+    const { error } = await service.rpc("admissions_emit_domain_event", {
+      p_institution_id: input.institutionId,
+      p_event_type: "APPLICATION_DOCUMENTS_REQUIRED",
+      p_aggregate_type: "ADMISSION_APPLICATION",
+      p_aggregate_id: input.applicationId,
+      p_event_key: eventKey,
+      p_payload: {
+        application_id: input.applicationId,
+        missing_document_type_ids: missing.map((doc) => doc.documentTypeId),
+        missing_documents: missing.map((doc) => doc.name).join(", "),
+        document_names: missing.map((doc) => doc.name),
+      },
+    });
+    if (error) {
+      // Unique event_key → already emitted for this outstanding set.
+      if (error.code === "23505") return { emitted: false };
+      logger.warn("APPLICATION_DOCUMENTS_REQUIRED emit failed", { code: error.code });
+      return { emitted: false };
+    }
+    return { emitted: true };
+  } catch {
+    return { emitted: false };
+  }
+}

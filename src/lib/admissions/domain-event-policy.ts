@@ -14,6 +14,7 @@ export const ADMISSION_DOMAIN_EVENT_TYPES = [
   "APPLICATION_INVITED",
   "APPLICATION_STARTED",
   "APPLICATION_SUBMITTED",
+  "APPLICATION_DOCUMENTS_REQUIRED",
   "DOCUMENT_UPLOADED",
   "DOCUMENT_UNDER_REVIEW",
   "DOCUMENT_VERIFIED",
@@ -33,6 +34,10 @@ export const ADMISSION_DOMAIN_EVENT_TYPES = [
   "INTERVIEW_COMPLETED",
   "INTERVIEW_CANCELLED",
   "INTERVIEW_NO_SHOW",
+  "COUNSELLOR_DISCUSSION_SCHEDULED",
+  "COUNSELLOR_DISCUSSION_RESCHEDULED",
+  "FEE_DISCUSSION_SCHEDULED",
+  "FEE_DISCUSSION_RESCHEDULED",
   "SELECTION_RECORDED",
   "SELECTION_SELECTED",
   "SELECTION_WAITLISTED",
@@ -62,6 +67,8 @@ export const ADMISSION_DOMAIN_EVENT_AGGREGATE_TYPES = [
   "ADMISSION_ELIGIBILITY",
   "ADMISSION_ASSESSMENT",
   "ADMISSION_INTERVIEW",
+  "ADMISSION_COUNSELLOR_DISCUSSION",
+  "ADMISSION_FEE_DISCUSSION",
   "ADMISSION_SELECTION",
   "ADMISSION_OFFER",
   "ADMISSION_CONFIRMATION",
@@ -231,10 +238,13 @@ export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
   "meeting_link",
   "missing_documents",
   "documents_url",
+  "document_name",
+  "rejection_reason",
   "counsellor_name",
   "institution_name",
   "status",
   "event_type",
+  "support_email",
 ] as const;
 export type AdmissionTemplateVariable = (typeof ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST)[number];
 
@@ -334,6 +344,8 @@ export const ADMISSION_RULE_CONFIG_CONDITION_KEYS = [
   "custom_email",
   "reminder_kind",
   "reminder_offset_minutes",
+  /** Stable install key for default automation rules (ignored during matching). */
+  "default_rule_key",
 ] as const;
 const CONFIG_CONDITION_KEY_SET = new Set<string>(ADMISSION_RULE_CONFIG_CONDITION_KEYS);
 
@@ -342,6 +354,8 @@ export const ADMISSION_REMINDER_KINDS = [
   "ASSESSMENT",
   "INTERVIEW",
   "OFFER_EXPIRY",
+  "COUNSELLING",
+  "FEE_DISCUSSION",
 ] as const;
 export type AdmissionReminderKind = (typeof ADMISSION_REMINDER_KINDS)[number];
 

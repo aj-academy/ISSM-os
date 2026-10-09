@@ -120,6 +120,28 @@ const ANCHOR_SOURCES: Record<AdmissionReminderKind, AnchorSource[]> = {
       payloadKey: "offer_id",
     },
   ],
+  COUNSELLING: [
+    {
+      table: "admission_counsellor_discussions",
+      atColumn: "scheduled_at",
+      statusColumn: "status",
+      activeStatus: "SCHEDULED",
+      select: "id, institution_id, application_id, scheduled_at, status",
+      aggregateType: "ADMISSION_COUNSELLOR_DISCUSSION",
+      payloadKey: "counsellor_discussion_id",
+    },
+  ],
+  FEE_DISCUSSION: [
+    {
+      table: "admission_fee_discussions",
+      atColumn: "scheduled_at",
+      statusColumn: "status",
+      activeStatus: "SCHEDULED",
+      select: "id, institution_id, application_id, scheduled_at, status",
+      aggregateType: "ADMISSION_FEE_DISCUSSION",
+      payloadKey: "fee_discussion_id",
+    },
+  ],
 };
 
 function toAnchor(

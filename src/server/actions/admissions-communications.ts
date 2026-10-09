@@ -12,6 +12,7 @@ import {
   listCommunicationJobs,
   retryCommunicationJob,
 } from "@/server/services/admissions/communications/jobs";
+import { ensureDefaultAdmissionsAutomationRules } from "@/server/services/admissions/communications/default-automation-rules";
 import { ensureDefaultAdmissionsReminderRules } from "@/server/services/admissions/communications/default-reminder-rules";
 import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
 import {
@@ -64,6 +65,7 @@ export async function installDefaultAdmissionsTemplatesAction(
     const institutionId = String(formData.get("institutionId") ?? "");
     const result = await ensureDefaultAdmissionsTemplates(institutionId);
     const rules = await ensureDefaultAdmissionsReminderRules(institutionId);
+    const automation = await ensureDefaultAdmissionsAutomationRules(institutionId);
     revalidateAutomationPaths();
     const templateMessage =
       result.created.length > 0
@@ -71,13 +73,20 @@ export async function installDefaultAdmissionsTemplatesAction(
         : "All default templates are already installed.";
     const ruleMessage =
       rules.created.length > 0
-        ? `Installed ${rules.created.length} default MET/interview reminder rule(s).`
-        : "Default MET/interview reminder rules are already installed.";
+        ? `Installed ${rules.created.length} default reminder rule(s).`
+        : "Default reminder rules are already installed.";
+    const automationMessage =
+      automation.created.length > 0
+        ? `Installed ${automation.created.length} default event rule(s).`
+        : "Default event automation rules are already installed.";
     const skippedMessage =
-      rules.skipped.length > 0
-        ? ` ${rules.skipped.length} reminder rule(s) skipped because their template is missing or inactive.`
+      rules.skipped.length + automation.skipped.length > 0
+        ? ` ${rules.skipped.length + automation.skipped.length} rule(s) skipped because their template is missing or inactive.`
         : "";
-    return { ok: true, message: `${templateMessage} ${ruleMessage}${skippedMessage}` };
+    return {
+      ok: true,
+      message: `${templateMessage} ${ruleMessage} ${automationMessage}${skippedMessage}`,
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
