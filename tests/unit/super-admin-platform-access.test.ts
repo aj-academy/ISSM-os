@@ -32,8 +32,8 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(links).toContain('group: "System"');
     expect(links).toContain('group: "Data View"');
     expect(links).toContain('group: "Storage"');
-    expect(links).toContain('label: "Users / Access"');
-    expect(links).toContain('label: "Module Admins"');
+    expect(links).toContain('label: "Users"');
+    expect(links).toContain('label: "Module Administration"');
     expect(links).not.toContain('label: "Module Access"');
     expect(links).not.toContain("/super-admin/institutions");
   });
@@ -48,7 +48,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(usersUi).toContain('data-action="DEACTIVATE"');
     expect(usersUi).toContain("AcademicsLargeModal");
     expect(usersUi).toContain("Platform role");
-    expect(usersUi).toContain(">Access</h3>");
+    expect(usersUi).toContain(">Module access</h3>");
   });
 
   it("module access grant/revoke are independent and confirm revoke", () => {
@@ -91,7 +91,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(labels).toContain("Global Super Admin");
     expect(labels).toContain("Faculty Coordinator");
     expect(labels).toContain("ADMISSIONS_STAFF_ROLE_LABELS");
-    expect(usersUi).toContain("Admissions staff — read-only here");
+    expect(usersUi).toContain("Admissions staff — managed in Admissions");
     expect(adminsUi).toContain("does not create");
     expect(adminsUi).toContain("Lower operational roles are not");
   });

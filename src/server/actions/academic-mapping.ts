@@ -6,6 +6,10 @@ import { logger } from "@/lib/logger/logger";
 import { createInitialEnrolment, progressStudentEnrolment } from "@/server/services/academic-mapping/enrolments";
 import { createFacultyAssignment, endFacultyAssignment } from "@/server/services/academic-mapping/assignments";
 import { applyPendingImportMapping } from "@/server/services/academic-mapping/pending-mapping";
+import {
+  assignFacultyCoordinatorToExistingUser,
+  provisionFacultyCoordinator,
+} from "@/server/services/academic-mapping/coordinators";
 import { assignCoordinatorScope, updateCoordinatorScope } from "@/server/services/academic-mapping/scopes";
 
 export type MappingActionResult =
@@ -71,5 +75,21 @@ export async function assignScopeAction(formData: FormData) {
 export async function updateScopeAction(formData: FormData) {
   return run("Coordinator scope updated.", ["/academics/admin/scopes"], () =>
     updateCoordinatorScope(String(formData.get("id")), formObject(formData)),
+  );
+}
+
+export async function provisionFacultyCoordinatorAction(input: {
+  fullName: string;
+  email: string;
+  phone?: string | null;
+}): Promise<MappingActionResult> {
+  return run("Faculty Coordinator added successfully.", ["/academics/admin/scopes"], () =>
+    provisionFacultyCoordinator(input),
+  );
+}
+
+export async function assignFacultyCoordinatorAction(userId: string): Promise<MappingActionResult> {
+  return run("Faculty Coordinator assigned successfully.", ["/academics/admin/scopes"], () =>
+    assignFacultyCoordinatorToExistingUser(userId),
   );
 }

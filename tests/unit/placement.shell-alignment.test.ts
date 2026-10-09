@@ -67,6 +67,7 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
       "Hiring Journey",
       "Offers & Joining",
       "Reports",
+      "Team",
     ]);
     expect(resolveSidebarLinks("Placement Coordinator", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",

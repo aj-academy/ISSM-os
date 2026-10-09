@@ -1,9 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FacultyCoordinatorAddPanel } from "@/components/academic/faculty-coordinator-add-panel";
 import { Field } from "@/components/academic/fields";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import { listFacultyCoordinatorCandidates } from "@/server/services/academic-mapping/coordinators";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
 import { listCoordinatorScopes } from "@/server/services/academic-mapping/scopes";
 import { assignScopeAction } from "@/server/actions/academic-mapping";
@@ -28,12 +30,14 @@ export default async function CoordinatorScopesPage() {
     section_id: string | null;
   }> = [];
   const options = await listAcademicSelectOptions();
+  let candidates: Array<{ id: string; full_name: string; email: string }> = [];
 
   if (configured) {
     try {
       const result = await listCoordinatorScopes();
       coordinators = result.coordinators as typeof coordinators;
       scopes = result.scopes as typeof scopes;
+      candidates = await listFacultyCoordinatorCandidates();
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Staff access could not be loaded.";
     }
@@ -53,11 +57,17 @@ export default async function CoordinatorScopesPage() {
   return (
     <div className="space-y-6">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Staff Access</h1>
-        <p className="mt-1 text-[13px] font-medium text-[var(--issm-ink)]">What this page does</p>
-        <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">
-          Control which programmes, semesters, sections and academic areas a staff member can access.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Staff Access</h1>
+            <p className="mt-1 text-[13px] font-medium text-[var(--issm-ink)]">Academics team</p>
+            <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">
+              Academics Admin creates Faculty Coordinators here, then assigns programme scope. Faculty
+              accounts stay under Faculty.
+            </p>
+          </div>
+          <FacultyCoordinatorAddPanel candidates={candidates} />
+        </div>
       </div>
 
       <Card>

@@ -32,18 +32,18 @@ export function admissionsRoleOwnershipNote(): string {
 
 export function moduleAdminHandoffNote(module: OsModule): string {
   if (module === "ACADEMICS") {
-    return "Academics Admin can now configure Faculty Coordinators, Faculty and academic operations from the Academics module.";
+    return "Academics Admin can now configure Faculty Coordinators, Faculty and academic operations from the Academics module. Team members can now be managed inside Academics — Faculty Coordinators via Staff Access, Faculty via Faculty.";
   }
   if (module === "ADMISSIONS") {
     return admissionsRoleOwnershipNote();
   }
-  return "Placement Admin can now configure Placement Coordinators and operational assignments from the Placements module.";
+  return "Placement Admin can now configure Placement Coordinators and operational assignments from the Placements module. Team members can now be managed inside Placements — Placement Coordinators via Team.";
 }
 
 export function moduleAdminOpenHref(module: OsModule): string {
-  if (module === "ACADEMICS") return "/academics/admin";
-  if (module === "ADMISSIONS") return "/admissions/dashboard";
-  return "/placements/dashboard";
+  if (module === "ACADEMICS") return "/academics/admin/scopes";
+  if (module === "ADMISSIONS") return "/admissions/team";
+  return "/placements/team";
 }
 
 export function moduleAdminOpenLabel(module: OsModule): string {

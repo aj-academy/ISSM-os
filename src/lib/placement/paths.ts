@@ -13,6 +13,7 @@ export const PLACEMENTS_MY_SELECTION_STATUS = "/placements/my-selection-status";
 export const PLACEMENTS_MY_OFFERS = "/placements/my-offers";
 export const PLACEMENTS_DASHBOARD = "/placements/dashboard";
 export const PLACEMENTS_REPORTS = "/placements/reports";
+export const PLACEMENTS_TEAM = "/placements/team";
 
 export function placementCompaniesPaths() {
   return [ACADEMICS_PLACEMENT_COMPANIES, PLACEMENTS_COMPANIES];
