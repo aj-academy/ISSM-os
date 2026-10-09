@@ -37,16 +37,28 @@ export async function saveSubjectSyllabusAction(formData: FormData): Promise<Syl
     } catch {
       return { ok: false, message: "Syllabus units could not be read." };
     }
+    const subjectId = String(formData.get("subjectId") ?? "");
+    const before = await getSubjectSyllabus(subjectId);
     const data = await upsertSubjectSyllabus({
-      subjectId: String(formData.get("subjectId") ?? ""),
+      subjectId,
       overview: String(formData.get("overview") ?? ""),
       units,
     });
     revalidatePath("/academics/admin/academic");
-    return { ok: true, message: "Syllabus saved.", data };
+    return {
+      ok: true,
+      message: before
+        ? "Syllabus updated successfully."
+        : "Syllabus saved successfully.",
+      data,
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") logger.error("Save syllabus failed");
-    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+    return {
+      ok: false,
+      message: "Unable to save syllabus. Please try again.",
+      fieldErrors: safe.fieldErrors,
+    };
   }
 }

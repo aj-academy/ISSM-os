@@ -2,6 +2,10 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,6 +32,7 @@ export function SubjectSyllabusModal({
   programmeLabel,
   semesterLabel,
   onClose,
+  onSaved,
 }: {
   subjectId: string;
   subjectName: string;
@@ -35,25 +40,28 @@ export function SubjectSyllabusModal({
   programmeLabel?: string;
   semesterLabel?: string;
   onClose: () => void;
+  onSaved?: () => void;
 }) {
+  const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
+  const [hadExisting, setHadExisting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState("");
   const [units, setUnits] = useState<UnitDraft[]>([emptyUnit(1)]);
-  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void loadSubjectSyllabusAction(subjectId).then((result) => {
       if (cancelled) return;
       if (!result.ok) {
-        setError(result.message);
+        setError(academicFeedbackMessage(result.message, "Unable to load syllabus."));
         setLoading(false);
         return;
       }
       if (result.data) {
+        setHadExisting(true);
         setOverview(result.data.overview ?? "");
         setUnits(
           result.data.units.length > 0
@@ -67,6 +75,7 @@ export function SubjectSyllabusModal({
         );
         setEditing(true);
       } else {
+        setHadExisting(false);
         setEditing(false);
       }
       setLoading(false);
@@ -77,7 +86,6 @@ export function SubjectSyllabusModal({
   }, [subjectId]);
 
   function save() {
-    setMessage(null);
     setError(null);
     const formData = new FormData();
     formData.set("subjectId", subjectId);
@@ -99,10 +107,20 @@ export function SubjectSyllabusModal({
     startTransition(async () => {
       const result = await saveSubjectSyllabusAction(formData);
       if (!result.ok) {
-        setError(result.message);
+        const message = academicFeedbackMessage(
+          result.message,
+          "Unable to save syllabus. Please try again.",
+        );
+        setError(message);
+        toast.error(message);
         return;
       }
-      setMessage(result.message);
+      toast.success(
+        result.message ||
+          (hadExisting ? "Syllabus updated successfully." : "Syllabus saved successfully."),
+      );
+      if (onSaved) onSaved();
+      else onClose();
     });
   }
 
@@ -138,11 +156,6 @@ export function SubjectSyllabusModal({
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}
-          </p>
-        ) : null}
-        {message ? (
-          <p className="text-sm text-foreground" role="status">
-            {message}
           </p>
         ) : null}
 

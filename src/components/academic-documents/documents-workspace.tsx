@@ -8,6 +8,10 @@ import {
 } from "@/components/academic/academic-icon-action";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import type { DocumentsPageData } from "@/server/services/academic-documents/workspace";
 import {
@@ -27,6 +31,7 @@ export function DocumentsWorkspace(
     initialOwnerKey?: string;
   },
 ) {
+  const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
@@ -74,7 +79,19 @@ export function DocumentsWorkspace(
                 formData.set("ownerProfileId", selectedOwner.ownerProfileId);
               }
               const result = await uploadAcademicDocumentAction(formData);
-              setUploadMessage(result.ok ? "Document uploaded." : result.message || "Upload failed.");
+              if (result.ok) {
+                setUploadMessage("Document uploaded successfully.");
+                toast.success("Document uploaded successfully.");
+              } else {
+                const lower = (result.message ?? "").toLowerCase();
+                const msg = lower.includes("type") || lower.includes("unsupported")
+                  ? "Unsupported file type."
+                  : lower.includes("size") || lower.includes("large") || lower.includes("exceed")
+                    ? "File exceeds the allowed size."
+                    : academicFeedbackMessage(result.message, "Upload failed. Please try again.");
+                setUploadMessage(msg);
+                toast.error(msg);
+              }
             });
           }}
         >
@@ -317,8 +334,15 @@ export function DocumentsWorkspace(
           onClose={() => setArchiveId(null)}
           onConfirm={() => {
             startTransition(async () => {
-              await archiveAcademicDocumentAction(archiveId);
+              const result = await archiveAcademicDocumentAction(archiveId);
               setArchiveId(null);
+              if (result.ok) {
+                toast.success("Document removed successfully.");
+              } else {
+                toast.error(
+                  academicFeedbackMessage(result.message, "Unable to remove document. Please try again."),
+                );
+              }
             });
           }}
         />

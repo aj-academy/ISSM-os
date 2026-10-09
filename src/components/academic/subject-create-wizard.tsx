@@ -2,6 +2,10 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Field } from "@/components/academic/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +38,7 @@ export function SubjectCreateWizard({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const toast = useAcademicToast();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -106,10 +111,16 @@ export function SubjectCreateWizard({
       formData.set("name", name.trim());
       const created = await createSubjectAction(formData);
       if (!created.ok) {
-        setError(created.message);
+        const message = academicFeedbackMessage(
+          created.message,
+          "Unable to create subject. Please try again.",
+        );
+        setError(message);
+        toast.error(message);
         setStep(1);
         return;
       }
+      let withSyllabus = false;
       if (syllabusConfigured && created.id) {
         const unitsPayload = units
           .map((unit, index) => ({
@@ -129,14 +140,23 @@ export function SubjectCreateWizard({
           syllabusForm.set("unitsJson", JSON.stringify(unitsPayload.length > 0 ? unitsPayload : []));
           const syllabusResult = await saveSubjectSyllabusAction(syllabusForm);
           if (!syllabusResult.ok) {
-            setError(
-              `Subject was created, but syllabus could not be saved: ${syllabusResult.message}`,
+            const message = academicFeedbackMessage(
+              syllabusResult.message,
+              "Subject was created, but syllabus could not be saved.",
             );
+            setError(message);
+            toast.warning(message);
             onSuccess();
             return;
           }
+          withSyllabus = true;
         }
       }
+      toast.success(
+        withSyllabus
+          ? "Subject and syllabus created successfully."
+          : "Subject created successfully.",
+      );
       onSuccess();
     });
   }

@@ -3,6 +3,10 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -70,6 +74,7 @@ export function MarksWorkspaceView({
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const basePath = marksBasePathForRole(role);
   const [rows, setRows] = useState(() => toDraftRows(roster));
   const [message, setMessage] = useState<string | null>(null);
@@ -128,14 +133,26 @@ export function MarksWorkspaceView({
     startTransition(async () => {
       const result = await work();
       if (!result.ok) {
-        setError(result.message || `${label} failed. Please try again.`);
+        const msg = academicFeedbackMessage(
+          result.message,
+          "Unable to save marks. Please try again.",
+        );
+        setError(msg);
+        toast.error(msg);
         return;
       }
-      setMessage(
-        nextHint
-          ? `${label} succeeded. ${nextHint}`
-          : `${label} succeeded.`,
-      );
+      const success =
+        label.toLowerCase().includes("publish")
+          ? "Results published successfully."
+          : label.toLowerCase().includes("submit")
+            ? "Marks updated successfully."
+            : label.toLowerCase().includes("draft") || label.toLowerCase().includes("save")
+              ? "Marks saved successfully."
+              : nextHint
+                ? `${label} succeeded. ${nextHint}`
+                : `${label} succeeded.`;
+      setMessage(success);
+      toast.success(success);
       router.refresh();
     });
   }

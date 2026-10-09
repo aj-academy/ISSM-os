@@ -5,6 +5,10 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
+import {
   AssessmentField,
   assessmentFieldA11y,
 } from "@/components/academic-assessments/assessment-field";
@@ -213,7 +217,8 @@ export function AssessmentActions({
   );
 }
 
-function useMutationRunner(onDone: () => void) {
+function useMutationRunner(onDone: () => void, successMessage = "Assessment updated successfully.") {
+  const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   function run(execute: () => Promise<AssessmentMutationResult>) {
@@ -221,9 +226,15 @@ function useMutationRunner(onDone: () => void) {
     startTransition(async () => {
       const result = await execute();
       if (result.ok) {
+        toast.success(successMessage);
         onDone();
       } else {
-        setError(result.message);
+        const message = academicFeedbackMessage(
+          result.message,
+          "Unable to complete this assessment action. Please try again.",
+        );
+        setError(message);
+        toast.error(message);
       }
     });
   }

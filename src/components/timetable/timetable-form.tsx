@@ -1,6 +1,10 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Field } from "@/components/academic/fields";
 import { Button } from "@/components/ui/button";
 import { PERIOD_MINUTES, addMinutesToTime } from "@/lib/timetable/periods";
@@ -27,13 +31,31 @@ type AssignmentOption = {
 
 type MasterOption = { id: string; label: string };
 
+function timetableErrorMessage(message: string | undefined) {
+  const raw = (message ?? "").toLowerCase();
+  if (raw.includes("faculty") && (raw.includes("overlap") || raw.includes("conflict") || raw.includes("period"))) {
+    return "Faculty already has another class during this period.";
+  }
+  if (raw.includes("section") && (raw.includes("overlap") || raw.includes("conflict") || raw.includes("period"))) {
+    return "This section already has another class during this period.";
+  }
+  return academicFeedbackMessage(message, "Unable to save class. Please try again.");
+}
+
 function useTimetableFormAction(
   action: (formData: FormData) => Promise<TimetableActionResult>,
+  successMessage: string,
   onDone?: () => void,
 ) {
+  const toast = useAcademicToast();
   return useActionState(async (_prev: TimetableActionResult | null, formData: FormData) => {
     const next = await action(formData);
-    if (next.ok) onDone?.();
+    if (next.ok) {
+      toast.success(successMessage);
+      onDone?.();
+    } else {
+      toast.error(timetableErrorMessage(next.message));
+    }
     return next;
   }, null);
 }
@@ -69,7 +91,11 @@ export function TimetableCreateForm({
   compactContext?: boolean;
   onCreated?: () => void;
 }) {
-  const [result, formAction, pending] = useTimetableFormAction(createTimetableAction, onCreated);
+  const [result, formAction, pending] = useTimetableFormAction(
+    createTimetableAction,
+    "Class scheduled successfully.",
+    onCreated,
+  );
   const [academicYearId, setAcademicYearId] = useState(initialAcademicYearId ?? "");
   const [sectionId, setSectionId] = useState(initialSectionId ?? "");
   const [subjectId, setSubjectId] = useState("");
@@ -412,7 +438,11 @@ export function TimetableEditForm({
   assignments: AssignmentOption[];
   onSaved?: () => void;
 }) {
-  const [result, formAction, pending] = useTimetableFormAction(updateTimetableAction, onSaved);
+  const [result, formAction, pending] = useTimetableFormAction(
+    updateTimetableAction,
+    "Class updated successfully.",
+    onSaved,
+  );
   const sectionAssignments = useMemo(
     () =>
       assignments.filter((row) => {

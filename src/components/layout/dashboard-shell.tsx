@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import { AcademicToastProvider } from "@/components/academic/academic-toast";
 import { AdmissionsChromeSync } from "@/components/layout/admissions-chrome";
 import {
   IssmAppShell,
@@ -120,7 +121,11 @@ export async function DashboardShell({
         ) : null
       }
     >
-      {children}
+      {module === "ACADEMICS" ? (
+        <AcademicToastProvider>{children}</AcademicToastProvider>
+      ) : (
+        children
+      )}
     </IssmAppShell>
   );
 }

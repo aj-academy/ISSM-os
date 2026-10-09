@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import {
   saveAttendanceDraftAction,
@@ -64,6 +68,7 @@ export function FacultyAttendanceMarkingWorkspace({
   pendingCorrectionEntryIds = [],
 }: Props) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const [marks, setMarks] = useState<MarkMap>(() => buildMarks(initialRoster));
   const [chooserFor, setChooserFor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -149,10 +154,16 @@ export function FacultyAttendanceMarkingWorkspace({
     startTransition(async () => {
       const result = await saveAttendanceDraftAction({ sessionId, marks: payload });
       if (!result.ok) {
-        setError(result.message);
+        const msg = academicFeedbackMessage(
+          result.message,
+          "Unable to save attendance draft. Please try again.",
+        );
+        setError(msg);
+        toast.error(msg);
         return;
       }
-      setMessage(result.message);
+      setMessage("Attendance draft saved.");
+      toast.success("Attendance draft saved.");
       router.refresh();
     });
   }
@@ -175,7 +186,12 @@ export function FacultyAttendanceMarkingWorkspace({
       if (payload.length > 0) {
         const draft = await saveAttendanceDraftAction({ sessionId, marks: payload });
         if (!draft.ok) {
-          setError(draft.message);
+          const msg = academicFeedbackMessage(
+            draft.message,
+            "Unable to save attendance. Please try again.",
+          );
+          setError(msg);
+          toast.error(msg);
           setConfirmOpen(false);
           return;
         }
@@ -183,10 +199,17 @@ export function FacultyAttendanceMarkingWorkspace({
       const result = await submitAttendanceAction({ sessionId });
       setConfirmOpen(false);
       if (!result.ok) {
-        setError(result.message);
+        const lower = (result.message ?? "").toLowerCase();
+        const msg =
+          lower.includes("already") || lower.includes("duplicate")
+            ? "Attendance has already been recorded for this class."
+            : academicFeedbackMessage(result.message, "Unable to submit attendance. Please try again.");
+        setError(msg);
+        toast.error(msg);
         return;
       }
-      setMessage(result.message || "Attendance submitted.");
+      setMessage("Attendance submitted successfully.");
+      toast.success("Attendance submitted successfully.");
       setSubmittedBanner(true);
       router.refresh();
     });
