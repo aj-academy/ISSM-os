@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
   moduleAccessLabel,
+  moduleAdminDisplayLabel,
   moduleRoleLabel,
   platformRoleLabel,
   userStatusLabel,
@@ -40,7 +41,11 @@ function moduleAccessSummary(modules: OsModule[]) {
 function moduleRolesSummary(row: PlatformUserDirectoryRow) {
   const parts: string[] = [];
   for (const item of row.module_roles) {
-    parts.push(`${moduleAccessLabel(item.module)}: ${moduleRoleLabel(item.role)}`);
+    const roleLabel =
+      item.role === "MODULE_ADMIN"
+        ? moduleAdminDisplayLabel(item.module)
+        : moduleRoleLabel(item.role);
+    parts.push(`${moduleAccessLabel(item.module)}: ${roleLabel}`);
   }
   for (const role of row.admissions_roles) {
     parts.push(`Admissions: ${moduleRoleLabel(role)}`);
@@ -386,7 +391,7 @@ export function SuperAdminUsersWorkspace({
               </section>
 
               <section className="space-y-3">
-                <h3 className="font-semibold">Access</h3>
+                <h3 className="font-semibold">Module access</h3>
                 {detail.modules.map((item) => (
                   <div key={item.module} className="rounded-md border border-[var(--issm-line)] px-3 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -395,13 +400,34 @@ export function SuperAdminUsersWorkspace({
                         <p className="text-muted-foreground">
                           Access: {item.access ? "Enabled" : "Not enabled"}
                         </p>
+                        {item.roles.includes("MODULE_ADMIN") ? (
+                          <p className="mt-1">
+                            <span className="inline-flex rounded-md bg-[var(--issm-brand-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-brand-dark)]">
+                              {moduleAdminDisplayLabel(item.module as OsModule)}
+                            </span>
+                          </p>
+                        ) : null}
                         <p className="text-muted-foreground">
-                          Roles:{" "}
-                          {[...item.roles, ...item.admissionsRoles].length
-                            ? [...item.roles, ...item.admissionsRoles].map(moduleRoleLabel).join(", ")
+                          Module admin assignments:{" "}
+                          {item.roles.includes("MODULE_ADMIN")
+                            ? moduleAdminDisplayLabel(item.module as OsModule)
+                            : "—"}
+                        </p>
+                        <p className="text-muted-foreground">
+                          Other roles:{" "}
+                          {[
+                            ...item.roles.filter((code) => code !== "MODULE_ADMIN"),
+                            ...item.admissionsRoles,
+                          ].length
+                            ? [
+                                ...item.roles.filter((code) => code !== "MODULE_ADMIN"),
+                                ...item.admissionsRoles,
+                              ]
+                                .map(moduleRoleLabel)
+                                .join(", ")
                             : "—"}
                           {item.module === "ADMISSIONS" && item.admissionsRoles.length > 0
-                            ? " (Admissions staff — read-only here)"
+                            ? " (Admissions staff — managed in Admissions)"
                             : ""}
                         </p>
                       </div>

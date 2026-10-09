@@ -59,6 +59,7 @@ describe("placement phase 12 step 3 reports workspace", () => {
       "Hiring Journey",
       "Offers & Joining",
       "Reports",
+      "Team",
     ]);
     expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual([
       "Dashboard",
@@ -70,6 +71,7 @@ describe("placement phase 12 step 3 reports workspace", () => {
       "Offers & Joining",
       "Reports",
     ]);
+    expect(placementsCoordinatorNavLinks.some((l) => l.label === "Team")).toBe(false);
     expect(placementsStudentNavLinks.some((l) => /reports/i.test(l.key))).toBe(false);
     expect(placementsStudentNavLinks.some((l) => /reports/i.test(l.label))).toBe(false);
     expect(moduleLinks).toContain("PLACEMENTS_REPORTS");

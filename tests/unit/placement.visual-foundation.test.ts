@@ -12,8 +12,8 @@ function read(file: string) {
 }
 
 describe("placement visual foundation contracts", () => {
-  it("staff sidebar is Dashboard / Companies / Drives / Students / Hiring Journey / Offers & Joining / Reports", () => {
-    const labels = [
+  it("staff sidebar is Dashboard / Companies / Drives / Students / Hiring Journey / Offers & Joining / Reports; Team is Head-only", () => {
+    const operationalLabels = [
       "Dashboard",
       "Companies",
       "Drives",
@@ -23,7 +23,7 @@ describe("placement visual foundation contracts", () => {
       "Offers & Joining",
       "Reports",
     ];
-    const icons = [
+    const operationalIcons = [
       "LayoutDashboard",
       "Building2",
       "BriefcaseBusiness",
@@ -33,12 +33,15 @@ describe("placement visual foundation contracts", () => {
       "BadgeCheck",
       "ChartNoAxesCombined",
     ];
-    expect(placementsAdminNavLinks.map((l) => l.label)).toEqual(labels);
-    expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual(labels);
+    // Placement Head owns module team management; Coordinator keeps operational nav only.
+    expect(placementsAdminNavLinks.map((l) => l.label)).toEqual([...operationalLabels, "Team"]);
+    expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual(operationalLabels);
     expect(placementsAdminNavLinks.some((l) => /Placement Head/i.test(l.label))).toBe(false);
     expect(placementsCoordinatorNavLinks.some((l) => /Coordinator/i.test(l.label))).toBe(false);
-    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual(icons);
-    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual(icons);
+    expect(placementsCoordinatorNavLinks.some((l) => l.label === "Team")).toBe(false);
+    expect(placementsAdminNavLinks.map((l) => l.icon)).toEqual([...operationalIcons, "UsersRound"]);
+    expect(placementsCoordinatorNavLinks.map((l) => l.icon)).toEqual(operationalIcons);
+    expect(placementsAdminNavLinks.find((l) => l.label === "Team")?.href).toBe("/placements/team");
   });
 
   it("Head and Coordinator land on the Placement dashboard", () => {

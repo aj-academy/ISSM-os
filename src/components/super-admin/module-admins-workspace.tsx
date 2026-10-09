@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { useAcademicToast } from "@/components/academic/academic-toast";
 import {
   SuperAdminIconAction,
   SuperAdminIconActions,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/super-admin/onboarding-roles";
 import {
   moduleAccessLabel,
-  moduleRoleLabel,
+  moduleAdminDisplayLabel,
   userStatusLabel,
 } from "@/lib/super-admin/role-labels";
 import {
@@ -31,7 +32,7 @@ import type {
   PlatformUserDirectoryRow,
 } from "@/server/services/global-admin/platform-access";
 
-type AssignStep = 1 | 2 | 3 | 4;
+type AssignStep = 1 | 2 | 3;
 
 export function SuperAdminModuleAdminsWorkspace({
   admins,
@@ -43,7 +44,9 @@ export function SuperAdminModuleAdminsWorkspace({
   loadError?: string;
 }) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
+  const [manageModule, setManageModule] = useState<OsModule | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignStep, setAssignStep] = useState<AssignStep>(1);
   const [assignModule, setAssignModule] = useState<OsModule>("ACADEMICS");
@@ -80,13 +83,19 @@ export function SuperAdminModuleAdminsWorkspace({
   }, [admins, assignModule, assignQuery, users]);
 
   const selectedUser = users.find((row) => row.id === assignUserId) ?? null;
+  const manageRows = manageModule ? byModule[manageModule] : [];
 
   function refresh() {
     router.refresh();
   }
 
-  function openAssign(module?: OsModule) {
-    setAssignModule(module ?? "ACADEMICS");
+  function openManage(module: OsModule) {
+    setManageModule(module);
+    setError(null);
+  }
+
+  function openAssign(module: OsModule) {
+    setAssignModule(module);
     setAssignUserId("");
     setAssignQuery("");
     setAssignStep(1);
@@ -117,8 +126,10 @@ export function SuperAdminModuleAdminsWorkspace({
         setError(result.message);
         return;
       }
+      const label = moduleAdminDisplayLabel(assignModule);
       setSuccessModule(assignModule);
-      setAssignStep(4);
+      setAssignStep(3);
+      toast.success(`${label} created successfully.`);
       refresh();
     });
   }
@@ -134,8 +145,10 @@ export function SuperAdminModuleAdminsWorkspace({
       setRevokeTarget(null);
       if (!result.ok) {
         setError(result.message);
+        toast.error(result.message);
         return;
       }
+      toast.success(`${moduleAdminDisplayLabel(revokeTarget.module)} removed.`);
       refresh();
     });
   }
@@ -143,16 +156,24 @@ export function SuperAdminModuleAdminsWorkspace({
   return (
     <div className="space-y-4">
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
-      {error && !assignOpen ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error && !assignOpen && !manageModule ? (
+        <p className="text-sm text-destructive">{error}</p>
+      ) : null}
 
-      <p className="text-sm text-muted-foreground">
-        Super Admin creates Module Admins only. Faculty, Faculty Coordinators, Counsellors, and
-        Placement Coordinators are managed inside each module.
-      </p>
+      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3 text-sm">
+        <p className="font-medium text-[var(--issm-ink)]">Module Admins manage their own teams</p>
+        <p className="mt-1 text-muted-foreground">
+          Assign the administrator responsible for managing each module. They can manage their module team and access.
+          Super Admin creates Module Admins only. Faculty, Faculty Coordinators, Counsellors, and Placement Coordinators are managed inside each module.
+        </p>
+      </div>
 
       <div className="grid gap-3 lg:grid-cols-3">
         {OS_MODULES.map((osModule) => {
           const rows = byModule[osModule];
+          const adminLabel = moduleAdminDisplayLabel(osModule);
+          const status =
+            rows.length === 0 ? "Unassigned" : rows.every((r) => r.status === "ACTIVE") ? "Active" : "Needs review";
           return (
             <section
               key={osModule}
@@ -163,66 +184,124 @@ export function SuperAdminModuleAdminsWorkspace({
                   <h3 className="font-semibold text-[var(--issm-ink)]">
                     {moduleAccessLabel(osModule)}
                   </h3>
-                  <p className="text-xs text-muted-foreground">Module Admin ownership</p>
+                  <p className="text-xs text-muted-foreground">{adminLabel}</p>
                 </div>
                 <MetricCard compact label="Admins" value={rows.length} />
               </div>
 
-              {rows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No Module Admin assigned yet.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {rows.map((row) => (
-                    <li
-                      key={`${row.user_id}:${row.module}`}
-                      className="rounded-md border border-[var(--issm-line)]/70 px-3 py-2 text-sm"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="font-medium">{row.full_name}</p>
-                          <p className="text-muted-foreground">{row.email}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {userStatusLabel(row.status)} · {moduleRoleLabel(row.role)}
-                          </p>
-                        </div>
-                        <SuperAdminIconActions>
-                          <SuperAdminIconAction
-                            label="View module admin"
-                            icon="view"
-                            onClick={() => setViewTarget(row)}
-                          />
-                          <SuperAdminIconAction
-                            label="Revoke module admin"
-                            icon="deactivate"
-                            data-action="REVOKE_ADMIN"
-                            onClick={() => setRevokeTarget(row)}
-                          />
-                        </SuperAdminIconActions>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Current Module Admin(s)</dt>
+                  <dd className="text-right font-medium">
+                    {rows.length === 0
+                      ? "None"
+                      : rows.map((row) => row.full_name).join(", ")}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Status</dt>
+                  <dd>{status}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Last updated</dt>
+                  <dd>—</dd>
+                </div>
+              </dl>
 
-              <Button type="button" size="compact" onClick={() => openAssign(osModule)}>
-                Add Module Admin
+              <Button type="button" size="compact" onClick={() => openManage(osModule)}>
+                Manage Admins
               </Button>
             </section>
           );
         })}
       </div>
 
+      {manageModule ? (
+        <AcademicsLargeModal
+          title={`${moduleAccessLabel(manageModule)} — Module Administration`}
+          subtitle="Assign Module Admin only. Lower roles stay inside the module."
+          size="lg"
+          onClose={() => setManageModule(null)}
+          error={error}
+          footer={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() => setManageModule(null)}
+              >
+                Close
+              </Button>
+              <Button type="button" size="compact" onClick={() => openAssign(manageModule)}>
+                Add {moduleAdminDisplayLabel(manageModule)}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              Assign the administrator responsible for managing this module. They can manage their
+              module team and access.
+            </p>
+            {manageRows.length === 0 ? (
+              <p className="text-muted-foreground">No Module Admin assigned yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {manageRows.map((row) => (
+                  <li
+                    key={`${row.user_id}:${row.module}`}
+                    className="rounded-md border border-[var(--issm-line)]/70 px-3 py-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium">{row.full_name}</p>
+                        <p className="text-muted-foreground">{row.email}</p>
+                        <p className="mt-1">
+                          <span className="inline-flex rounded-md bg-[var(--issm-brand-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-brand-dark)]">
+                            {moduleAdminDisplayLabel(row.module)}
+                          </span>
+                          <span className="ml-2 text-xs text-muted-foreground">
+                            {userStatusLabel(row.status)}
+                          </span>
+                        </p>
+                      </div>
+                      <SuperAdminIconActions>
+                        <SuperAdminIconAction
+                          label="View module admin"
+                          icon="view"
+                          onClick={() => setViewTarget(row)}
+                        />
+                        <SuperAdminIconAction
+                          label="Revoke module admin"
+                          icon="deactivate"
+                          data-action="REVOKE_ADMIN"
+                          onClick={() => setRevokeTarget(row)}
+                        />
+                      </SuperAdminIconActions>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-muted-foreground">{moduleAdminHandoffNote(manageModule)}</p>
+          </div>
+        </AcademicsLargeModal>
+      ) : null}
+
       {assignOpen ? (
         <AcademicsLargeModal
-          title="Add Module Admin"
+          title={
+            successModule
+              ? `${moduleAdminDisplayLabel(successModule)} created successfully.`
+              : `Add ${moduleAdminDisplayLabel(assignModule)}`
+          }
           subtitle={
             successModule
               ? "Assignment complete"
               : assignStep === 1
-                ? "Select module"
-                : assignStep === 2
-                  ? "Select existing user"
-                  : "Review"
+                ? "Select existing user"
+                : "Review"
           }
           size="lg"
           onClose={closeAssign}
@@ -261,12 +340,12 @@ export function SuperAdminModuleAdminsWorkspace({
                     Back
                   </Button>
                 ) : null}
-                {assignStep < 3 ? (
+                {assignStep < 2 ? (
                   <Button
                     type="button"
                     size="compact"
-                    disabled={pending || (assignStep === 2 && !assignUserId)}
-                    onClick={() => setAssignStep((assignStep + 1) as AssignStep)}
+                    disabled={pending || !assignUserId}
+                    onClick={() => setAssignStep(2)}
                   >
                     Continue
                   </Button>
@@ -281,36 +360,31 @@ export function SuperAdminModuleAdminsWorkspace({
         >
           {successModule ? (
             <div className="space-y-3 text-sm">
-              <p className="font-medium">Module Admin assigned successfully</p>
+              <p className="font-medium">
+                {moduleAdminDisplayLabel(successModule)} created successfully.
+              </p>
               <p className="text-muted-foreground">{moduleAdminHandoffNote(successModule)}</p>
               <p className="text-muted-foreground">
                 This does not create Faculty, Counsellor, or Placement Coordinator roles. Those stay
-                module-owned.
+                module-owned. Add Module Admin only from this workspace.
               </p>
             </div>
           ) : (
             <div className="space-y-4 text-sm">
-              {assignStep === 1 ? (
-                <label className="block">
-                  <span className="mb-1 block text-muted-foreground">Module</span>
-                  <select
-                    value={assignModule}
-                    onChange={(event) => {
-                      setAssignModule(event.target.value as OsModule);
-                      setAssignUserId("");
-                    }}
-                    className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-                  >
-                    {OS_MODULES.map((module) => (
-                      <option key={module} value={module}>
-                        {moduleAccessLabel(module)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
+              <div className="grid gap-2 rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2 sm:grid-cols-2">
+                <p>
+                  <span className="text-muted-foreground">Module</span>
+                  <br />
+                  <span className="font-medium">{moduleAccessLabel(assignModule)}</span>
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Admin Role</span>
+                  <br />
+                  <span className="font-medium">{moduleAdminDisplayLabel(assignModule)}</span>
+                </p>
+              </div>
 
-              {assignStep === 2 ? (
+              {assignStep === 1 ? (
                 <>
                   <label className="block">
                     <span className="mb-1 block text-muted-foreground">Search existing user</span>
@@ -318,15 +392,18 @@ export function SuperAdminModuleAdminsWorkspace({
                       value={assignQuery}
                       onChange={(event) => setAssignQuery(event.target.value)}
                       placeholder="Name or email"
-                      className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                      className="h-9 w-full cursor-text rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                     />
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-muted-foreground">User</span>
+                    <span className="mb-1 block text-muted-foreground">
+                      User <span className="text-[var(--issm-danger)]" aria-hidden>*</span>
+                    </span>
                     <select
                       value={assignUserId}
                       onChange={(event) => setAssignUserId(event.target.value)}
-                      className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                      className="h-9 w-full cursor-pointer rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                      required
                     >
                       <option value="">Choose an active user</option>
                       {assignCandidates.map((row) => (
@@ -337,26 +414,29 @@ export function SuperAdminModuleAdminsWorkspace({
                     </select>
                   </label>
                   <p className="text-muted-foreground">
-                    To invite a new identity first, use Users / Access → Invite user, then assign
-                    Module Admin here.
+                    To invite a new identity first, use Users → Invite user, then assign Module Admin
+                    here.
                   </p>
                 </>
               ) : null}
 
-              {assignStep === 3 ? (
+              {assignStep === 2 || assignStep === 3 ? (
                 <div className="space-y-2">
+                  <p>
+                    <span className="text-muted-foreground">Name:</span>{" "}
+                    {selectedUser?.full_name ?? "—"}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Official Email:</span>{" "}
+                    {selectedUser?.email ?? "—"}
+                  </p>
                   <p>
                     <span className="text-muted-foreground">Module:</span>{" "}
                     {moduleAccessLabel(assignModule)}
                   </p>
                   <p>
-                    <span className="text-muted-foreground">User:</span>{" "}
-                    {selectedUser
-                      ? `${selectedUser.full_name} (${selectedUser.email})`
-                      : "Not selected"}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Role:</span> Module Admin
+                    <span className="text-muted-foreground">Admin Role:</span>{" "}
+                    {moduleAdminDisplayLabel(assignModule)}
                   </p>
                   <p>
                     <span className="text-muted-foreground">Status:</span> Active assignment
@@ -374,7 +454,7 @@ export function SuperAdminModuleAdminsWorkspace({
 
       {viewTarget ? (
         <AcademicsLargeModal
-          title="Module Admin"
+          title={moduleAdminDisplayLabel(viewTarget.module)}
           subtitle={moduleAccessLabel(viewTarget.module)}
           onClose={() => setViewTarget(null)}
           footer={
@@ -391,12 +471,14 @@ export function SuperAdminModuleAdminsWorkspace({
               <span className="text-muted-foreground">Email:</span> {viewTarget.email}
             </p>
             <p>
-              <span className="text-muted-foreground">Status:</span>{" "}
+              <span className="text-muted-foreground">Account status:</span>{" "}
               {userStatusLabel(viewTarget.status)}
             </p>
             <p>
-              <span className="text-muted-foreground">Role:</span>{" "}
-              {moduleRoleLabel(viewTarget.role)}
+              <span className="text-muted-foreground">Module admin assignment:</span>{" "}
+              <span className="inline-flex rounded-md bg-[var(--issm-brand-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-brand-dark)]">
+                {moduleAdminDisplayLabel(viewTarget.module)}
+              </span>
             </p>
             <p className="text-muted-foreground">{moduleAdminHandoffNote(viewTarget.module)}</p>
           </div>
@@ -405,8 +487,8 @@ export function SuperAdminModuleAdminsWorkspace({
 
       {revokeTarget ? (
         <AcademicConfirmDialog
-          title="Revoke Module Admin"
-          message={`Remove Module Admin for ${revokeTarget.full_name} on ${moduleAccessLabel(revokeTarget.module)}? This removes administrative access to this module. It does not delete the user.`}
+          title={`Remove ${moduleAdminDisplayLabel(revokeTarget.module)}`}
+          message={`Remove ${moduleAdminDisplayLabel(revokeTarget.module)} for ${revokeTarget.full_name}? This removes administrative access to this module. It does not delete the user.`}
           confirmLabel="Revoke Module Admin"
           destructive
           pending={pending}

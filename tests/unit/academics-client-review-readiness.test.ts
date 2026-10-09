@@ -88,7 +88,8 @@ describe("Academics client-review readiness", () => {
 
     const scopes = read("src/app/(protected)/academics/admin/scopes/page.tsx");
     expect(scopes).toContain("Staff Access");
-    expect(scopes).toContain("What this page does");
+    expect(scopes).toContain("Academics team");
+    expect(scopes).toContain("Faculty Coordinators");
     expect(scopes).not.toContain(".slice(0, 8)");
 
     const timetable = read("src/components/timetable/timetable-form.tsx");

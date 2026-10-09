@@ -27,6 +27,13 @@ export function moduleRoleLabel(code: string | null | undefined): string {
   return PLATFORM_ROLE_LABELS[code] ?? code;
 }
 
+/** Business-facing Module Admin badge for a specific module. */
+export function moduleAdminDisplayLabel(module: OsModule): string {
+  if (module === "ACADEMICS") return "Academics Admin";
+  if (module === "ADMISSIONS") return "Admissions Admin";
+  return "Placement Admin";
+}
+
 export function moduleAccessLabel(code: OsModule): string {
   return MODULE_LABEL[code];
 }

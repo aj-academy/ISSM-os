@@ -88,7 +88,7 @@ export const academicsAdminNavLinks: NavLink[] = [
   },
   {
     href: academicsPath("/academics/admin/scopes"),
-    label: "Staff Access",
+    label: "Team / Staff Access",
     key: "scopes",
     icon: "Shield",
     group: "Access",

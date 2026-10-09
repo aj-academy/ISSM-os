@@ -38,7 +38,7 @@ export function MetricCard({
     return card;
   }
   return (
-    <Link href={href} className="block">
+    <Link href={href} className="block cursor-pointer">
       {card}
     </Link>
   );
