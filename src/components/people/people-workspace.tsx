@@ -10,6 +10,10 @@ import {
 } from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
+import {
   FacultyProfileActionModal,
   StudentAcademicActionModal,
   StudentProfileActionModal,
@@ -450,6 +454,7 @@ function PeopleFormDialog({
     registerNumber?: string;
   }) => void;
 }) {
+  const toast = useAcademicToast();
   const mode = editing ? "edit" : "create";
   const createAction = kind === "students" ? createStudentAction : createFacultyAction;
   const updateAction = kind === "students" ? updateStudentAction : updateFacultyAction;
@@ -458,11 +463,29 @@ function PeopleFormDialog({
     async (_prev: PeopleActionResult | null, formData: FormData) => {
       const next = await action(formData);
       if (next.ok) {
+        toast.success(
+          kind === "students"
+            ? mode === "edit"
+              ? "Student updated successfully."
+              : "Student added successfully."
+            : mode === "edit"
+              ? "Faculty updated successfully."
+              : "Faculty added successfully.",
+        );
         onSuccess({
           id: next.id,
           name: String(formData.get("fullName") ?? ""),
           registerNumber: String(formData.get("registerNumber") ?? ""),
         });
+      } else {
+        toast.error(
+          academicFeedbackMessage(
+            next.message,
+            kind === "students"
+              ? "Unable to save student. Please try again."
+              : "Unable to save faculty. Please try again.",
+          ),
+        );
       }
       return next;
     },
@@ -510,11 +533,23 @@ function DeleteConfirmButton({
   id: string;
   onDone: () => void;
 }) {
+  const toast = useAcademicToast();
   const action = kind === "students" ? setStudentStatusAction : setFacultyStatusAction;
   const [result, formAction, pending] = useActionState(
     async (_prev: PeopleActionResult | null, formData: FormData) => {
       const next = await action(formData);
-      if (next.ok) onDone();
+      if (next.ok) {
+        toast.success(
+          kind === "students"
+            ? "Student deactivated successfully."
+            : "Faculty deactivated successfully.",
+        );
+        onDone();
+      } else {
+        toast.error(
+          academicFeedbackMessage(next.message, "Unable to deactivate. Please try again."),
+        );
+      }
       return next;
     },
     null,
@@ -546,10 +581,27 @@ function StatusButton({
   id: string;
   current: string;
 }) {
+  const toast = useAcademicToast();
   const nextStatus = current === "ACTIVE" ? "INACTIVE" : "ACTIVE";
   const action = kind === "students" ? setStudentStatusAction : setFacultyStatusAction;
   const [result, formAction, pending] = useActionState(
-    async (_prev: PeopleActionResult | null, formData: FormData) => action(formData),
+    async (_prev: PeopleActionResult | null, formData: FormData) => {
+      const next = await action(formData);
+      if (next.ok) {
+        toast.success(
+          kind === "students"
+            ? nextStatus === "INACTIVE"
+              ? "Student deactivated successfully."
+              : "Student activated successfully."
+            : nextStatus === "INACTIVE"
+              ? "Faculty deactivated successfully."
+              : "Faculty activated successfully.",
+        );
+      } else {
+        toast.error(academicFeedbackMessage(next.message, "Unable to update status. Please try again."));
+      }
+      return next;
+    },
     null,
   );
 

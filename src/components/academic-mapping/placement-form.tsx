@@ -1,6 +1,10 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Field } from "@/components/academic/fields";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,9 +43,22 @@ export function EnrolmentForm({
     specializations: Array<Option & { programmeId: string }>;
   };
 }) {
+  const toast = useAcademicToast();
   const action = mode === "progress" ? progressEnrolmentAction : createEnrolmentAction;
   const [result, formAction, pending] = useActionState(
-    async (_prev: MappingActionResult | null, formData: FormData) => action(formData),
+    async (_prev: MappingActionResult | null, formData: FormData) => {
+      const next = await action(formData);
+      if (next.ok) {
+        toast.success(
+          mode === "progress"
+            ? "Student enrolment updated successfully."
+            : "Student enrolment saved successfully.",
+        );
+      } else {
+        toast.error(academicFeedbackMessage(next.message, "Unable to save enrolment."));
+      }
+      return next;
+    },
     null,
   );
   const today = new Date().toISOString().slice(0, 10);
@@ -182,6 +199,7 @@ export function AssignmentForm({
   formId?: string;
   hideSubmit?: boolean;
 }) {
+  const toast = useAcademicToast();
   const today = new Date().toISOString().slice(0, 10);
   const [programmeId, setProgrammeId] = useState("");
   const [batchId, setBatchId] = useState("");
@@ -248,14 +266,17 @@ export function AssignmentForm({
     if (created > 0) {
       const message =
         created === subjectIds.length
-          ? `Saved ${created} subject assignment${created === 1 ? "" : "s"}. Next: open Timetable.`
+          ? "Faculty mapping saved successfully."
           : `Saved ${created} of ${subjectIds.length} subjects. ${lastError?.message ?? "Some duplicates may already exist."}`;
       setResult({ ok: true, message });
+      toast.success(message);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("issm:mapping-assignment-saved", { detail: { ok: true } }));
       }
     } else {
-      setResult(lastError ?? { ok: false, message: "Assignments could not be saved." });
+      const fail = lastError ?? { ok: false as const, message: "Assignments could not be saved." };
+      setResult(fail);
+      toast.error(academicFeedbackMessage(fail.message, "Unable to save faculty mapping."));
     }
     setPending(false);
   }

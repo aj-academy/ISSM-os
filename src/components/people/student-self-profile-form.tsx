@@ -2,6 +2,10 @@
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { updateOwnStudentProfileAction } from "@/server/actions/students";
 
@@ -11,10 +15,18 @@ export function StudentSelfProfileForm({
   initialMobile: string | null;
 }) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const [result, action, pending] = useActionState(
     async (_prev: { ok: boolean; message: string } | null, formData: FormData) => {
       const next = await updateOwnStudentProfileAction(formData);
-      if (next.ok) router.refresh();
+      if (next.ok) {
+        toast.success("Profile updated successfully.");
+        router.refresh();
+      } else {
+        toast.error(
+          academicFeedbackMessage(next.message, "Unable to update profile. Please try again."),
+        );
+      }
       return next;
     },
     null,

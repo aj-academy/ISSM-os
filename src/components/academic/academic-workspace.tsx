@@ -10,6 +10,10 @@ import {
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { MasterForm } from "@/components/academic/master-forms";
 import { SubjectCreateWizard } from "@/components/academic/subject-create-wizard";
 import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
@@ -80,6 +84,46 @@ const ADD_LABELS: Record<AcademicTab, string> = {
   sections: "Add Section",
   subjects: "Add Subject",
   specializations: "Add Specialization",
+};
+
+const SUCCESS_CREATE: Record<AcademicTab, string> = {
+  programmes: "Academic programme created successfully.",
+  "academic-years": "Academic year created successfully.",
+  batches: "Cohort created successfully.",
+  semesters: "Semester created successfully.",
+  sections: "Section created successfully.",
+  subjects: "Subject created successfully.",
+  specializations: "Specialization created successfully.",
+};
+
+const SUCCESS_UPDATE: Record<AcademicTab, string> = {
+  programmes: "Academic programme updated successfully.",
+  "academic-years": "Academic year updated successfully.",
+  batches: "Cohort updated successfully.",
+  semesters: "Semester updated successfully.",
+  sections: "Section updated successfully.",
+  subjects: "Subject updated successfully.",
+  specializations: "Specialization updated successfully.",
+};
+
+const SUCCESS_ARCHIVE: Record<AcademicTab, string> = {
+  programmes: "Academic programme archived successfully.",
+  "academic-years": "Academic year archived successfully.",
+  batches: "Cohort archived successfully.",
+  semesters: "Semester archived successfully.",
+  sections: "Section archived successfully.",
+  subjects: "Subject archived successfully.",
+  specializations: "Specialization archived successfully.",
+};
+
+const SUCCESS_ACTIVATE: Record<AcademicTab, string> = {
+  programmes: "Academic programme activated successfully.",
+  "academic-years": "Academic year activated successfully.",
+  batches: "Cohort activated successfully.",
+  semesters: "Semester activated successfully.",
+  sections: "Section activated successfully.",
+  subjects: "Subject activated successfully.",
+  specializations: "Specialization activated successfully.",
 };
 
 const createActions = {
@@ -368,7 +412,8 @@ export function AcademicWorkspace({
             options.semesters.find((row) => row.id === String(syllabusSubject.semester_id ?? ""))
               ?.label
           }
-          onClose={() => {
+          onClose={() => setSyllabusSubject(null)}
+          onSaved={() => {
             setSyllabusSubject(null);
             router.refresh();
           }}
@@ -519,12 +564,25 @@ function MasterFormDialog({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const toast = useAcademicToast();
   const mode = editing ? "edit" : "create";
   const action = mode === "edit" ? updateActions[tab] : createActions[tab];
   const [result, formAction, pending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
       const next = await action(formData);
-      if (next.ok) onSuccess();
+      if (next.ok) {
+        toast.success(mode === "edit" ? SUCCESS_UPDATE[tab] : SUCCESS_CREATE[tab]);
+        onSuccess();
+      } else {
+        toast.error(
+          academicFeedbackMessage(
+            next.message,
+            mode === "edit"
+              ? "Unable to update this record. Please try again."
+              : "Unable to create this record. Please try again.",
+          ),
+        );
+      }
       return next;
     },
     null,
@@ -570,11 +628,26 @@ function StatusButton({
   id: string;
   nextStatus: "ACTIVE" | "ARCHIVED";
 }) {
+  const router = useRouter();
+  const toast = useAcademicToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, formAction, pending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
       const next = await statusActions[tab](formData);
-      if (next.ok) setConfirmOpen(false);
+      if (next.ok) {
+        toast.success(nextStatus === "ARCHIVED" ? SUCCESS_ARCHIVE[tab] : SUCCESS_ACTIVATE[tab]);
+        setConfirmOpen(false);
+        router.refresh();
+      } else {
+        toast.error(
+          academicFeedbackMessage(
+            next.message,
+            nextStatus === "ARCHIVED"
+              ? "Unable to archive this record. Please try again."
+              : "Unable to activate this record. Please try again.",
+          ),
+        );
+      }
       return next;
     },
     null,

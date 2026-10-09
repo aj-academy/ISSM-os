@@ -6,6 +6,10 @@ import {
   AcademicIconAction,
   type AcademicActionIcon,
 } from "@/components/academic/academic-icon-action";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { PERIOD_MINUTES, addMinutesToTime } from "@/lib/timetable/periods";
 import {
@@ -23,6 +27,7 @@ function ActionForm({
   extra,
   icon,
   onDone,
+  successMessage,
 }: {
   action: (formData: FormData) => Promise<TimetableActionResult>;
   hidden: Record<string, string>;
@@ -30,11 +35,18 @@ function ActionForm({
   extra?: ReactNode;
   icon?: AcademicActionIcon;
   onDone?: () => void;
+  successMessage?: string;
 }) {
+  const toast = useAcademicToast();
   const [result, formAction, pending] = useActionState(
     async (_prev: TimetableActionResult | null, formData: FormData) => {
       const next = await action(formData);
-      if (next.ok) onDone?.();
+      if (next.ok) {
+        toast.success(successMessage ?? next.message ?? "Saved successfully.");
+        onDone?.();
+      } else {
+        toast.error(academicFeedbackMessage(next.message, "Unable to complete this action. Please try again."));
+      }
       return next;
     },
     null,
@@ -87,6 +99,7 @@ export function PublishArchiveButtons({
             hidden={{ id, expectedVersion: String(version) }}
             label="Publish timetable"
             icon="publish"
+            successMessage="Timetable published successfully."
             onDone={onDone}
           />
         </div>
@@ -97,6 +110,7 @@ export function PublishArchiveButtons({
           hidden={{ id, expectedVersion: String(version) }}
           label="Archive timetable"
           icon="archive"
+          successMessage="Timetable archived successfully."
           onDone={onDone}
         />
       ) : null}
@@ -128,6 +142,7 @@ export function ExceptionForms({
           action={cancelOccurrenceAction}
           hidden={{ timetableEntryId: entryId }}
           label="Confirm cancel"
+          successMessage="Class cancelled successfully."
           onDone={onDone}
           extra={
             <>
@@ -153,6 +168,7 @@ export function ExceptionForms({
           action={rescheduleOccurrenceAction}
           hidden={{ timetableEntryId: entryId }}
           label="Confirm reschedule"
+          successMessage="Class rescheduled successfully."
           onDone={onDone}
           extra={
             <>

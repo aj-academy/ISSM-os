@@ -4,10 +4,15 @@ import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicIconAction } from "@/components/academic/academic-icon-action";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { endAssignmentAction, type MappingActionResult } from "@/server/actions/academic-mapping";
 
 export function EndAssignmentButton({ id }: { id: string }) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [, , formPending] = useActionState(
@@ -39,9 +44,19 @@ export function EndAssignmentButton({ id }: { id: string }) {
               const formData = new FormData();
               formData.set("id", id);
               formData.set("effectiveTo", today);
-              await endAssignmentAction(formData);
+              const result = await endAssignmentAction(formData);
               setConfirmOpen(false);
-              router.refresh();
+              if (result.ok) {
+                toast.success("Faculty mapping removed successfully.");
+                router.refresh();
+              } else {
+                toast.error(
+                  academicFeedbackMessage(
+                    result.message,
+                    "Unable to remove faculty mapping. Please try again.",
+                  ),
+                );
+              }
             });
           }}
         />

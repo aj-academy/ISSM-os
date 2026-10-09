@@ -2,11 +2,21 @@
 
 import { useActionState } from "react";
 import { AcademicIconAction } from "@/components/academic/academic-icon-action";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { applyPendingMappingAction, type MappingActionResult } from "@/server/actions/academic-mapping";
 
 export function ApplyPendingButton({ rowId }: { rowId: string }) {
+  const toast = useAcademicToast();
   const [result, formAction, pending] = useActionState(
-    async (_prev: MappingActionResult | null, formData: FormData) => applyPendingMappingAction(formData),
+    async (_prev: MappingActionResult | null, formData: FormData) => {
+      const next = await applyPendingMappingAction(formData);
+      if (next.ok) toast.success("Faculty mapping saved successfully.");
+      else toast.error(academicFeedbackMessage(next.message, "Unable to apply mapping."));
+      return next;
+    },
     null,
   );
   return (

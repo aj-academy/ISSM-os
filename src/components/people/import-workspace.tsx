@@ -2,6 +2,10 @@
 
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AcademicIconLink } from "@/components/academic/academic-icon-action";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -35,19 +39,37 @@ export function ImportWorkspace({
   rows: ImportJobRow[];
 }) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const base = type === "STUDENT" ? "/academics/admin/students" : "/academics/admin/faculty";
   const [previewResult, previewAction, previewPending] = useActionState(
     async (_prev: ImportActionResult | null, formData: FormData) => {
       const result = await previewImportAction(formData);
       if (result.ok && result.jobId) {
+        toast.success("Import file validated. Review the preview.");
         router.push(`${base}/import?jobId=${result.jobId}`);
+      } else if (!result.ok) {
+        toast.error(academicFeedbackMessage(result.message, "Unable to validate import file."));
       }
       return result;
     },
     null,
   );
   const [confirmResult, confirmAction, confirmPending] = useActionState(
-    async (_prev: ImportActionResult | null, formData: FormData) => confirmImportAction(formData),
+    async (_prev: ImportActionResult | null, formData: FormData) => {
+      const result = await confirmImportAction(formData);
+      if (result.ok) {
+        if (typeof result.remaining === "number" && result.remaining > 0) {
+          toast.success(result.message || `Imported a batch. ${result.remaining} rows remaining.`);
+        } else {
+          toast.success(
+            type === "STUDENT" ? "Student import completed." : "Faculty import completed.",
+          );
+        }
+      } else {
+        toast.error(academicFeedbackMessage(result.message, "Import could not be completed."));
+      }
+      return result;
+    },
     null,
   );
 
