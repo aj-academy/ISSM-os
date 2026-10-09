@@ -1569,6 +1569,8 @@ export const admissionStudentHandoverIdSchema = z
   .object({ id: z.string().uuid("Select a valid handover.") })
   .strict();
 
+const discussionMeetingModeSchema = z.enum(["ONLINE", "IN_PERSON", "PHONE"]).nullable().optional();
+
 export const admissionCounsellorDiscussionSaveSchema = z
   .object({
     applicationId: z.string().uuid("Select a valid application."),
@@ -1577,15 +1579,42 @@ export const admissionCounsellorDiscussionSaveSchema = z
     recommendation: optionalTrimmed(4000),
     nextActionNotes: optionalTrimmed(4000),
     remarks: optionalTrimmed(4000),
+    scheduledAt: z
+      .string()
+      .trim()
+      .nullable()
+      .optional()
+      .refine((value) => value == null || value === "" || Number.isFinite(Date.parse(value)), {
+        message: "Enter a valid schedule date and time.",
+      }),
+    meetingMode: discussionMeetingModeSchema,
+    meetingLink: optionalTrimmed(2000),
+    meetingVenue: optionalTrimmed(2000),
+    cancel: z.boolean().optional().default(false),
     complete: z.boolean().optional().default(false),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.complete && value.cancel) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["complete"],
+        message: "Cannot complete and cancel in the same save.",
+      });
+    }
     if (value.complete && !value.recommendation?.trim()) {
       ctx.addIssue({
         code: "custom",
         path: ["recommendation"],
         message: "Recommendation is required to complete counsellor discussion.",
+      });
+    }
+    const scheduled = value.scheduledAt?.trim();
+    if (scheduled && !value.cancel && !value.complete && !Number.isFinite(Date.parse(scheduled))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["scheduledAt"],
+        message: "Enter a valid schedule date and time.",
       });
     }
   });
@@ -1610,10 +1639,29 @@ export const admissionFeeDiscussionSaveSchema = z
     scholarshipNotes: optionalTrimmed(4000),
     paymentPlanNotes: optionalTrimmed(4000),
     remarks: optionalTrimmed(4000),
+    scheduledAt: z
+      .string()
+      .trim()
+      .nullable()
+      .optional()
+      .refine((value) => value == null || value === "" || Number.isFinite(Date.parse(value)), {
+        message: "Enter a valid schedule date and time.",
+      }),
+    meetingMode: discussionMeetingModeSchema,
+    meetingLink: optionalTrimmed(2000),
+    meetingVenue: optionalTrimmed(2000),
+    cancel: z.boolean().optional().default(false),
     complete: z.boolean().optional().default(false),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.complete && value.cancel) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["complete"],
+        message: "Cannot complete and cancel in the same save.",
+      });
+    }
     if (value.complete && (value.agreedAmount == null || Number.isNaN(value.agreedAmount))) {
       ctx.addIssue({
         code: "custom",

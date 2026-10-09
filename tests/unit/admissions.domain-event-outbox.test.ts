@@ -33,7 +33,7 @@ const SQL = readFileSync(
 ).replace(/\r\n/g, "\n");
 
 const EXPANSION_SQL = readFileSync(
-  path.resolve(process.cwd(), "supabase/migrations/20260927180000_admissions_communications_automation.sql"),
+  path.resolve(process.cwd(), "supabase/migrations/20261009160000_admissions_comm_phase1_scheduling.sql"),
   "utf8",
 ).replace(/\r\n/g, "\n");
 
@@ -64,11 +64,7 @@ describe("outbox SQL contract", () => {
     const expandedTypes =
       EXPANSION_SQL.match(/admission_domain_events_type_check check \(\s*event_type in \(([^)]*)\)/)?.[1] ?? "";
     expect(expandedTypes.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(
-      // APPLICATION_INVITED / APPLICATION_STARTED are added by the self-apply migration
-      // (asserted in admissions.backend-stabilization.test.ts).
-      [...ADMISSION_DOMAIN_EVENT_TYPES]
-        .filter((t) => t !== "APPLICATION_INVITED" && t !== "APPLICATION_STARTED")
-        .sort(),
+      [...ADMISSION_DOMAIN_EVENT_TYPES].sort(),
     );
   });
 

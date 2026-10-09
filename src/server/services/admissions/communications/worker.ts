@@ -172,6 +172,50 @@ export async function buildTemplateVars(
     }
   }
   vars.status = payloadString(payload, "status") ?? payloadString(payload, "decision");
+  vars.document_name =
+    payloadString(payload, "document_name") ??
+    payloadString(payload, "document_type_name") ??
+    payloadString(payload, "document_type_code");
+  // Applicant-visible rejection copy only — never internal reviewer notes.
+  vars.rejection_reason =
+    payloadString(payload, "applicant_visible_reason") ??
+    payloadString(payload, "rejection_reason") ??
+    payloadString(payload, "reason");
+  const documentId = payloadString(payload, "document_id");
+  if (documentId && (!vars.document_name || !vars.rejection_reason)) {
+    const { data: docRow } = await service
+      .from("admission_application_documents")
+      .select("document_type_id, rejection_reason")
+      .eq("id", documentId)
+      .eq("institution_id", inst)
+      .maybeSingle();
+    if (docRow) {
+      if (!vars.rejection_reason) {
+        vars.rejection_reason = (docRow.rejection_reason as string | null) ?? null;
+      }
+      if (!vars.document_name && docRow.document_type_id) {
+        const { data: docType } = await service
+          .from("admission_document_types")
+          .select("name, code")
+          .eq("id", docRow.document_type_id)
+          .eq("institution_id", inst)
+          .maybeSingle();
+        vars.document_name =
+          (docType?.name as string | null) ?? (docType?.code as string | null) ?? null;
+      }
+    }
+  } else if (!vars.document_name) {
+    const documentTypeId = payloadString(payload, "document_type_id");
+    if (documentTypeId) {
+      const { data: docType } = await service
+        .from("admission_document_types")
+        .select("name, code")
+        .eq("id", documentTypeId)
+        .eq("institution_id", inst)
+        .maybeSingle();
+      vars.document_name = (docType?.name as string | null) ?? (docType?.code as string | null) ?? null;
+    }
+  }
 
   let programmeId: string | null = null;
   let counsellorUserId: string | null = null;
@@ -309,6 +353,55 @@ export async function buildTemplateVars(
         const missingDocuments = await listMissingRequiredDocuments(service, inst, job.application_id);
         vars.missing_documents =
           missingDocuments.length > 0 ? missingDocuments.map((doc) => doc.name).join(", ") : null;
+        if (
+          !vars.documents_url &&
+          referencesVariable(options.templateTexts, "documents_url") &&
+          missingDocuments.length > 0
+        ) {
+          try {
+            const { mintDocumentUploadAccessSystem } = await import(
+              "@/server/services/admissions/document-upload-portal"
+            );
+            const access = await mintDocumentUploadAccessSystem({
+              institutionId: inst,
+              applicationId: job.application_id,
+              documentTypeIds: missingDocuments.map((doc) => doc.documentTypeId),
+            });
+            vars.documents_url = access.documentsUrl;
+          } catch {
+            // leave unresolved → permanent fail (safer than exposing storage paths)
+          }
+        }
+      }
+
+      // Counselling / fee discussion schedule → reuse interview_at allowlisted slot.
+      if (!vars.interview_at && referencesVariable(options.templateTexts, "interview_at")) {
+        const counsellorDiscussionId = payloadString(payload, "counsellor_discussion_id");
+        if (counsellorDiscussionId) {
+          const { data: discussion } = await service
+            .from("admission_counsellor_discussions")
+            .select("scheduled_at")
+            .eq("id", counsellorDiscussionId)
+            .eq("institution_id", inst)
+            .maybeSingle();
+          vars.interview_at = formatTemplateDateTime(
+            (discussion?.scheduled_at as string | null) ?? null,
+            timeZone,
+          );
+        }
+        const feeDiscussionId = payloadString(payload, "fee_discussion_id");
+        if (!vars.interview_at && feeDiscussionId) {
+          const { data: discussion } = await service
+            .from("admission_fee_discussions")
+            .select("scheduled_at")
+            .eq("id", feeDiscussionId)
+            .eq("institution_id", inst)
+            .maybeSingle();
+          vars.interview_at = formatTemplateDateTime(
+            (discussion?.scheduled_at as string | null) ?? null,
+            timeZone,
+          );
+        }
       }
     }
   }
@@ -339,6 +432,48 @@ function templateTexts(template: AdmissionCommunicationTemplate) {
   return [template.subject, template.body_text, template.body_html];
 }
 
+/**
+ * Staff alert only after the job is terminal FAILED (not on transient retry).
+ * Never recurses: staff-ops-alert idempotency keys and alert markers are skipped.
+ */
+async function maybeAlertTerminalCommunicationFailure(
+  job: AdmissionCommunicationJobClaimed,
+  options: { retryable: boolean; category: string },
+) {
+  if (job.idempotency_key?.startsWith("staff-ops-alert:")) return;
+  if (options.category === "STAFF_OPS_ALERT_SKIP") return;
+
+  const service = createServiceRoleClient();
+  const { data } = await service
+    .from("admission_communication_jobs")
+    .select("status, attempt_count, last_error_category")
+    .eq("id", job.id)
+    .eq("institution_id", job.institution_id)
+    .maybeSingle();
+  if (!data || data.status !== "FAILED") return;
+  if (
+    options.retryable &&
+    data.last_error_category !== "ATTEMPTS_EXHAUSTED" &&
+    data.last_error_category !== "PERMANENT_FAILURE"
+  ) {
+    return;
+  }
+
+  try {
+    const { notifyStaffCommunicationJobTerminalFailure } = await import(
+      "@/server/services/admissions/communications/staff-operational-alerts"
+    );
+    await notifyStaffCommunicationJobTerminalFailure({
+      institutionId: job.institution_id,
+      jobId: job.id,
+      category: (data.last_error_category as string | null) ?? options.category,
+      attemptCount: Number(data.attempt_count ?? job.attempt_count ?? 1),
+    });
+  } catch {
+    // Never fail the worker because an alert failed; never recurse.
+  }
+}
+
 async function failPermanently(
   job: AdmissionCommunicationJobClaimed,
   category: "INVALID_DATA" | "CONFIG_ERROR",
@@ -354,6 +489,7 @@ async function failPermanently(
     errorSummary: message,
   });
   await queue.fail(job, { retryable: false, category, message });
+  await maybeAlertTerminalCommunicationFailure(job, { retryable: false, category });
   return "failed" as const;
 }
 
@@ -432,12 +568,17 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
       errorCategory: result.category,
       errorSummary: safeCommunicationErrorMessage(result.message),
     });
+    const waRetryable =
+      isRetryableCommunicationFailure(result.category) &&
+      !isPermanentCommunicationFailure(result.category);
     await queue.fail(job, {
-      retryable:
-        isRetryableCommunicationFailure(result.category) &&
-        !isPermanentCommunicationFailure(result.category),
+      retryable: waRetryable,
       category: result.category,
       message: safeCommunicationErrorMessage(result.message),
+    });
+    await maybeAlertTerminalCommunicationFailure(job, {
+      retryable: waRetryable,
+      category: result.category,
     });
     return "failed" as const;
   }
@@ -467,12 +608,17 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     errorCategory: result.category,
     errorSummary: safeCommunicationErrorMessage(result.message),
   });
+  const emailRetryable =
+    isRetryableCommunicationFailure(result.category) &&
+    !isPermanentCommunicationFailure(result.category);
   await queue.fail(job, {
-    retryable:
-      isRetryableCommunicationFailure(result.category) &&
-      !isPermanentCommunicationFailure(result.category),
+    retryable: emailRetryable,
     category: result.category,
     message: safeCommunicationErrorMessage(result.message),
+  });
+  await maybeAlertTerminalCommunicationFailure(job, {
+    retryable: emailRetryable,
+    category: result.category,
   });
   return "failed" as const;
 }
@@ -495,6 +641,10 @@ export async function processClaimedJobs(options: { limit?: number } = {}): Prom
         retryable: true,
         category: "INTERNAL_ERROR",
         message: safeCommunicationErrorMessage(error instanceof Error ? error.message : "Worker error"),
+      });
+      await maybeAlertTerminalCommunicationFailure(job, {
+        retryable: true,
+        category: "INTERNAL_ERROR",
       });
     }
   }

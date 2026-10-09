@@ -170,6 +170,17 @@ export async function processShikshaMockFixture(input: {
   const expected = secrets.api_key ?? secrets.webhook_key ?? secrets.API_KEY ?? "";
   if (expected) {
     if (!input.apiKey || !safeTimingEqual(input.apiKey, expected)) {
+      try {
+        const { notifyVendorAuthFailureThreshold } = await import(
+          "@/server/services/admissions/vendor-operational-alerts"
+        );
+        await notifyVendorAuthFailureThreshold({
+          institutionId: input.institutionId,
+          integrationId: integration.id,
+        });
+      } catch {
+        /* best-effort */
+      }
       return {
         ok: false,
         status: 401,

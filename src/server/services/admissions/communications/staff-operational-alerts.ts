@@ -1,0 +1,226 @@
+import "server-only";
+
+import { createEmailProvider } from "@/server/services/email/create-email-provider";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { logger } from "@/lib/logger/logger";
+
+/**
+ * Staff operational alerts for Phase 1C.
+ *
+ * - Never includes passwords or secrets.
+ * - Never recursively alerts when the staff alert itself fails.
+ * - Prefer consolidated messages over one email per row.
+ */
+
+const ALERT_MARKER = "staff-ops-alert";
+
+function maskSupportCopy(lines: string[]) {
+  return lines.filter(Boolean).join("\n");
+}
+
+async function resolveOpsRecipients(institutionId: string): Promise<string[]> {
+  const service = createServiceRoleClient();
+  const { data } = await service
+    .from("admissions_staff_memberships")
+    .select(
+      "role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( email, status )",
+    )
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "MODULE_ADMIN"])
+    .limit(20);
+
+  const emails: string[] = [];
+  for (const row of data ?? []) {
+    const users = row.users as
+      | { email?: string; status?: string }
+      | { email?: string; status?: string }[]
+      | null;
+    const user = Array.isArray(users) ? users[0] : users;
+    if (!user || user.status !== "ACTIVE") continue;
+    const email = String(user.email ?? "")
+      .trim()
+      .toLowerCase();
+    if (email.includes("@")) emails.push(email);
+  }
+  return [...new Set(emails)].slice(0, 10);
+}
+
+/**
+ * Terminal communication job failure (after retry exhaustion).
+ * Callers must ensure this is not invoked for transient retries.
+ */
+export async function notifyStaffCommunicationJobTerminalFailure(input: {
+  institutionId: string;
+  jobId: string;
+  templateCode?: string | null;
+  category?: string | null;
+  attemptCount: number;
+}): Promise<{ sent: number }> {
+  if (input.attemptCount < 1) return { sent: 0 };
+  const recipients = await resolveOpsRecipients(input.institutionId);
+  if (recipients.length === 0) return { sent: 0 };
+
+  const provider = createEmailProvider();
+  const idempotencyKey = `${ALERT_MARKER}:comm-job-terminal:${input.jobId}`;
+  const subject = "Admissions communication failed after retries";
+  const text = maskSupportCopy([
+    "An Admissions outbound communication reached terminal failure.",
+    "",
+    `Job: ${input.jobId}`,
+    input.templateCode ? `Template: ${input.templateCode}` : "",
+    input.category ? `Category: ${input.category}` : "",
+    `Attempts: ${input.attemptCount}`,
+    "",
+    "Open Admissions → Automation → Operations to review and retry if appropriate.",
+    "This alert does not contain recipient PII or provider credentials.",
+  ]);
+
+  let sent = 0;
+  for (const to of recipients) {
+    try {
+      const result = await provider.send({
+        to,
+        subject,
+        text,
+        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        idempotencyKey: `${idempotencyKey}:${to}`,
+      });
+      if (result.ok) sent += 1;
+    } catch (error) {
+      logger.warn("Staff communication-failure alert send failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+    }
+  }
+  return { sent };
+}
+
+export async function notifyStaffHandoverNeedsAttention(input: {
+  institutionId: string;
+  handoverId: string;
+  applicationId?: string | null;
+  status: "FAILED" | "NEEDS_REVIEW" | "NEEDS_RETRY";
+  failureCode?: string | null;
+}): Promise<{ sent: number }> {
+  if (input.status === "NEEDS_RETRY") return { sent: 0 };
+  const recipients = await resolveOpsRecipients(input.institutionId);
+  if (recipients.length === 0) return { sent: 0 };
+  const provider = createEmailProvider();
+  const idempotencyKey = `${ALERT_MARKER}:handover:${input.handoverId}:${input.status}`;
+  const subject = `Student handover ${input.status.replaceAll("_", " ").toLowerCase()}`;
+  const text = maskSupportCopy([
+    "A student handover requires Admissions attention.",
+    "",
+    `Handover: ${input.handoverId}`,
+    input.applicationId ? `Application: ${input.applicationId}` : "",
+    `Status: ${input.status}`,
+    input.failureCode ? `Code: ${input.failureCode}` : "",
+    "",
+    "Open the application handover workspace to resolve.",
+  ]);
+  let sent = 0;
+  for (const to of recipients) {
+    try {
+      const result = await provider.send({
+        to,
+        subject,
+        text,
+        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        idempotencyKey: `${idempotencyKey}:${to}`,
+      });
+      if (result.ok) sent += 1;
+    } catch {
+      /* never recurse */
+    }
+  }
+  return { sent };
+}
+
+/**
+ * Consolidated vendor ack backlog / stuck PROCESSING scan (one email).
+ */
+export async function notifyStaffCriticalIntakeFailure(input: {
+  institutionId: string;
+  intakeEventId: string;
+  receiptCode?: string | null;
+  safeErrorCategory?: string | null;
+}): Promise<{ sent: number }> {
+  const recipients = await resolveOpsRecipients(input.institutionId);
+  if (recipients.length === 0) {
+    logger.warn("Staff intake-failure alert skipped: no ops recipients", {
+      institutionId: input.institutionId,
+    });
+    return { sent: 0 };
+  }
+  const provider = createEmailProvider();
+  const idempotencyKey = `${ALERT_MARKER}:intake-fail:${input.intakeEventId}`;
+  const subject = "Critical vendor intake failure requires attention";
+  const text = maskSupportCopy([
+    "A vendor/integration intake receipt failed and needs intervention.",
+    "",
+    `Receipt event: ${input.intakeEventId}`,
+    input.receiptCode ? `Receipt code: ${input.receiptCode}` : "",
+    input.safeErrorCategory ? `Category: ${input.safeErrorCategory}` : "",
+    "",
+    "Open Admissions → Integrations to review the receipt.",
+    "This alert does not include stack traces or secrets.",
+  ]);
+  let sent = 0;
+  for (const to of recipients) {
+    try {
+      const result = await provider.send({
+        to,
+        subject,
+        text,
+        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        idempotencyKey: `${idempotencyKey}:${to}`,
+      });
+      if (result.ok) sent += 1;
+    } catch {
+      /* never recurse */
+    }
+  }
+  return { sent };
+}
+
+export async function notifyStaffVendorAckBacklog(input: {
+  institutionId: string;
+  failedCount: number;
+  stuckProcessingCount: number;
+  stuckReceiptCount: number;
+}): Promise<{ sent: number }> {
+  const total = input.failedCount + input.stuckProcessingCount + input.stuckReceiptCount;
+  if (total <= 0) return { sent: 0 };
+  const recipients = await resolveOpsRecipients(input.institutionId);
+  if (recipients.length === 0) return { sent: 0 };
+  const provider = createEmailProvider();
+  const day = new Date().toISOString().slice(0, 10);
+  const idempotencyKey = `${ALERT_MARKER}:vendor-ack-backlog:${input.institutionId}:${day}`;
+  const subject = "Vendor acknowledgement backlog requires attention";
+  const text = maskSupportCopy([
+    "Vendor acknowledgement / receipt backlog summary:",
+    "",
+    `Failed acknowledgements: ${input.failedCount}`,
+    `Stuck PROCESSING acknowledgements: ${input.stuckProcessingCount}`,
+    `Stuck intake receipts: ${input.stuckReceiptCount}`,
+    "",
+    "Open Admissions → Integrations to review acknowledgements.",
+  ]);
+  let sent = 0;
+  for (const to of recipients) {
+    try {
+      const result = await provider.send({
+        to,
+        subject,
+        text,
+        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        idempotencyKey: `${idempotencyKey}:${to}`,
+      });
+      if (result.ok) sent += 1;
+    } catch {
+      /* never recurse */
+    }
+  }
+  return { sent };
+}

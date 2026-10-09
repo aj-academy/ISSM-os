@@ -26,6 +26,8 @@ const REMINDER_KIND_LABELS: Record<AdmissionReminderKind, string> = {
   ASSESSMENT: "Assessment scheduled",
   INTERVIEW: "Interview scheduled",
   OFFER_EXPIRY: "Offer expiry",
+  COUNSELLING: "Counsellor discussion scheduled",
+  FEE_DISCUSSION: "Fee discussion scheduled",
 };
 
 export function AutomationRulesWorkspace({

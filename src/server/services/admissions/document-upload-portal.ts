@@ -214,6 +214,78 @@ export async function createDocumentUploadAccess(
   };
 }
 
+/**
+ * Service-role mint for automated DOCUMENTS_REQUIRED jobs (no staff session).
+ * Same security model as staff mint: hash stored, raw token returned once.
+ */
+export async function mintDocumentUploadAccessSystem(input: {
+  institutionId: string;
+  applicationId: string;
+  documentTypeIds?: string[] | null;
+  createdByUserId?: string | null;
+  expiresInHours?: number;
+}): Promise<DocumentUploadAccess> {
+  requireConfigured();
+  const service = createServiceRoleClient();
+  if (!UUID_RE.test(input.applicationId ?? "")) {
+    throw new AppError("NOT_FOUND", "Application was not found.");
+  }
+  const application = await loadPortalApplication(
+    service,
+    input.institutionId,
+    input.applicationId,
+  );
+  if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
+  if (application.status === "CANCELLED") {
+    throw new AppError("CONFLICT", "Cancelled applications cannot receive a documents link.");
+  }
+
+  let requestedIds: string[] | null = null;
+  if (input.documentTypeIds && input.documentTypeIds.length > 0) {
+    const unique = Array.from(new Set(input.documentTypeIds));
+    if (unique.some((id) => !UUID_RE.test(id))) {
+      throw new AppError("VALIDATION_ERROR", "Select valid document types.");
+    }
+    requestedIds = unique;
+  }
+
+  const hours = clampDocumentUploadExpiryHours(input.expiresInHours);
+  const expiresAt = documentUploadExpiresAt(hours);
+  const rawToken = mintDocumentUploadRawToken();
+
+  await service
+    .from("admission_document_upload_tokens")
+    .update({ status: "REVOKED" })
+    .eq("institution_id", input.institutionId)
+    .eq("application_id", application.id)
+    .eq("status", "PENDING");
+
+  const { data: row, error } = await service
+    .from("admission_document_upload_tokens")
+    .insert({
+      institution_id: input.institutionId,
+      application_id: application.id,
+      applicant_id: application.applicant_id,
+      token_hash: hashDocumentUploadToken(rawToken),
+      expires_at: expiresAt,
+      status: "PENDING",
+      requested_document_type_ids: requestedIds,
+      created_by: input.createdByUserId ?? null,
+    })
+    .select("id")
+    .single();
+  if (error || !row) {
+    logger.error("System document portal link create failed", { code: error?.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR", "Unable to create the documents link.");
+  }
+
+  return {
+    rawToken,
+    documentsUrl: buildDocumentsPortalUrl(resolveAppUrl(), rawToken),
+    expiresAt,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Checklist loading (service role; always institution + application scoped)
 // ---------------------------------------------------------------------------

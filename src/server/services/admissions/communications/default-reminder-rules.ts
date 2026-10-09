@@ -26,8 +26,9 @@ export type EnsureDefaultReminderRulesResult = {
 };
 
 /**
- * Installs the default MET (ASSESSMENT) and interview REMINDER_DUE rules:
- * 24 hours and 2 hours before the anchor, emailing the applicant.
+ * Installs the default MET (ASSESSMENT), interview, and offer-expiry
+ * REMINDER_DUE rules (T−24h / T−2h for MET & PI; T−3d / T−1d for offers),
+ * emailing the applicant.
  *
  * Idempotent: a rule counts as present when any REMINDER_DUE rule already has
  * the same reminder kind + offset, so staff edits, renames and deactivation

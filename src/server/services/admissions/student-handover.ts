@@ -233,6 +233,23 @@ async function markHandoverNeedsRetry(
     remarks: input.failureReason,
     performedBy: input.actorUserId,
   });
+
+  const alertStatus = (input.status ?? "NEEDS_RETRY") as "FAILED" | "NEEDS_REVIEW" | "NEEDS_RETRY";
+  if (alertStatus === "FAILED" || alertStatus === "NEEDS_REVIEW") {
+    try {
+      const { notifyStaffHandoverNeedsAttention } = await import(
+        "@/server/services/admissions/communications/staff-operational-alerts"
+      );
+      await notifyStaffHandoverNeedsAttention({
+        institutionId: input.institutionId,
+        handoverId: input.handoverId,
+        status: alertStatus,
+        failureCode: input.failureCode,
+      });
+    } catch {
+      // Alert is best-effort; never block handover status write.
+    }
+  }
 }
 
 export async function getStudentHandover(

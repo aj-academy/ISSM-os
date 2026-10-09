@@ -44,6 +44,27 @@ function seed(templates = true): MemoryDb {
         ? [
             { id: "tpl-met", institution_id: INST, code: "MET_REMINDER", channel: "EMAIL", active: true },
             { id: "tpl-iv", institution_id: INST, code: "INTERVIEW_REMINDER", channel: "EMAIL", active: true },
+            {
+              id: "tpl-offer",
+              institution_id: INST,
+              code: "OFFER_EXPIRY_REMINDER",
+              channel: "EMAIL",
+              active: true,
+            },
+            {
+              id: "tpl-counselling",
+              institution_id: INST,
+              code: "COUNSELLING_REMINDER",
+              channel: "EMAIL",
+              active: true,
+            },
+            {
+              id: "tpl-fee",
+              institution_id: INST,
+              code: "FEE_DISCUSSION_REMINDER",
+              channel: "EMAIL",
+              active: true,
+            },
           ]
         : [],
     },
@@ -70,6 +91,10 @@ describe("default reminder rule definitions (offset convention)", () => {
       ["ASSESSMENT", 120, "MET_REMINDER"],
       ["INTERVIEW", 1440, "INTERVIEW_REMINDER"],
       ["INTERVIEW", 120, "INTERVIEW_REMINDER"],
+      ["COUNSELLING", 1440, "COUNSELLING_REMINDER"],
+      ["FEE_DISCUSSION", 1440, "FEE_DISCUSSION_REMINDER"],
+      ["OFFER_EXPIRY", 4320, "OFFER_EXPIRY_REMINDER"],
+      ["OFFER_EXPIRY", 1440, "OFFER_EXPIRY_REMINDER"],
     ]);
     expect(ADMISSION_DEFAULT_REMINDER_RULES.every((r) => r.offsetMinutes > 0)).toBe(true);
   });
@@ -100,7 +125,7 @@ describe("default reminder rule definitions (offset convention)", () => {
     const { missingDefaultReminderRules } = await import(
       "@/lib/admissions/communications/default-reminder-rules"
     );
-    expect(missingDefaultReminderRules([])).toHaveLength(4);
+    expect(missingDefaultReminderRules([])).toHaveLength(8);
     const missing = missingDefaultReminderRules([
       { reminder_kind: "ASSESSMENT", reminder_offset_minutes: 1440 },
       { reminder_kind: "INTERVIEW", reminder_offset_minutes: 60 },
@@ -111,6 +136,10 @@ describe("default reminder rule definitions (offset convention)", () => {
       "ASSESSMENT:120",
       "INTERVIEW:1440",
       "INTERVIEW:120",
+      "COUNSELLING:1440",
+      "FEE_DISCUSSION:1440",
+      "OFFER_EXPIRY:4320",
+      "OFFER_EXPIRY:1440",
     ]);
   });
 });
@@ -123,12 +152,21 @@ describe("ensureDefaultAdmissionsReminderRules", () => {
     return ensureDefaultAdmissionsReminderRules(INST);
   }
 
-  it("installs templates first, then four enabled REMINDER_DUE rules bound to the right templates", async () => {
+  it("installs templates first, then enabled REMINDER_DUE rules bound to the right templates", async () => {
     const result = await run();
     expect(h.templatesEnsured).toBe(1);
-    expect(result.created.sort()).toEqual(["ASSESSMENT:120", "ASSESSMENT:1440", "INTERVIEW:120", "INTERVIEW:1440"]);
+    expect(result.created.sort()).toEqual([
+      "ASSESSMENT:120",
+      "ASSESSMENT:1440",
+      "COUNSELLING:1440",
+      "FEE_DISCUSSION:1440",
+      "INTERVIEW:120",
+      "INTERVIEW:1440",
+      "OFFER_EXPIRY:1440",
+      "OFFER_EXPIRY:4320",
+    ]);
     expect(result.existing).toEqual([]);
-    expect(rules()).toHaveLength(4);
+    expect(rules()).toHaveLength(8);
     for (const rule of rules()) {
       expect(rule).toMatchObject({
         institution_id: INST,
@@ -150,6 +188,10 @@ describe("ensureDefaultAdmissionsReminderRules", () => {
       "ASSESSMENT:120": "tpl-met",
       "INTERVIEW:1440": "tpl-iv",
       "INTERVIEW:120": "tpl-iv",
+      "COUNSELLING:1440": "tpl-counselling",
+      "FEE_DISCUSSION:1440": "tpl-fee",
+      "OFFER_EXPIRY:4320": "tpl-offer",
+      "OFFER_EXPIRY:1440": "tpl-offer",
     });
     expect(h.audit).toHaveLength(1);
   });
@@ -158,8 +200,8 @@ describe("ensureDefaultAdmissionsReminderRules", () => {
     await run();
     const second = await run();
     expect(second.created).toEqual([]);
-    expect(second.existing).toHaveLength(4);
-    expect(rules()).toHaveLength(4);
+    expect(second.existing).toHaveLength(8);
+    expect(rules()).toHaveLength(8);
     expect(h.audit).toHaveLength(1);
   });
 
@@ -174,7 +216,15 @@ describe("ensureDefaultAdmissionsReminderRules", () => {
       conditions: { reminder_kind: "ASSESSMENT", reminder_offset_minutes: 1440 },
     });
     const result = await run();
-    expect(result.created.sort()).toEqual(["ASSESSMENT:120", "INTERVIEW:120", "INTERVIEW:1440"]);
+    expect(result.created.sort()).toEqual([
+      "ASSESSMENT:120",
+      "COUNSELLING:1440",
+      "FEE_DISCUSSION:1440",
+      "INTERVIEW:120",
+      "INTERVIEW:1440",
+      "OFFER_EXPIRY:1440",
+      "OFFER_EXPIRY:4320",
+    ]);
     expect(result.existing).toEqual(["ASSESSMENT:1440"]);
     expect(rules().filter((r) => (r.conditions as Record<string, unknown>).reminder_offset_minutes === 1440 && (r.conditions as Record<string, unknown>).reminder_kind === "ASSESSMENT")).toHaveLength(1);
     expect(rules().find((r) => r.id === "custom")).toMatchObject({ enabled: false, template_id: "other" });
@@ -184,7 +234,7 @@ describe("ensureDefaultAdmissionsReminderRules", () => {
     h.client = createMemorySupabase(seed(false));
     const result = await run();
     expect(result.created).toEqual([]);
-    expect(result.skipped).toHaveLength(4);
+    expect(result.skipped).toHaveLength(8);
     expect(rules()).toHaveLength(0);
     expect(h.audit).toHaveLength(0);
   });

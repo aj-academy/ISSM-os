@@ -32,10 +32,26 @@ export async function POST(request: Request) {
         message: "Vendor acknowledgement worker failed.",
       };
     }
+
+    let batchFinalize: { scanned: number; queued: number } = { scanned: 0, queued: 0 };
+    let ackBacklog: { institutions: number } = { institutions: 0 };
+    try {
+      const {
+        finalizePendingVendorBatchAcknowledgements,
+        scanVendorAckBacklogAndAlert,
+      } = await import("@/server/services/admissions/vendor-acknowledgements");
+      batchFinalize = await finalizePendingVendorBatchAcknowledgements({ limit: 25 });
+      ackBacklog = await scanVendorAckBacklogAndAlert();
+    } catch {
+      // Best-effort operational passes; intake + ack workers already ran.
+    }
+
     return NextResponse.json({
       ok: true,
       intake,
       acknowledgements,
+      batchFinalize,
+      ackBacklog,
     });
   } catch {
     return NextResponse.json({ ok: false }, { status: 503 });
