@@ -20,13 +20,15 @@ describe("placement phase 12 step 2 dashboard integration", () => {
   it("uses head-count staff summary (not full report facts) from dashboard-summary", () => {
     expect(dashboardSummary).toContain("countExact");
     expect(dashboardSummary).toContain("getPlacementStaffSummary");
+    expect(dashboardSummary).toContain("getPlacementStaffDashboard");
     expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
-    expect(dashboardPage).toContain("getPlacementStaffSummary");
+    expect(dashboardSummary).not.toContain("loadInstitutionFacts");
+    expect(dashboardPage).toContain("getPlacementStaffDashboard");
     expect(dashboardPage).not.toContain("getPlacementReportDashboardSummary");
     expect(staffCards).not.toContain("getPlacementReportDashboardSummary");
     expect(staffCards).not.toContain("listPlacementCompanies");
     expect(staffCards).not.toContain("listPlacementDrives");
-    expect(staffCards).not.toContain("from(\"placement_");
+    expect(staffCards).not.toContain('from("placement_');
     expect(reportsService).toContain("getPlacementReportDashboardSummary");
   });
 
@@ -37,11 +39,13 @@ describe("placement phase 12 step 2 dashboard integration", () => {
     expect(reportsService).toContain("published_at");
   });
 
-  it("renders frozen pipeline and joining metrics from summary fields", () => {
+  it("renders command-center metrics from summary fields with accurate labels", () => {
     for (const token of [
       "companyTotal",
       "companyActive",
       "drivesTotal",
+      "drivesCompleted",
+      "drivesCancelled",
       "eligibleParticipation",
       "registeredParticipation",
       "presentParticipation",
@@ -57,18 +61,24 @@ describe("placement phase 12 step 2 dashboard integration", () => {
       expect(dashboardSummary).toContain(token);
       expect(staffCards).toContain(token);
     }
-    expect(staffCards).toContain("Placement Pipeline");
+    expect(staffCards).toContain("Placement Overview");
+    expect(staffCards).toContain("Company Overview");
+    expect(staffCards).toContain("Recruitment Pipeline");
+    expect(staffCards).toContain("Active Hiring");
+    expect(staffCards).toContain("Upcoming Recruitment");
+    expect(staffCards).toContain("Needs Attention");
     expect(staffCards).toContain("Joining outcomes");
     expect(staffCards).toContain("Companies");
-    expect(staffCards).toContain("Active companies");
-    expect(staffCards).toContain("Drives");
-    expect(staffCards).toContain("Eligible");
-    expect(staffCards).toContain("Registered");
+    expect(staffCards).toContain("Active Drives");
+    expect(staffCards).toContain("Candidates");
+    expect(staffCards).toContain("Participating");
     expect(staffCards).toContain("Present");
-    expect(staffCards).toContain("Final selected");
+    expect(staffCards).toContain("Final Cleared");
     expect(staffCards).toContain("Accepted");
     expect(staffCards).toContain("Awaiting joining");
     expect(staffCards).toContain("Not joined");
+    expect(staffCards).toContain("Search Companies");
+    expect(staffCards).toContain("View All Companies");
   });
 
   it("keeps Accepted and Joined distinct and never mislabels Placed", () => {
@@ -95,13 +105,11 @@ describe("placement phase 12 step 2 dashboard integration", () => {
     expect(staffCards).toContain("finalSelectionConversionRate");
   });
 
-  it("preserves safe loadError empty/error handling and existing structure", () => {
+  it("preserves safe loadError empty/error handling and command-center structure", () => {
     expect(dashboardSummary).toContain("loadError");
     expect(staffCards).toContain("loadError");
     expect(staffCards).toContain('role="alert"');
-    expect(staffCards).toContain("Placement operations");
-    expect(staffCards).toContain("Drive lifecycle");
-    expect(staffCards).toContain("Workspaces");
+    expect(staffCards).toContain("Drive Lifecycle");
     expect(staffCards).toContain("View companies");
     expect(staffCards).toContain("View drives");
     expect(staffCards).toContain("View active drives");
@@ -134,5 +142,26 @@ describe("placement phase 12 step 2 dashboard integration", () => {
   it("preserves pipeline grain warning copy", () => {
     expect(staffCards).toContain("Counts of students in drives. Offers and joining count records.");
     expect(staffCards).not.toContain("student×drive");
+  });
+
+  it("keeps Candidates distinct from Participating and Final Cleared from Accepted", () => {
+    expect(staffCards).toContain("eligibleParticipation");
+    expect(staffCards).toContain("registeredParticipation");
+    expect(staffCards).toContain("finalSelectedParticipation");
+    expect(staffCards).toContain("Positive final result (SELECTED)");
+    expect(dashboardSummary).toContain('status: "REGISTERED"');
+    expect(dashboardSummary).toContain('status: "SELECTED"');
+    expect(dashboardSummary).toContain('status: "JOINED"');
+  });
+
+  it("includes full drive lifecycle statuses including completed and cancelled", () => {
+    expect(staffCards).toContain("DRAFT");
+    expect(staffCards).toContain("OPEN");
+    expect(staffCards).toContain("REGISTRATION_CLOSED");
+    expect(staffCards).toContain("IN_PROGRESS");
+    expect(staffCards).toContain("COMPLETED");
+    expect(staffCards).toContain("CANCELLED");
+    expect(dashboardSummary).toContain("drivesCompleted");
+    expect(dashboardSummary).toContain("drivesCancelled");
   });
 });

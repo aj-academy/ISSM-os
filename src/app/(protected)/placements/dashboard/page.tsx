@@ -2,7 +2,7 @@ import { PlacementStaffSummaryCards } from "@/components/placement/placement-rol
 import { StudentPlacementDashboard } from "@/components/placement/student-placement-dashboard";
 import { guardModuleRoute } from "@/server/authz/guard-route";
 import {
-  getPlacementStaffSummary,
+  getPlacementStaffDashboard,
   getPlacementStudentSummary,
 } from "@/server/services/placement/dashboard-summary";
 import {
@@ -24,16 +24,16 @@ export default async function PlacementsDashboardPage() {
   const isStudent = session.roles.includes("STUDENT");
   const canManageOps = isPlacementHead || isCoordinator;
 
-  const staffSummary = canManageOps ? await getPlacementStaffSummary() : null;
+  const staffDashboard = canManageOps ? await getPlacementStaffDashboard() : null;
   const studentSummary = isStudent ? await getPlacementStudentSummary() : null;
 
   return (
     <>
-
       <div className="space-y-8">
-        {staffSummary ? (
+        {staffDashboard ? (
           <PlacementStaffSummaryCards
-            summary={staffSummary}
+            dashboard={staffDashboard}
+            summary={staffDashboard.summary}
             variant={isCoordinator && !isPlacementHead ? "coordinator" : "head"}
           />
         ) : null}
@@ -47,7 +47,6 @@ export default async function PlacementsDashboardPage() {
           </p>
         ) : null}
       </div>
-    
     </>
   );
 }

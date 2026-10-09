@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
-import type { CSSProperties, ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DRIVES,
@@ -8,7 +11,11 @@ import {
   PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
 import type { PlacementReportRate } from "@/lib/placement/reports-types";
-import type { PlacementStaffSummary } from "@/server/services/placement/dashboard-summary";
+import type {
+  PlacementStaffDashboard,
+  PlacementStaffSummary,
+} from "@/server/services/placement/dashboard-summary";
+import { cn } from "@/lib/utils";
 
 const PALETTE = {
   red: "#E31E24",
@@ -34,20 +41,66 @@ const paletteStyle = {
   "--staff-muted": PALETTE.muted,
 } as CSSProperties;
 
+const COMPANY_VISIBLE = 8;
+
 function formatRate(rate: PlacementReportRate) {
   if (rate === null) return "N/A";
   return `${rate}%`;
 }
 
-function Surface({ children }: { children: ReactNode }) {
+function formatShortDate(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function Surface({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <section className="rounded-[20px] border border-[var(--staff-border)] bg-[var(--staff-white)] px-5 py-5 shadow-[0_8px_24px_rgba(16,42,67,0.04)]">
+    <section
+      className={cn(
+        "rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-white)] px-4 py-4 shadow-[0_4px_16px_rgba(16,42,67,0.04)] sm:px-5",
+        className,
+      )}
+    >
       {children}
     </section>
   );
 }
 
-function RailStat({
+function SectionTitle({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-[var(--staff-blue)]">{title}</h3>
+        {description ? (
+          <p className="mt-0.5 text-xs text-[var(--staff-muted)]">{description}</p>
+        ) : null}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function MetricCard({
   label,
   value,
   href,
@@ -61,21 +114,21 @@ function RailStat({
   return (
     <Link
       href={href}
-      className={
+      className={cn(
+        "block rounded-[14px] border px-3.5 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]",
         emphasize
-          ? "block rounded-[20px] border border-[var(--staff-red)]/15 bg-[var(--staff-red-soft)] px-4 py-4 transition hover:border-[var(--staff-red)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
-          : "block rounded-[20px] border border-[var(--staff-border)] bg-[var(--staff-white)] px-4 py-4 shadow-[0_8px_24px_rgba(16,42,67,0.04)] transition hover:border-[var(--staff-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
-      }
+          ? "border-[var(--staff-red)]/20 bg-[var(--staff-red-soft)] hover:border-[var(--staff-red)]"
+          : "border-[var(--staff-border)] bg-[var(--staff-white)] hover:border-[var(--staff-blue)]",
+      )}
     >
-      <p className="text-xs font-medium text-[var(--staff-muted)]">
+      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--staff-muted)]">
         {label}
       </p>
       <p
-        className={
-          emphasize
-            ? "mt-2 text-3xl font-semibold text-[var(--staff-red)]"
-            : "mt-2 text-3xl font-semibold text-[var(--staff-blue)]"
-        }
+        className={cn(
+          "mt-1.5 text-2xl font-semibold tabular-nums",
+          emphasize ? "text-[var(--staff-red)]" : "text-[var(--staff-blue)]",
+        )}
       >
         {value}
       </p>
@@ -83,59 +136,178 @@ function RailStat({
   );
 }
 
-function PipelineRow({
+function FunnelStage({
   label,
   value,
-  hint,
+  max,
   href,
+  hint,
 }: {
   label: string;
   value: number;
-  hint?: string;
+  max: number;
   href: string;
+  hint?: string;
 }) {
+  const width = max > 0 ? Math.max(6, Math.round((value / max) * 100)) : 6;
   return (
-    <li className="border-b border-[var(--staff-border)] last:border-b-0">
+    <li>
       <Link
         href={href}
-        className="flex items-center justify-between gap-3 rounded-md py-2.5 transition hover:bg-[var(--staff-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
+        className="block rounded-md px-1 py-1.5 transition hover:bg-[var(--staff-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
       >
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-[var(--staff-navy)]">{label}</p>
-          {hint ? <p className="text-[11px] text-[var(--staff-muted)]">{hint}</p> : null}
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[var(--staff-navy)]">{label}</p>
+            {hint ? <p className="text-[11px] text-[var(--staff-muted)]">{hint}</p> : null}
+          </div>
+          <p className="shrink-0 text-base font-semibold tabular-nums text-[var(--staff-blue)]">
+            {value}
+          </p>
         </div>
-        <p className="shrink-0 text-lg font-semibold text-[var(--staff-blue)]">{value}</p>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--staff-page)]">
+          <div
+            className="h-full rounded-full bg-[var(--staff-blue)]"
+            style={{ width: `${width}%` }}
+          />
+        </div>
       </Link>
     </li>
   );
 }
 
 export function PlacementStaffSummaryCards({
-  summary,
+  dashboard,
+  summary: summaryProp,
   variant: _variant,
 }: {
-  summary: PlacementStaffSummary;
+  dashboard?: PlacementStaffDashboard;
+  /** @deprecated Prefer `dashboard`; kept for older call sites/tests. */
+  summary?: PlacementStaffSummary;
   variant: "head" | "coordinator";
 }) {
-  const driveLifecycleTotal =
-    summary.drivesOpen +
-    summary.drivesInProgress +
-    summary.drivesRegistrationClosed +
-    summary.drivesDraft;
-  const heroCta =
-    summary.drivesInProgress > 0 && summary.drivesOpen === 0
-      ? { href: `${PLACEMENTS_DRIVES}?status=IN_PROGRESS`, label: "View active drives" }
-      : summary.drivesOpen > 0
-        ? { href: `${PLACEMENTS_DRIVES}?status=OPEN`, label: "View drives" }
-        : { href: PLACEMENTS_DRIVES, label: "View drives" };
+  const summary = dashboard?.summary ?? summaryProp ?? {
+    companyTotal: 0,
+    companyActive: 0,
+    drivesTotal: 0,
+    drivesOpen: 0,
+    drivesInProgress: 0,
+    drivesRegistrationClosed: 0,
+    drivesDraft: 0,
+    drivesCompleted: 0,
+    drivesCancelled: 0,
+    eligibleParticipation: 0,
+    registeredParticipation: 0,
+    presentParticipation: 0,
+    finalSelectedParticipation: 0,
+    offersIssued: 0,
+    acceptedOffers: 0,
+    awaitingJoining: 0,
+    joined: 0,
+    notJoined: 0,
+    uniqueStudentsWithAcceptedOffers: 0,
+    uniqueStudentsJoined: 0,
+    rates: {
+      offerAcceptanceRate: null,
+      joiningConversionRate: null,
+      uniqueStudentJoiningRate: null,
+      registrationParticipationRate: null,
+      attendanceParticipationRate: null,
+      finalSelectionConversionRate: null,
+    },
+  };
 
-  const comparison = [
-    { label: "Open", value: summary.drivesOpen, href: `${PLACEMENTS_DRIVES}?status=OPEN` },
-    { label: "In progress", value: summary.drivesInProgress, href: `${PLACEMENTS_DRIVES}?status=IN_PROGRESS` },
-    { label: "Closed", value: summary.drivesRegistrationClosed, href: `${PLACEMENTS_DRIVES}?status=REGISTRATION_CLOSED` },
-    { label: "Draft", value: summary.drivesDraft, href: `${PLACEMENTS_DRIVES}?status=DRAFT` },
+  const activeHiring = dashboard?.activeHiring ?? [];
+  const upcoming = dashboard?.upcoming ?? [];
+  const needsAttention = dashboard?.needsAttention ?? [];
+
+  const [companyQuery, setCompanyQuery] = useState("");
+  const [companyFilter, setCompanyFilter] = useState<"ACTIVE" | "ALL">("ACTIVE");
+
+  const filteredCompanies = useMemo(() => {
+    const rows = dashboard?.companies ?? [];
+    const q = companyQuery.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (companyFilter === "ACTIVE" && row.companyStatus !== "ACTIVE") return false;
+      if (!q) return true;
+      return row.companyName.toLowerCase().includes(q);
+    });
+  }, [dashboard?.companies, companyFilter, companyQuery]);
+
+  const visibleCompanies = filteredCompanies.slice(0, COMPANY_VISIBLE);
+  const activeDrives = summary.drivesOpen + summary.drivesInProgress;
+
+  const pipeline = [
+    {
+      label: "Candidates",
+      value: summary.eligibleParticipation,
+      href: PLACEMENTS_STUDENTS,
+      hint: "Eligible students in drives",
+    },
+    {
+      label: "Participating",
+      value: summary.registeredParticipation,
+      href: PLACEMENTS_STUDENTS,
+      hint: "Registered students in drives",
+    },
+    {
+      label: "Present",
+      value: summary.presentParticipation,
+      href: PLACEMENTS_STUDENTS,
+      hint: "Attendance marked present",
+    },
+    {
+      label: "Final Cleared",
+      value: summary.finalSelectedParticipation,
+      href: PLACEMENTS_HIRING_JOURNEY,
+      hint: "Positive final result (SELECTED)",
+    },
+    {
+      label: "Offers issued",
+      value: summary.offersIssued,
+      href: PLACEMENTS_OFFERS,
+      hint: "Issued offers",
+    },
+    {
+      label: "Accepted",
+      value: summary.acceptedOffers,
+      href: PLACEMENTS_OFFERS,
+      hint: "Offer rows",
+    },
+    {
+      label: "Joined",
+      value: summary.joined,
+      href: PLACEMENTS_OFFERS,
+      hint: "Joining rows",
+    },
   ];
-  const comparisonMax = Math.max(1, ...comparison.map((item) => item.value));
+  const pipelineMax = Math.max(1, ...pipeline.map((item) => item.value));
+
+  const lifecycle = [
+    { label: "Draft", value: summary.drivesDraft, href: `${PLACEMENTS_DRIVES}?status=DRAFT` },
+    { label: "Open", value: summary.drivesOpen, href: `${PLACEMENTS_DRIVES}?status=OPEN` },
+    {
+      label: "Registration closed",
+      value: summary.drivesRegistrationClosed,
+      href: `${PLACEMENTS_DRIVES}?status=REGISTRATION_CLOSED`,
+    },
+    {
+      label: "In progress",
+      value: summary.drivesInProgress,
+      href: `${PLACEMENTS_DRIVES}?status=IN_PROGRESS`,
+    },
+    {
+      label: "Completed",
+      value: summary.drivesCompleted,
+      href: `${PLACEMENTS_DRIVES}?status=COMPLETED`,
+    },
+    {
+      label: "Cancelled",
+      value: summary.drivesCancelled,
+      href: `${PLACEMENTS_DRIVES}?status=CANCELLED`,
+    },
+  ];
+  const lifecycleMax = Math.max(1, ...lifecycle.map((item) => item.value));
 
   const rates = [
     { label: "Registration participation", value: summary.rates.registrationParticipationRate },
@@ -146,9 +318,40 @@ export function PlacementStaffSummaryCards({
   ];
 
   return (
-    <div className="space-y-5 text-[var(--staff-navy)]" style={paletteStyle}>
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Overview</h2>
+    <div className="space-y-4 text-[var(--staff-navy)]" style={paletteStyle}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Placement Overview</h2>
+          <p className="mt-0.5 text-xs text-[var(--staff-muted)]">
+            Institution placement operations command center.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={
+              summary.drivesOpen > 0
+                ? `${PLACEMENTS_DRIVES}?status=OPEN`
+                : summary.drivesInProgress > 0
+                  ? `${PLACEMENTS_DRIVES}?status=IN_PROGRESS`
+                  : PLACEMENTS_DRIVES
+            }
+            className="inline-flex h-9 items-center rounded-full bg-[var(--staff-red)] px-4 text-xs font-semibold text-[var(--staff-white)] transition hover:opacity-95"
+          >
+            View drives
+          </Link>
+          <Link
+            href={`${PLACEMENTS_COMPANIES}?status=ALL`}
+            className="inline-flex h-9 items-center rounded-full border border-[var(--staff-border)] bg-[var(--staff-white)] px-4 text-xs font-semibold text-[var(--staff-navy)] transition hover:border-[var(--staff-blue)]"
+          >
+            View companies
+          </Link>
+          <Link
+            href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}
+            className="inline-flex h-9 items-center rounded-full border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 text-xs font-semibold text-[var(--staff-navy)] transition hover:border-[var(--staff-blue)]"
+          >
+            View active drives
+          </Link>
+        </div>
       </div>
 
       {summary.loadError ? (
@@ -157,59 +360,180 @@ export function PlacementStaffSummaryCards({
         </p>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
-        <Link
-          href={heroCta.href}
-          className="relative block overflow-hidden rounded-[20px] bg-[var(--staff-navy)] px-5 py-6 text-[var(--staff-white)] transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-red)] sm:px-7 sm:py-7"
-        >
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 right-0 w-2/5 bg-[radial-gradient(circle_at_70%_40%,rgba(234,242,248,0.18),transparent_62%)]"
-          />
-          <p className="text-xs font-medium text-[var(--staff-blue-soft)]">Placement operations</p>
-          <h3 className="relative mt-2 max-w-xl text-2xl font-semibold tracking-tight sm:text-[28px]">
-            {summary.drivesOpen} open
-          </h3>
-          <div className="relative mt-5">
-            <span className="inline-flex h-10 items-center rounded-full bg-[var(--staff-red)] px-5 text-sm font-semibold text-[var(--staff-white)]">
-              {heroCta.label}
-            </span>
-          </div>
-        </Link>
-
-        <div className="grid grid-cols-3 gap-3 xl:grid-cols-1">
-          <RailStat label="Companies" value={summary.companyTotal} href={`${PLACEMENTS_COMPANIES}?status=ALL`} />
-          <RailStat label="Active companies" value={summary.companyActive} href={`${PLACEMENTS_COMPANIES}?status=ACTIVE`} />
-          <RailStat
-            label="Drives"
-            value={summary.drivesTotal}
-            href={PLACEMENTS_DRIVES}
-            emphasize={summary.drivesOpen > 0}
-          />
-        </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <MetricCard
+          label="Companies"
+          value={summary.companyTotal}
+          href={`${PLACEMENTS_COMPANIES}?status=ALL`}
+        />
+        <MetricCard
+          label="Active Drives"
+          value={activeDrives}
+          href={`${PLACEMENTS_DRIVES}?status=OPEN`}
+          emphasize={activeDrives > 0}
+        />
+        <MetricCard
+          label="Candidates"
+          value={summary.eligibleParticipation}
+          href={PLACEMENTS_STUDENTS}
+        />
+        <MetricCard
+          label="Participating"
+          value={summary.registeredParticipation}
+          href={PLACEMENTS_STUDENTS}
+        />
+        <MetricCard
+          label="Final Cleared"
+          value={summary.finalSelectedParticipation}
+          href={PLACEMENTS_HIRING_JOURNEY}
+        />
+        <MetricCard label="Joined" value={summary.joined} href={PLACEMENTS_OFFERS} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Surface>
-          <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Placement Pipeline</h3>
-          <p className="mt-1 text-xs text-[var(--staff-muted)]">
-            Counts of students in drives. Offers and joining count records.
+      <Surface>
+        <SectionTitle
+          title="Company Overview"
+          description="Live company records with drive and pipeline counts."
+          action={
+            <Link
+              href={`${PLACEMENTS_COMPANIES}?status=${companyFilter}`}
+              className="text-xs font-semibold text-[var(--staff-red)]"
+            >
+              View All Companies
+            </Link>
+          }
+        />
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label className="sr-only" htmlFor="dashboard-company-search">
+            Search Companies
+          </label>
+          <input
+            id="dashboard-company-search"
+            value={companyQuery}
+            onChange={(event) => setCompanyQuery(event.target.value)}
+            placeholder="Search Companies"
+            className="h-9 w-full rounded-[10px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-3 text-sm text-[var(--staff-navy)] outline-none focus:border-[var(--staff-blue)] sm:max-w-xs"
+          />
+          <div className="inline-flex rounded-[10px] border border-[var(--staff-border)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setCompanyFilter("ACTIVE")}
+              className={cn(
+                "h-8 rounded-[8px] px-3 text-xs font-semibold",
+                companyFilter === "ACTIVE"
+                  ? "bg-[var(--staff-blue)] text-[var(--staff-white)]"
+                  : "text-[var(--staff-muted)]",
+              )}
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompanyFilter("ALL")}
+              className={cn(
+                "h-8 rounded-[8px] px-3 text-xs font-semibold",
+                companyFilter === "ALL"
+                  ? "bg-[var(--staff-blue)] text-[var(--staff-white)]"
+                  : "text-[var(--staff-muted)]",
+              )}
+            >
+              All
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-[720px] w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-[var(--staff-border)] text-[11px] uppercase tracking-[0.04em] text-[var(--staff-muted)]">
+                <th className="px-2 py-2 font-medium">Company</th>
+                <th className="px-2 py-2 font-medium">Requirements / Drives</th>
+                <th className="px-2 py-2 font-medium">Active Drives</th>
+                <th className="px-2 py-2 font-medium">Candidates</th>
+                <th className="px-2 py-2 font-medium">Participating</th>
+                <th className="px-2 py-2 font-medium">Final Cleared</th>
+                <th className="px-2 py-2 font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleCompanies.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-2 py-6 text-sm text-[var(--staff-muted)]">
+                    No companies match the current filters.
+                  </td>
+                </tr>
+              ) : (
+                visibleCompanies.map((row) => (
+                  <tr
+                    key={row.companyId}
+                    className="border-b border-[var(--staff-border)] last:border-b-0"
+                  >
+                    <td className="px-2 py-2.5">
+                      <Link
+                        href={row.href}
+                        className="font-medium text-[var(--staff-blue)] hover:underline"
+                      >
+                        {row.companyName}
+                      </Link>
+                    </td>
+                    <td className="px-2 py-2.5 tabular-nums text-[var(--staff-navy)]">
+                      {row.driveCount}
+                    </td>
+                    <td className="px-2 py-2.5 tabular-nums text-[var(--staff-navy)]">
+                      {row.activeDriveCount}
+                    </td>
+                    <td className="px-2 py-2.5 tabular-nums text-[var(--staff-navy)]">
+                      {row.candidates}
+                    </td>
+                    <td className="px-2 py-2.5 tabular-nums text-[var(--staff-navy)]">
+                      {row.participating}
+                    </td>
+                    <td className="px-2 py-2.5 tabular-nums text-[var(--staff-navy)]">
+                      {row.finalCleared}
+                    </td>
+                    <td className="px-2 py-2.5">
+                      <Link
+                        href={row.href}
+                        className="text-xs font-semibold text-[var(--staff-red)]"
+                      >
+                        Open
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {filteredCompanies.length > COMPANY_VISIBLE ? (
+          <p className="mt-2 text-xs text-[var(--staff-muted)]">
+            Showing {COMPANY_VISIBLE} of {filteredCompanies.length}. Use View All Companies for the
+            full list.
           </p>
-          <ul className="mt-3">
-            <PipelineRow label="Eligible" value={summary.eligibleParticipation} hint="Students in drives" href={PLACEMENTS_STUDENTS} />
-            <PipelineRow label="Registered" value={summary.registeredParticipation} hint="Students in drives" href={PLACEMENTS_STUDENTS} />
-            <PipelineRow label="Present" value={summary.presentParticipation} hint="Students in drives" href={PLACEMENTS_STUDENTS} />
-            <PipelineRow label="Final selected" value={summary.finalSelectedParticipation} hint="Students in drives" href={PLACEMENTS_HIRING_JOURNEY} />
-            <PipelineRow label="Offers issued" value={summary.offersIssued} hint="Issued offers" href={PLACEMENTS_OFFERS} />
-            <PipelineRow label="Accepted" value={summary.acceptedOffers} hint="Offer rows" href={PLACEMENTS_OFFERS} />
-            <PipelineRow label="Joined" value={summary.joined} hint="Joining rows" href={PLACEMENTS_OFFERS} />
-          </ul>
-          <ul className="mt-4 space-y-2 border-t border-[var(--staff-border)] pt-4">
-            {rates.map((item) => (
-              <li
+        ) : null}
+      </Surface>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <Surface>
+          <SectionTitle
+            title="Recruitment Pipeline"
+            description="Counts of students in drives. Offers and joining count records."
+          />
+          <ul className="space-y-1">
+            {pipeline.map((item) => (
+              <FunnelStage
                 key={item.label}
-                className="flex items-center justify-between gap-3 text-sm"
-              >
+                label={item.label}
+                value={item.value}
+                max={pipelineMax}
+                href={item.href}
+                hint={item.hint}
+              />
+            ))}
+          </ul>
+          <ul className="mt-4 space-y-2 border-t border-[var(--staff-border)] pt-3">
+            {rates.map((item) => (
+              <li key={item.label} className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-[var(--staff-muted)]">{item.label}</span>
                 <span className="font-semibold text-[var(--staff-navy)]">
                   {formatRate(item.value)}
@@ -219,44 +543,175 @@ export function PlacementStaffSummaryCards({
           </ul>
         </Surface>
 
+        <div className="space-y-4">
+          <Surface>
+            <SectionTitle
+              title="Needs Attention"
+              description="Actionable items derived from current drive records."
+            />
+            {needsAttention.length === 0 ? (
+              <p className="text-sm text-[var(--staff-muted)]">
+                No operational blockers from current records.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {needsAttention.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={item.href}
+                      className="flex items-start justify-between gap-3 rounded-[12px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-3 py-2.5 transition hover:border-[var(--staff-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[var(--staff-navy)]">{item.label}</p>
+                        <p className="text-xs text-[var(--staff-muted)]">{item.detail}</p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-[var(--staff-red)]">
+                        Open
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Surface>
+
+          <Surface>
+            <SectionTitle title="Upcoming Recruitment" />
+            {upcoming.length === 0 ? (
+              <p className="text-sm text-[var(--staff-muted)]">No upcoming recruitment dates.</p>
+            ) : (
+              <ul className="space-y-2">
+                {upcoming.map((item) => (
+                  <li key={`${item.driveId}-${item.activityLabel}-${item.activityAt}`}>
+                    <Link
+                      href={item.href}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-[12px] px-1 py-1.5 transition hover:bg-[var(--staff-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--staff-navy)]">
+                          {item.companyName}
+                        </p>
+                        <p className="truncate text-xs text-[var(--staff-muted)]">
+                          {item.role} · {item.activityLabel}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-xs font-semibold text-[var(--staff-blue)]">
+                        {formatShortDate(item.activityAt)}
+                      </p>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Surface>
+        </div>
+      </div>
+
+      <Surface>
+        <SectionTitle
+          title="Active Hiring"
+          description="Drives currently OPEN or IN_PROGRESS."
+          action={
+            <Link
+              href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}
+              className="text-xs font-semibold text-[var(--staff-red)]"
+            >
+              View active drives
+            </Link>
+          }
+        />
+        {activeHiring.length === 0 ? (
+          <p className="text-sm text-[var(--staff-muted)]">No open or in-progress drives.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-[640px] w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[var(--staff-border)] text-[11px] uppercase tracking-[0.04em] text-[var(--staff-muted)]">
+                  <th className="px-2 py-2 font-medium">Company</th>
+                  <th className="px-2 py-2 font-medium">Role</th>
+                  <th className="px-2 py-2 font-medium">Status</th>
+                  <th className="px-2 py-2 font-medium">Participating</th>
+                  <th className="px-2 py-2 font-medium">Next activity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeHiring.map((row) => (
+                  <tr
+                    key={row.driveId}
+                    className="border-b border-[var(--staff-border)] last:border-b-0"
+                  >
+                    <td className="px-2 py-2.5">
+                      <Link
+                        href={row.href}
+                        className="font-medium text-[var(--staff-blue)] hover:underline"
+                      >
+                        {row.companyName}
+                      </Link>
+                    </td>
+                    <td className="px-2 py-2.5 text-[var(--staff-navy)]">{row.role}</td>
+                    <td className="px-2 py-2.5">
+                      <PlacementDriveStatusBadge status={row.status} />
+                    </td>
+                    <td className="px-2 py-2.5 tabular-nums text-[var(--staff-navy)]">
+                      {row.participating}
+                    </td>
+                    <td className="px-2 py-2.5 text-[var(--staff-muted)]">
+                      {row.nextActivityLabel
+                        ? `${row.nextActivityLabel} · ${formatShortDate(row.nextActivityAt)}`
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Surface>
+
+      <div className="grid gap-4 lg:grid-cols-2">
         <Surface>
-          <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Drive lifecycle</h3>
-          <div className="mt-5 flex items-end gap-3">
-            {comparison.map((item) => (
+          <SectionTitle title="Drive Lifecycle" />
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {lifecycle.map((item) => (
               <Link
                 key={item.label}
                 href={item.href}
-                className="flex min-w-0 flex-1 flex-col items-center gap-2 rounded-[14px] transition hover:bg-[var(--staff-page)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
+                className="rounded-[12px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-2 py-2.5 text-center transition hover:border-[var(--staff-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
               >
-                <div className="flex h-28 w-full items-end justify-center rounded-[14px] bg-[var(--staff-page)] px-2 pb-2">
+                <div className="mx-auto mb-2 flex h-10 items-end justify-center">
                   <div
-                    className="w-7 rounded-t-md bg-[var(--staff-blue)]"
-                    style={{ height: `${Math.max(8, (item.value / comparisonMax) * 88)}px` }}
+                    className="w-4 rounded-t-sm bg-[var(--staff-blue)]"
+                    style={{
+                      height: `${Math.max(6, (item.value / lifecycleMax) * 36)}px`,
+                    }}
                   />
                 </div>
-                <p className="text-lg font-semibold text-[var(--staff-navy)]">{item.value}</p>
-                <p className="text-center text-[11px] font-medium text-[var(--staff-muted)]">
+                <p className="text-base font-semibold tabular-nums text-[var(--staff-navy)]">
+                  {item.value}
+                </p>
+                <p className="mt-0.5 text-[10px] font-medium leading-tight text-[var(--staff-muted)]">
                   {item.label}
                 </p>
               </Link>
             ))}
           </div>
         </Surface>
-      </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
         <Surface>
-          <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Joining outcomes</h3>
-          <p className="mt-1 text-xs text-[var(--staff-muted)]">
-            Joining rows are distinct from accepted offers. Unique Students Joined is labelled
-            separately.
-          </p>
-          <div className="mt-4 grid grid-cols-3 gap-3">
-            <RailStat label="Awaiting joining" value={summary.awaitingJoining} href={PLACEMENTS_OFFERS} />
-            <RailStat label="Joined" value={summary.joined} href={PLACEMENTS_OFFERS} />
-            <RailStat label="Not joined" value={summary.notJoined} href={PLACEMENTS_OFFERS} />
+          <SectionTitle
+            title="Joining outcomes"
+            description="Joining rows are distinct from accepted offers. Unique Students Joined is labelled separately."
+          />
+          <div className="grid grid-cols-3 gap-3">
+            <MetricCard
+              label="Awaiting joining"
+              value={summary.awaitingJoining}
+              href={PLACEMENTS_OFFERS}
+            />
+            <MetricCard label="Joined" value={summary.joined} href={PLACEMENTS_OFFERS} />
+            <MetricCard label="Not joined" value={summary.notJoined} href={PLACEMENTS_OFFERS} />
           </div>
-          <dl className="mt-4 space-y-2 border-t border-[var(--staff-border)] pt-4 text-sm">
+          <dl className="mt-4 space-y-2 border-t border-[var(--staff-border)] pt-3 text-sm">
             <div className="flex items-center justify-between gap-3">
               <dt className="text-[var(--staff-muted)]">Unique students with accepted offers</dt>
               <dd className="font-semibold text-[var(--staff-navy)]">
@@ -276,55 +731,6 @@ export function PlacementStaffSummaryCards({
               </dd>
             </div>
           </dl>
-        </Surface>
-
-        <Surface>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--staff-blue)]">Workspaces</h3>
-              <p className="mt-1 text-sm text-[var(--staff-muted)]">
-                Open the same company and drive lists this dashboard is counted from.
-              </p>
-            </div>
-          </div>
-          <ul className="mt-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-            <li>
-              <Link
-                href={PLACEMENTS_COMPANIES}
-                className="block rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4 transition hover:border-[var(--staff-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
-              >
-                <p className="text-sm font-semibold text-[var(--staff-navy)]">Companies</p>
-                <p className="mt-1 text-xs text-[var(--staff-muted)]">
-                  {summary.companyActive} active of {summary.companyTotal}
-                </p>
-                <span className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)]">View companies</span>
-              </Link>
-            </li>
-            <li>
-              <Link
-                href={PLACEMENTS_DRIVES}
-                className="block rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4 transition hover:border-[var(--staff-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
-              >
-                <p className="text-sm font-semibold text-[var(--staff-navy)]">All drives</p>
-                <p className="mt-1 text-xs text-[var(--staff-muted)]">
-                  {summary.drivesTotal} total · {driveLifecycleTotal} in tracked statuses
-                </p>
-                <span className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)]">View drives</span>
-              </Link>
-            </li>
-            <li>
-              <Link
-                href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}
-                className="block rounded-[16px] border border-[var(--staff-border)] bg-[var(--staff-page)] px-4 py-4 transition hover:border-[var(--staff-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--staff-blue)]"
-              >
-                <p className="text-sm font-semibold text-[var(--staff-navy)]">Active drives</p>
-                <p className="mt-1 text-xs text-[var(--staff-muted)]">
-                  {summary.drivesInProgress} in progress
-                </p>
-                <span className="mt-3 inline-flex text-xs font-semibold text-[var(--staff-red)]">View active drives</span>
-              </Link>
-            </li>
-          </ul>
         </Surface>
       </div>
     </div>
