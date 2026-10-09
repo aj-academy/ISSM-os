@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import {
+  isPlacementHouse,
   matchQualification,
   mergeQualification,
   normalizeQualification,
@@ -14,11 +15,18 @@ import {
   type AcademicIdentity,
   type ConsolidatedStudent,
   type PlacementCampus,
+  type PlacementHouse,
+  type PlacementMentorStatus,
   type PlacementStudentFieldKey,
+  type NormalizedQualification,
 } from "@/lib/placement/student-dataset";
 import { parsePlacementSpreadsheet } from "@/lib/placement/student-spreadsheet";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  getPlacementMentorById,
+  resolveActiveMentorIdByName,
+} from "@/server/services/placement/mentors";
 
 const MAX_BYTES = 2_000_000;
 
@@ -48,7 +56,43 @@ function asText(value: unknown) {
   return value == null || value === "" ? null : String(value);
 }
 
+function asHouse(value: unknown): PlacementHouse | null {
+  return typeof value === "string" && isPlacementHouse(value) ? value : null;
+}
+
+function asMentorStatus(value: unknown): PlacementMentorStatus | null {
+  if (value === "ACTIVE" || value === "INACTIVE") return value;
+  return null;
+}
+
+function blankConsolidated(
+  partial: Partial<ConsolidatedStudent> & Pick<ConsolidatedStudent, "studentId" | "name">,
+): ConsolidatedStudent {
+  return {
+    campus: null,
+    year: null,
+    specialization: null,
+    section: null,
+    house: null,
+    mentorId: null,
+    mentorName: null,
+    mentorStatus: null,
+    tenthPercentage: null,
+    twelfthPercentage: null,
+    ugDegree: null,
+    ugCollege: null,
+    ugCgpa: null,
+    ugPercentage: null,
+    mbaSemester1: null,
+    mbaSemester2: null,
+    mbaSemester3: null,
+    mbaSemester4: null,
+    ...partial,
+  };
+}
+
 export function mapDatasetRow(row: Record<string, unknown>): ConsolidatedStudent {
+  const mentorId = asText(row.mentorId);
   return {
     studentId: String(row.studentId),
     name: String(row.name ?? ""),
@@ -70,6 +114,10 @@ export function mapDatasetRow(row: Record<string, unknown>): ConsolidatedStudent
       row.section === "Epsilon"
         ? row.section
         : null,
+    house: asHouse(row.house),
+    mentorId,
+    mentorName: asText(row.mentorName),
+    mentorStatus: mentorId ? asMentorStatus(row.mentorStatus) : null,
     tenthPercentage: asNumber(row.tenthPercentage),
     twelfthPercentage: asNumber(row.twelfthPercentage),
     ugDegree: asText(row.ugDegree),
@@ -80,6 +128,119 @@ export function mapDatasetRow(row: Record<string, unknown>): ConsolidatedStudent
     mbaSemester2: asNumber(row.mbaSemester2),
     mbaSemester3: asNumber(row.mbaSemester3),
     mbaSemester4: asNumber(row.mbaSemester4),
+  };
+}
+
+async function resolveMentorOnNormalized(
+  normalized: NormalizedQualification,
+): Promise<NormalizedQualification> {
+  if (normalized.mentorId !== undefined) {
+    if (!normalized.mentorId) {
+      return { ...normalized, mentorName: null };
+    }
+    const mentor = await getPlacementMentorById(normalized.mentorId);
+    if (!mentor) {
+      return {
+        ...normalized,
+        errors: [...normalized.errors, "Mentor is not recognized"],
+      };
+    }
+    return {
+      ...normalized,
+      mentorId: mentor.id,
+      mentorName: mentor.mentorName,
+    };
+  }
+  if (normalized.mentorName != null) {
+    const mentorId = await resolveActiveMentorIdByName(normalized.mentorName);
+    if (!mentorId) {
+      return {
+        ...normalized,
+        errors: [...normalized.errors, "Mentor is not recognized"],
+      };
+    }
+    const mentor = await getPlacementMentorById(mentorId);
+    return {
+      ...normalized,
+      mentorId,
+      mentorName: mentor?.mentorName ?? normalized.mentorName,
+    };
+  }
+  return normalized;
+}
+
+async function patchQualificationIds(
+  ids: string[],
+  patch: Record<string, unknown>,
+  failureMessage: string,
+) {
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  if (unique.length === 0) {
+    throw new AppError("VALIDATION_ERROR", "Select a student.");
+  }
+  const session = await requirePlacementOperator();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+  const body = { ...patch, updated_by: session.user.id };
+  const remaining = new Set(unique);
+  const tryUpdate = async (column: "placement_identity_id" | "student_id" | "id", values: string[]) => {
+    if (values.length === 0) return;
+    let request = supabase
+      .from("placement_student_qualifications")
+      .update(body)
+      .eq("institution_id", institutionId)
+      .in(column, values);
+    if (column === "id") {
+      request = request.is("student_id", null);
+    }
+    const { error } = await request;
+    if (error) {
+      logger.error("Placement qualification patch failed", { code: error.code, column });
+      throw new AppError("VALIDATION_ERROR", placementDatabaseMessage(error.message, failureMessage));
+    }
+  };
+
+  await tryUpdate("placement_identity_id", unique);
+  const { data: byIdentity } = await supabase
+    .from("placement_student_qualifications")
+    .select("placement_identity_id")
+    .eq("institution_id", institutionId)
+    .in("placement_identity_id", unique);
+  for (const row of byIdentity ?? []) {
+    if (row.placement_identity_id) remaining.delete(String(row.placement_identity_id));
+  }
+
+  if (remaining.size > 0) {
+    const leftover = [...remaining];
+    await tryUpdate("student_id", leftover);
+    const { data: byStudent } = await supabase
+      .from("placement_student_qualifications")
+      .select("student_id")
+      .eq("institution_id", institutionId)
+      .in("student_id", leftover);
+    for (const row of byStudent ?? []) {
+      if (row.student_id) remaining.delete(String(row.student_id));
+    }
+  }
+
+  if (remaining.size > 0) {
+    const leftover = [...remaining];
+    await tryUpdate("id", leftover);
+    const { data: byOwned } = await supabase
+      .from("placement_student_qualifications")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .is("student_id", null)
+      .in("id", leftover);
+    for (const row of byOwned ?? []) {
+      if (row.id) remaining.delete(String(row.id));
+    }
+  }
+
+  return {
+    updated: unique.length - remaining.size,
+    failed: remaining.size,
+    failedIds: [...remaining],
   };
 }
 
@@ -163,6 +324,33 @@ export async function assignPlacementStudentCampus(studentIds: string[], campus:
   return { updated: ids.length };
 }
 
+export async function assignPlacementStudentHouse(
+  studentIds: string[],
+  house: PlacementHouse | null,
+) {
+  if (house != null && !isPlacementHouse(house)) {
+    throw new AppError("VALIDATION_ERROR", "House is not recognized.");
+  }
+  return patchQualificationIds(studentIds, { house }, "House could not be assigned.");
+}
+
+export async function assignPlacementStudentMentor(
+  studentIds: string[],
+  mentorId: string | null,
+) {
+  const id = mentorId?.trim() || null;
+  if (id) {
+    const mentor = await getPlacementMentorById(id);
+    if (!mentor) {
+      throw new AppError("VALIDATION_ERROR", "Mentor is not recognized.");
+    }
+    if (mentor.status !== "ACTIVE") {
+      throw new AppError("VALIDATION_ERROR", "Only active mentors can be assigned.");
+    }
+  }
+  return patchQualificationIds(studentIds, { mentor_id: id }, "Mentor could not be assigned.");
+}
+
 export async function searchPlacementStudentsForEntry(query: string, campus: PlacementCampus) {
   const term = query.trim().toLowerCase();
   if (term.length < 2) return [];
@@ -190,6 +378,8 @@ function qualificationRow(
     study_year: student.year,
     specialization: student.specialization,
     section_name: student.section,
+    house: student.house,
+    mentor_id: student.mentorId,
     tenth_percentage: student.tenthPercentage,
     twelfth_percentage: student.twelfthPercentage,
     ug_degree: student.ugDegree,
@@ -212,30 +402,18 @@ async function saveLinked(
   provenance: "BULK_UPLOAD" | "MANUAL",
 ) {
   const session = await requirePlacementOperator();
-  const normalized = normalizeQualification(input);
+  const normalized = await resolveMentorOnNormalized(normalizeQualification(input));
   if (normalized.errors.length > 0) {
     throw new AppError("VALIDATION_ERROR", normalized.errors[0] ?? "Please check the submitted information.");
   }
   const dataset = await listPlacementStudentDataset();
   const current = dataset.find((row) => row.studentId === studentId);
-  const base: ConsolidatedStudent = current ?? {
-    studentId,
-    name: normalized.name,
-    campus: null,
-    year: null,
-    specialization: null,
-    section: null,
-    tenthPercentage: null,
-    twelfthPercentage: null,
-    ugDegree: null,
-    ugCollege: null,
-    ugCgpa: null,
-    ugPercentage: null,
-    mbaSemester1: null,
-    mbaSemester2: null,
-    mbaSemester3: null,
-    mbaSemester4: null,
-  };
+  const base: ConsolidatedStudent =
+    current ??
+    blankConsolidated({
+      studentId,
+      name: normalized.name,
+    });
   const merged = mergeQualification(base, normalized);
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase
@@ -268,17 +446,21 @@ async function insertPlacementOwned(
   provenance: "BULK_UPLOAD" | "MANUAL",
 ) {
   const session = await requirePlacementOperator();
-  const normalized = normalizeQualification(input);
+  const normalized = await resolveMentorOnNormalized(normalizeQualification(input));
   if (normalized.errors.length > 0 || !normalized.campus) {
     throw new AppError("VALIDATION_ERROR", normalized.errors[0] ?? "Please check the submitted information.");
   }
-  const student: ConsolidatedStudent = {
+  const student = blankConsolidated({
     studentId: "",
     name: normalized.name,
     campus: normalized.campus,
     year: normalized.year,
     specialization: normalized.specialization,
     section: normalized.section,
+    house: normalized.house ?? null,
+    mentorId: normalized.mentorId ?? null,
+    mentorName: normalized.mentorName ?? null,
+    mentorStatus: normalized.mentorId ? "ACTIVE" : null,
     tenthPercentage: normalized.tenthPercentage,
     twelfthPercentage: normalized.twelfthPercentage,
     ugDegree: normalized.ugDegree,
@@ -289,7 +471,7 @@ async function insertPlacementOwned(
     mbaSemester2: normalized.mbaSemester2,
     mbaSemester3: normalized.mbaSemester3,
     mbaSemester4: normalized.mbaSemester4,
-  };
+  });
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("placement_student_qualifications")
@@ -312,28 +494,20 @@ async function updatePlacementOwned(
   provenance: "BULK_UPLOAD" | "MANUAL",
 ) {
   const session = await requirePlacementOperator();
-  const normalized = normalizeQualification(input);
+  const normalized = await resolveMentorOnNormalized(normalizeQualification(input));
   if (normalized.errors.length > 0) {
     throw new AppError("VALIDATION_ERROR", normalized.errors[0] ?? "Please check the submitted information.");
   }
-  const student: ConsolidatedStudent = {
-    studentId: qualificationId,
-    name: normalized.name,
-    campus: normalized.campus,
-    year: normalized.year,
-    specialization: normalized.specialization,
-    section: normalized.section,
-    tenthPercentage: normalized.tenthPercentage,
-    twelfthPercentage: normalized.twelfthPercentage,
-    ugDegree: normalized.ugDegree,
-    ugCollege: normalized.ugCollege,
-    ugCgpa: normalized.ugCgpa,
-    ugPercentage: normalized.ugPercentage,
-    mbaSemester1: normalized.mbaSemester1,
-    mbaSemester2: normalized.mbaSemester2,
-    mbaSemester3: normalized.mbaSemester3,
-    mbaSemester4: normalized.mbaSemester4,
-  };
+  const dataset = await listPlacementStudentDataset();
+  const current = dataset.find((row) => row.studentId === qualificationId);
+  const student = mergeQualification(
+    current ??
+      blankConsolidated({
+        studentId: qualificationId,
+        name: normalized.name,
+      }),
+    normalized,
+  );
   const row = storedQualification(session.user.institution_id, session.user.id, student, provenance);
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase
@@ -344,6 +518,8 @@ async function updatePlacementOwned(
       study_year: row.study_year,
       specialization: row.specialization,
       section_name: row.section_name,
+      house: row.house,
+      mentor_id: row.mentor_id,
       tenth_percentage: row.tenth_percentage,
       twelfth_percentage: row.twelfth_percentage,
       ug_degree: row.ug_degree,
@@ -372,7 +548,7 @@ async function persistPlacementStudent(
   provenance: "BULK_UPLOAD" | "MANUAL",
   selectedId: string | null,
 ) {
-  const normalized = normalizeQualification(fields);
+  const normalized = await resolveMentorOnNormalized(normalizeQualification(fields));
   if (normalized.errors.length > 0 || !normalized.campus) {
     return { status: "INVALID" as const, studentId: null as string | null };
   }
@@ -441,20 +617,27 @@ export async function previewPlacementStudentImport(input: {
   }
   const identities = await listPlacementAcademicIdentities();
   const session = await requirePlacementOperator();
-  const reviewed = reviewPlacementImportRows(
-    parsed.rows.map((cells) => rowFromMapping(parsed.headers, cells, input.mapping)),
-    identities,
-  ).map((decision, index) => {
+  const mappedRows = parsed.rows.map((cells) => rowFromMapping(parsed.headers, cells, input.mapping));
+  const reviewed = [];
+  for (const [index, decision] of reviewPlacementImportRows(mappedRows, identities).entries()) {
     const linked = identities.find((identity) => identity.studentId === decision.studentId);
     const academicId = linked && linked.recordKind !== "placement" ? linked.studentId : null;
-    return {
+    const mentorCheck = await resolveMentorOnNormalized(normalizeQualification(decision.fields));
+    const mentorErrors = mentorCheck.errors.filter((error) => error.includes("Mentor"));
+    const houseErrors = mentorCheck.errors.filter((error) => error.includes("House"));
+    const extraErrors = [...houseErrors, ...mentorErrors];
+    const status =
+      extraErrors.length > 0 && (decision.status === "MATCHED" || decision.status === "UNMATCHED")
+        ? ("INVALID" as const)
+        : decision.status;
+    reviewed.push({
       rowNumber: index + 2,
       fields: decision.fields,
-      status: decision.status,
+      status,
       studentId: academicId,
-      errors: decision.errors,
-    };
-  });
+      errors: [...decision.errors, ...extraErrors],
+    });
+  }
   const summary = {
     total: reviewed.length,
     matched: reviewed.filter((row) => row.status === "MATCHED").length,

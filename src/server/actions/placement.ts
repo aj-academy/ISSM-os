@@ -102,6 +102,8 @@ import {
 } from "@/server/services/placement/candidate-pool";
 import {
   assignPlacementStudentCampus,
+  assignPlacementStudentHouse,
+  assignPlacementStudentMentor,
   confirmPlacementStudentImport,
   fetchPlacementStudentsFromAcademics,
   listPlacementStudentDataset,
@@ -109,8 +111,20 @@ import {
   savePlacementStudentData,
   searchPlacementStudentsForEntry,
 } from "@/server/services/placement/student-dataset";
+import {
+  createPlacementMentor,
+  ensureInitialPlacementMentors,
+  listPlacementMentors,
+  renamePlacementMentor,
+  setPlacementMentorStatus,
+} from "@/server/services/placement/mentors";
 import { placementImportResultMessage } from "@/lib/placement/student-dataset";
-import type { PlacementCampus, PlacementQualificationInput } from "@/lib/placement/student-dataset";
+import type {
+  PlacementCampus,
+  PlacementHouse,
+  PlacementMentorStatus,
+  PlacementQualificationInput,
+} from "@/lib/placement/student-dataset";
 
 export type PlacementActionResult =
   | { ok: true; message: string; id?: string }
@@ -1065,6 +1079,134 @@ export async function assignPlacementStudentCampusAction(studentIds: string[], c
     await assignPlacementStudentCampus(studentIds, campus);
     revalidatePath("/placements/student-data");
     return { ok: true as const, message: "Campus updated" };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function assignPlacementStudentHouseAction(
+  studentIds: string[],
+  house: PlacementHouse | null,
+) {
+  try {
+    const result = await assignPlacementStudentHouse(studentIds, house);
+    revalidatePath("/placements/student-data");
+    if (result.failed > 0) {
+      return {
+        ok: true as const,
+        message: `House updated for ${result.updated}. ${result.failed} could not be updated.`,
+        updated: result.updated,
+        failed: result.failed,
+        failedIds: result.failedIds,
+      };
+    }
+    return {
+      ok: true as const,
+      message: house == null ? "House cleared" : "House updated",
+      updated: result.updated,
+      failed: 0,
+      failedIds: [] as string[],
+    };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function assignPlacementStudentMentorAction(
+  studentIds: string[],
+  mentorId: string | null,
+) {
+  try {
+    const result = await assignPlacementStudentMentor(studentIds, mentorId);
+    revalidatePath("/placements/student-data");
+    if (result.failed > 0) {
+      return {
+        ok: true as const,
+        message: `Mentor updated for ${result.updated}. ${result.failed} could not be updated.`,
+        updated: result.updated,
+        failed: result.failed,
+        failedIds: result.failedIds,
+      };
+    }
+    return {
+      ok: true as const,
+      message: mentorId == null ? "Mentor cleared" : "Mentor updated",
+      updated: result.updated,
+      failed: 0,
+      failedIds: [] as string[],
+    };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function listPlacementMentorsAction(options?: { activeOnly?: boolean }) {
+  try {
+    const mentors = await listPlacementMentors(options);
+    return { ok: true as const, mentors };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message, mentors: [] };
+  }
+}
+
+/** Explicit one-time authorized init. Does not run on list/read paths. */
+export async function initializeInitialPlacementMentorsAction() {
+  try {
+    const result = await ensureInitialPlacementMentors();
+    revalidatePath("/placements/student-data");
+    if (result.skipped && result.reason === "already_initialized") {
+      return {
+        ok: true as const,
+        message: "Default mentors are already set up for this institution.",
+        ...result,
+      };
+    }
+    if (result.created > 0) {
+      return {
+        ok: true as const,
+        message: `${result.created} default mentors added`,
+        ...result,
+      };
+    }
+    return {
+      ok: true as const,
+      message: "No default mentors were added.",
+      ...result,
+    };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function createPlacementMentorAction(mentorName: string) {
+  try {
+    const mentor = await createPlacementMentor(mentorName);
+    revalidatePath("/placements/student-data");
+    return { ok: true as const, message: "Mentor added", mentor };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function renamePlacementMentorAction(mentorId: string, mentorName: string) {
+  try {
+    const mentor = await renamePlacementMentor(mentorId, mentorName);
+    revalidatePath("/placements/student-data");
+    return { ok: true as const, message: "Mentor updated", mentor };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function setPlacementMentorStatusAction(mentorId: string, status: PlacementMentorStatus) {
+  try {
+    const mentor = await setPlacementMentorStatus(mentorId, status);
+    revalidatePath("/placements/student-data");
+    return {
+      ok: true as const,
+      message: status === "ACTIVE" ? "Mentor reactivated" : "Mentor deactivated",
+      mentor,
+    };
   } catch (error) {
     return { ok: false as const, message: toSafeClientError(error).message };
   }
