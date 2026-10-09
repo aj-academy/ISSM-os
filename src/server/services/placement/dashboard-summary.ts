@@ -2,6 +2,8 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import { driveWorkspaceHref } from "@/lib/placement/drive-workspace-nav";
+import { PLACEMENTS_COMPANIES, PLACEMENTS_OFFERS } from "@/lib/placement/paths";
 import { computePlacementRate } from "@/lib/placement/reports-query";
 import type { PlacementReportDashboardSummary } from "@/lib/placement/reports-types";
 import { requirePlacementOperator } from "@/server/authz/modules";
@@ -13,6 +15,8 @@ import {
 } from "@/server/services/placement/registrations";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
 import type {
+  PlacementCompanyStatus,
+  PlacementDriveStatus,
   PlacementStudentAssessmentItem,
   PlacementStudentSelectionItem,
 } from "@/types/placement";
@@ -25,6 +29,8 @@ export type PlacementStaffSummary = {
   drivesInProgress: number;
   drivesRegistrationClosed: number;
   drivesDraft: number;
+  drivesCompleted: number;
+  drivesCancelled: number;
   eligibleParticipation: number;
   registeredParticipation: number;
   presentParticipation: number;
@@ -51,6 +57,53 @@ export type PlacementStudentSummary = {
   loadError?: string;
 };
 
+export type PlacementDashboardCompanyRow = {
+  companyId: string;
+  companyName: string;
+  companyStatus: PlacementCompanyStatus;
+  driveCount: number;
+  activeDriveCount: number;
+  candidates: number;
+  participating: number;
+  finalCleared: number;
+  href: string;
+};
+
+export type PlacementDashboardActiveDriveRow = {
+  driveId: string;
+  companyName: string;
+  role: string;
+  status: "OPEN" | "IN_PROGRESS";
+  participating: number;
+  nextActivityLabel: string | null;
+  nextActivityAt: string | null;
+  href: string;
+};
+
+export type PlacementDashboardUpcomingRow = {
+  driveId: string;
+  companyName: string;
+  role: string;
+  activityLabel: string;
+  activityAt: string;
+  href: string;
+};
+
+export type PlacementDashboardAttentionItem = {
+  id: string;
+  label: string;
+  detail: string;
+  href: string;
+};
+
+export type PlacementStaffDashboard = {
+  summary: PlacementStaffSummary;
+  companies: PlacementDashboardCompanyRow[];
+  activeHiring: PlacementDashboardActiveDriveRow[];
+  upcoming: PlacementDashboardUpcomingRow[];
+  needsAttention: PlacementDashboardAttentionItem[];
+};
+
 const emptyRates: PlacementReportDashboardSummary["rates"] = {
   offerAcceptanceRate: null,
   joiningConversionRate: null,
@@ -68,6 +121,8 @@ const emptyStaff: PlacementStaffSummary = {
   drivesInProgress: 0,
   drivesRegistrationClosed: 0,
   drivesDraft: 0,
+  drivesCompleted: 0,
+  drivesCancelled: 0,
   eligibleParticipation: 0,
   registeredParticipation: 0,
   presentParticipation: 0,
@@ -92,7 +147,22 @@ const emptyStudent: PlacementStudentSummary = {
   selection: [],
 };
 
+const emptyDashboard: PlacementStaffDashboard = {
+  summary: emptyStaff,
+  companies: [],
+  activeHiring: [],
+  upcoming: [],
+  needsAttention: [],
+};
+
 type Authed = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+const ROW_LIMIT = 5000;
+const COMPANY_PREVIEW_LIMIT = 100;
+const ACTIVE_HIRING_LIMIT = 8;
+const UPCOMING_LIMIT = 6;
+const ATTENTION_LIMIT = 8;
+const DEADLINE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function countExact(
   supabase: Authed,
@@ -119,13 +189,67 @@ async function countExact(
   return count ?? 0;
 }
 
+function bump(map: Map<string, number>, key: string) {
+  map.set(key, (map.get(key) ?? 0) + 1);
+}
+
+function driveCompanyName(
+  embed:
+    | { company_name?: string | null }
+    | Array<{ company_name?: string | null }>
+    | null
+    | undefined,
+) {
+  if (Array.isArray(embed)) return embed[0]?.company_name?.trim() || "Company";
+  return embed?.company_name?.trim() || "Company";
+}
+
+function nextDriveActivity(drive: {
+  status: string;
+  registration_deadline: string | null;
+  drive_start_at: string | null;
+  drive_end_at: string | null;
+}): { label: string; at: string } | null {
+  const now = Date.now();
+  const candidates: Array<{ label: string; at: string }> = [];
+  if (drive.registration_deadline) {
+    candidates.push({ label: "Registration deadline", at: drive.registration_deadline });
+  }
+  if (drive.drive_start_at) {
+    candidates.push({ label: "Drive start", at: drive.drive_start_at });
+  }
+  if (drive.drive_end_at) {
+    candidates.push({ label: "Drive end", at: drive.drive_end_at });
+  }
+  const upcoming = candidates
+    .filter((item) => Date.parse(item.at) >= now)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  if (upcoming[0]) return upcoming[0];
+  if (drive.status === "IN_PROGRESS" && drive.drive_end_at) {
+    return { label: "Drive end", at: drive.drive_end_at };
+  }
+  return null;
+}
+
 /**
  * Staff dashboard summary via head-count / id-only reads.
  * Avoids materializing full institution report facts on every dashboard load.
  */
 export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary> {
+  const dashboard = await getPlacementStaffDashboard();
+  return dashboard.summary;
+}
+
+/**
+ * Placement Operations Command Center payload — summary KPIs plus operational lists.
+ * Uses institution-scoped head counts and id-only row scans (not full report facts).
+ */
+export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashboard> {
   if (!isPublicSupabaseConfigured()) {
-    return { ...emptyStaff, loadError: "Database is not configured." };
+    return {
+      ...emptyDashboard,
+      summary: { ...emptyStaff, loadError: "Database is not configured." },
+    };
   }
   try {
     const session = await requirePlacementOperator();
@@ -140,6 +264,8 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       drivesInProgress,
       drivesRegistrationClosed,
       drivesDraft,
+      drivesCompleted,
+      drivesCancelled,
       registeredParticipation,
       presentParticipation,
       finalSelectedParticipation,
@@ -151,6 +277,13 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       acceptedStudentRows,
       joinedStudentRows,
       generations,
+      companiesResult,
+      drivesResult,
+      registeredRows,
+      presentRows,
+      finalSelectedRows,
+      joinedDriveRows,
+      issuedOfferRows,
     ] = await Promise.all([
       countExact(supabase, "placement_companies", institutionId),
       countExact(supabase, "placement_companies", institutionId, { status: "ACTIVE" }),
@@ -161,6 +294,8 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
         status: "REGISTRATION_CLOSED",
       }),
       countExact(supabase, "placement_drives", institutionId, { status: "DRAFT" }),
+      countExact(supabase, "placement_drives", institutionId, { status: "COMPLETED" }),
+      countExact(supabase, "placement_drives", institutionId, { status: "CANCELLED" }),
       countExact(supabase, "placement_registrations", institutionId, { status: "REGISTERED" }),
       countExact(supabase, "placement_drive_attendance", institutionId, { status: "PRESENT" }),
       countExact(supabase, "placement_final_selection_results", institutionId, {
@@ -176,24 +311,74 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
         .select("student_id")
         .eq("institution_id", institutionId)
         .eq("status", "ACCEPTED")
-        .limit(5000),
+        .limit(ROW_LIMIT),
       supabase
         .from("placement_joinings")
         .select("student_id")
         .eq("institution_id", institutionId)
         .eq("status", "JOINED")
-        .limit(5000),
+        .limit(ROW_LIMIT),
       supabase
         .from("placement_eligibility_generations")
         .select("drive_id, rule_version")
         .eq("institution_id", institutionId)
         .order("rule_version", { ascending: false })
-        .limit(5000),
+        .limit(ROW_LIMIT),
+      supabase
+        .from("placement_companies")
+        .select("id, company_name, status, updated_at")
+        .eq("institution_id", institutionId)
+        .order("updated_at", { ascending: false })
+        .limit(COMPANY_PREVIEW_LIMIT),
+      supabase
+        .from("placement_drives")
+        .select(
+          "id, company_id, title, job_role, status, registration_deadline, drive_start_at, drive_end_at, placement_companies!placement_drives_company_id_fkey(company_name)",
+        )
+        .eq("institution_id", institutionId)
+        .limit(ROW_LIMIT),
+      supabase
+        .from("placement_registrations")
+        .select("drive_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "REGISTERED")
+        .limit(ROW_LIMIT),
+      supabase
+        .from("placement_drive_attendance")
+        .select("drive_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "PRESENT")
+        .limit(ROW_LIMIT),
+      supabase
+        .from("placement_final_selection_results")
+        .select("drive_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "SELECTED")
+        .limit(ROW_LIMIT),
+      supabase
+        .from("placement_joinings")
+        .select("drive_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "JOINED")
+        .limit(ROW_LIMIT),
+      supabase
+        .from("placement_offers")
+        .select("drive_id")
+        .eq("institution_id", institutionId)
+        .not("published_at", "is", null)
+        .limit(ROW_LIMIT),
     ]);
 
     if (acceptedStudentRows.error) throw acceptedStudentRows.error;
     if (joinedStudentRows.error) throw joinedStudentRows.error;
     if (generations.error) throw generations.error;
+    if (companiesResult.error) throw companiesResult.error;
+    if (drivesResult.error) throw drivesResult.error;
+    if (registeredRows.error) throw registeredRows.error;
+    if (presentRows.error) throw presentRows.error;
+    if (finalSelectedRows.error) throw finalSelectedRows.error;
+    if (joinedDriveRows.error) throw joinedDriveRows.error;
+    if (issuedOfferRows.error) throw issuedOfferRows.error;
 
     const latestVersionByDrive = new Map<string, number>();
     for (const row of generations.data ?? []) {
@@ -203,18 +388,32 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       }
     }
 
-    // Head-count eligible pairs per latest generation — avoids downloading snapshot rows.
-    const eligibleParticipation = (
-      await Promise.all(
-        [...latestVersionByDrive.entries()].map(([driveId, ruleVersion]) =>
-          countExact(supabase, "placement_eligibility_snapshots", institutionId, {
-            drive_id: driveId,
-            rule_version: ruleVersion,
-            eligible: true,
-          }),
-        ),
-      )
-    ).reduce((sum, n) => sum + n, 0);
+    const eligibleByDrive = new Map<string, number>();
+    const eligibleCounts = await Promise.all(
+      [...latestVersionByDrive.entries()].map(async ([driveId, ruleVersion]) => {
+        const count = await countExact(supabase, "placement_eligibility_snapshots", institutionId, {
+          drive_id: driveId,
+          rule_version: ruleVersion,
+          eligible: true,
+        });
+        return [driveId, count] as const;
+      }),
+    );
+    for (const [driveId, count] of eligibleCounts) {
+      eligibleByDrive.set(driveId, count);
+    }
+    const eligibleParticipation = [...eligibleByDrive.values()].reduce((sum, n) => sum + n, 0);
+
+    const registeredByDrive = new Map<string, number>();
+    for (const row of registeredRows.data ?? []) bump(registeredByDrive, String(row.drive_id));
+    const presentByDrive = new Map<string, number>();
+    for (const row of presentRows.data ?? []) bump(presentByDrive, String(row.drive_id));
+    const finalByDrive = new Map<string, number>();
+    for (const row of finalSelectedRows.data ?? []) bump(finalByDrive, String(row.drive_id));
+    const joinedByDrive = new Map<string, number>();
+    for (const row of joinedDriveRows.data ?? []) bump(joinedByDrive, String(row.drive_id));
+    const offersByDrive = new Map<string, number>();
+    for (const row of issuedOfferRows.data ?? []) bump(offersByDrive, String(row.drive_id));
 
     const uniqueStudentsWithAcceptedOffers = new Set(
       (acceptedStudentRows.data ?? []).map((row) => String(row.student_id)),
@@ -223,7 +422,7 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       (joinedStudentRows.data ?? []).map((row) => String(row.student_id)),
     ).size;
 
-    return {
+    const summary: PlacementStaffSummary = {
       companyTotal,
       companyActive,
       drivesTotal,
@@ -231,6 +430,8 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
       drivesInProgress,
       drivesRegistrationClosed,
       drivesDraft,
+      drivesCompleted,
+      drivesCancelled,
       eligibleParticipation,
       registeredParticipation,
       presentParticipation,
@@ -263,10 +464,220 @@ export async function getPlacementStaffSummary(): Promise<PlacementStaffSummary>
         ),
       },
     };
+
+    type DriveRow = {
+      id: string;
+      company_id: string;
+      title: string | null;
+      job_role: string | null;
+      status: PlacementDriveStatus;
+      registration_deadline: string | null;
+      drive_start_at: string | null;
+      drive_end_at: string | null;
+      placement_companies?:
+        | { company_name?: string | null }
+        | Array<{ company_name?: string | null }>
+        | null;
+    };
+
+    const drives = (drivesResult.data ?? []) as DriveRow[];
+    const companyAgg = new Map<
+      string,
+      {
+        driveCount: number;
+        activeDriveCount: number;
+        candidates: number;
+        participating: number;
+        finalCleared: number;
+      }
+    >();
+
+    for (const drive of drives) {
+      const companyId = String(drive.company_id);
+      const bucket = companyAgg.get(companyId) ?? {
+        driveCount: 0,
+        activeDriveCount: 0,
+        candidates: 0,
+        participating: 0,
+        finalCleared: 0,
+      };
+      bucket.driveCount += 1;
+      if (drive.status === "OPEN" || drive.status === "IN_PROGRESS") {
+        bucket.activeDriveCount += 1;
+      }
+      bucket.candidates += eligibleByDrive.get(String(drive.id)) ?? 0;
+      bucket.participating += registeredByDrive.get(String(drive.id)) ?? 0;
+      bucket.finalCleared += finalByDrive.get(String(drive.id)) ?? 0;
+      companyAgg.set(companyId, bucket);
+    }
+
+    const companies: PlacementDashboardCompanyRow[] = (companiesResult.data ?? []).map((row) => {
+      const metrics = companyAgg.get(String(row.id)) ?? {
+        driveCount: 0,
+        activeDriveCount: 0,
+        candidates: 0,
+        participating: 0,
+        finalCleared: 0,
+      };
+      return {
+        companyId: String(row.id),
+        companyName: String(row.company_name),
+        companyStatus: row.status as PlacementCompanyStatus,
+        driveCount: metrics.driveCount,
+        activeDriveCount: metrics.activeDriveCount,
+        candidates: metrics.candidates,
+        participating: metrics.participating,
+        finalCleared: metrics.finalCleared,
+        href: `${PLACEMENTS_COMPANIES}/${row.id}`,
+      };
+    });
+
+    const activeHiring: PlacementDashboardActiveDriveRow[] = drives
+      .filter((drive) => drive.status === "OPEN" || drive.status === "IN_PROGRESS")
+      .map((drive) => {
+        const next = nextDriveActivity(drive);
+        return {
+          driveId: String(drive.id),
+          companyName: driveCompanyName(drive.placement_companies),
+          role: (drive.job_role || drive.title || "Role").trim(),
+          status: drive.status as "OPEN" | "IN_PROGRESS",
+          participating: registeredByDrive.get(String(drive.id)) ?? 0,
+          nextActivityLabel: next?.label ?? null,
+          nextActivityAt: next?.at ?? null,
+          href: driveWorkspaceHref(String(drive.id), "overview"),
+        };
+      })
+      .sort((a, b) => {
+        const aAt = a.nextActivityAt ? Date.parse(a.nextActivityAt) : Number.POSITIVE_INFINITY;
+        const bAt = b.nextActivityAt ? Date.parse(b.nextActivityAt) : Number.POSITIVE_INFINITY;
+        return aAt - bAt;
+      })
+      .slice(0, ACTIVE_HIRING_LIMIT);
+
+    const now = Date.now();
+    const upcoming: PlacementDashboardUpcomingRow[] = drives
+      .flatMap((drive) => {
+        const events: PlacementDashboardUpcomingRow[] = [];
+        const companyName = driveCompanyName(drive.placement_companies);
+        const role = (drive.job_role || drive.title || "Role").trim();
+        const href = driveWorkspaceHref(String(drive.id), "overview");
+        const push = (label: string, at: string | null) => {
+          if (!at) return;
+          const ts = Date.parse(at);
+          if (!Number.isFinite(ts) || ts < now) return;
+          events.push({
+            driveId: String(drive.id),
+            companyName,
+            role,
+            activityLabel: label,
+            activityAt: at,
+            href,
+          });
+        };
+        if (drive.status === "OPEN" || drive.status === "REGISTRATION_CLOSED") {
+          push("Registration deadline", drive.registration_deadline);
+        }
+        if (drive.status !== "CANCELLED" && drive.status !== "COMPLETED") {
+          push("Drive start", drive.drive_start_at);
+          push("Drive end", drive.drive_end_at);
+        }
+        return events;
+      })
+      .sort((a, b) => Date.parse(a.activityAt) - Date.parse(b.activityAt))
+      .slice(0, UPCOMING_LIMIT);
+
+    const needsAttention: PlacementDashboardAttentionItem[] = [];
+    for (const drive of drives) {
+      const driveId = String(drive.id);
+      const participating = registeredByDrive.get(driveId) ?? 0;
+      const present = presentByDrive.get(driveId) ?? 0;
+      const finalCleared = finalByDrive.get(driveId) ?? 0;
+      const issued = offersByDrive.get(driveId) ?? 0;
+      const companyName = driveCompanyName(drive.placement_companies);
+      const role = (drive.job_role || drive.title || "Role").trim();
+
+      if (drive.status === "OPEN" && participating === 0) {
+        needsAttention.push({
+          id: `open-empty-${driveId}`,
+          label: "No participation yet",
+          detail: `${companyName} · ${role}`,
+          href: driveWorkspaceHref(driveId, "registrations"),
+        });
+      }
+
+      if (drive.status === "OPEN" && drive.registration_deadline) {
+        const deadline = Date.parse(drive.registration_deadline);
+        if (
+          Number.isFinite(deadline) &&
+          deadline >= now &&
+          deadline - now <= DEADLINE_WINDOW_MS
+        ) {
+          needsAttention.push({
+            id: `deadline-${driveId}`,
+            label: "Registration deadline approaching",
+            detail: `${companyName} · ${role}`,
+            href: driveWorkspaceHref(driveId, "overview"),
+          });
+        }
+      }
+
+      const started =
+        drive.status === "IN_PROGRESS" ||
+        (drive.drive_start_at != null && Date.parse(drive.drive_start_at) <= now);
+      if (
+        started &&
+        drive.status !== "CANCELLED" &&
+        drive.status !== "DRAFT" &&
+        participating > 0 &&
+        present === 0
+      ) {
+        needsAttention.push({
+          id: `attendance-${driveId}`,
+          label: "Attendance not marked",
+          detail: `${companyName} · ${role}`,
+          href: driveWorkspaceHref(driveId, "attendance"),
+        });
+      }
+
+      if (
+        (drive.status === "IN_PROGRESS" || drive.status === "COMPLETED") &&
+        finalCleared > 0 &&
+        issued === 0
+      ) {
+        needsAttention.push({
+          id: `offers-${driveId}`,
+          label: "Offers awaiting processing",
+          detail: `${companyName} · ${finalCleared} final cleared`,
+          href: driveWorkspaceHref(driveId, "offers"),
+        });
+      }
+    }
+
+    if (awaitingJoining > 0) {
+      needsAttention.push({
+        id: "awaiting-joining",
+        label: "Joining confirmation pending",
+        detail: `${awaitingJoining} awaiting joining`,
+        href: PLACEMENTS_OFFERS,
+      });
+    }
+
+    return {
+      summary,
+      companies,
+      activeHiring,
+      upcoming,
+      needsAttention: needsAttention.slice(0, ATTENTION_LIMIT),
+    };
   } catch (error) {
     return {
-      ...emptyStaff,
-      loadError: isAppError(error) ? error.safeMessage : "Placement summary could not be loaded.",
+      ...emptyDashboard,
+      summary: {
+        ...emptyStaff,
+        loadError: isAppError(error)
+          ? error.safeMessage
+          : "Placement summary could not be loaded.",
+      },
     };
   }
 }

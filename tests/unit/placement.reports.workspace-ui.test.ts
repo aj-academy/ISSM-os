@@ -139,9 +139,11 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(workspace).toContain("CSV (.csv)");
     expect(workspace).toContain("Download All Reports");
     expect(workspace).not.toContain("Export PDF");
-    expect(dashboardCards).toContain("Placement Pipeline");
+    expect(dashboardCards).toContain("Recruitment Pipeline");
     expect(dashboardSummary).toContain("countExact");
+    expect(dashboardSummary).toContain("getPlacementStaffDashboard");
     expect(dashboardSummary).not.toContain("getPlacementReportDashboardSummary");
+    expect(dashboardSummary).not.toContain("loadInstitutionFacts");
     expect(page).not.toContain('.insert(');
     expect(workspace).not.toContain('.insert(');
   });
