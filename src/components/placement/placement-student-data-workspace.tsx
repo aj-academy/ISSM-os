@@ -22,6 +22,7 @@ import {
 } from "@/components/placement/placement-table";
 import {
   PLACEMENT_CAMPUSES,
+  PLACEMENT_HOUSES,
   PLACEMENT_SECTIONS,
   PLACEMENT_SPECIALIZATIONS,
   PLACEMENT_STUDENT_FIELDS,
@@ -31,12 +32,15 @@ import {
   matchesQualificationFilter,
   placementCampusLabel,
   placementDisplayValue,
+  placementHouseLabel,
   placementImportDetailLabel,
   placementImportStatusLabel,
+  placementMentorLabel,
   placementPreviewCounts,
   qualificationFilterIsActive,
   suggestColumnMapping,
   type ConsolidatedStudent,
+  type PlacementHouse,
   type PlacementQualificationInput,
   type PlacementStudentFieldKey,
   type QualificationFilter,
@@ -44,16 +48,30 @@ import {
 import { parsePlacementSpreadsheet } from "@/lib/placement/student-spreadsheet";
 import {
   assignPlacementStudentCampusAction,
+  assignPlacementStudentHouseAction,
+  assignPlacementStudentMentorAction,
   confirmPlacementStudentImportAction,
+  createPlacementMentorAction,
   fetchPlacementStudentsFromAcademicsAction,
+  initializeInitialPlacementMentorsAction,
+  listPlacementMentorsAction,
   listPlacementStudentDatasetAction,
   previewPlacementStudentImportAction,
+  renamePlacementMentorAction,
   savePlacementStudentDataAction,
   searchPlacementStudentsForEntryAction,
+  setPlacementMentorStatusAction,
 } from "@/server/actions/placement";
 
 const PAGE_SIZE = 10;
 const selectClass = PLACEMENT_FILTER_SELECT;
+const REQUIRED_IMPORT_FIELDS = PLACEMENT_STUDENT_FIELDS.filter((field) => !field.optionalImport);
+
+type MentorOption = {
+  id: string;
+  mentorName: string;
+  status: "ACTIVE" | "INACTIVE";
+};
 
 type PreviewRow = {
   rowNumber: number;
@@ -114,50 +132,104 @@ function Pager({
 function StudentFields({
   form,
   onChange,
+  mentors,
+  preserveMentor,
 }: {
   form: PlacementQualificationInput;
   onChange: (next: PlacementQualificationInput) => void;
+  mentors: MentorOption[];
+  preserveMentor?: MentorOption | null;
 }) {
+  const activeMentors = mentors.filter((mentor) => mentor.status === "ACTIVE");
+  const mentorChoices =
+    preserveMentor &&
+    preserveMentor.status === "INACTIVE" &&
+    !activeMentors.some((mentor) => mentor.id === preserveMentor.id)
+      ? [preserveMentor, ...activeMentors]
+      : activeMentors;
+
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {PLACEMENT_STUDENT_FIELDS.map((field) => (
-        <label key={field.key} className="space-y-1 text-sm">
-          <span>{field.label}</span>
-          {field.kind === "text" || field.kind === "percent" || field.kind === "cgpa" ? (
-            <input
-              className={`${selectClass} w-full`}
-              value={form[field.key]}
-              onChange={(event) => onChange({ ...form, [field.key]: event.target.value })}
-            />
-          ) : (
-            <select
-              className={`${selectClass} w-full`}
-              value={form[field.key]}
-              onChange={(event) => onChange({ ...form, [field.key]: event.target.value })}
-            >
-              <option value="">Select</option>
-              {(field.kind === "campus"
-                ? PLACEMENT_CAMPUSES
-                : field.kind === "year"
-                  ? PLACEMENT_YEARS
-                  : field.kind === "specialization"
-                    ? PLACEMENT_SPECIALIZATIONS
-                    : PLACEMENT_SECTIONS
-              ).map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          )}
-        </label>
-      ))}
+      {PLACEMENT_STUDENT_FIELDS.map((field) => {
+        if (field.kind === "house") {
+          return (
+            <label key={field.key} className="space-y-1 text-sm">
+              <span>{field.label}</span>
+              <select
+                className={`${selectClass} w-full`}
+                value={form.house ?? ""}
+                onChange={(event) => onChange({ ...form, house: event.target.value })}
+              >
+                <option value="">Not Assigned</option>
+                {PLACEMENT_HOUSES.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        }
+        if (field.kind === "mentor") {
+          return (
+            <label key={field.key} className="space-y-1 text-sm">
+              <span>{field.label}</span>
+              <select
+                className={`${selectClass} w-full`}
+                value={form.mentorId ?? ""}
+                onChange={(event) => onChange({ ...form, mentorId: event.target.value })}
+              >
+                <option value="">Not Assigned</option>
+                {mentorChoices.map((mentor) => (
+                  <option key={mentor.id} value={mentor.id}>
+                    {mentor.mentorName}
+                    {mentor.status === "INACTIVE" ? " (Inactive)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        }
+        return (
+          <label key={field.key} className="space-y-1 text-sm">
+            <span>{field.label}</span>
+            {field.kind === "text" || field.kind === "percent" || field.kind === "cgpa" ? (
+              <input
+                className={`${selectClass} w-full`}
+                value={form[field.key] ?? ""}
+                onChange={(event) => onChange({ ...form, [field.key]: event.target.value })}
+              />
+            ) : (
+              <select
+                className={`${selectClass} w-full`}
+                value={form[field.key] ?? ""}
+                onChange={(event) => onChange({ ...form, [field.key]: event.target.value })}
+              >
+                <option value="">Select</option>
+                {(field.kind === "campus"
+                  ? PLACEMENT_CAMPUSES
+                  : field.kind === "year"
+                    ? PLACEMENT_YEARS
+                    : field.kind === "specialization"
+                      ? PLACEMENT_SPECIALIZATIONS
+                      : PLACEMENT_SECTIONS
+                ).map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            )}
+          </label>
+        );
+      })}
     </div>
   );
 }
 
 export function PlacementStudentDataWorkspace() {
   const [students, setStudents] = useState<ConsolidatedStudent[]>([]);
+  const [mentors, setMentors] = useState<MentorOption[]>([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<QualificationFilter>(emptyQualificationFilter());
   const [moreFilters, setMoreFilters] = useState(false);
@@ -169,21 +241,31 @@ export function PlacementStudentDataWorkspace() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [mentorsOpen, setMentorsOpen] = useState(false);
   const [formMode, setFormMode] = useState<"add" | "edit" | null>(null);
   const [detail, setDetail] = useState<ConsolidatedStudent | null>(null);
   const [form, setForm] = useState<PlacementQualificationInput>(emptyQualificationInput());
   const [formBaseline, setFormBaseline] = useState<PlacementQualificationInput>(emptyQualificationInput());
   const [studentId, setStudentId] = useState<string | null>(null);
   const [hits, setHits] = useState<Array<{ studentId: string; fullName: string; registerNumber: string }>>([]);
+  const [preserveMentor, setPreserveMentor] = useState<MentorOption | null>(null);
+
+  async function refreshMentors() {
+    const result = await listPlacementMentorsAction();
+    if (result.ok) setMentors(result.mentors);
+  }
 
   async function refresh() {
-    const result = await listPlacementStudentDatasetAction();
-    if (result.ok) setStudents(result.students);
+    const [studentsResult] = await Promise.all([listPlacementStudentDatasetAction(), refreshMentors()]);
+    if (studentsResult.ok) setStudents(studentsResult.students);
   }
 
   useEffect(() => {
     void listPlacementStudentDatasetAction().then((result) => {
       if (result.ok) setStudents(result.students);
+    });
+    void listPlacementMentorsAction().then((result) => {
+      if (result.ok) setMentors(result.mentors);
     });
   }, []);
 
@@ -233,12 +315,45 @@ export function PlacementStudentDataWorkspace() {
     await refresh();
   }
 
+  async function onAssignHouse(house: PlacementHouse | null) {
+    setPending(true);
+    setAssigning(true);
+    setError(null);
+    const result = await assignPlacementStudentHouseAction(selectedIds, house);
+    setPending(false);
+    setAssigning(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setMessage(result.message);
+    if (!result.failed) setSelectedIds([]);
+    await refresh();
+  }
+
+  async function onAssignMentor(mentorId: string | null) {
+    setPending(true);
+    setAssigning(true);
+    setError(null);
+    const result = await assignPlacementStudentMentorAction(selectedIds, mentorId);
+    setPending(false);
+    setAssigning(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setMessage(result.message);
+    if (!result.failed) setSelectedIds([]);
+    await refresh();
+  }
+
   function openAdd() {
     const next = emptyQualificationInput();
     setForm(next);
     setFormBaseline(next);
     setStudentId(null);
     setHits([]);
+    setPreserveMentor(null);
     setFormMode("add");
   }
 
@@ -250,6 +365,8 @@ export function PlacementStudentDataWorkspace() {
       year: student.year ?? "",
       specialization: student.specialization ?? "",
       section: student.section ?? "",
+      house: student.house ?? "",
+      mentorId: student.mentorId ?? "",
       tenthPercentage: student.tenthPercentage?.toString() ?? "",
       twelfthPercentage: student.twelfthPercentage?.toString() ?? "",
       ugDegree: student.ugDegree ?? "",
@@ -265,6 +382,15 @@ export function PlacementStudentDataWorkspace() {
     setHits([]);
     setForm(next);
     setFormBaseline(next);
+    setPreserveMentor(
+      student.mentorId
+        ? {
+            id: student.mentorId,
+            mentorName: student.mentorName ?? "Mentor",
+            status: student.mentorStatus ?? "INACTIVE",
+          }
+        : null,
+    );
     setDetail(null);
     setFormMode("edit");
   }
@@ -323,6 +449,9 @@ export function PlacementStudentDataWorkspace() {
             <Button type="button" variant="outline" disabled={pending} onClick={() => void onFetch()}>
               {fetching ? "Fetching..." : "Fetch from Academics"}
             </Button>
+            <Button type="button" variant="outline" onClick={() => setMentorsOpen(true)}>
+              Manage Mentors
+            </Button>
             <Button type="button" variant="outline" onClick={() => setUploadOpen(true)}>
               <Upload className="h-4 w-4" aria-hidden />
               Bulk Upload
@@ -334,7 +463,7 @@ export function PlacementStudentDataWorkspace() {
           </div>
         }
       />
-      <PlacementToolbar className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+      <PlacementToolbar className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
           <label className="relative sm:col-span-2">
             <span className="sr-only">Search students</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]" />
@@ -400,6 +529,40 @@ export function PlacementStudentDataWorkspace() {
                 sections: PLACEMENT_SECTIONS.includes(value as (typeof PLACEMENT_SECTIONS)[number])
                   ? [value as (typeof PLACEMENT_SECTIONS)[number]]
                   : [],
+              });
+            }}
+          />
+          <FilterSelect
+            label="House"
+            value={filter.houseNotAssigned ? "NOT_ASSIGNED" : (filter.houses[0] ?? "")}
+            options={[
+              ["", "All"],
+              ["NOT_ASSIGNED", "Not Assigned"],
+              ...PLACEMENT_HOUSES.map((item) => [item, item] as [string, string]),
+            ]}
+            onChange={(value) => {
+              setPage(1);
+              setFilter({
+                ...filter,
+                houseNotAssigned: value === "NOT_ASSIGNED",
+                houses: PLACEMENT_HOUSES.includes(value as PlacementHouse) ? [value as PlacementHouse] : [],
+              });
+            }}
+          />
+          <FilterSelect
+            label="Mentor"
+            value={filter.mentorNotAssigned ? "NOT_ASSIGNED" : (filter.mentorIds[0] ?? "")}
+            options={[
+              ["", "All"],
+              ["NOT_ASSIGNED", "Not Assigned"],
+              ...mentors.map((mentor) => [mentor.id, mentor.mentorName] as [string, string]),
+            ]}
+            onChange={(value) => {
+              setPage(1);
+              setFilter({
+                ...filter,
+                mentorNotAssigned: value === "NOT_ASSIGNED",
+                mentorIds: value && value !== "NOT_ASSIGNED" ? [value] : [],
               });
             }}
           />
@@ -494,6 +657,50 @@ export function PlacementStudentDataWorkspace() {
             <option value="ALU">ALU</option>
             <option value="MUST">MUST</option>
           </select>
+          <select
+            className={selectClass}
+            aria-label="Assign House"
+            defaultValue=""
+            disabled={pending}
+            onChange={(event) => {
+              const value = event.target.value;
+              event.target.value = "";
+              if (value === "CLEAR") void onAssignHouse(null);
+              else if (PLACEMENT_HOUSES.includes(value as PlacementHouse)) {
+                void onAssignHouse(value as PlacementHouse);
+              }
+            }}
+          >
+            <option value="">Assign House</option>
+            <option value="CLEAR">Not Assigned</option>
+            {PLACEMENT_HOUSES.map((house) => (
+              <option key={house} value={house}>
+                {house}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            aria-label="Assign Mentor"
+            defaultValue=""
+            disabled={pending}
+            onChange={(event) => {
+              const value = event.target.value;
+              event.target.value = "";
+              if (value === "CLEAR") void onAssignMentor(null);
+              else if (value) void onAssignMentor(value);
+            }}
+          >
+            <option value="">Assign Mentor</option>
+            <option value="CLEAR">Not Assigned</option>
+            {mentors
+              .filter((mentor) => mentor.status === "ACTIVE")
+              .map((mentor) => (
+                <option key={mentor.id} value={mentor.id}>
+                  {mentor.mentorName}
+                </option>
+              ))}
+          </select>
           {assigning ? <span className="text-sm text-[var(--issm-muted)]">Updating...</span> : null}
         </div>
       ) : null}
@@ -515,11 +722,13 @@ export function PlacementStudentDataWorkspace() {
                 }
               />
             </th>
-            {["Name", "Campus", "Year", "Specialization", "Section", "UG Percentage"].map((label) => (
-              <th key={label} className={PLACEMENT_TH}>
-                {label}
-              </th>
-            ))}
+            {["Name", "Campus", "Year", "Specialization", "Section", "House", "Mentor", "UG Percentage"].map(
+              (label) => (
+                <th key={label} className={PLACEMENT_TH}>
+                  {label}
+                </th>
+              ),
+            )}
             <th className={PLACEMENT_TH}> </th>
           </tr>
         </thead>
@@ -545,6 +754,8 @@ export function PlacementStudentDataWorkspace() {
               <td className={PLACEMENT_TD}>{student.year ?? ""}</td>
               <td className={PLACEMENT_TD}>{student.specialization ?? ""}</td>
               <td className={PLACEMENT_TD}>{student.section ?? ""}</td>
+              <td className={PLACEMENT_TD}>{placementHouseLabel(student.house)}</td>
+              <td className={PLACEMENT_TD}>{placementMentorLabel(student.mentorName)}</td>
               <td className={PLACEMENT_TD}>{student.ugPercentage ?? ""}</td>
               <td className={PLACEMENT_TD}>
                 <PlacementMoreMenu label={`Actions for ${student.name}`}>
@@ -569,6 +780,15 @@ export function PlacementStudentDataWorkspace() {
             setUploadOpen(false);
             setMessage(text);
             await refresh();
+          }}
+        />
+      ) : null}
+      {mentorsOpen ? (
+        <ManageMentorsDialog
+          mentors={mentors}
+          onClose={() => setMentorsOpen(false)}
+          onChanged={async () => {
+            await refreshMentors();
           }}
         />
       ) : null}
@@ -603,7 +823,7 @@ export function PlacementStudentDataWorkspace() {
               ))}
             </ul>
           ) : null}
-          <StudentFields form={form} onChange={setForm} />
+          <StudentFields form={form} onChange={setForm} mentors={mentors} preserveMentor={preserveMentor} />
           <PlacementModalFooter>
             <Button type="button" variant="outline" onClick={requestCloseForm}>
               Cancel
@@ -621,7 +841,13 @@ export function PlacementStudentDataWorkspace() {
               <div key={field.key}>
                 <dt className="text-xs text-[var(--issm-muted)]">{field.label}</dt>
                 <dd className="text-sm">
-                  {field.key === "campus" ? placementCampusLabel(detail.campus) : placementDisplayValue(detail[field.key])}
+                  {field.key === "campus"
+                    ? placementCampusLabel(detail.campus)
+                    : field.key === "house"
+                      ? placementHouseLabel(detail.house)
+                      : field.key === "mentor"
+                        ? placementMentorLabel(detail.mentorName)
+                        : placementDisplayValue(detail[field.key as keyof ConsolidatedStudent] as string | number | null)}
                 </dd>
               </div>
             ))}
@@ -662,6 +888,192 @@ function FilterSelect({
   );
 }
 
+function ManageMentorsDialog({
+  mentors,
+  onClose,
+  onChanged,
+}: {
+  mentors: MentorOption[];
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function onAdd() {
+    setPending(true);
+    setError(null);
+    const result = await createPlacementMentorAction(name);
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setName("");
+    setMessage(result.message);
+    await onChanged();
+  }
+
+  async function onRename(mentorId: string) {
+    setPending(true);
+    setError(null);
+    const result = await renamePlacementMentorAction(mentorId, editName);
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setEditingId(null);
+    setMessage(result.message);
+    await onChanged();
+  }
+
+  async function onStatus(mentorId: string, status: "ACTIVE" | "INACTIVE") {
+    setPending(true);
+    setError(null);
+    const result = await setPlacementMentorStatusAction(mentorId, status);
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setMessage(result.message);
+    await onChanged();
+  }
+
+  async function onInitializeDefaults() {
+    setPending(true);
+    setError(null);
+    const result = await initializeInitialPlacementMentorsAction();
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setMessage(result.message);
+    await onChanged();
+  }
+
+  return (
+    <PlacementModal title="Manage Mentors" size="lg" onClose={onClose}>
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <input
+            className={`${selectClass} min-w-[220px] flex-1`}
+            placeholder="Mentor name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button type="button" disabled={pending || !name.trim()} onClick={() => void onAdd()}>
+            Add Mentor
+          </Button>
+          {mentors.length === 0 ? (
+            <Button type="button" variant="outline" disabled={pending} onClick={() => void onInitializeDefaults()}>
+              Initialize Default Mentors
+            </Button>
+          ) : null}
+        </div>
+        {message ? <PlacementFeedback ok message={message} /> : null}
+        {error ? <PlacementFeedback ok={false} message={error} /> : null}
+        <PlacementTable>
+          <thead>
+            <tr className={PLACEMENT_TR_HEAD}>
+              {["Name", "Status", ""].map((label) => (
+                <th key={label || "actions"} className={PLACEMENT_TH}>
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {mentors.map((mentor) => (
+              <tr key={mentor.id} className={PLACEMENT_TR_BODY}>
+                <td className={PLACEMENT_TD}>
+                  {editingId === mentor.id ? (
+                    <input
+                      className={`${selectClass} w-full`}
+                      value={editName}
+                      onChange={(event) => setEditName(event.target.value)}
+                    />
+                  ) : (
+                    mentor.mentorName
+                  )}
+                </td>
+                <td className={PLACEMENT_TD}>{mentor.status === "ACTIVE" ? "Active" : "Inactive"}</td>
+                <td className={PLACEMENT_TD}>
+                  <div className="flex flex-wrap gap-2">
+                    {editingId === mentor.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="text-sm text-[var(--issm-blue)]"
+                          disabled={pending}
+                          onClick={() => void onRename(mentor.id)}
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="text-sm text-[var(--issm-muted)]"
+                          onClick={() => setEditingId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-sm text-[var(--issm-blue)]"
+                        onClick={() => {
+                          setEditingId(mentor.id);
+                          setEditName(mentor.mentorName);
+                        }}
+                      >
+                        Edit Name
+                      </button>
+                    )}
+                    {mentor.status === "ACTIVE" ? (
+                      <button
+                        type="button"
+                        className="text-sm text-[var(--issm-muted)]"
+                        disabled={pending}
+                        onClick={() => void onStatus(mentor.id, "INACTIVE")}
+                      >
+                        Deactivate
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-sm text-[var(--issm-blue)]"
+                        disabled={pending}
+                        onClick={() => void onStatus(mentor.id, "ACTIVE")}
+                      >
+                        Reactivate
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </PlacementTable>
+        {mentors.length === 0 ? (
+          <p className="text-sm text-[var(--issm-muted)]">No mentors yet. Add a mentor to start assigning.</p>
+        ) : null}
+      </div>
+      <PlacementModalFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      </PlacementModalFooter>
+    </PlacementModal>
+  );
+}
+
 function BulkUploadDialog({
   onClose,
   onImported,
@@ -682,7 +1094,7 @@ function BulkUploadDialog({
   const importing = useRef(false);
 
   const recognized = parsed
-    ? PLACEMENT_STUDENT_FIELDS.every((field) => Boolean(parsed.mapping[field.key]))
+    ? REQUIRED_IMPORT_FIELDS.every((field) => Boolean(parsed.mapping[field.key]))
     : false;
   const previewCount = preview?.rows.length ?? 0;
   const previewPageCount = Math.max(1, Math.ceil(previewCount / PAGE_SIZE));
@@ -702,7 +1114,7 @@ function BulkUploadDialog({
       const bytes = new Uint8Array(await file.arrayBuffer());
       const result = parsePlacementSpreadsheet(file.name, bytes);
       const mapping = suggestColumnMapping(result.headers);
-      const complete = PLACEMENT_STUDENT_FIELDS.every((field) => Boolean(mapping[field.key]));
+      const complete = REQUIRED_IMPORT_FIELDS.every((field) => Boolean(mapping[field.key]));
       setParsed({ file, headers: result.headers, rowCount: result.rows.length, mapping });
       setShowMapping(!complete);
     } catch {
@@ -897,6 +1309,8 @@ const PREVIEW_GROUPS: Array<{ title: string; fields: Array<[PlacementStudentFiel
       ["year", "Year"],
       ["specialization", "Specialization"],
       ["section", "Section"],
+      ["house", "House"],
+      ["mentor", "Mentor"],
     ],
   },
   {

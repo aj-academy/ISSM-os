@@ -43,6 +43,9 @@ describe("placement student data experience", () => {
     expect(workspace).not.toContain("No matching student");
     expect(workspace).toContain("Search Existing Student");
     expect(workspace).toContain("More Filters");
+    expect(workspace).toContain("Manage Mentors");
+    expect(workspace).toContain("Assign House");
+    expect(workspace).toContain("Assign Mentor");
     expect(workspace).toContain('className="sr-only"');
     for (const term of [
       "student_profiles",

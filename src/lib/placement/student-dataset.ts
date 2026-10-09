@@ -8,6 +8,19 @@ export const PLACEMENT_SPECIALIZATIONS = [
   "Logistics",
 ] as const;
 export const PLACEMENT_SECTIONS = ["Alpha", "Beta", "Delta", "Gamma", "Epsilon"] as const;
+export const PLACEMENT_HOUSES = [
+  "Phoenix",
+  "Peregrine",
+  "Pegasus",
+  "Raptors",
+  "Cerberus",
+  "Loxodont",
+  "Leviathans",
+  "Cretanbull",
+  "T-rex",
+  "Centaurs",
+] as const;
+export const PLACEMENT_INITIAL_MENTOR_NAMES = ["Saravanan", "Gayathri", "Kaushik"] as const;
 export const PLACEMENT_MATCH_STATUSES = [
   "MATCHED",
   "UNMATCHED",
@@ -19,7 +32,9 @@ export type PlacementCampus = (typeof PLACEMENT_CAMPUSES)[number];
 export type PlacementYear = (typeof PLACEMENT_YEARS)[number];
 export type PlacementSpecialization = (typeof PLACEMENT_SPECIALIZATIONS)[number];
 export type PlacementSection = (typeof PLACEMENT_SECTIONS)[number];
+export type PlacementHouse = (typeof PLACEMENT_HOUSES)[number];
 export type PlacementMatchStatus = (typeof PLACEMENT_MATCH_STATUSES)[number];
+export type PlacementMentorStatus = "ACTIVE" | "INACTIVE";
 
 export type PlacementStudentFieldKey =
   | "name"
@@ -27,6 +42,8 @@ export type PlacementStudentFieldKey =
   | "year"
   | "specialization"
   | "section"
+  | "house"
+  | "mentor"
   | "tenthPercentage"
   | "twelfthPercentage"
   | "ugDegree"
@@ -41,8 +58,19 @@ export type PlacementStudentFieldKey =
 export type PlacementStudentField = {
   key: PlacementStudentFieldKey;
   label: string;
-  kind: "text" | "campus" | "year" | "specialization" | "section" | "percent" | "cgpa";
+  kind:
+    | "text"
+    | "campus"
+    | "year"
+    | "specialization"
+    | "section"
+    | "house"
+    | "mentor"
+    | "percent"
+    | "cgpa";
   aliases: string[];
+  /** Optional import fields — absent mapping must not clear existing assignments. */
+  optionalImport?: boolean;
 };
 
 export const PLACEMENT_STUDENT_FIELDS: PlacementStudentField[] = [
@@ -60,6 +88,20 @@ export const PLACEMENT_STUDENT_FIELDS: PlacementStudentField[] = [
     label: "Section",
     kind: "section",
     aliases: ["section", "class / section", "class/section", "class section"],
+  },
+  {
+    key: "house",
+    label: "House",
+    kind: "house",
+    aliases: ["house"],
+    optionalImport: true,
+  },
+  {
+    key: "mentor",
+    label: "Mentor",
+    kind: "mentor",
+    aliases: ["mentor", "mentor name"],
+    optionalImport: true,
   },
   {
     key: "tenthPercentage",
@@ -89,6 +131,12 @@ export type PlacementQualificationInput = {
   year: string;
   specialization: string;
   section: string;
+  /** Form always sends string; import omits when unmapped. */
+  house?: string;
+  /** Mentor id for forms; import may send mentor name in mentor field. */
+  mentorId?: string;
+  /** Optional import mentor name (resolved server-side). */
+  mentor?: string;
   tenthPercentage: string;
   twelfthPercentage: string;
   ugDegree: string;
@@ -109,6 +157,10 @@ export type NormalizedQualification = {
   year: PlacementYear | null;
   specialization: PlacementSpecialization | null;
   section: PlacementSection | null;
+  /** undefined = leave current (import column absent). null = Not Assigned. */
+  house: PlacementHouse | null | undefined;
+  mentorId: string | null | undefined;
+  mentorName: string | null | undefined;
   tenthPercentage: number | null;
   twelfthPercentage: number | null;
   ugDegree: string | null;
@@ -146,6 +198,10 @@ export type QualificationFilter = {
   years: PlacementYear[];
   specializations: PlacementSpecialization[];
   sections: PlacementSection[];
+  houses: PlacementHouse[];
+  houseNotAssigned: boolean;
+  mentorIds: string[];
+  mentorNotAssigned: boolean;
   tenthPercentage: number | null;
   twelfthPercentage: number | null;
   ugDegree: string;
@@ -165,6 +221,10 @@ export type ConsolidatedStudent = {
   year: PlacementYear | null;
   specialization: PlacementSpecialization | null;
   section: PlacementSection | null;
+  house: PlacementHouse | null;
+  mentorId: string | null;
+  mentorName: string | null;
+  mentorStatus: PlacementMentorStatus | null;
   tenthPercentage: number | null;
   twelfthPercentage: number | null;
   ugDegree: string | null;
@@ -184,6 +244,8 @@ export function emptyQualificationInput(): PlacementQualificationInput {
     year: "",
     specialization: "",
     section: "",
+    house: "",
+    mentorId: "",
     tenthPercentage: "",
     twelfthPercentage: "",
     ugDegree: "",
@@ -205,6 +267,10 @@ export function emptyQualificationFilter(): QualificationFilter {
     years: [],
     specializations: [],
     sections: [],
+    houses: [],
+    houseNotAssigned: false,
+    mentorIds: [],
+    mentorNotAssigned: false,
     tenthPercentage: null,
     twelfthPercentage: null,
     ugDegree: "",
@@ -235,6 +301,18 @@ export function resolveCampusFromInstitutionShortName(shortName: string | null |
 
 export function placementCampusLabel(campus: PlacementCampus | null) {
   return campus ?? "Not Set";
+}
+
+export function placementHouseLabel(house: PlacementHouse | null | undefined) {
+  return house ?? "Not Assigned";
+}
+
+export function placementMentorLabel(mentorName: string | null | undefined) {
+  return mentorName?.trim() ? mentorName : "Not Assigned";
+}
+
+export function isPlacementHouse(value: string): value is PlacementHouse {
+  return (PLACEMENT_HOUSES as readonly string[]).includes(value);
 }
 
 /** Academic fetch inserts an unassigned campus and does not replace ALU or MUST. */
@@ -298,12 +376,44 @@ export function normalizeQualification(input: PlacementQualificationInput): Norm
   if (numbers.mbaSemester3.invalid) errors.push("Invalid percentage");
   if (numbers.mbaSemester4.invalid) errors.push("Invalid percentage");
 
+  let house: PlacementHouse | null | undefined = undefined;
+  if (input.house !== undefined) {
+    const houseText = compact(input.house);
+    if (!houseText || token(houseText) === "not assigned") {
+      house = null;
+    } else {
+      const houseChoice = normalizeChoice(houseText, PLACEMENT_HOUSES);
+      if (houseChoice.invalid) errors.push("House is not recognized");
+      house = houseChoice.value;
+    }
+  }
+
+  let mentorId: string | null | undefined = undefined;
+  let mentorName: string | null | undefined = undefined;
+  if (input.mentorId !== undefined) {
+    const id = compact(input.mentorId);
+    mentorId = id || null;
+    mentorName = undefined;
+  } else if (input.mentor !== undefined) {
+    const nameText = compact(input.mentor);
+    if (!nameText || token(nameText) === "not assigned") {
+      mentorId = null;
+      mentorName = null;
+    } else {
+      mentorId = undefined;
+      mentorName = nameText;
+    }
+  }
+
   return {
     name,
     campus: campus.campus,
     year: year.value,
     specialization: specialization.value,
     section: section.value,
+    house,
+    mentorId,
+    mentorName,
     tenthPercentage: numbers.tenthPercentage.value,
     twelfthPercentage: numbers.twelfthPercentage.value,
     ugDegree: compact(input.ugDegree) || null,
@@ -418,11 +528,24 @@ export function rowFromMapping(
   mapping: Partial<Record<PlacementStudentFieldKey, string>>,
 ): PlacementQualificationInput {
   const input = emptyQualificationInput();
+  // Optional import fields stay undefined when unmapped so existing assignments are preserved.
+  delete input.house;
+  delete input.mentorId;
+  delete input.mentor;
   for (const field of PLACEMENT_STUDENT_FIELDS) {
     const header = mapping[field.key];
     if (!header) continue;
     const index = headers.indexOf(header);
-    input[field.key] = index >= 0 ? String(cells[index] ?? "") : "";
+    const value = index >= 0 ? String(cells[index] ?? "") : "";
+    if (field.key === "mentor") {
+      input.mentor = value;
+      continue;
+    }
+    if (field.key === "house") {
+      input.house = value;
+      continue;
+    }
+    input[field.key] = value;
   }
   return input;
 }
@@ -445,6 +568,10 @@ export function qualificationFilterIsActive(filter: QualificationFilter) {
     filter.years.length > 0 ||
     filter.specializations.length > 0 ||
     filter.sections.length > 0 ||
+    filter.houseNotAssigned ||
+    filter.houses.length > 0 ||
+    filter.mentorNotAssigned ||
+    filter.mentorIds.length > 0 ||
     filter.tenthPercentage != null ||
     filter.twelfthPercentage != null ||
     compact(filter.ugDegree).length > 0 ||
@@ -479,6 +606,19 @@ export function matchesQualificationFilter(student: ConsolidatedStudent, filter:
     return false;
   }
   if (filter.sections.length > 0 && (!student.section || !filter.sections.includes(student.section))) return false;
+  if (filter.houseNotAssigned) {
+    if (student.house != null) return false;
+  } else if (filter.houses.length > 0 && (!student.house || !filter.houses.includes(student.house))) {
+    return false;
+  }
+  if (filter.mentorNotAssigned) {
+    if (student.mentorId != null) return false;
+  } else if (
+    filter.mentorIds.length > 0 &&
+    (!student.mentorId || !filter.mentorIds.includes(student.mentorId))
+  ) {
+    return false;
+  }
   if (!atLeast(student.tenthPercentage, filter.tenthPercentage)) return false;
   if (!atLeast(student.twelfthPercentage, filter.twelfthPercentage)) return false;
   if (compact(filter.ugDegree) && !token(student.ugDegree ?? "").includes(token(filter.ugDegree))) return false;
@@ -503,6 +643,22 @@ export function mergeQualification(
     year: incoming.year ?? current.year,
     specialization: incoming.specialization ?? current.specialization,
     section: incoming.section ?? current.section,
+    house: incoming.house !== undefined ? incoming.house : current.house,
+    mentorId: incoming.mentorId !== undefined ? incoming.mentorId : current.mentorId,
+    mentorName:
+      incoming.mentorId !== undefined
+        ? incoming.mentorId
+          ? (incoming.mentorName ?? current.mentorName)
+          : null
+        : incoming.mentorName !== undefined
+          ? incoming.mentorName
+          : current.mentorName,
+    mentorStatus:
+      incoming.mentorId !== undefined
+        ? incoming.mentorId
+          ? current.mentorStatus
+          : null
+        : current.mentorStatus,
     tenthPercentage: incoming.tenthPercentage ?? current.tenthPercentage,
     twelfthPercentage: incoming.twelfthPercentage ?? current.twelfthPercentage,
     ugDegree: incoming.ugDegree ?? current.ugDegree,
