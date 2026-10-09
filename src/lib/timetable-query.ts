@@ -45,3 +45,20 @@ export function parseWeekStart(input: Record<string, string | string[] | undefin
   }
   return mondayOfCivilWeek(raw);
 }
+
+export function parseTimetableContext(input: Record<string, string | string[] | undefined>): {
+  programmeId: string;
+  academicYearId: string;
+  sectionId: string;
+  view: "day" | "week" | "month";
+} {
+  const viewRaw = first(input.view);
+  const view: "day" | "week" | "month" =
+    viewRaw === "day" || viewRaw === "week" || viewRaw === "month" ? viewRaw : "week";
+  return {
+    programmeId: first(input.programmeId) ?? "",
+    academicYearId: first(input.academicYearId) ?? "",
+    sectionId: first(input.sectionId) ?? "",
+    view,
+  };
+}

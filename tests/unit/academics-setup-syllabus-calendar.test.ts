@@ -129,8 +129,28 @@ describe("Academics setup + syllabus + calendar", () => {
     expect(manager).toContain("Next");
     expect(manager).toContain("Reschedule");
     expect(manager).toContain("Cancel class");
+    expect(manager).toContain("Edit");
     expect(manager).toContain('"month"');
     expect(manager).toContain("Programme");
+    expect(manager).toContain("View Timetable");
+    expect(manager).toContain("Select an academic context to view or create the timetable.");
+    expect(manager).toContain("Assign Class");
+    expect(manager).toContain("softRefresh");
     expect(manager).not.toContain("Class lifecycle");
+    const form = read("src/components/timetable/timetable-form.tsx");
+    expect(form).toContain("Save Class");
+    expect(form).toContain("Select subject");
+    expect(form).toContain("Select faculty");
+    expect(form).toContain("TimetableEditForm");
+  });
+
+  it("scopes manager week fetch by section on the server", () => {
+    const resolve = read("src/server/services/timetable/resolve.ts");
+    expect(resolve).toContain("resolveManagerWeek");
+    expect(resolve).toMatch(/sectionId/);
+    expect(resolve).toContain('statuses: ["DRAFT", "PUBLISHED"]');
+    const query = read("src/lib/timetable-query.ts");
+    expect(query).toContain("parseTimetableContext");
+    expect(query).toContain("academicYearId");
   });
 });
