@@ -18,7 +18,15 @@ const actions = read("src/server/actions/timetable.ts");
 
 describe("timetable security and publication rules", () => {
   it("TT-PUB-01 / TT-PUB-02 drafts are not used on student or faculty resolve", () => {
-    expect(studentResolve).toContain('.eq("status", "PUBLISHED")');
+    // Student/faculty call resolvePublishedWeek without statuses override → default PUBLISHED only.
+    expect(studentResolve).toContain('(["PUBLISHED"] as const)');
+    expect(studentResolve).toContain('.in("status", [...statuses])');
+    expect(studentResolve).toMatch(
+      /resolveOwnStudentWeek\([\s\S]*?resolvePublishedWeek\(weekStartOrDate, \{ sectionId: enrolment\.section_id \}\)/,
+    );
+    expect(studentResolve).toMatch(
+      /resolveOwnFacultyWeek\([\s\S]*?resolvePublishedWeek\(weekStartOrDate, \{ facultyAssignmentIds \}\)/,
+    );
     expect(studentPage).toContain("resolveOwnStudentWeek");
     expect(facultyPage).toContain("resolveOwnFacultyWeek");
   });

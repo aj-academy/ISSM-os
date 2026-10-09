@@ -11,6 +11,7 @@ import {
 } from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { MasterForm } from "@/components/academic/master-forms";
+import { SubjectCreateWizard } from "@/components/academic/subject-create-wizard";
 import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -301,7 +302,7 @@ export function AcademicWorkspace({
                         {tab === "subjects" ? (
                           <AcademicIconAction
                             label={`Syllabus ${String(row.name ?? "subject")}`}
-                            icon="view"
+                            icon="academic"
                             onClick={() => setSyllabusSubject(row)}
                           />
                         ) : null}
@@ -328,7 +329,18 @@ export function AcademicWorkspace({
         />
       </div>
 
-      {mode !== "list" ? (
+      {mode === "create" && tab === "subjects" ? (
+        <SubjectCreateWizard
+          options={options}
+          onClose={closeForm}
+          onSuccess={() => {
+            closeForm();
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {mode !== "list" && !(mode === "create" && tab === "subjects") ? (
         <MasterFormDialog
           key={`${mode}-${editing?.id ?? "new"}-${tab}`}
           tab={tab}
@@ -471,7 +483,7 @@ function tabCells(
       String(row.code ?? "—"),
       programmeLabel(String(row.programme_id ?? "")),
       semesterLabel(String(row.semester_id ?? "")),
-      hasSyllabus ? "Ready" : "Not set",
+      hasSyllabus ? "Configured" : "Not Set",
       String(row.status),
     ];
   }

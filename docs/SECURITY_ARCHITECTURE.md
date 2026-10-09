@@ -37,7 +37,7 @@ Faculty mapping helpers are in Phase 5. Phase 6 dashboards query through role-sp
 
 The privileged client imports `server-only`. Use it only after explicit authorization for provisioning, audit writes, jobs, email worker/webhook, and later imports. Never put `SUPABASE_SECRET_KEY` in a `NEXT_PUBLIC_*` variable.
 
-Never put `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`, `CRON_SECRET`, or `RESEND_WEBHOOK_SECRET` in `NEXT_PUBLIC_*`.
+Never put `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`, `CRON_SECRET`, `RESEND_WEBHOOK_SECRET`, `SMTP_PASSWORD`, or `SMTP_USER` in `NEXT_PUBLIC_*`.
 
 The current key model is publishable + secret. Legacy `anon` / `service_role` JWT env names are not used.
 

@@ -38,6 +38,7 @@ export function SubjectSyllabusModal({
 }) {
   const [pending, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState("");
   const [units, setUnits] = useState<UnitDraft[]>([emptyUnit(1)]);
@@ -64,6 +65,9 @@ export function SubjectSyllabusModal({
               }))
             : [emptyUnit(1)],
         );
+        setEditing(true);
+      } else {
+        setEditing(false);
       }
       setLoading(false);
     });
@@ -112,9 +116,11 @@ export function SubjectSyllabusModal({
           <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
             Close
           </Button>
-          <Button type="button" size="compact" onClick={save} disabled={pending || loading}>
-            {pending ? "Saving..." : "Save syllabus"}
-          </Button>
+          {editing ? (
+            <Button type="button" size="compact" onClick={save} disabled={pending || loading}>
+              {pending ? "Saving..." : "Save syllabus"}
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -140,7 +146,18 @@ export function SubjectSyllabusModal({
           </p>
         ) : null}
 
-        {!loading ? (
+        {!loading && !editing ? (
+          <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-4 py-6 text-center">
+            <p className="text-[14px] font-medium text-[var(--issm-ink)]">
+              No syllabus has been configured yet.
+            </p>
+            <Button type="button" size="compact" className="mt-3" onClick={() => setEditing(true)}>
+              Add Syllabus
+            </Button>
+          </div>
+        ) : null}
+
+        {!loading && editing ? (
           <>
             <label className="block space-y-1 text-[13px]">
               <span className="font-medium">Overview</span>

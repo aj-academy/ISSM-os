@@ -58,7 +58,3 @@ export class ResendProvider implements EmailProvider {
     }
   }
 }
-
-export function createEmailProvider(options: { apiKey?: string } = {}): EmailProvider {
-  return new ResendProvider(options);
-}

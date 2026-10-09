@@ -28,9 +28,28 @@ Do not create separate Vercel projects per module.
 |---|---|
 | `SUPABASE_SECRET_KEY` | Secret / service-role key — server only |
 | `CRON_SECRET` | Optional until email worker is enabled (≥16 chars) |
-| `RESEND_API_KEY` | Optional; leave empty until email sending is approved |
-| `EMAIL_FROM` | Optional with Resend |
-| `RESEND_WEBHOOK_SECRET` | Optional with Resend webhook |
+| `EMAIL_PROVIDER` | `resend` (default) or `smtp`. Missing → Resend behavior. |
+| `EMAIL_FROM` | Required for either provider when sending |
+| `EMAIL_WORKER_BATCH_SIZE` | Optional; default 25 (max 50) |
+
+#### When `EMAIL_PROVIDER=resend` (or unset)
+
+| Name | Production note |
+|---|---|
+| `RESEND_API_KEY` | Required to send; leave empty until email sending is approved |
+| `RESEND_WEBHOOK_SECRET` | Optional; required for Resend delivery webhooks |
+
+#### When `EMAIL_PROVIDER=smtp` (Google Workspace / Gmail App Password or generic SMTP)
+
+| Name | Production note |
+|---|---|
+| `SMTP_HOST` | e.g. `smtp.gmail.com` |
+| `SMTP_PORT` | e.g. `465` |
+| `SMTP_SECURE` | `true` / `false` (Gmail 465 → `true`) |
+| `SMTP_USER` | Google account email |
+| `SMTP_PASSWORD` | Google App Password (never commit; never `NEXT_PUBLIC_*`) |
+
+SMTP/Gmail acceptance marks the attempt **SENT** when the SMTP server accepts the message. It does **not** receive Resend-style delivery webhooks, so do not expect **DELIVERED** unless a real delivery signal exists. Resend webhook behavior is unchanged when using Resend.
 
 ## Local development
 

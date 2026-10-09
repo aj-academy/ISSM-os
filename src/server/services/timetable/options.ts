@@ -30,15 +30,19 @@ export async function listTimetableAssignmentOptions() {
     masters: await listAcademicSelectOptions(),
     assignments: (data ?? []).map((row) => {
       const subject = row.subjects as { name?: string; code?: string } | null;
+      const subjectName = `${subject?.code ?? ""} ${subject?.name ?? "Subject"}`.trim();
+      const facultyName = facultyNames.get(row.faculty_profile_id) ?? "Faculty";
       return {
         id: row.id,
         facultyProfileId: row.faculty_profile_id,
         subjectId: row.subject_id,
+        subjectName,
+        facultyName,
         programmeId: row.programme_id,
         batchId: row.batch_id,
         semesterId: row.semester_id,
         sectionId: row.section_id,
-        label: `${facultyNames.get(row.faculty_profile_id) ?? "Faculty"} · ${subject?.code ?? ""} ${subject?.name ?? "Subject"}`.trim(),
+        label: `${facultyName} · ${subjectName}`,
       };
     }),
   };
