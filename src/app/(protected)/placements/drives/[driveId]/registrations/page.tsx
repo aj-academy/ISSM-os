@@ -91,10 +91,13 @@ export default async function PlacementsRegistrationsPage({
 
     if (drive) {
       try {
-        const journey = await collectPlacementStudentJourneyReportRows({
-          driveId,
-          search: studentSearch,
-        });
+        const journey = await collectPlacementStudentJourneyReportRows(
+          {
+            driveId,
+            search: studentSearch,
+          },
+          { finalSelectionVisibility: "operational" },
+        );
         let poolIds = new Set<string>();
         let entryMarks = { eligibleIds: [] as string[], manualIds: [] as string[] };
         try {

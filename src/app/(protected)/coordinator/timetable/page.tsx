@@ -1,8 +1,8 @@
-import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
+import { DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { TimetableManagerWorkspace } from "@/components/timetable/manager-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { parseTimetableQuery, parseWeekStart } from "@/lib/timetable-query";
+import { parseTimetableContext, parseTimetableQuery, parseWeekStart } from "@/lib/timetable-query";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { listTimetableEntries } from "@/server/services/timetable/entries";
 import { listTimetableAssignmentOptions } from "@/server/services/timetable/options";
@@ -18,7 +18,10 @@ export default async function CoordinatorTimetablePage({
   await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const params = await searchParams;
   const query = parseTimetableQuery(params);
-  const weekStart = parseWeekStart(params);
+  const context = parseTimetableContext(params);
+  const weekStart =
+    parseWeekStart(params, new Date().toISOString().slice(0, 10)) ??
+    new Date().toISOString().slice(0, 10);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let items: Awaited<ReturnType<typeof listTimetableEntries>>["items"] = [];
@@ -29,15 +32,20 @@ export default async function CoordinatorTimetablePage({
   if (configured) {
     try {
       const [list, options] = await Promise.all([
-        listTimetableEntries(query),
+        listTimetableEntries({
+          ...query,
+          sectionId: context.sectionId || undefined,
+          programmeId: context.programmeId || undefined,
+          pageSize: 100,
+        }),
         listTimetableAssignmentOptions(),
       ]);
       items = list.items;
       assignments = options.assignments;
       masters = options.masters;
-      if (weekStart) {
-        week = await resolveManagerWeek(weekStart);
-      }
+      week = await resolveManagerWeek(weekStart, {
+        sectionId: context.sectionId || undefined,
+      });
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Timetable could not be loaded.";
     }
@@ -46,17 +54,24 @@ export default async function CoordinatorTimetablePage({
   return (
     <>
       {!configured ? <DashboardUnconfigured /> : null}
-      {loadError ? <DashboardError message={loadError} /> : null}
       {configured ? (
         <TimetableManagerWorkspace
+          key={`${context.programmeId}:${context.academicYearId}:${context.sectionId}:${context.view}:${weekStart}`}
+          basePath="/coordinator/timetable"
           items={items}
           assignments={assignments}
           week={week}
           weekStart={weekStart}
+          initialProgrammeId={context.programmeId}
+          initialAcademicYearId={context.academicYearId}
+          initialSectionId={context.sectionId}
+          initialView={context.view}
+          loadError={loadError}
           programmes={masters?.programmes}
           semesters={masters?.semesters}
           sections={masters?.sections}
           academicYears={masters?.academicYears}
+          specializations={masters?.specializations}
         />
       ) : null}
     </>

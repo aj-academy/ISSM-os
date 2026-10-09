@@ -14,7 +14,16 @@ function formObject(formData: FormData) {
   return Object.fromEntries(formData.entries());
 }
 
-const PATHS = ["/academics/admin/timetable", "/academics/coordinator/timetable", "/academics/faculty/timetable", "/academics/student/timetable", "/academics/admin", "/academics/coordinator", "/academics/faculty", "/academics/student"];
+const PATHS = [
+  "/academics/admin/timetable",
+  "/coordinator/timetable",
+  "/faculty/timetable",
+  "/student/timetable",
+  "/academics/admin",
+  "/coordinator",
+  "/faculty",
+  "/student",
+];
 
 async function run(label: string, work: () => Promise<unknown>): Promise<TimetableActionResult> {
   try {

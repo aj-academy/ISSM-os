@@ -692,13 +692,16 @@ export async function collectPlacementDriveReportRows(
 /** Full filtered student journey rows for CSV export (ignores UI page/pageSize). */
 export async function collectPlacementStudentJourneyReportRows(
   input: unknown = {},
+  options?: { finalSelectionVisibility?: "published" | "operational" },
 ): Promise<PlacementStudentJourneyRow[]> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
   const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
     includeJourneyDetails: true,
   });
-  return buildStudentJourneyRows(facts, filters);
+  return buildStudentJourneyRows(facts, filters, {
+    finalSelectionVisibility: options?.finalSelectionVisibility ?? "published",
+  });
 }
 
 /** Company/drive choices for report filters, scoped to the caller's institution. */

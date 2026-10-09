@@ -544,21 +544,35 @@ function selectionForStudent(
   return rows[0]?.decision ?? null;
 }
 
+/** Staff operational hiring views need draft finals; published reports stay publish-gated. */
+export type JourneyFinalSelectionVisibility = "published" | "operational";
+
+const PUBLISHED_FINAL_HEADER_STATUSES = new Set(["PUBLISHED", "CLOSED"]);
+const OPERATIONAL_FINAL_HEADER_STATUSES = new Set([
+  "DRAFT",
+  "RESULTS_DRAFT",
+  "PUBLISHED",
+  "CLOSED",
+]);
+
 function finalSelectionForStudent(
   facts: PlacementReportFacts,
   driveId: string,
   studentId: string,
+  visibility: JourneyFinalSelectionVisibility = "published",
 ): PlacementStudentJourneyRow["final_selection"] {
-  const publishable = new Set(
-    facts.finalSelectionHeaders
-      .filter((h) => h.status === "PUBLISHED" || h.status === "CLOSED")
-      .map((h) => h.id),
+  const allowed =
+    visibility === "operational"
+      ? OPERATIONAL_FINAL_HEADER_STATUSES
+      : PUBLISHED_FINAL_HEADER_STATUSES;
+  const visibleHeaders = new Set(
+    facts.finalSelectionHeaders.filter((h) => allowed.has(h.status)).map((h) => h.id),
   );
   const row = facts.finalSelectionResults.find(
     (r) =>
       r.drive_id === driveId &&
       r.student_id === studentId &&
-      publishable.has(r.final_selection_id),
+      visibleHeaders.has(r.final_selection_id),
   );
   if (!row) return "NONE";
   return row.status;
@@ -596,7 +610,9 @@ function offersForStudentDrive(
 export function buildStudentJourneyRows(
   facts: PlacementReportFacts,
   filters: PlacementReportFilters,
+  options?: { finalSelectionVisibility?: JourneyFinalSelectionVisibility },
 ): PlacementStudentJourneyRow[] {
+  const finalSelectionVisibility = options?.finalSelectionVisibility ?? "published";
   const drives = filterDrivesForReport(facts.drives, filters);
   const driveMap = new Map(drives.map((d) => [d.id, d]));
   const companyName = new Map(facts.companies.map((c) => [c.id, c.company_name]));
@@ -681,7 +697,12 @@ export function buildStudentJourneyRows(
       attendance: attendance === "NONE" ? "NONE" : attendance,
       assessment: assessmentForStudent(facts, driveId, studentId),
       selection_summary: selectionForStudent(facts, driveId, studentId),
-      final_selection: finalSelectionForStudent(facts, driveId, studentId),
+      final_selection: finalSelectionForStudent(
+        facts,
+        driveId,
+        studentId,
+        finalSelectionVisibility,
+      ),
       offer_count: offers.length,
       offers,
     });

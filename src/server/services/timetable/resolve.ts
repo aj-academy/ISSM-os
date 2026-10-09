@@ -16,6 +16,8 @@ import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
 export type ResolvePublishedWeekOptions = {
   facultyAssignmentIds?: string[];
   sectionId?: string;
+  /** Manager calendar may include drafts for the selected Section. */
+  statuses?: Array<"DRAFT" | "PUBLISHED">;
 };
 
 export async function resolvePublishedWeek(
@@ -28,13 +30,14 @@ export async function resolvePublishedWeek(
   const weekStart = mondayOfCivilWeek(weekStartOrDate);
   const dates = weekDates(weekStart);
   const supabase = await createAuthenticatedServerClient();
+  const statuses = options?.statuses?.length ? options.statuses : (["PUBLISHED"] as const);
 
   let query = supabase
     .from("timetable_entries")
     .select(
       "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status",
     )
-    .eq("status", "PUBLISHED")
+    .in("status", [...statuses])
     .limit(400);
 
   const assignmentIds = (options?.facultyAssignmentIds ?? []).filter(Boolean);
@@ -122,8 +125,18 @@ export async function resolveOwnStudentWeek(weekStartOrDate: string) {
   return resolvePublishedWeek(weekStartOrDate, { sectionId: enrolment.section_id });
 }
 
-export async function resolveManagerWeek(weekStartOrDate: string) {
+export async function resolveManagerWeek(
+  weekStartOrDate: string,
+  options?: { sectionId?: string },
+) {
   const { requireTimetableManager } = await import("@/server/authz/timetable-access");
   await requireTimetableManager();
-  return resolvePublishedWeek(weekStartOrDate);
+  // One Section at a time — do not load institution-wide week into the editable calendar.
+  if (!options?.sectionId) {
+    return [];
+  }
+  return resolvePublishedWeek(weekStartOrDate, {
+    sectionId: options.sectionId,
+    statuses: ["DRAFT", "PUBLISHED"],
+  });
 }
