@@ -7,6 +7,7 @@ import { assertCanManagePlacementOffer } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 export { summarizeDriveOutcomeRoster } from "@/lib/placement/drive-outcome-display";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadPlacementJourneyStudentDisplays } from "@/server/services/placement/journey-student-display";
 import type {
   PlacementDriveOutcomeRosterRow,
   PlacementFinalSelectionResultStatus,
@@ -17,6 +18,23 @@ import type {
   PlacementOfferEmploymentType,
   PlacementOfferStatus,
 } from "@/types/placement";
+
+function preferFinalSelectionHeader<T extends { status: string }>(headers: T[] | null | undefined): T | null {
+  if (!headers || headers.length === 0) return null;
+  const rank = (status: string) => {
+    if (status === "PUBLISHED") return 0;
+    if (status === "CLOSED") return 1;
+    if (status === "RESULTS_DRAFT") return 2;
+    if (status === "DRAFT") return 3;
+    return 4;
+  };
+  return [...headers].sort((a, b) => rank(a.status) - rank(b.status))[0] ?? null;
+}
+
+function displayOrDash(value: string | null | undefined): string {
+  const trimmed = String(value ?? "").trim();
+  return trimmed || "—";
+}
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -66,11 +84,11 @@ function mapRosterRow(row: Record<string, unknown>): PlacementDriveOutcomeRoster
     student_id: String(row.student_id),
     drive_id: String(row.drive_id),
     company_id: String(row.company_id ?? ""),
-    company_name: String(row.company_name ?? "—"),
-    drive_title: String(row.drive_title ?? "—"),
-    hiring_role: String(row.hiring_role ?? "—"),
-    full_name: String(row.full_name ?? "—"),
-    register_number: String(row.register_number ?? "—"),
+    company_name: displayOrDash(row.company_name as string | null | undefined),
+    drive_title: displayOrDash(row.drive_title as string | null | undefined),
+    hiring_role: displayOrDash(row.hiring_role as string | null | undefined),
+    full_name: displayOrDash(row.full_name as string | null | undefined),
+    register_number: displayOrDash(row.register_number as string | null | undefined),
     department: row.department != null ? String(row.department) : null,
     campus: row.campus != null ? String(row.campus) : null,
     specialization: row.specialization != null ? String(row.specialization) : null,
@@ -182,23 +200,20 @@ async function listRosterComposed(
 
   const studentIds = registrations.map((r) => r.student_id as string);
 
-  // Load student profiles
-  const { data: profiles, error: profilesError } = await supabase
-    .from("student_profiles")
-    .select("id, full_name, register_number")
-    .in("id", studentIds)
-    .eq("institution_id", institutionId);
-  if (profilesError) {
-    logger.error("Roster composed: profiles load failed", { code: profilesError.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
+  // Journey identity ids on registrations resolve via profile and/or qualifications.
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    institutionId,
+    studentIds,
+  );
 
-  // Load qualifications
+  // Load qualifications by placement_identity_id (not student_profiles.id).
   const { data: qualifications, error: qualError } = await supabase
     .from("placement_student_qualifications")
-    .select("student_id, campus, specialization")
-    .in("student_id", studentIds)
-    .eq("institution_id", institutionId);
+    .select("placement_identity_id, campus, specialization, updated_at")
+    .in("placement_identity_id", studentIds)
+    .eq("institution_id", institutionId)
+    .order("updated_at", { ascending: false });
   if (qualError) {
     logger.error("Roster composed: qualifications load failed", { code: qualError.code });
     // Non-fatal — continue with nulls
@@ -217,7 +232,7 @@ async function listRosterComposed(
     });
     // Non-fatal
   }
-  const header = headers && headers.length > 0 ? headers[0] : null;
+  const header = preferFinalSelectionHeader(headers);
 
   // Load final selection results for those students
   const resultsByStudentId: Record<string, Record<string, unknown>> = {};
@@ -283,15 +298,20 @@ async function listRosterComposed(
     }
   }
 
-  const profileById = Object.fromEntries((profiles ?? []).map((p) => [p.id, p]));
-  const qualById = Object.fromEntries(
-    (qualifications ?? []).map((q) => [q.student_id as string, q]),
-  );
+  const qualByIdentity = new Map<string, { campus: string | null; specialization: string | null }>();
+  for (const q of qualifications ?? []) {
+    const identityId = String(q.placement_identity_id ?? "");
+    if (!identityId || qualByIdentity.has(identityId)) continue;
+    qualByIdentity.set(identityId, {
+      campus: q.campus == null ? null : String(q.campus),
+      specialization: q.specialization == null ? null : String(q.specialization),
+    });
+  }
 
   return registrations.map((reg) => {
     const studentId = reg.student_id as string;
-    const profile = profileById[studentId] ?? { full_name: "—", register_number: "—" };
-    const qual = qualById[studentId] ?? null;
+    const display = displays.get(studentId);
+    const qual = qualByIdentity.get(studentId) ?? null;
     const result = resultsByStudentId[studentId] ?? null;
     const offer = result ? (offersByResultId[result.id as string] ?? null) : null;
     const joining = offer ? (joiningsByOfferId[offer.id as string] ?? null) : null;
@@ -305,6 +325,13 @@ async function listRosterComposed(
         ["PUBLISHED", "CLOSED"].includes(headerStatus),
     );
 
+    const department =
+      display?.specialization ??
+      display?.campus ??
+      qual?.specialization ??
+      qual?.campus ??
+      null;
+
     return {
       registration_id: String(reg.id),
       student_id: studentId,
@@ -313,13 +340,11 @@ async function listRosterComposed(
       company_name: String((company as Record<string, unknown> | null)?.company_name ?? "—"),
       drive_title: String(drive.title ?? "—"),
       hiring_role: String(drive.title ?? "—"),
-      full_name: String(profile.full_name ?? "—"),
-      register_number: String(profile.register_number ?? "—"),
-      department: qual
-        ? ((qual.specialization as string | null) ?? (qual.campus as string | null) ?? null)
-        : null,
-      campus: qual ? ((qual.campus as string | null) ?? null) : null,
-      specialization: qual ? ((qual.specialization as string | null) ?? null) : null,
+      full_name: displayOrDash(display?.name),
+      register_number: displayOrDash(display?.registerNumber),
+      department,
+      campus: display?.campus ?? qual?.campus ?? null,
+      specialization: display?.specialization ?? qual?.specialization ?? null,
       final_selection_result_id: result ? String(result.id) : null,
       final_result_status: finalResultStatus,
       final_selection_header_status: headerStatus,

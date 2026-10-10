@@ -11,7 +11,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  isDraftClearedRosterRow,
   rosterAcceptanceLabel,
+  rosterFinalResultLabel,
   rosterJoiningLabel,
   rosterOfferLetterLabel,
   rosterRowCategory,
@@ -158,6 +160,41 @@ describe("rosterRowCategory", () => {
   it("Not Cleared for WITHDRAWN", () => {
     expect(
       rosterRowCategory(rosterRow({ final_result_status: "WITHDRAWN" })),
+    ).toBe("Not Cleared");
+  });
+});
+
+describe("rosterFinalResultLabel", () => {
+  it("Published Cleared when SELECTED + PUBLISHED", () => {
+    expect(
+      rosterFinalResultLabel(
+        rosterRow({
+          final_result_status: "SELECTED",
+          final_selection_header_status: "PUBLISHED",
+          is_actionable: true,
+        }),
+      ),
+    ).toBe("Cleared");
+  });
+
+  it("Draft Cleared when SELECTED + DRAFT (still Pending tab)", () => {
+    const row = rosterRow({
+      final_result_status: "SELECTED",
+      final_selection_header_status: "DRAFT",
+      is_actionable: false,
+    });
+    expect(rosterRowCategory(row)).toBe("Pending");
+    expect(isDraftClearedRosterRow(row)).toBe(true);
+    expect(rosterFinalResultLabel(row)).toBe("Draft Cleared");
+  });
+
+  it("Pending when no final result", () => {
+    expect(rosterFinalResultLabel(rosterRow())).toBe("Pending");
+  });
+
+  it("Not Cleared for NOT_SELECTED", () => {
+    expect(
+      rosterFinalResultLabel(rosterRow({ final_result_status: "NOT_SELECTED" })),
     ).toBe("Not Cleared");
   });
 });
@@ -326,6 +363,7 @@ describe("summarizeDriveOutcomeRoster", () => {
     expect(summary.notCleared).toBe(1); // r4
     // r1 (no result) + r5 (SELECTED+DRAFT) = pending 2
     expect(summary.pending).toBe(2);
+    expect(summary.draftCleared).toBe(1); // r5
     expect(summary.withOffers).toBe(1); // r2
     expect(summary.accepted).toBe(1); // r2
     expect(summary.joined).toBe(1); // r2
@@ -417,6 +455,22 @@ describe("source file contracts", () => {
     expect(src).toContain("REGISTERED");
   });
 
+  it("composed roster resolves journey identity display and qualification department", () => {
+    const src = read(rosterServicePath);
+    expect(src).toContain("loadPlacementJourneyStudentDisplays");
+    expect(src).toContain("placement_identity_id");
+    expect(src).toContain("preferFinalSelectionHeader");
+    expect(src).not.toMatch(/from\("student_profiles"\)[\s\S]*\.in\("id", studentIds\)/);
+  });
+
+  it("simplified workspace shows Draft Cleared distinctly and keeps Manage only for published Cleared", () => {
+    const src = read(simplifiedWorkspacePath);
+    expect(src).toContain("rosterFinalResultLabel");
+    expect(src).toContain("isDraftClearedRosterRow");
+    expect(src).toContain("Draft Cleared");
+    expect(src).toContain("isManageable ? \"Manage\" : \"View\"");
+  });
+
   it("offer-letter lib has path builder and validator", () => {
     const src = read(offerLetterLibPath);
     expect(src).toContain("buildPlacementOfferLetterStoragePath");
@@ -478,6 +532,16 @@ describe("migration 20261010 — offer letter and drive roster", () => {
     expect(sql).toContain("REGISTERED");
     expect(sql).toContain("placement_offer_require_operator");
     expect(sql).toContain("PLACEMENT_ROSTER_DRIVE_NOT_FOUND");
+  });
+
+  it("roster RPC joins journey identity → profile/qualification (no INNER drop on profiles)", () => {
+    const sql = read(newMigrationPath);
+    expect(sql).toContain("placement_student_identities");
+    expect(sql).toContain("qq.placement_identity_id = reg.student_id");
+    expect(sql).toContain("sp.id = i.student_profile_id");
+    expect(sql).toContain("left join public.student_profiles sp");
+    expect(sql).not.toMatch(/join public\.student_profiles sp\s+on sp\.id = reg\.student_id/);
+    expect(sql).not.toMatch(/q\.student_id = reg\.student_id/);
   });
 
   it("creates mark_placement_offer_letter_received RPC admin-only", () => {

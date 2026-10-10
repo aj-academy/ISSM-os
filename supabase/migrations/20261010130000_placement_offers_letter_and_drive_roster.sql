@@ -184,8 +184,9 @@ begin
         c.company_name,
         d.title                         as drive_title,
         coalesce(nullif(btrim(d.title), ''), 'Drive') as hiring_role,
-        sp.full_name,
-        sp.register_number,
+        -- Journey identity → optional academic profile and/or placement qualification.
+        coalesce(nullif(btrim(sp.full_name), ''), nullif(btrim(q.full_name), ''), '—') as full_name,
+        coalesce(nullif(btrim(sp.register_number), ''), '—') as register_number,
         coalesce(q.specialization, q.campus) as department,
         q.campus,
         q.specialization,
@@ -245,17 +246,37 @@ begin
       join public.placement_companies c
         on c.id = d.company_id
        and c.institution_id = v_inst
-      join public.student_profiles sp
-        on sp.id = reg.student_id
+      -- registrations.student_id is the journey identity id
+      left join public.placement_student_identities i
+        on i.id = reg.student_id
+       and i.institution_id = v_inst
+      left join public.student_profiles sp
+        on sp.id = i.student_profile_id
        and sp.institution_id = v_inst
-      left join public.placement_student_qualifications q
-        on q.student_id = reg.student_id
-       and q.institution_id = v_inst
-      -- Final selection: find the published/closed header for this drive (if any)
-      left join public.placement_final_selections h
-        on h.drive_id = reg.drive_id
-       and h.institution_id = v_inst
-       and h.status in ('PUBLISHED', 'CLOSED', 'DRAFT', 'RESULTS_DRAFT')
+      left join lateral (
+        select qq.full_name, qq.campus, qq.specialization
+          from public.placement_student_qualifications qq
+         where qq.placement_identity_id = reg.student_id
+           and qq.institution_id = v_inst
+         order by qq.updated_at desc
+         limit 1
+      ) q on true
+      -- Prefer published/closed final selection header over draft
+      left join lateral (
+        select hh.id, hh.status
+          from public.placement_final_selections hh
+         where hh.drive_id = reg.drive_id
+           and hh.institution_id = v_inst
+           and hh.status in ('PUBLISHED', 'CLOSED', 'DRAFT', 'RESULTS_DRAFT')
+         order by case hh.status
+           when 'PUBLISHED' then 0
+           when 'CLOSED' then 1
+           when 'RESULTS_DRAFT' then 2
+           when 'DRAFT' then 3
+           else 4
+         end
+         limit 1
+      ) h on true
       -- Result row for this student in that header
       left join public.placement_final_selection_results r
         on r.final_selection_id = h.id
