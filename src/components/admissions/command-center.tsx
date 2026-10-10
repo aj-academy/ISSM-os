@@ -110,22 +110,17 @@ function AdmissionsFunnel({
   return (
     <>
       <ol className="m-0 hidden gap-2 p-0 md:grid md:grid-cols-3 lg:grid-cols-6">
-        {funnel.map((stage, index) => {
-          const heightPct = Math.max(18, (stage.count / maxCount) * 100);
-          return (
+        {funnel.map((stage, index) => (
             <li key={stage.key} className="list-none">
               <ClickableSurface
                 href={stage.href}
                 ariaLabel={`${stage.label}: ${stage.count}`}
                 className="flex h-full flex-col p-3"
               >
-                <div className="mb-3 flex h-28 items-end">
-                  <div
-                    className="w-full rounded-md bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
-                    style={{ height: `${heightPct}%` }}
-                    aria-hidden
-                  />
-                </div>
+                <div
+                  className="mb-3 h-1.5 w-full shrink-0 rounded-full bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
+                  aria-hidden
+                />
                 <p className="m-0 text-[12px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
                 <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
                   {stage.count}
@@ -145,8 +140,7 @@ function AdmissionsFunnel({
                 ) : null}
               </ClickableSurface>
             </li>
-          );
-        })}
+        ))}
       </ol>
 
       <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
