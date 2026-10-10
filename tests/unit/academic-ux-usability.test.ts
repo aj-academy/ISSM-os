@@ -123,7 +123,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
     expect(adminLinks).toContain('label: "Faculty Mapping"');
     // Standalone Assignments nav is hidden for client review; route/data preserved.
     expect(adminLinks).not.toContain('label: "Assignments"');
-    expect(adminLinks).toContain('label: "Staff Access"');
+    expect(adminLinks).toContain('label: "Team / Staff Access"');
     expect(adminLinks).toContain('label: "Placement Data"');
     expect(adminLinks).toContain('label: "Attendance"');
     expect(adminLinks).toContain('label: "Delivery"');

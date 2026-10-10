@@ -131,8 +131,11 @@ export function WeekCalendarGrid({
           return (
             <div
               key={`col-${day}`}
-              className="relative border-l border-[var(--issm-line)] bg-white"
+              className={`relative border-l border-[var(--issm-line)] bg-white${onEmptySlot ? " cursor-pointer" : ""}`}
               style={{ height: gridHeight }}
+              role={onEmptySlot ? "button" : undefined}
+              tabIndex={onEmptySlot ? 0 : undefined}
+              aria-label={onEmptySlot ? `Add class on ${ISO_WEEKDAY_LABELS[day]}` : undefined}
               onClick={(event) => {
                 if (!onEmptySlot || !date) return;
                 const rect = event.currentTarget.getBoundingClientRect();
@@ -148,6 +151,17 @@ export function WeekCalendarGrid({
                   weekday: day,
                   startTime,
                   endTime: addMinutesToTime(startTime, PERIOD_MINUTES),
+                });
+              }}
+              onKeyDown={(event) => {
+                if (!onEmptySlot || !date) return;
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                onEmptySlot({
+                  date,
+                  weekday: day,
+                  startTime: labels[0] ?? "09:00",
+                  endTime: addMinutesToTime(labels[0] ?? "09:00", PERIOD_MINUTES),
                 });
               }}
             >
@@ -168,7 +182,7 @@ export function WeekCalendarGrid({
                   <button
                     key={`${row.entryId}-${row.date}`}
                     type="button"
-                    className={`absolute left-1 right-1 overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${blockColor(row.subjectName)} ${cancelled ? "opacity-60 line-through" : ""}`}
+                    className={`absolute left-1 right-1 cursor-pointer overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${blockColor(row.subjectName)} ${cancelled ? "opacity-60 line-through" : ""}`}
                     style={{ top, height }}
                     onClick={(event) => {
                       event.stopPropagation();

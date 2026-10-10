@@ -23,9 +23,9 @@ export default async function GlobalSuperAdminAdminsPage() {
   return (
     <GlobalSuperAdminPageShell
       session={session}
-      title="Module Admins"
+      title="Module Administration"
       sidebarCurrent="admins"
-      description="Primary Super Admin staffing function. Module Admins own lower operational roles inside their modules."
+      description="Assign the administrator responsible for each module. Module Admins manage their own teams and lower-level roles."
     >
       <SuperAdminModuleAdminsWorkspace admins={admins} users={users} loadError={loadError} />
     </GlobalSuperAdminPageShell>

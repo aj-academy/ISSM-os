@@ -672,6 +672,17 @@ export async function processAdmissionApplicationIntake(
         eventKey: `APPLICATION_SUBMITTED:${application.id}`,
         payload: { application_channel: applicationChannel, channel: input.channel },
       });
+      try {
+        const { maybeEmitDocumentsRequiredAfterSubmission } = await import(
+          "@/server/services/admissions/document-requests"
+        );
+        await maybeEmitDocumentsRequiredAfterSubmission({
+          institutionId: input.institutionId,
+          applicationId: application.id,
+        });
+      } catch {
+        // best-effort
+      }
     }
   }
 

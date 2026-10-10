@@ -10,12 +10,16 @@
  *  - ASSESSMENT: Phase 5 assessment `scheduled_at`, and MET attempt deadline
  *    (`deadline_at`, else window end `available_until`).
  *  - INTERVIEW: interview `scheduled_at`.
+ *  - OFFER_EXPIRY: offer `valid_until` while status = ISSUED.
  */
 import type { AdmissionDefaultTemplateCode } from "@/lib/admissions/communications/default-templates";
 import { reminderRuleConfig, type AdmissionReminderKind } from "@/lib/admissions/domain-event-policy";
 
 export type AdmissionDefaultReminderRule = {
-  kind: Extract<AdmissionReminderKind, "ASSESSMENT" | "INTERVIEW">;
+  kind: Extract<
+    AdmissionReminderKind,
+    "ASSESSMENT" | "INTERVIEW" | "OFFER_EXPIRY" | "COUNSELLING" | "FEE_DISCUSSION"
+  >;
   /** Minutes before the anchor (positive). */
   offsetMinutes: number;
   name: string;
@@ -36,6 +40,30 @@ export const ADMISSION_DEFAULT_REMINDER_RULES: readonly AdmissionDefaultReminder
     offsetMinutes: 120,
     name: "Interview reminder – 2 hours before",
     templateCode: "INTERVIEW_REMINDER",
+  },
+  {
+    kind: "COUNSELLING",
+    offsetMinutes: 1440,
+    name: "Counsellor discussion reminder – 24 hours before",
+    templateCode: "COUNSELLING_REMINDER",
+  },
+  {
+    kind: "FEE_DISCUSSION",
+    offsetMinutes: 1440,
+    name: "Fee discussion reminder – 24 hours before",
+    templateCode: "FEE_DISCUSSION_REMINDER",
+  },
+  {
+    kind: "OFFER_EXPIRY",
+    offsetMinutes: 4320,
+    name: "Offer expiry reminder – 3 days before",
+    templateCode: "OFFER_EXPIRY_REMINDER",
+  },
+  {
+    kind: "OFFER_EXPIRY",
+    offsetMinutes: 1440,
+    name: "Offer expiry reminder – 1 day before",
+    templateCode: "OFFER_EXPIRY_REMINDER",
   },
 ] as const;
 

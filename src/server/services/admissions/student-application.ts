@@ -533,6 +533,18 @@ export async function submitStudentApplication(input: {
     },
   });
 
+  try {
+    const { maybeEmitDocumentsRequiredAfterSubmission } = await import(
+      "@/server/services/admissions/document-requests"
+    );
+    await maybeEmitDocumentsRequiredAfterSubmission({
+      institutionId: invitation.institutionId,
+      applicationId: updated.id as string,
+    });
+  } catch {
+    // Communication is best-effort; submission already succeeded.
+  }
+
   return {
     invitation,
     applicantId: updated.applicant_id as string,

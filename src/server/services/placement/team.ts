@@ -1,0 +1,264 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { requireModuleAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  ensureAuthAppUser,
+  syncAppUserStatus,
+} from "@/server/services/user-provisioning/provision";
+
+export type PlacementTeamMember = {
+  user_id: string;
+  full_name: string;
+  email: string;
+  status: string;
+  role: "PLACEMENT_COORDINATOR";
+};
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+async function resolvePlacementIds() {
+  const supabase = createServiceRoleClient();
+  const [{ data: moduleRow }, { data: roleRow }] = await Promise.all([
+    supabase.from("modules").select("id").eq("code", "PLACEMENTS").maybeSingle(),
+    supabase.from("roles").select("id").eq("code", "PLACEMENT_COORDINATOR").maybeSingle(),
+  ]);
+  if (!moduleRow?.id || !roleRow?.id) {
+    throw new AppError("INTERNAL_ERROR", "Placement role catalogue is incomplete.");
+  }
+  return { moduleId: moduleRow.id as string, roleId: roleRow.id as string };
+}
+
+/**
+ * Placement Head (MODULE_ADMIN) lists active Placement Coordinators for the institution.
+ */
+export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]> {
+  requireConfigured();
+  const session = await requireModuleAdmin("PLACEMENTS");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("user_module_roles")
+    .select(
+      "user_id, status, users!inner(full_name, email, status, institution_id), modules!inner(code), roles!inner(code)",
+    )
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Failed to list placement coordinators", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const rows: PlacementTeamMember[] = [];
+  for (const row of data ?? []) {
+    const user = Array.isArray(row.users) ? row.users[0] : row.users;
+    const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!user || !moduleRow || !role) continue;
+    if (moduleRow.code !== "PLACEMENTS" || role.code !== "PLACEMENT_COORDINATOR") continue;
+    rows.push({
+      user_id: row.user_id,
+      full_name: user.full_name,
+      email: user.email,
+      status: user.status,
+      role: "PLACEMENT_COORDINATOR",
+    });
+  }
+  return rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
+}
+
+export async function listPlacementCoordinatorCandidates() {
+  requireConfigured();
+  const session = await requireModuleAdmin("PLACEMENTS");
+  const members = await listPlacementCoordinators();
+  const existing = new Set(members.map((row) => row.user_id));
+  const supabase = await createAuthenticatedServerClient();
+  const { data: users, error } = await supabase
+    .from("users")
+    .select("id, full_name, email, status")
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .order("full_name", { ascending: true })
+    .limit(200);
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (users ?? []).filter((row) => !existing.has(row.id) && row.id !== session.user.id);
+}
+
+async function upsertPlacementCoordinator(input: {
+  userId: string;
+  institutionId: string;
+  actorUserId: string;
+}) {
+  const { moduleId, roleId } = await resolvePlacementIds();
+  const supabase = createServiceRoleClient();
+
+  const { error: accessError } = await supabase.from("user_module_access").upsert(
+    {
+      institution_id: input.institutionId,
+      user_id: input.userId,
+      module: "PLACEMENTS",
+      status: "ACTIVE",
+      granted_by: input.actorUserId,
+    },
+    { onConflict: "user_id,module" },
+  );
+  if (accessError) {
+    logger.error("Placement module access grant failed", { code: accessError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const { error: roleError } = await supabase.from("user_module_roles").upsert(
+    {
+      institution_id: input.institutionId,
+      user_id: input.userId,
+      module_id: moduleId,
+      role_id: roleId,
+      status: "ACTIVE",
+      assigned_by: input.actorUserId,
+    },
+    { onConflict: "user_id,module_id,role_id" },
+  );
+  if (roleError) {
+    logger.error("Placement coordinator assign failed", { code: roleError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  // Mirror into user_roles for session.roles.includes checks.
+  const { error: globalRoleError } = await supabase.from("user_roles").upsert(
+    {
+      user_id: input.userId,
+      role_id: roleId,
+      status: "ACTIVE",
+      assigned_by: input.actorUserId,
+    },
+    { onConflict: "user_id,role_id" },
+  );
+  if (globalRoleError) {
+    logger.error("Placement coordinator user_roles sync failed", { code: globalRoleError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+/**
+ * Placement Head creates/assigns a Placement Coordinator.
+ * Never promotes to Module Admin or platform super-admin roles.
+ */
+export async function assignPlacementCoordinator(input: {
+  userId?: string;
+  fullName?: string;
+  email?: string;
+  phone?: string | null;
+}) {
+  requireConfigured();
+  const session = await requireModuleAdmin("PLACEMENTS");
+  const institutionId = session.user.institution_id;
+
+  let userId = input.userId?.trim() ?? "";
+  let fullName = input.fullName?.trim() ?? "";
+  let email = input.email?.trim().toLowerCase() ?? "";
+
+  if (userId) {
+    const supabase = await createAuthenticatedServerClient();
+    const { data: user, error } = await supabase
+      .from("users")
+      .select("id, full_name, email, status")
+      .eq("id", userId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (error) throw new AppError("INTERNAL_ERROR");
+    if (!user) throw new AppError("NOT_FOUND", "User not found.");
+    if (user.status !== "ACTIVE") {
+      throw new AppError("VALIDATION_ERROR", "Only active users can join the Placement team.");
+    }
+    if (user.id === session.user.id) {
+      throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as Placement Coordinator.");
+    }
+    fullName = user.full_name;
+    email = user.email;
+  } else {
+    if (!fullName) throw new AppError("VALIDATION_ERROR", "Full name is required.");
+    if (!email || !email.includes("@")) {
+      throw new AppError("VALIDATION_ERROR", "A valid email is required.");
+    }
+    const identity = await ensureAuthAppUser({
+      email,
+      fullName,
+      institutionId,
+      inviteRedirectModule: "PLACEMENTS",
+    });
+    userId = identity.id;
+    await syncAppUserStatus({
+      userId,
+      institutionId,
+      status: "ACTIVE",
+      fullName,
+      phone: input.phone ?? null,
+    });
+  }
+
+  await upsertPlacementCoordinator({
+    userId,
+    institutionId,
+    actorUserId: session.user.id,
+  });
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: session.user.id,
+    actorRole: "MODULE_ADMIN",
+    action: "PLACEMENT_COORDINATOR_ASSIGNED",
+    entityType: "user_module_roles",
+    entityId: userId,
+    after: { role: "PLACEMENT_COORDINATOR", module: "PLACEMENTS" },
+  });
+
+  return { userId, fullName, email };
+}
+
+export async function revokePlacementCoordinator(userId: string) {
+  requireConfigured();
+  const session = await requireModuleAdmin("PLACEMENTS");
+  if (userId === session.user.id) {
+    throw new AppError("VALIDATION_ERROR", "You cannot revoke your own Placement Coordinator role here.");
+  }
+  const { moduleId, roleId } = await resolvePlacementIds();
+  const supabase = createServiceRoleClient();
+
+  const { error } = await supabase
+    .from("user_module_roles")
+    .update({ status: "INACTIVE", updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("module_id", moduleId)
+    .eq("role_id", roleId)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Placement coordinator revoke failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  await supabase
+    .from("user_roles")
+    .update({ status: "INACTIVE" })
+    .eq("user_id", userId)
+    .eq("role_id", roleId)
+    .eq("status", "ACTIVE");
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "MODULE_ADMIN",
+    action: "PLACEMENT_COORDINATOR_REVOKED",
+    entityType: "user_module_roles",
+    entityId: userId,
+    after: { role: "PLACEMENT_COORDINATOR", module: "PLACEMENTS", status: "INACTIVE" },
+  });
+}

@@ -42,8 +42,8 @@ describe("Super Admin — platform oversight IA and gates", () => {
     ]);
     expect(links.map((l) => l.key)).toEqual([
       "dashboard",
-      "admins",
       "users",
+      "admins",
       "data",
       "data-admissions",
       "data-academics",

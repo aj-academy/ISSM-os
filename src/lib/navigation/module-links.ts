@@ -10,6 +10,7 @@ import {
   PLACEMENTS_MY_SELECTION_STATUS,
   PLACEMENTS_OFFERS,
   PLACEMENTS_REPORTS,
+  PLACEMENTS_TEAM,
   PLACEMENTS_STUDENT_DATA,
   PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
@@ -399,6 +400,7 @@ export const placementsAdminNavLinks: NavLink[] = [
   { href: PLACEMENTS_HIRING_JOURNEY, label: "Hiring Journey", key: "placement-hiring", icon: "Workflow" },
   { href: PLACEMENTS_OFFERS, label: "Offers & Joining", key: "placement-offers", icon: "BadgeCheck" },
   { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
+  { href: PLACEMENTS_TEAM, label: "Team", key: "placement-team", icon: "UsersRound" },
 ];
 
 export const placementsCoordinatorNavLinks: NavLink[] = [

@@ -25,8 +25,8 @@ const driveId = "11111111-1111-4111-8111-111111111111";
 const companyId = "22222222-2222-4222-8222-222222222222";
 
 describe("placement operations sidebar", () => {
-  it("shows the same operational sidebar to Head and Coordinator", () => {
-    const labels = [
+  it("shows shared operational sidebar; Team is Head-only", () => {
+    const sharedLabels = [
       "Dashboard",
       "Companies",
       "Drives",
@@ -36,12 +36,13 @@ describe("placement operations sidebar", () => {
       "Offers & Joining",
       "Reports",
     ];
-    expect(resolveSidebarLinks("Placement Head", "PLACEMENTS").map((link) => link.label)).toEqual(
-      labels,
-    );
+    expect(resolveSidebarLinks("Placement Head", "PLACEMENTS").map((link) => link.label)).toEqual([
+      ...sharedLabels,
+      "Team",
+    ]);
     expect(
       resolveSidebarLinks("Placement Coordinator", "PLACEMENTS").map((link) => link.label),
-    ).toEqual(labels);
+    ).toEqual(sharedLabels);
     expect(placementsAdminNavLinks.map((link) => link.href)).toEqual([
       "/placements/dashboard",
       "/placements/companies",
@@ -51,10 +52,10 @@ describe("placement operations sidebar", () => {
       "/placements/hiring-journey",
       "/placements/offers",
       "/placements/reports",
+      "/placements/team",
     ]);
-    expect(placementsCoordinatorNavLinks.map((link) => link.key)).toEqual(
-      placementsAdminNavLinks.map((link) => link.key),
-    );
+    expect(placementsCoordinatorNavLinks.map((link) => link.key)).not.toContain("placement-team");
+    expect(placementsAdminNavLinks.map((link) => link.key)).toContain("placement-team");
   });
 
   it("leaves the student sidebar unchanged", () => {

@@ -206,6 +206,13 @@ export async function updateIntegrationConfig(input: {
     }
   }
 
+  const { data: before } = await supabase
+    .from("admission_integrations")
+    .select("status, enabled")
+    .eq("id", input.integrationId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
   const { data, error } = await supabase
     .from("admission_integrations")
     .update(patch)
@@ -222,6 +229,25 @@ export async function updateIntegrationConfig(input: {
     enabled: data.enabled,
     status: data.status,
   });
+
+  const becameDisabled =
+    data.status === "DISABLED" &&
+    before?.status !== "DISABLED" &&
+    (input.enabled === false || input.status === "DISABLED");
+  if (becameDisabled) {
+    try {
+      const { notifyVendorIntegrationDisabled } = await import(
+        "@/server/services/admissions/vendor-operational-alerts"
+      );
+      await notifyVendorIntegrationDisabled({
+        institutionId,
+        integrationId: input.integrationId,
+      });
+    } catch {
+      // Vendor notify must never block config updates.
+    }
+  }
+
   return toPublic(data as AdmissionIntegration);
 }
 

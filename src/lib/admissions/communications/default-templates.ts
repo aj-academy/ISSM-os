@@ -14,14 +14,23 @@ export const ADMISSION_DEFAULT_TEMPLATE_CODES = [
   "APPLICATION_RECEIVED",
   "APPLICATION_SUBMITTED",
   "DOCUMENTS_REQUIRED",
+  "DOCUMENT_REUPLOAD_REQUIRED",
   "ELIGIBILITY_UPDATE",
   "MET_INVITATION",
   "MET_REMINDER",
   "INTERVIEW_INVITATION_STUDENT",
   "INTERVIEW_ASSIGNMENT_PANEL",
   "INTERVIEW_REMINDER",
+  "COUNSELLING_SCHEDULED",
+  "COUNSELLING_REMINDER",
+  "FEE_DISCUSSION_SCHEDULED",
+  "FEE_DISCUSSION_REMINDER",
   "SELECTION_UPDATE",
   "OFFER_ISSUED",
+  "OFFER_EXPIRY_REMINDER",
+  "ADMISSION_CONFIRMATION_PENDING",
+  "ADMISSION_CONFIRMED",
+  "STUDENT_ONBOARDING",
 ] as const;
 export type AdmissionDefaultTemplateCode = (typeof ADMISSION_DEFAULT_TEMPLATE_CODES)[number];
 
@@ -38,9 +47,9 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
   {
     code: "APPLICATION_RECEIVED",
     name: "Application Received",
-    subject: "We received your application {{application_number}}",
+    subject: "Application Received — {{application_number}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nWe have received your application {{application_number}} for {{programme_name}}. Our admissions team will review it and contact you with next steps." +
+      "Dear {{applicant_name}},\n\nThank you for applying to {{institution_name}}.\n\nWe have successfully received your application.\n\nApplication Number: {{application_number}}\nProgramme: {{programme_name}}\nAdmission Cycle: {{cycle_name}}\n\nOur Admissions Team will contact you regarding the next step." +
       SIGN_OFF,
   },
   {
@@ -54,9 +63,17 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
   {
     code: "DOCUMENTS_REQUIRED",
     name: "Documents Required",
-    subject: "Documents required for application {{application_number}}",
+    subject: "Action Required — Complete Your Admission Documents",
     bodyText:
       "Dear {{applicant_name}},\n\nTo continue processing application {{application_number}} for {{programme_name}}, please submit the following documents: {{missing_documents}}.\n\nUpload them securely using your personal link:\n{{documents_url}}\n\nDo not forward this link. It is unique to you and expires." +
+      SIGN_OFF,
+  },
+  {
+    code: "DOCUMENT_REUPLOAD_REQUIRED",
+    name: "Document Re-upload Required",
+    subject: "Document Re-upload Required — ISSM Admissions",
+    bodyText:
+      "Dear {{applicant_name}},\n\nA document for application {{application_number}} needs to be re-uploaded.\n\nDocument: {{document_name}}\nReason: {{rejection_reason}}\n\nPlease upload a corrected copy using your secure personal link:\n{{documents_url}}\n\nDo not forward this link." +
       SIGN_OFF,
   },
   {
@@ -70,25 +87,25 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
   {
     code: "MET_INVITATION",
     name: "MET Invitation",
-    subject: "Merit Entrance Test for application {{application_number}}",
+    subject: "Round 1 — MET Scheduled | {{application_number}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nYou have been invited to take the Merit Entrance Test (MET) for {{programme_name}}. The test is available from {{assessment_at}}.\n\nOpen your secure personal test link:\n{{assessment_url}}\n\nDo not forward this link. It is unique to you and expires." +
+      "Dear {{applicant_name}},\n\nYour Round 1 — Management Entrance Test (MET) has been scheduled for {{programme_name}}.\n\nAvailable from: {{assessment_at}}\nApplication Number: {{application_number}}\n\nOpen your secure personal test link:\n{{assessment_url}}\n\nDo not forward this link. It is unique to you and expires. Please be ready at least 10 minutes before the scheduled time." +
       SIGN_OFF,
   },
   {
     code: "MET_REMINDER",
     name: "MET Reminder",
-    subject: "Reminder: Merit Entrance Test for application {{application_number}}",
+    subject: "Reminder: Round 1 MET for application {{application_number}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nThis is a reminder about your Merit Entrance Test (MET) for {{programme_name}}, scheduled from {{assessment_at}}. Please use the secure link shared with you by the admissions team." +
+      "Dear {{applicant_name}},\n\nThis is a reminder about your Round 1 — Management Entrance Test (MET) for {{programme_name}}, scheduled from {{assessment_at}}. Please use the secure link shared with you by the admissions team." +
       SIGN_OFF,
   },
   {
     code: "INTERVIEW_INVITATION_STUDENT",
     name: "Interview Invitation (Student)",
-    subject: "Interview scheduled for application {{application_number}}",
+    subject: "Round 2 — Personal Interview Scheduled | {{application_number}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nYour interview for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}. The admissions team will share venue or meeting details with you. Please be available on time." +
+      "Dear {{applicant_name}},\n\nYour Round 2 — Personal Interview for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}. The admissions team will share venue or meeting details with you. Please be available on time." +
       SIGN_OFF,
   },
   {
@@ -102,9 +119,41 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
   {
     code: "INTERVIEW_REMINDER",
     name: "Interview Reminder",
-    subject: "Reminder: interview on {{interview_at}}",
+    subject: "Reminder: Round 2 interview on {{interview_at}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nThis is a reminder that your interview for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}." +
+      "Dear {{applicant_name}},\n\nThis is a reminder that your Round 2 — Personal Interview for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}." +
+      SIGN_OFF,
+  },
+  {
+    code: "COUNSELLING_SCHEDULED",
+    name: "Counsellor Discussion Scheduled",
+    subject: "Round 3 — Counsellor Discussion Scheduled | {{application_number}}",
+    bodyText:
+      "Dear {{applicant_name}},\n\nYour Round 3 — Counsellor Discussion for {{programme_name}} (application {{application_number}}) has been scheduled for {{interview_at}}.\n\nThis session will help us understand your programme preference, career goals and admission requirements.\n\nPlease contact Admissions if you need to reschedule." +
+      SIGN_OFF,
+  },
+  {
+    code: "COUNSELLING_REMINDER",
+    name: "Counsellor Discussion Reminder",
+    subject: "Reminder: Round 3 Counsellor Discussion | {{application_number}}",
+    bodyText:
+      "Dear {{applicant_name}},\n\nThis is a reminder that your Round 3 — Counsellor Discussion for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}. Please be available as scheduled." +
+      SIGN_OFF,
+  },
+  {
+    code: "FEE_DISCUSSION_SCHEDULED",
+    name: "Fee Discussion Scheduled",
+    subject: "Round 4 — Fee Discussion Scheduled | {{application_number}}",
+    bodyText:
+      "Dear {{applicant_name}},\n\nYour Round 4 — Fee Discussion for {{programme_name}} (application {{application_number}}) has been scheduled for {{interview_at}}.\n\nPlease contact Admissions if you need to reschedule. This message does not include fee negotiation details." +
+      SIGN_OFF,
+  },
+  {
+    code: "FEE_DISCUSSION_REMINDER",
+    name: "Fee Discussion Reminder",
+    subject: "Reminder: Round 4 Fee Discussion | {{application_number}}",
+    bodyText:
+      "Dear {{applicant_name}},\n\nThis is a reminder that your Round 4 — Fee Discussion for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}. Please contact Admissions if you need help." +
       SIGN_OFF,
   },
   {
@@ -118,9 +167,41 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
   {
     code: "OFFER_ISSUED",
     name: "Offer Issued",
-    subject: "Admission offer {{offer_number}}",
+    subject: "Admission Offer Issued — {{programme_name}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nCongratulations! An admission offer ({{offer_number}}) has been issued for {{programme_name}} against application {{application_number}}. Please contact the admissions office to review and accept your offer." +
+      "Dear {{applicant_name}},\n\nCongratulations! An admission offer ({{offer_number}}) has been issued for {{programme_name}} against application {{application_number}}.\n\nPlease contact the admissions office or use the secure offer link shared by the college to review and respond to your offer before it expires." +
+      SIGN_OFF,
+  },
+  {
+    code: "OFFER_EXPIRY_REMINDER",
+    name: "Offer Expiry Reminder",
+    subject: "Reminder: Admission offer {{offer_number}} expires soon",
+    bodyText:
+      "Dear {{applicant_name}},\n\nThis is a reminder that your admission offer {{offer_number}} for {{programme_name}} (application {{application_number}}) is still awaiting your response. Please respond before the offer expires." +
+      SIGN_OFF,
+  },
+  {
+    code: "ADMISSION_CONFIRMATION_PENDING",
+    name: "Admission Confirmation Pending",
+    subject: "Offer Acceptance Received — Confirmation In Progress",
+    bodyText:
+      "Dear {{applicant_name}},\n\nWe have received your offer acceptance for {{programme_name}} (application {{application_number}}).\n\nYour application is now undergoing final admission confirmation checks.\n\nYour admission is not yet confirmed. We will notify you once final confirmation is complete." +
+      SIGN_OFF,
+  },
+  {
+    code: "ADMISSION_CONFIRMED",
+    name: "Admission Confirmed",
+    subject: "Congratulations — Your Admission is Confirmed",
+    bodyText:
+      "Dear {{applicant_name}},\n\nCongratulations!\n\nYour admission to {{programme_name}} at {{institution_name}} has been officially confirmed.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\nProgramme: {{programme_name}}\nAcademic Year / Cycle: {{cycle_name}}\n\nFurther onboarding instructions will be shared with you shortly.\n\nWelcome to {{institution_name}}." +
+      SIGN_OFF,
+  },
+  {
+    code: "STUDENT_ONBOARDING",
+    name: "Student Onboarding",
+    subject: "Welcome to {{institution_name}} — Student Onboarding",
+    bodyText:
+      "Dear {{applicant_name}},\n\nWelcome to {{institution_name}}.\n\nYour student onboarding for {{programme_name}} is ready to continue.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\n\nPlease use the secure student portal / activation link shared by the college to complete setup. Account credentials are never sent by email. Contact Admissions if you need help." +
       SIGN_OFF,
   },
 ] as const;

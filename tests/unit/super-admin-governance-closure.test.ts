@@ -101,7 +101,7 @@ describe("Super Admin Phase 3 — governance closure", () => {
   it("user detail includes profile, platform, access, and recent access audit summary", () => {
     expect(usersUi).toContain(">Profile</h3>");
     expect(usersUi).toContain(">Platform</h3>");
-    expect(usersUi).toContain(">Access</h3>");
+    expect(usersUi).toContain(">Module access</h3>");
     expect(usersUi).toContain("Recent access changes");
     expect(platformSvc).toContain("recentAccessActivity");
     expect(platformAuditActionLabel("PLATFORM_USER_INVITED")).toBe("User invited");
