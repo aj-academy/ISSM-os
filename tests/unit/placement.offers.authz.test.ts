@@ -5,12 +5,14 @@ import {
   assertCanDecideOwnPlacementOffer,
   assertCanManagePlacementOffer,
   assertCanPublishPlacementOffer,
+  assertCanRecordPlacementOfferDecision,
   assertCanViewOwnPlacementOffer,
   assertCanWithdrawPlacementOffer,
   canCorrectPlacementOffer,
   canDecideOwnPlacementOffer,
   canManagePlacementOffer,
   canPublishPlacementOffer,
+  canRecordPlacementOfferDecision,
   canViewOwnPlacementOffer,
   canWithdrawPlacementOffer,
 } from "@/server/authz/placement";
@@ -65,15 +67,24 @@ describe("placement offer authorization", () => {
     expect(() => assertCanWithdrawPlacementOffer(["SUPER_ADMIN"])).not.toThrow();
   });
 
-  it("allows only students to view and decide on own offers", () => {
+  it("allows students to view own offers but never decide; only Placement Admin records decisions", () => {
     expect(canViewOwnPlacementOffer(["STUDENT"])).toBe(true);
     expect(canViewOwnPlacementOffer(["SUPER_ADMIN"])).toBe(false);
-    expect(canDecideOwnPlacementOffer(["STUDENT"])).toBe(true);
+    expect(canDecideOwnPlacementOffer(["STUDENT"])).toBe(false);
     expect(canDecideOwnPlacementOffer(["MODULE_ADMIN"])).toBe(false);
     expect(() => assertCanViewOwnPlacementOffer(["STUDENT"])).not.toThrow();
     expect(() => assertCanViewOwnPlacementOffer(["MODULE_ADMIN"])).toThrow(AppError);
-    expect(() => assertCanDecideOwnPlacementOffer(["STUDENT"])).not.toThrow();
+    expect(() => assertCanDecideOwnPlacementOffer(["STUDENT"])).toThrow(AppError);
     expect(() => assertCanDecideOwnPlacementOffer(["FACULTY"])).toThrow(AppError);
+
+    expect(canRecordPlacementOfferDecision(["MODULE_ADMIN"])).toBe(true);
+    expect(canRecordPlacementOfferDecision(["GLOBAL_SUPER_ADMIN"])).toBe(true);
+    expect(canRecordPlacementOfferDecision(["PLACEMENT_COORDINATOR"])).toBe(false);
+    expect(canRecordPlacementOfferDecision(["STUDENT"])).toBe(false);
+    expect(() => assertCanRecordPlacementOfferDecision(["MODULE_ADMIN"])).not.toThrow();
+    expect(() => assertCanRecordPlacementOfferDecision(["PLACEMENT_COORDINATOR"])).toThrow(
+      AppError,
+    );
   });
 
   it("keeps student PII out of offer audit snapshot", () => {
