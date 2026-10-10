@@ -29,6 +29,10 @@ describe("admissions confirmation UI contracts", () => {
     expect(panel).toContain("Confirm admission");
     expect(panel).toContain("AdmissionCancellationForm");
     expect(panel).toContain("ISSM-ADMNO");
+    expect(panel).toContain("Awarding University");
+    expect(panel).toContain(
+      "I confirm that the programme and awarding university are correct.",
+    );
   });
 
   it("lists confirmed admissions and exposes letter pages", () => {

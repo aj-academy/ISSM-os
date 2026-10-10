@@ -36,17 +36,28 @@ export function ApplicationAdmissionPanel({
   institutionId,
   panel,
   canManage,
+  awardingUniversityName,
+  programmeName,
+  intakeName,
+  offerNumber,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationConfirmationPanel;
   canManage: boolean;
+  awardingUniversityName?: string | null;
+  programmeName?: string | null;
+  intakeName?: string | null;
+  offerNumber?: string | null;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ackUniversity, setAckUniversity] = useState(false);
   const { readiness, confirmation, events, cancellationContext } = panel;
   const activeConfirmed = confirmation?.status === "CONFIRMED";
+  const confirmedUniversity =
+    confirmation?.snapshot_awarding_university_name ?? awardingUniversityName ?? null;
 
   const refreshOnOk = async (
     action: (formData: FormData) => Promise<AdmissionsConfirmationActionResult>,
@@ -206,6 +217,7 @@ export function ApplicationAdmissionPanel({
               {confirmation.snapshot_offer_number
                 ? ` · Offer ${confirmation.snapshot_offer_number}`
                 : ""}
+              {confirmedUniversity ? ` · ${confirmedUniversity}` : ""}
             </p>
             {confirmation.outstanding_conditions ? (
               <p className="mt-2 text-sm">
@@ -235,6 +247,34 @@ export function ApplicationAdmissionPanel({
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <p className="text-sm font-semibold">Confirm admission</p>
+            <dl className="grid gap-2 rounded border border-[var(--issm-border)] bg-[var(--issm-surface)] p-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs uppercase text-[var(--issm-muted)]">Programme</dt>
+                <dd className="m-0 font-medium">{programmeName || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-[var(--issm-muted)]">Intake</dt>
+                <dd className="m-0 font-medium">{intakeName || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-[var(--issm-muted)]">Awarding University</dt>
+                <dd className="m-0 font-medium">{awardingUniversityName || "Not selected"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-[var(--issm-muted)]">Accepted Offer</dt>
+                <dd className="m-0 font-medium">{offerNumber || readiness.offerNumber || "—"}</dd>
+              </div>
+            </dl>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                required
+                checked={ackUniversity}
+                onChange={(event) => setAckUniversity(event.target.checked)}
+                className="mt-1"
+              />
+              <span>I confirm that the programme and awarding university are correct.</span>
+            </label>
             <p className="text-xs text-[var(--issm-muted)]">
               Issues an ISSM-ADMNO admission number. Does not create a student record.
             </p>

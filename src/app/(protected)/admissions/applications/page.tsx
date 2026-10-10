@@ -11,6 +11,10 @@ import {
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
 import {
+  listActiveOfferingUniversityOptions,
+  listAwardingUniversities,
+} from "@/server/services/admissions/awarding-universities";
+import {
   applicationsScopeLabel,
   getApplicationsOperationsAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
@@ -41,6 +45,7 @@ export default async function AdmissionsApplicationsPage({
     intakeId: first(params.intakeId),
     programmeId: first(params.programmeId),
     offeringId: first(params.offeringId),
+    awardingUniversityId: first(params.awardingUniversityId),
     businessRound: first(params.businessRound),
     reachedRound: first(params.reachedRound),
     roundStatus: first(params.roundStatus),
@@ -87,6 +92,8 @@ export default async function AdmissionsApplicationsPage({
   }> = [];
   let programmes: Array<{ id: string; code: string; name: string }> = [];
   let analytics: Awaited<ReturnType<typeof getApplicationsOperationsAnalytics>> | null = null;
+  let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
+  let awardingUniversities: Array<{ id: string; name: string; code: string }> = [];
 
   if (configured) {
     try {
@@ -98,7 +105,17 @@ export default async function AdmissionsApplicationsPage({
         offeringId: query.offeringId || undefined,
         intakeId: query.intakeId || undefined,
       };
-      const [apps, offerings, cycleRows, intakeRows, programmeRows, applicantRows, opsAnalytics] =
+      const [
+        apps,
+        offerings,
+        cycleRows,
+        intakeRows,
+        programmeRows,
+        applicantRows,
+        opsAnalytics,
+        offeringUnivRows,
+        awardingUnivRows,
+      ] =
         await Promise.all([
           listApplications(query),
           listOpenOfferingsForApplications(),
@@ -124,6 +141,8 @@ export default async function AdmissionsApplicationsPage({
             ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
             : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
           getApplicationsOperationsAnalytics(scope).catch(() => null),
+          listActiveOfferingUniversityOptions().catch(() => []),
+          listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
         ]);
       applications = apps;
       openOfferings = offerings;
@@ -132,6 +151,12 @@ export default async function AdmissionsApplicationsPage({
       programmes = (programmeRows.data ?? []) as typeof programmes;
       searchedApplicants = applicantRows.rows;
       analytics = opsAnalytics;
+      offeringUniversities = offeringUnivRows;
+      awardingUniversities = awardingUnivRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        code: row.code,
+      }));
       if (cycleRows.error || intakeRows.error || programmeRows.error) {
         loadError = "Some filter options could not be loaded.";
       }
@@ -178,6 +203,7 @@ export default async function AdmissionsApplicationsPage({
           intakeId: query.intakeId,
           programmeId: query.programmeId,
           offeringId: query.offeringId,
+          awardingUniversityId: query.awardingUniversityId,
           businessRound: query.businessRound,
           reachedRound: query.reachedRound,
           roundStatus: query.roundStatus,
@@ -187,6 +213,8 @@ export default async function AdmissionsApplicationsPage({
         intakes={intakes}
         programmes={programmes}
         openOfferings={openOfferings}
+        offeringUniversities={offeringUniversities}
+        awardingUniversities={awardingUniversities}
         searchedApplicants={searchedApplicants}
         institutionId={ctx.session.user.institution_id}
         canManageApplications={ctx.canManageApplications}

@@ -421,6 +421,7 @@ export type AdmissionApplication = {
   institution_id: string;
   applicant_id: string;
   admission_program_offering_id: string;
+  awarding_university_id: string | null;
   application_number: string;
   status: AdmissionApplicationStatus;
   application_channel?: AdmissionApplicationChannel | null;
@@ -430,6 +431,8 @@ export type AdmissionApplication = {
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+  awarding_university_name?: string | null;
+  awarding_university_code?: string | null;
 };
 
 export const ADMISSION_APPLICATION_CHANNEL_LABELS: Record<
@@ -1747,6 +1750,7 @@ export type AdmissionOffer = {
   application_id: string;
   selection_decision_id: string;
   admission_program_offering_id: string;
+  awarding_university_id: string | null;
   offer_number: string;
   version: number;
   status: AdmissionOfferStatus;
@@ -1770,6 +1774,8 @@ export type AdmissionOffer = {
   snapshot_intake_name: string | null;
   snapshot_cycle_name: string | null;
   snapshot_institution_name: string | null;
+  snapshot_awarding_university_name: string | null;
+  snapshot_awarding_university_code: string | null;
   letter_html: string | null;
   reissued_from_offer_id: string | null;
   created_at: string;
@@ -1823,6 +1829,7 @@ export type AdmissionConfirmation = {
   application_id: string;
   applicant_id: string;
   admission_program_offering_id: string;
+  awarding_university_id: string | null;
   selection_decision_id: string;
   accepted_offer_id: string;
   admission_number: string;
@@ -1840,6 +1847,8 @@ export type AdmissionConfirmation = {
   snapshot_intake_name: string | null;
   snapshot_cycle_name: string | null;
   snapshot_institution_name: string | null;
+  snapshot_awarding_university_name: string | null;
+  snapshot_awarding_university_code: string | null;
   snapshot_offer_number: string;
   snapshot_offer_version: number;
   letter_html: string | null;
@@ -1958,6 +1967,7 @@ export type AdmissionOfferingAcademicMapping = {
   id: string;
   institution_id: string;
   admission_program_offering_id: string;
+  awarding_university_id: string | null;
   programme_id: string;
   batch_id: string;
   semester_id: string;
@@ -1967,6 +1977,38 @@ export type AdmissionOfferingAcademicMapping = {
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+};
+
+export const ADMISSION_AWARDING_UNIVERSITY_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type AdmissionAwardingUniversityStatus =
+  (typeof ADMISSION_AWARDING_UNIVERSITY_STATUSES)[number];
+
+export type AdmissionAwardingUniversity = {
+  id: string;
+  institution_id: string;
+  code: string;
+  name: string;
+  country: string | null;
+  status: AdmissionAwardingUniversityStatus;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+export type AdmissionProgramOfferingUniversity = {
+  id: string;
+  institution_id: string;
+  admission_program_offering_id: string;
+  awarding_university_id: string;
+  status: "ACTIVE" | "INACTIVE";
+  seat_capacity: number | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+  university_code?: string;
+  university_name?: string;
 };
 
 export const ADMISSION_IDENTITY_RESOLUTION_STATUSES = [

@@ -6,6 +6,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS, admissionLeadDisplayName } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
+import { listActiveOfferingUniversityOptions } from "@/server/services/admissions/awarding-universities";
 import { listAssignmentEvents } from "@/server/services/admissions/lead-assignment";
 import {
   getLead,
@@ -40,6 +41,7 @@ export default async function AdmissionsLeadDetailPage({
   let followups: Awaited<ReturnType<typeof listLeadFollowups>> = [];
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
+  let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
   let matchingApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
   let assignmentEvents: Awaited<ReturnType<typeof listAssignmentEvents>> = [];
   let calls: Awaited<ReturnType<typeof listCallsForLead>> = [];
@@ -56,6 +58,7 @@ export default async function AdmissionsLeadDetailPage({
       followupRows,
       staff,
       offerings,
+      offeringUnivRows,
       duplicates,
       events,
       callRows,
@@ -68,6 +71,7 @@ export default async function AdmissionsLeadDetailPage({
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
+        listActiveOfferingUniversityOptions().catch(() => []),
         searchLeadDuplicates({
           mobile: lead.mobile,
           email: lead.email,
@@ -83,6 +87,7 @@ export default async function AdmissionsLeadDetailPage({
     followups = followupRows;
     staffOptions = staff;
     openOfferings = offerings;
+    offeringUniversities = offeringUnivRows;
     matchingApplicants = duplicates.applicants;
     assignmentEvents = events;
     calls = callRows;
@@ -134,6 +139,7 @@ export default async function AdmissionsLeadDetailPage({
         matchingApplicants={matchingApplicants}
         staffOptions={staffOptions}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
+        offeringUniversities={offeringUniversities}
         institutionId={ctx.session.user.institution_id}
         canManageLeads={ctx.canManageLeads}
         canManageApplications={ctx.canManageApplications}

@@ -149,6 +149,8 @@ export type OfferLetterSnapshot = {
   snapshot_intake_name?: string | null;
   snapshot_cycle_name?: string | null;
   snapshot_institution_name?: string | null;
+  snapshot_awarding_university_name?: string | null;
+  snapshot_awarding_university_code?: string | null;
 };
 
 export function buildOfferLetterHtml(snapshot: OfferLetterSnapshot): string {
@@ -158,6 +160,9 @@ export function buildOfferLetterHtml(snapshot: OfferLetterSnapshot): string {
     snapshot.snapshot_application_number?.trim() || "—",
   );
   const programme = escapeHtml(snapshot.snapshot_programme_name?.trim() || "Programme");
+  const awardingUniversity = escapeHtml(
+    snapshot.snapshot_awarding_university_name?.trim() || "—",
+  );
   const intake = escapeHtml(snapshot.snapshot_intake_name?.trim() || "—");
   const cycle = escapeHtml(snapshot.snapshot_cycle_name?.trim() || "—");
   const offerNumber = escapeHtml(snapshot.offer_number);
@@ -196,9 +201,12 @@ export function buildOfferLetterHtml(snapshot: OfferLetterSnapshot): string {
     <p>Dear ${applicant},</p>
     <p>
       We are pleased to offer you admission to <strong>${programme}</strong>
+      (Awarding University: <strong>${awardingUniversity}</strong>)
       for intake <strong>${intake}</strong> (${cycle}), under application
       <strong>${applicationNumber}</strong>.
     </p>
+    <p><span class="label">Programme:</span> ${programme}</p>
+    <p><span class="label">Awarding University:</span> ${awardingUniversity}</p>
   </div>
   <div class="section">
     <p class="label">Conditions</p>
@@ -310,6 +318,8 @@ async function loadSnapshotForLetter(
       snapshot_intake_name: offer.snapshot_intake_name,
       snapshot_cycle_name: offer.snapshot_cycle_name,
       snapshot_institution_name: offer.snapshot_institution_name,
+      snapshot_awarding_university_name: offer.snapshot_awarding_university_name,
+      snapshot_awarding_university_code: offer.snapshot_awarding_university_code,
     };
   }
 
@@ -374,6 +384,8 @@ async function loadSnapshotForLetter(
     snapshot_intake_name: intake?.name ?? null,
     snapshot_cycle_name: cycle?.name ?? null,
     snapshot_institution_name: institution?.name ?? null,
+    snapshot_awarding_university_name: offer.snapshot_awarding_university_name,
+    snapshot_awarding_university_code: offer.snapshot_awarding_university_code,
   };
 }
 

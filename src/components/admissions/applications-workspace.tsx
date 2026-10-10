@@ -92,10 +92,18 @@ type WorkspaceFilters = {
   intakeId: string;
   programmeId: string;
   offeringId: string;
+  awardingUniversityId: string;
   businessRound: string;
   reachedRound: string;
   roundStatus: string;
   applicantSearch: string;
+};
+
+type OfferingUniversityOption = {
+  offeringId: string;
+  awardingUniversityId: string;
+  name: string;
+  code: string;
 };
 
 const ROUND_ACTION: Partial<
@@ -166,6 +174,8 @@ export function AdmissionsApplicationsWorkspace({
   intakes,
   programmes,
   openOfferings,
+  offeringUniversities = [],
+  awardingUniversities = [],
   searchedApplicants,
   institutionId,
   canManageApplications,
@@ -185,6 +195,8 @@ export function AdmissionsApplicationsWorkspace({
   intakes: AdmissionIntake[];
   programmes: Array<{ id: string; code: string; name: string }>;
   openOfferings: OfferingOption[];
+  offeringUniversities?: OfferingUniversityOption[];
+  awardingUniversities?: Array<{ id: string; name: string; code: string }>;
   searchedApplicants: AdmissionApplicant[];
   institutionId: string;
   canManageApplications: boolean;
@@ -199,7 +211,13 @@ export function AdmissionsApplicationsWorkspace({
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );
+  const [createOfferingId, setCreateOfferingId] = useState(filters.offeringId || "");
   const [selectedApplicant, setSelectedApplicant] = useState<AdmissionApplicant | null>(null);
+  const createUniversityOptions = useMemo(
+    () =>
+      offeringUniversities.filter((row) => row.offeringId === createOfferingId),
+    [createOfferingId, offeringUniversities],
+  );
   const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -290,6 +308,9 @@ export function AdmissionsApplicationsWorkspace({
     if (merged.intakeId) params.set("intakeId", merged.intakeId);
     if (merged.programmeId) params.set("programmeId", merged.programmeId);
     if (merged.offeringId) params.set("offeringId", merged.offeringId);
+    if (merged.awardingUniversityId) {
+      params.set("awardingUniversityId", merged.awardingUniversityId);
+    }
     if (merged.businessRound && merged.businessRound !== "ALL") {
       params.set("businessRound", merged.businessRound);
     }
@@ -350,8 +371,18 @@ export function AdmissionsApplicationsWorkspace({
         clear: { intakeId: "" },
       });
     }
+    if (filters.awardingUniversityId) {
+      const university = awardingUniversities.find(
+        (row) => row.id === filters.awardingUniversityId,
+      );
+      chips.push({
+        key: "awardingUniversityId",
+        label: `University: ${university?.name ?? "Selected"}`,
+        clear: { awardingUniversityId: "" },
+      });
+    }
     return chips;
-  }, [filters, intakes]);
+  }, [awardingUniversities, filters, intakes]);
 
   const filterBadgeCount = activeFilterChips.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -571,6 +602,27 @@ export function AdmissionsApplicationsWorkspace({
               {scopedOfferings.map((offering) => (
                 <option key={offering.id} value={offering.id}>
                   {offering.label}
+                </option>
+              ))}
+            </select>
+          </AdmissionsField>
+          <AdmissionsField
+            id="scopeAwardingUniversityId"
+            label="Awarding University"
+            className="min-w-[12rem] flex-[1.2]"
+          >
+            <select
+              id="scopeAwardingUniversityId"
+              className={admissionsControlClassName}
+              value={filters.awardingUniversityId}
+              onChange={(event) => {
+                pushScope({ awardingUniversityId: event.target.value });
+              }}
+            >
+              <option value="">All universities</option>
+              {awardingUniversities.map((university) => (
+                <option key={university.id} value={university.id}>
+                  {university.name}
                 </option>
               ))}
             </select>
@@ -848,7 +900,8 @@ export function AdmissionsApplicationsWorkspace({
                     name="admissionProgramOfferingId"
                     required
                     className={admissionsControlClassName}
-                    defaultValue={filters.offeringId || ""}
+                    value={createOfferingId}
+                    onChange={(event) => setCreateOfferingId(event.target.value)}
                   >
                     <option value="" disabled>
                       Select an OPEN offering
@@ -861,6 +914,38 @@ export function AdmissionsApplicationsWorkspace({
                       ),
                     )}
                   </select>
+                </AdmissionsField>
+                <AdmissionsField id="awardingUniversityId" label="Awarding University" required>
+                  {createOfferingId && createUniversityOptions.length === 0 ? (
+                    <p className="m-0 text-sm text-amber-800">
+                      No ACTIVE awarding universities are mapped to this offering. Configure them
+                      in Admissions Setup before creating an application.
+                    </p>
+                  ) : (
+                    <select
+                      id="awardingUniversityId"
+                      name="awardingUniversityId"
+                      required={createUniversityOptions.length !== 1}
+                      className={admissionsControlClassName}
+                      defaultValue={
+                        createUniversityOptions.length === 1
+                          ? createUniversityOptions[0].awardingUniversityId
+                          : ""
+                      }
+                      key={`${createOfferingId}:${createUniversityOptions.length}`}
+                    >
+                      {createUniversityOptions.length !== 1 ? (
+                        <option value="" disabled>
+                          Select awarding university
+                        </option>
+                      ) : null}
+                      {createUniversityOptions.map((row) => (
+                        <option key={row.awardingUniversityId} value={row.awardingUniversityId}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </AdmissionsField>
                 {openOfferings.length === 0 ? (
                   <p className="m-0 text-sm text-[var(--issm-muted)]">
@@ -877,7 +962,12 @@ export function AdmissionsApplicationsWorkspace({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={createAppPending || openOfferings.length === 0}
+                  disabled={
+                    createAppPending ||
+                    openOfferings.length === 0 ||
+                    !createOfferingId ||
+                    createUniversityOptions.length === 0
+                  }
                 >
                   {createAppPending ? "Creating…" : "Create draft application"}
                 </Button>
@@ -941,6 +1031,7 @@ export function AdmissionsApplicationsWorkspace({
                     <th>Applicant</th>
                     <th>App ID</th>
                     <th className="hidden md:table-cell">Programme</th>
+                    <th className="hidden lg:table-cell">Awarding University</th>
                     <th className="hidden xl:table-cell">Owner</th>
                     <th>Current Round</th>
                     <th className="hidden sm:table-cell">Round Status</th>
@@ -977,6 +1068,9 @@ export function AdmissionsApplicationsWorkspace({
                         <td className="font-mono text-[11px]">{row.application_number}</td>
                         <td className="hidden max-w-[9rem] truncate text-[11px] md:table-cell">
                           {row.programme_code} — {row.programme_name}
+                        </td>
+                        <td className="hidden max-w-[8rem] truncate text-[11px] lg:table-cell">
+                          {row.awarding_university_name || "—"}
                         </td>
                         <td className="hidden text-[11px] text-[var(--issm-muted)] xl:table-cell">
                           —

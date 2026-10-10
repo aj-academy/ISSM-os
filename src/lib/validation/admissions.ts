@@ -418,6 +418,7 @@ export const admissionApplicationCreateSchema = z
   .object({
     applicantId: z.string().uuid("Select a valid applicant."),
     admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university.").optional().nullable(),
   })
   .strict();
 
@@ -425,6 +426,34 @@ export const admissionApplicationDraftUpdateSchema = z
   .object({
     id: z.string().uuid("Select a valid application."),
     admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university.").optional().nullable(),
+  })
+  .strict();
+
+export const admissionAwardingUniversityUpsertSchema = z
+  .object({
+    id: z.string().uuid().optional(),
+    code: z.string().trim().min(1, "Code is required.").max(64),
+    name: z.string().trim().min(1, "Name is required.").max(200),
+    country: z.string().trim().max(100).optional().nullable(),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional().default("ACTIVE"),
+  })
+  .strict();
+
+export const admissionOfferingUniversityUpsertSchema = z
+  .object({
+    admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university."),
+    seatCapacity: z.coerce.number().int().positive().optional().nullable(),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional().default("ACTIVE"),
+  })
+  .strict();
+
+export const admissionApplicationAwardingUniversitySchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university."),
+    reason: z.string().trim().max(500).optional().nullable(),
   })
   .strict();
 
@@ -456,6 +485,7 @@ export const admissionsApplicationsListQuerySchema = z
     intakeId: z.unknown().optional(),
     programmeId: z.unknown().optional(),
     offeringId: z.unknown().optional(),
+    awardingUniversityId: z.unknown().optional(),
     businessRound: z.unknown().optional(),
     reachedRound: z.unknown().optional(),
     roundStatus: z.unknown().optional(),
@@ -484,6 +514,11 @@ export const admissionsApplicationsListQuerySchema = z
     const offeringId =
       typeof input.offeringId === "string" && z.string().uuid().safeParse(input.offeringId).success
         ? input.offeringId
+        : "";
+    const awardingUniversityId =
+      typeof input.awardingUniversityId === "string" &&
+      z.string().uuid().safeParse(input.awardingUniversityId).success
+        ? input.awardingUniversityId
         : "";
     const businessRoundRaw =
       typeof input.businessRound === "string" ? input.businessRound.trim().toUpperCase() : "";
@@ -529,6 +564,7 @@ export const admissionsApplicationsListQuerySchema = z
       intakeId,
       programmeId,
       offeringId,
+      awardingUniversityId,
       businessRound: businessRound as string,
       reachedRound: reachedRound as string,
       roundStatus: roundStatus as string,
@@ -633,6 +669,7 @@ export const admissionLeadConvertSchema = z
   .object({
     leadId: z.string().uuid("Select a valid lead."),
     admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university.").optional().nullable(),
     mode: z.enum(["EXISTING", "NEW"]),
     applicantId: z.string().uuid("Select a valid applicant.").optional().nullable(),
     firstName: z.string().optional(),
@@ -1551,6 +1588,7 @@ export const admissionConfirmationListFilterSchema = z
 export const admissionOfferingAcademicMappingSchema = z
   .object({
     admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university."),
     programmeId: z.string().uuid("Select a valid programme."),
     batchId: z.string().uuid("Select a valid batch."),
     semesterId: z.string().uuid("Select a valid semester."),
