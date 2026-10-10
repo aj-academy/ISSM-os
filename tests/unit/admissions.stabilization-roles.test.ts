@@ -162,7 +162,8 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     const { assignLead } = await leads();
     const row = await assignLead({ id: LEAD, assignedToUserId: OTHER_COUNSELLOR }, INST);
     expect(row.assigned_to_user_id).toBe(OTHER_COUNSELLOR);
-    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "LEAD_ASSIGNED" }));
+    // Previous owner exists → LEAD_REASSIGNED (first assignment uses LEAD_ASSIGNED).
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "LEAD_REASSIGNED" }));
   });
 
   it("manager cannot assign to ineligible / foreign users", async () => {
