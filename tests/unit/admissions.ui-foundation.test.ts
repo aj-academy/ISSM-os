@@ -28,12 +28,15 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toContain("work");
     expect(staff.map((l) => l.key)).toContain("calls");
     expect(staff.map((l) => l.key)).toContain("applications");
+    expect(staff.map((l) => l.key)).toContain("counselling");
     expect(staff.find((l) => l.key === "dashboard")?.group).toBe("Overview");
     expect(staff.find((l) => l.key === "leads")?.group).toBe("CRM");
     expect(staff.find((l) => l.key === "work")?.label).toBe("Follow-ups / My Work");
     expect(staff.find((l) => l.key === "calls")?.label).toBe("Calls / Activities");
     expect(staff.find((l) => l.key === "work")?.group).toBe("CRM");
     expect(staff.find((l) => l.key === "applications")?.group).toBe("Admissions Process");
+    expect(staff.find((l) => l.key === "counselling")?.group).toBe("Admissions Process");
+    expect(staff.find((l) => l.key === "counselling")?.href).toBe("/admissions/counselling");
     // Counsellors no longer receive Imports / Integrations / Automation in nav.
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);

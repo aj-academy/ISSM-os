@@ -280,6 +280,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/counselling",
+      label: "Counselling",
+      key: "counselling",
+      icon: "MessagesSquare",
+      group: "Admissions Process",
+    },
+    showApplications,
+  );
+  push(
+    links,
+    {
       href: "/admissions/offers",
       label: "Offers",
       key: "offers",
