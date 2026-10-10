@@ -266,4 +266,30 @@ describe("placement student house + mentor application", () => {
     expect(mentors).toContain('.eq("institution_id", session.user.institution_id)');
     expect(mentors).not.toMatch(/\.delete\(/);
   });
+
+  it("persists house/mentor edit saves by journey identity id, not qualification primary key", () => {
+    const service = read("src/server/services/placement/student-dataset.ts");
+    const actions = read("src/server/actions/placement.ts");
+    const workspace = read("src/components/placement/placement-student-data-workspace.tsx");
+    const listRpc = read("supabase/migrations/20261009120000_placement_student_house_mentor.sql");
+
+    // Dataset studentId is placement_student_identities.id (Aarav case).
+    expect(listRpc).toContain("'studentId', i.id");
+    expect(service).toContain("updateQualificationByStudentKey");
+    expect(service).toMatch(/tryUpdate\("placement_identity_id"\)/);
+    expect(service).toContain("throw new AppError(\"NOT_FOUND\", \"Student data could not be saved.\")");
+    // Regression: must not update placement-owned rows only by qualifications.id.
+    expect(service).not.toMatch(
+      /\.update\(\{[\s\S]*?house:[\s\S]*?\}\)\s*\.eq\("id",\s*qualificationId\)/,
+    );
+    expect(service).not.toMatch(/\.eq\("id",\s*qualificationId\)\s*\.eq\("institution_id"/);
+
+    expect(actions).toContain('message: input.intent === "edit" ? "Changes saved" : "Student added"');
+    expect(actions).toContain("persisted: true");
+    expect(actions).toContain("persisted: false");
+    // UI must not treat non-persisted / failed saves as success.
+    expect(workspace).toContain("if (!result.persisted)");
+    expect(workspace).toContain("setError(result.message)");
+    expect(workspace).toMatch(/if \(!result\.ok\)[\s\S]*?setError\(result\.message\)[\s\S]*?if \(!result\.persisted\)[\s\S]*?setError\(result\.message\)/);
+  });
 });
