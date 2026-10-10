@@ -6,7 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   offerCorrectSchema,
   offerCreateSchema,
-  offerDeclineSchema,
+  offerStaffDecisionSchema,
   offerTransitionSchema,
   offerUpdateDraftSchema,
   zodFieldErrors,
@@ -15,18 +15,23 @@ import {
   assertCanCorrectPlacementOffer,
   assertCanManagePlacementOffer,
   assertCanPublishPlacementOffer,
+  assertCanRecordPlacementOfferDecision,
+  assertCanViewOwnPlacementOffer,
   assertCanWithdrawPlacementOffer,
-  assertCanDecideOwnPlacementOffer,
 } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type {
+  PlacementJoiningStatus,
+  PlacementNotJoinedReason,
   PlacementOffer,
+  PlacementOfferDecisionConfirmationSource,
   PlacementOfferDeclineReasonCode,
   PlacementOfferEmploymentType,
   PlacementOfferIdentifier,
   PlacementOfferStatus,
+  PlacementOffersJoiningBoardRow,
   PlacementStudentOfferItem,
 } from "@/types/placement";
 
@@ -71,6 +76,23 @@ function mapOfferRpcError(error: { message?: string; code?: string } | null): ne
       "Only Placement Head or Global Super Admin can correct published placement offers.",
     );
   }
+  if (message.includes("PLACEMENT_OFFER_FORBIDDEN_DECISION")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Placement Head or Global Super Admin can record offer accept/decline decisions.",
+    );
+  }
+  if (message.includes("PLACEMENT_OFFER_STUDENT_DECISION_DISABLED")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Students cannot accept or decline placement offers. Placement Admin records decisions.",
+    );
+  }
+  if (message.includes("PLACEMENT_OFFER_CONFIRMATION_SOURCE_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "Confirmation source is required.", {
+      fieldErrors: { confirmationSource: "Select how the decision was confirmed." },
+    });
+  }
   if (message.includes("PLACEMENT_OFFER_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "Only a Placements operator can manage placement offers.");
   }
@@ -111,7 +133,7 @@ function mapOfferRpcError(error: { message?: string; code?: string } | null): ne
   if (message.includes("PLACEMENT_OFFER_NOT_PUBLISHED")) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "This offer is not in a state that allows student action.",
+      "Only a published (issued) offer can receive an Accepted or Declined decision.",
     );
   }
   if (message.includes("PLACEMENT_OFFER_DEADLINE_PASSED")) {
@@ -195,6 +217,10 @@ function mapOffer(row: Record<string, unknown>): PlacementOffer {
     decline_reason_code: (row.decline_reason_code as PlacementOfferDeclineReasonCode | null) ?? null,
     decline_reason_text: (row.decline_reason_text as string | null) ?? null,
     student_decision_at: (row.student_decision_at as string | null) ?? null,
+    decision_confirmation_source:
+      (row.decision_confirmation_source as PlacementOfferDecisionConfirmationSource | null) ?? null,
+    decision_confirmation_reference: (row.decision_confirmation_reference as string | null) ?? null,
+    decision_notes: (row.decision_notes as string | null) ?? null,
     published_at: (row.published_at as string | null) ?? null,
     published_by: (row.published_by as string | null) ?? null,
     withdrawn_at: (row.withdrawn_at as string | null) ?? null,
@@ -384,29 +410,31 @@ export async function correctPlacementOffer(input: unknown) {
   return mapOffer((data ?? {}) as Record<string, unknown>);
 }
 
+/** @deprecated Student self-service is disabled at DB + authz. Kept to return FORBIDDEN. */
 export async function acceptOwnPlacementOffer(offerId: string) {
   requireConfigured();
-  const session = await requireRole(["STUDENT"]);
-  assertCanDecideOwnPlacementOffer(session.roles);
+  await requireRole(["STUDENT"]);
   assertUuid(offerId, "Offer was not found.");
-  const supabase = await createAuthenticatedServerClient();
-  // Separate RPC so EXPIRED can commit before accept rejects past-deadline rows.
-  const { error: expireError } = await supabase.rpc("expire_placement_offer_if_due", {
-    p_offer_id: offerId,
-  });
-  if (expireError) mapOfferRpcError(expireError);
-  const { data, error } = await supabase.rpc("accept_own_placement_offer", {
-    p_offer_id: offerId,
-  });
-  if (error) mapOfferRpcError(error);
-  return mapStudentOffer((data ?? {}) as Record<string, unknown>);
+  throw new AppError(
+    "FORBIDDEN",
+    "Students cannot accept or decline placement offers. Placement Admin records decisions.",
+  );
 }
 
-export async function declineOwnPlacementOffer(input: unknown) {
+/** @deprecated Student self-service is disabled at DB + authz. Kept to return FORBIDDEN. */
+export async function declineOwnPlacementOffer(_input: unknown) {
   requireConfigured();
-  const session = await requireRole(["STUDENT"]);
-  assertCanDecideOwnPlacementOffer(session.roles);
-  const parsed = offerDeclineSchema.safeParse(input);
+  await requireRole(["STUDENT"]);
+  throw new AppError(
+    "FORBIDDEN",
+    "Students cannot accept or decline placement offers. Placement Admin records decisions.",
+  );
+}
+
+export async function recordPlacementOfferDecision(input: unknown) {
+  const session = await requireOfferManager();
+  assertCanRecordPlacementOfferDecision(session.roles, session.moduleRoles);
+  const parsed = offerStaffDecisionSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
       fieldErrors: zodFieldErrors(parsed.error),
@@ -417,19 +445,87 @@ export async function declineOwnPlacementOffer(input: unknown) {
     p_offer_id: parsed.data.offerId,
   });
   if (expireError) mapOfferRpcError(expireError);
-  const { data, error } = await supabase.rpc("decline_own_placement_offer", {
+  const { data, error } = await supabase.rpc("record_placement_offer_decision", {
     p_offer_id: parsed.data.offerId,
-    p_decline_reason_code: parsed.data.declineReasonCode,
+    p_decision: parsed.data.decision,
+    p_decision_date: parsed.data.decisionDate ?? null,
+    p_confirmation_source: parsed.data.confirmationSource,
+    p_confirmation_reference: parsed.data.confirmationReference ?? null,
+    p_decision_notes: parsed.data.decisionNotes ?? null,
+    p_decline_reason_code: parsed.data.declineReasonCode ?? null,
     p_decline_reason_text: parsed.data.declineReasonText ?? null,
   });
   if (error) mapOfferRpcError(error);
-  return mapStudentOffer((data ?? {}) as Record<string, unknown>);
+  return mapOffer((data ?? {}) as Record<string, unknown>);
 }
+
+function mapBoardRow(row: Record<string, unknown>): PlacementOffersJoiningBoardRow {
+  return {
+    final_selection_result_id: String(row.final_selection_result_id),
+    student_id: String(row.student_id),
+    drive_id: String(row.drive_id),
+    company_id: String(row.company_id),
+    final_result_status: "SELECTED",
+    final_selection_header_status: String(row.final_selection_header_status),
+    is_actionable: Boolean(row.is_actionable),
+    company_name: String(row.company_name ?? "—"),
+    drive_title: String(row.drive_title ?? "—"),
+    hiring_role: String(row.hiring_role ?? "—"),
+    register_number: String(row.register_number ?? "—"),
+    full_name: String(row.full_name ?? "—"),
+    campus: row.campus != null ? String(row.campus) : null,
+    specialization: row.specialization != null ? String(row.specialization) : null,
+    offer_id: row.offer_id != null ? String(row.offer_id) : null,
+    offer_status: (row.offer_status as PlacementOfferStatus | null) ?? null,
+    offered_role: row.offered_role != null ? String(row.offered_role) : null,
+    offered_location: (row.offered_location as string | null) ?? null,
+    employment_type: (row.employment_type as PlacementOfferEmploymentType | null) ?? null,
+    annual_ctc: coerceNumber(row.annual_ctc),
+    fixed_compensation: coerceNumber(row.fixed_compensation),
+    variable_compensation: coerceNumber(row.variable_compensation),
+    stipend: coerceNumber(row.stipend),
+    offer_date: (row.offer_date as string | null) ?? null,
+    acceptance_deadline: (row.acceptance_deadline as string | null) ?? null,
+    expected_joining_date: (row.expected_joining_date as string | null) ?? null,
+    offer_letter_reference: (row.offer_letter_reference as string | null) ?? null,
+    staff_remarks: (row.staff_remarks as string | null) ?? null,
+    student_decision_at: (row.student_decision_at as string | null) ?? null,
+    decline_reason_code: (row.decline_reason_code as PlacementOfferDeclineReasonCode | null) ?? null,
+    decline_reason_text: (row.decline_reason_text as string | null) ?? null,
+    decision_confirmation_source:
+      (row.decision_confirmation_source as PlacementOfferDecisionConfirmationSource | null) ?? null,
+    decision_confirmation_reference:
+      (row.decision_confirmation_reference as string | null) ?? null,
+    decision_notes: (row.decision_notes as string | null) ?? null,
+    published_at: (row.published_at as string | null) ?? null,
+    joining_id: row.joining_id != null ? String(row.joining_id) : null,
+    joining_status: (row.joining_status as PlacementJoiningStatus | null) ?? null,
+    actual_joining_date: (row.actual_joining_date as string | null) ?? null,
+    joining_reference: (row.joining_reference as string | null) ?? null,
+    joining_remarks: (row.joining_remarks as string | null) ?? null,
+    not_joined_reason: (row.not_joined_reason as PlacementNotJoinedReason | null) ?? null,
+    not_joined_reason_text: (row.not_joined_reason_text as string | null) ?? null,
+    finalized_at: (row.finalized_at as string | null) ?? null,
+  };
+}
+
+export async function listPlacementOffersJoiningBoard(includeDraftCleared = true) {
+  await requireOfferManager();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_placement_offers_joining_board", {
+    p_include_draft_cleared: includeDraftCleared,
+  });
+  if (error) mapOfferRpcError(error);
+  const rows = Array.isArray(data) ? data : [];
+  return (rows as Record<string, unknown>[]).map(mapBoardRow);
+}
+
+export { summarizeOffersJoiningBoard } from "@/lib/placement/offers-joining-display";
 
 export async function listStudentOwnPlacementOffers() {
   requireConfigured();
   const session = await requireRole(["STUDENT"]);
-  assertCanDecideOwnPlacementOffer(session.roles);
+  assertCanViewOwnPlacementOffer(session.roles);
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_own_placement_offers");
   if (error) mapOfferRpcError(error);

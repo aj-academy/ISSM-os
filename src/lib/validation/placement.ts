@@ -21,6 +21,7 @@ import {
   PLACEMENT_INTERVIEW_SESSION_STATUSES,
   PLACEMENT_NOT_JOINED_REASONS,
   PLACEMENT_OFFER_DECLINE_REASON_CODES,
+  PLACEMENT_OFFER_DECISION_CONFIRMATION_SOURCES,
   PLACEMENT_OFFER_EMPLOYMENT_TYPES,
   PLACEMENT_OFFER_STATUSES,
   PLACEMENT_REGISTRATION_STATUSES,
@@ -860,6 +861,48 @@ export const offerDeclineSchema = z
         path: ["declineReasonText"],
         message: "Explain your reason when selecting 'Other'.",
       });
+    }
+  });
+
+/** Placement Admin records Accepted / Declined with confirmation metadata. */
+export const offerStaffDecisionSchema = z
+  .object({
+    offerId: z.string().uuid("Select a valid offer."),
+    decision: z.enum(["ACCEPTED", "DECLINED"]),
+    decisionDate: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = value?.trim() ?? "";
+        return next.length === 0 ? null : next;
+      })
+      .refine(
+        (value) => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value),
+        "Enter a valid decision date (YYYY-MM-DD).",
+      ),
+    confirmationSource: z.enum(PLACEMENT_OFFER_DECISION_CONFIRMATION_SOURCES),
+    confirmationReference: optionalTrimmed(500),
+    decisionNotes: optionalTrimmed(2000),
+    declineReasonCode: z.enum(PLACEMENT_OFFER_DECLINE_REASON_CODES).optional().nullable(),
+    declineReasonText: optionalTrimmed(1000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.decision === "DECLINED") {
+      if (!data.declineReasonCode) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["declineReasonCode"],
+          message: "Select a decline reason.",
+        });
+      }
+      if (data.declineReasonCode === "OTHER" && !data.declineReasonText) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["declineReasonText"],
+          message: "Explain your reason when selecting 'Other'.",
+        });
+      }
     }
   });
 

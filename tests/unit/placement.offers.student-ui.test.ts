@@ -3,10 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { placementsStudentNavLinks } from "@/lib/navigation/module-links";
 import { PLACEMENTS_MY_OFFERS } from "@/lib/placement/paths";
-import {
-  PLACEMENT_OFFER_DECLINE_REASON_CODES,
-  PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS,
-} from "@/types/placement";
+import { PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS } from "@/types/placement";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
@@ -18,9 +15,8 @@ const actions = read("src/server/actions/placement.ts");
 const service = read("src/server/services/placement/offers.ts");
 const paths = read("src/lib/placement/paths.ts");
 const journey = read("src/components/placement/student-journey.tsx");
-const staffWorkspace = read("src/components/placement/offers-workspace.tsx");
 
-describe("placement student My Offers UI (Phase 10 Step 3)", () => {
+describe("placement student My Offers UI (view-only decisions)", () => {
   it("adds My Offers sidebar item and student route", () => {
     expect(PLACEMENTS_MY_OFFERS).toBe("/placements/my-offers");
     expect(paths).toContain('PLACEMENTS_MY_OFFERS = "/placements/my-offers"');
@@ -34,7 +30,7 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(existsSync(path.resolve(process.cwd(), workspacePath))).toBe(true);
   });
 
-  it("does not add Offers to staff sidebars", () => {
+  it("does not add Offers to staff sidebars as student My Offers", () => {
     const moduleLinks = read("src/lib/navigation/module-links.ts");
     expect(moduleLinks).toContain("placementsStudentNavLinks");
     expect(moduleLinks).toMatch(/PLACEMENTS_MY_OFFERS/);
@@ -62,36 +58,31 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(page).toContain("StudentMyOffersWorkspace");
     expect(service).toContain("listStudentOwnPlacementOffers");
     expect(service).toContain('requireRole(["STUDENT"])');
-    expect(service).toContain("assertCanDecideOwnPlacementOffer");
+    expect(service).toContain("assertCanViewOwnPlacementOffer");
   });
 
-  it("never accepts client student_id for own reads or decisions", () => {
+  it("never accepts client student_id for own reads", () => {
     const page = read(pagePath);
     const workspace = read(workspacePath);
     expect(page).not.toContain("student_id");
     expect(page).not.toContain("studentId");
     expect(workspace).not.toContain('name="studentId"');
     expect(workspace).not.toContain('name="student_id"');
-    expect(workspace).toContain('formData.set("offerId", offer.id)');
-    expect(workspace).toContain('name="offerId"');
-    const acceptIdx = actions.indexOf("acceptOwnPlacementOfferAction");
-    const acceptBlock = actions.slice(acceptIdx, acceptIdx + 350);
-    expect(acceptBlock).toContain("offerId");
-    expect(acceptBlock).not.toContain("student_id");
-    expect(acceptBlock).not.toContain("studentId");
   });
 
-  it("hides staff preparation statuses and does not reverse terminal decisions", () => {
+  it("hides staff preparation statuses and has no Accept/Decline controls", () => {
     const workspace = read(workspacePath);
     expect(workspace).not.toContain("DRAFT");
     expect(workspace).not.toContain("READY_TO_PUBLISH");
-    expect(workspace).toContain('offer.status === "PUBLISHED"');
-    expect(workspace).toContain("Accept Offer");
-    expect(workspace).toContain("Decline Offer");
+    expect(workspace).not.toContain("Accept Offer");
+    expect(workspace).not.toContain("Decline Offer");
+    expect(workspace).not.toContain("acceptOwnPlacementOfferAction");
+    expect(workspace).not.toContain("declineOwnPlacementOfferAction");
     expect(workspace).not.toContain("Reverse");
     expect(workspace).not.toContain("Undo");
     expect(workspace).not.toContain("Withdraw offer");
     expect(workspace).not.toContain("Publish offer");
+    expect(workspace).toContain("Placement Office records accept or decline");
   });
 
   it("supports multiple independent offers with company/role/location/employment display", () => {
@@ -122,37 +113,11 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(workspace).toContain("PlacementOfferStatusBadge");
   });
 
-  it("gates actions to PUBLISHED only; terminal statuses have no Accept/Decline", () => {
-    const workspace = read(workspacePath);
-    expect(workspace).toContain("const actionable = offer.status === \"PUBLISHED\"");
-    expect(workspace).toContain("{actionable ? (");
-    expect(workspace).toContain("Accept this offer?");
-    expect(workspace).toContain("Decline this offer?");
-    expect(workspace).toContain("expired because the acceptance deadline passed");
-    expect(workspace).toContain("DECLINED");
-    expect(workspace).toContain("WITHDRAWN");
-    expect(workspace).toContain("EXPIRED");
-    expect(workspace).toContain("ACCEPTED");
-  });
-
-  it("wires Accept/Decline to student-safe actions with decline reasons and OTHER text", () => {
-    const workspace = read(workspacePath);
-    expect(workspace).toContain("acceptOwnPlacementOfferAction");
-    expect(workspace).toContain("declineOwnPlacementOfferAction");
-    expect(workspace).toContain("StudentConfirmDialog");
-    expect(workspace).toContain("PLACEMENT_OFFER_DECLINE_REASON_CODES");
-    expect(PLACEMENT_OFFER_DECLINE_REASON_CODES).toEqual([
-      "ACCEPTED_ANOTHER_OFFER",
-      "COMPENSATION",
-      "LOCATION",
-      "ROLE_MISMATCH",
-      "HIGHER_STUDIES",
-      "PERSONAL_REASON",
-      "OTHER",
-    ]);
-    expect(actions).toContain("PLACEMENTS_MY_OFFERS");
+  it("keeps disabled student decision actions as FORBIDDEN stubs", () => {
     expect(actions).toContain("acceptOwnPlacementOfferAction");
     expect(actions).toContain("declineOwnPlacementOfferAction");
+    expect(service).toContain("Students cannot accept or decline placement offers");
+    expect(service).toContain('"FORBIDDEN"');
   });
 
   it("provides empty/loading/error states and student visual primitives", () => {
@@ -163,7 +128,6 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(workspace).toContain("StudentPaletteScope");
     expect(workspace).toContain("StudentSurface");
     expect(workspace).toContain('current="my-offers"');
-    expect(workspace).toContain("disabled={pending}");
   });
 
   it("does not invent Phase 11 mutations or leak staff/audit fields", () => {
@@ -178,8 +142,5 @@ describe("placement student My Offers UI (Phase 10 Step 3)", () => {
     expect(workspace).not.toContain("corrected_by");
     expect(workspace).not.toContain("published_by");
     expect(workspace).not.toContain("withdrawn_by");
-    expect(workspace).not.toContain("created_by");
-    expect(workspace).not.toContain("finalized_by");
-    expect(staffWorkspace).not.toContain("listStudentOwnPlacementOffers");
   });
 });

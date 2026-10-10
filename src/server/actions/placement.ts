@@ -7,10 +7,11 @@ import {
   placementCompaniesPaths,
   placementDriveChildPaths,
   placementDrivesPaths,
+  PLACEMENTS_DASHBOARD,
   PLACEMENTS_MY_ASSESSMENTS,
   PLACEMENTS_MY_DRIVES,
-  PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
+  PLACEMENTS_OFFERS,
 } from "@/lib/placement/paths";
 import {
   createPlacementCompany,
@@ -85,6 +86,7 @@ import {
   correctPlacementOffer,
   createPlacementOffer,
   declineOwnPlacementOffer,
+  recordPlacementOfferDecision,
   transitionPlacementOffer,
   updatePlacementOfferDraft,
 } from "@/server/services/placement/offers";
@@ -927,7 +929,7 @@ export async function correctPlacementFinalSelectionResultAction(formData: FormD
 // ---------------------------------------------------------------------------
 
 function offerPaths(driveId: string) {
-  return placementDriveChildPaths(driveId, "offers");
+  return [...placementDriveChildPaths(driveId, "offers"), PLACEMENTS_OFFERS, PLACEMENTS_DASHBOARD];
 }
 
 export async function createPlacementOfferAction(formData: FormData) {
@@ -972,11 +974,23 @@ export async function correctPlacementOfferAction(formData: FormData) {
   );
 }
 
+export async function recordPlacementOfferDecisionAction(formData: FormData) {
+  const driveId = String(formData.get("driveId") ?? "");
+  const decision = String(formData.get("decision") ?? "").toUpperCase();
+  const message =
+    decision === "DECLINED" ? "Offer declined recorded." : "Offer accepted recorded.";
+  return run(
+    message,
+    () => recordPlacementOfferDecision(formObject(formData)),
+    offerPaths(driveId),
+  );
+}
+
+/** Student accept is disabled — always FORBIDDEN (UI + service + RPC). */
 export async function acceptOwnPlacementOfferAction(formData: FormData) {
   const offerId = String(formData.get("offerId") ?? "");
   try {
     await acceptOwnPlacementOffer(offerId);
-    revalidateAll([PLACEMENTS_MY_OFFERS, PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
     return { ok: true as const, message: "Offer accepted." };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -987,10 +1001,10 @@ export async function acceptOwnPlacementOfferAction(formData: FormData) {
   }
 }
 
+/** Student decline is disabled — always FORBIDDEN (UI + service + RPC). */
 export async function declineOwnPlacementOfferAction(formData: FormData) {
   try {
     await declineOwnPlacementOffer(formObject(formData));
-    revalidateAll([PLACEMENTS_MY_OFFERS, PLACEMENTS_MY_SELECTION_STATUS, PLACEMENTS_MY_DRIVES]);
     return { ok: true as const, message: "Offer declined." };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -1006,7 +1020,7 @@ export async function declineOwnPlacementOfferAction(formData: FormData) {
 // ---------------------------------------------------------------------------
 
 function joiningPaths(driveId: string) {
-  return placementDriveChildPaths(driveId, "joining");
+  return [...placementDriveChildPaths(driveId, "joining"), PLACEMENTS_OFFERS, PLACEMENTS_DASHBOARD];
 }
 
 export async function createPlacementJoiningAction(formData: FormData) {
