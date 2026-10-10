@@ -64,6 +64,7 @@ describe("admissions leads validation and authz", () => {
       admissionLeadConvertSchema.safeParse({
         leadId: UUID,
         admissionProgramOfferingId: UUID,
+        awardingUniversityId: UUID,
         mode: "EXISTING",
         applicantId: UUID,
       }).success,
@@ -72,6 +73,7 @@ describe("admissions leads validation and authz", () => {
       admissionLeadConvertSchema.safeParse({
         leadId: UUID,
         admissionProgramOfferingId: UUID,
+        awardingUniversityId: UUID,
         mode: "EXISTING",
       }).success,
     ).toBe(false);
@@ -79,6 +81,18 @@ describe("admissions leads validation and authz", () => {
       admissionLeadConvertSchema.safeParse({
         leadId: UUID,
         admissionProgramOfferingId: UUID,
+        mode: "NEW",
+        firstName: "Riya",
+        lastName: "Shah",
+        email: "riya@example.com",
+        mobile: "9876543210",
+      }).success,
+    ).toBe(false);
+    expect(
+      admissionLeadConvertSchema.safeParse({
+        leadId: UUID,
+        admissionProgramOfferingId: UUID,
+        awardingUniversityId: UUID,
         mode: "NEW",
         firstName: "Riya",
         lastName: "Shah",
