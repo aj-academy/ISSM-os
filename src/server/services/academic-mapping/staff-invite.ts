@@ -1,0 +1,515 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { requireAcademicAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { assignCoordinatorScope } from "@/server/services/academic-mapping/scopes";
+import {
+  provisionAuthUser,
+  syncAppUserStatus,
+  type AuthIdentityDelivery,
+} from "@/server/services/user-provisioning/provision";
+import { userStatusForFaculty } from "@/lib/people/account-status";
+import {
+  ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
+  ACADEMICS_STAFF_INVITE_ROLES,
+  isAcademicsStaffInviteRole,
+  type AcademicsStaffInviteRole,
+} from "@/lib/academic/staff-invite-roles";
+import type {
+  AcademicsStaffScopeInput,
+  AcademicsTeamMember,
+} from "@/types/academics-staff";
+
+export type { AcademicsStaffInviteRole, AcademicsStaffScopeInput, AcademicsTeamMember };
+export { ACADEMICS_STAFF_INVITE_ROLES, ACADEMICS_STAFF_INVITATION_MAIL_EVENT };
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+
+async function resolveSectionContext(
+  institutionId: string,
+  scope: AcademicsStaffScopeInput,
+): Promise<{
+  programmeId: string;
+  academicYearId: string;
+  semesterId: string;
+  sectionId: string;
+  batchId: string;
+}> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data: section, error } = await supabase
+    .from("sections")
+    .select("id, batch_id, semester_id, institution_id")
+    .eq("id", scope.sectionId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!section) throw new AppError("VALIDATION_ERROR", "Select a valid section.");
+
+  const { data: batch } = await supabase
+    .from("batches")
+    .select("id, programme_id, academic_year_id")
+    .eq("id", section.batch_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!batch) throw new AppError("VALIDATION_ERROR", "Section batch could not be resolved.");
+
+  const { data: semester } = await supabase
+    .from("semesters")
+    .select("id, programme_id")
+    .eq("id", scope.semesterId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!semester) throw new AppError("VALIDATION_ERROR", "Select a valid semester.");
+
+  if (batch.programme_id !== scope.programmeId || semester.programme_id !== scope.programmeId) {
+    throw new AppError("VALIDATION_ERROR", "Selected access does not match the programme.");
+  }
+  if (section.semester_id !== scope.semesterId) {
+    throw new AppError("VALIDATION_ERROR", "Selected section does not belong to this semester.");
+  }
+  if (batch.academic_year_id !== scope.academicYearId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Selected section does not belong to this academic year.",
+    );
+  }
+
+  return {
+    programmeId: scope.programmeId,
+    academicYearId: scope.academicYearId,
+    semesterId: scope.semesterId,
+    sectionId: scope.sectionId,
+    batchId: batch.id,
+  };
+}
+
+async function findUserByEmail(institutionId: string, email: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("users")
+    .select("id, full_name, email, status")
+    .eq("institution_id", institutionId)
+    .ilike("email", email)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return data;
+}
+
+async function getActiveUserRoleId(userId: string, roleCode: AcademicsStaffInviteRole) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data: roleRow } = await supabase.from("roles").select("id").eq("code", roleCode).maybeSingle();
+  if (!roleRow) throw new AppError("INTERNAL_ERROR", "Required role is missing.");
+  const { data } = await supabase
+    .from("user_roles")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("role_id", roleRow.id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  return data?.id ?? null;
+}
+
+async function invitationStatusForUser(
+  userId: string,
+  accountStatus: string,
+): Promise<AcademicsTeamMember["invitationStatus"]> {
+  if (accountStatus === "INACTIVE" || accountStatus === "SUSPENDED") return "Inactive";
+  try {
+    const supabase = createServiceRoleClient();
+    const { data } = await supabase.auth.admin.getUserById(userId);
+    if (!data.user?.last_sign_in_at) return "Pending Invitation";
+  } catch {
+    // Fall through to Active when auth admin probe is unavailable.
+  }
+  return "Active";
+}
+
+async function ensureFacultyProfile(input: {
+  userId: string;
+  institutionId: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  actorUserId: string;
+}) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data: existing } = await supabase
+    .from("faculty_profiles")
+    .select("id")
+    .eq("institution_id", input.institutionId)
+    .eq("user_id", input.userId)
+    .maybeSingle();
+  if (existing) return existing.id;
+
+  const local = input.email.split("@")[0]?.replace(/[^a-z0-9]/gi, "").slice(0, 12) || "FAC";
+  const employeeId = `FAC-${local}-${input.userId.replace(/-/g, "").slice(0, 6)}`.toUpperCase();
+
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .insert({
+      institution_id: input.institutionId,
+      user_id: input.userId,
+      employee_id: employeeId,
+      full_name: input.fullName,
+      official_email: input.email,
+      phone: input.phone ?? null,
+      department: null,
+      designation: null,
+      status: "ACTIVE",
+      created_by: input.actorUserId,
+      updated_by: input.actorUserId,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError(
+        "CONFLICT",
+        "An account or invitation already exists for this email.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return data.id as string;
+}
+
+/**
+ * Academics Module Admin invites a lower-role user and assigns academic scope.
+ * Reuses Supabase Auth invite (no parallel invitation table).
+ * Does not return or store setup URLs — Copy Setup Link is not available in this phase.
+ */
+export async function inviteAcademicsStaff(input: {
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  role: string;
+  scopes: AcademicsStaffScopeInput[];
+}) {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  const phone = input.phone?.trim() || null;
+
+  if (!fullName) throw new AppError("VALIDATION_ERROR", "Full name is required.");
+  if (!email || !email.includes("@")) {
+    throw new AppError("VALIDATION_ERROR", "A valid email is required.");
+  }
+  if (!isAcademicsStaffInviteRole(input.role)) {
+    throw new AppError("VALIDATION_ERROR", "Select a valid Academics role.");
+  }
+  if (!input.scopes.length) {
+    throw new AppError("VALIDATION_ERROR", "Add at least one academic access scope.");
+  }
+
+  const institutionId = session.user.institution_id;
+  const resolvedScopes = [];
+  for (const scope of input.scopes) {
+    resolvedScopes.push(await resolveSectionContext(institutionId, scope));
+  }
+
+  const existing = await findUserByEmail(institutionId, email);
+  let userId: string;
+  let reused = false;
+  let delivery: AuthIdentityDelivery = "INVITE_SENT";
+  let provisioned = false;
+
+  if (existing) {
+    const existingRoleId = await getActiveUserRoleId(existing.id, input.role);
+    if (existingRoleId && input.role === "FACULTY_COORDINATOR") {
+      // Grant additional scopes to existing coordinator — no duplicate identity.
+      for (const scope of resolvedScopes) {
+        await assignCoordinatorScope({
+          userRoleId: existingRoleId,
+          programmeId: scope.programmeId,
+          batchId: scope.batchId,
+          semesterId: scope.semesterId,
+          sectionId: scope.sectionId,
+        });
+      }
+      await writeAuditLog({
+        institutionId,
+        actorUserId: session.user.id,
+        actorRole: "MODULE_ADMIN",
+        action: "COORDINATOR_SCOPE_ASSIGNED",
+        entityType: "USER",
+        entityId: existing.id,
+        after: {
+          role: input.role,
+          scopes: resolvedScopes.map((s) => ({
+            programmeId: s.programmeId,
+            semesterId: s.semesterId,
+            sectionId: s.sectionId,
+          })),
+          mailEvent: ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
+        },
+      });
+      return {
+        userId: existing.id,
+        email: existing.email,
+        fullName: existing.full_name,
+        role: input.role,
+        reused: true,
+        provisioned: false,
+        delivery: "REUSED" as const,
+        outcome: "ACCESS_ASSIGNED" as const,
+      };
+    }
+    if (existingRoleId) {
+      throw new AppError(
+        "CONFLICT",
+        "An account or invitation already exists for this email.",
+      );
+    }
+    const authUser = await provisionAuthUser({
+      email,
+      fullName: existing.full_name || fullName,
+      institutionId,
+      role: input.role,
+      actorUserId: session.user.id,
+      existingUserId: existing.id,
+    });
+    userId = authUser.id;
+    reused = true;
+    delivery = "REUSED";
+  } else {
+    const authUser = await provisionAuthUser({
+      email,
+      fullName,
+      institutionId,
+      role: input.role,
+      actorUserId: session.user.id,
+    });
+    userId = authUser.id;
+    reused = authUser.reused;
+    provisioned = authUser.provisioned;
+    delivery = authUser.reused ? "REUSED" : "INVITE_SENT";
+  }
+
+  await syncAppUserStatus({
+    userId,
+    institutionId,
+    status: "ACTIVE",
+    fullName,
+    phone,
+  });
+
+  if (input.role === "FACULTY") {
+    await ensureFacultyProfile({
+      userId,
+      institutionId,
+      fullName,
+      email,
+      phone,
+      actorUserId: session.user.id,
+    });
+    await syncAppUserStatus({
+      userId,
+      institutionId,
+      status: userStatusForFaculty("ACTIVE"),
+      fullName,
+      phone,
+    });
+  }
+
+  if (input.role === "FACULTY_COORDINATOR") {
+    const userRoleId = await getActiveUserRoleId(userId, "FACULTY_COORDINATOR");
+    if (!userRoleId) throw new AppError("INTERNAL_ERROR", "Coordinator role could not be assigned.");
+    for (const scope of resolvedScopes) {
+      await assignCoordinatorScope({
+        userRoleId,
+        programmeId: scope.programmeId,
+        batchId: scope.batchId,
+        semesterId: scope.semesterId,
+        sectionId: scope.sectionId,
+      });
+    }
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: session.user.id,
+    actorRole: "MODULE_ADMIN",
+    action: "ACADEMICS_STAFF_INVITATION_CREATED",
+    entityType: "USER",
+    entityId: userId,
+    after: {
+      role: input.role,
+      delivery,
+      reused,
+      scopes: resolvedScopes.map((s) => ({
+        programmeId: s.programmeId,
+        academicYearId: s.academicYearId,
+        semesterId: s.semesterId,
+        sectionId: s.sectionId,
+      })),
+      facultyMappingRequired: input.role === "FACULTY",
+      mailEvent: ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
+    },
+  });
+
+  return {
+    userId,
+    email,
+    fullName,
+    role: input.role,
+    reused,
+    provisioned,
+    delivery,
+    outcome: (reused ? "ACCESS_ASSIGNED" : "INVITATION_CREATED") as
+      | "INVITATION_CREATED"
+      | "ACCESS_ASSIGNED",
+  };
+}
+
+export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+
+  const { data: roleRows } = await supabase
+    .from("roles")
+    .select("id, code")
+    .in("code", [...ACADEMICS_STAFF_INVITE_ROLES]);
+  const roleById = new Map((roleRows ?? []).map((row) => [row.id, row.code as AcademicsStaffInviteRole]));
+  const roleIds = [...roleById.keys()];
+  if (!roleIds.length) return [];
+
+  const { data: userRoles, error } = await supabase
+    .from("user_roles")
+    .select("id, user_id, role_id, status, users!inner(id, full_name, email, status, institution_id)")
+    .in("role_id", roleIds)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  const options = {
+    programmes: new Map<string, string>(),
+    semesters: new Map<string, string>(),
+    sections: new Map<string, string>(),
+    years: new Map<string, string>(),
+    batches: new Map<string, { yearId: string | null }>(),
+  };
+
+  const [programmes, semesters, sections, years, batches] = await Promise.all([
+    supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId),
+    supabase.from("semesters").select("id, name").eq("institution_id", institutionId),
+    supabase.from("sections").select("id, name, batch_id").eq("institution_id", institutionId),
+    supabase.from("academic_years").select("id, name, code").eq("institution_id", institutionId),
+    supabase.from("batches").select("id, academic_year_id").eq("institution_id", institutionId),
+  ]);
+  for (const row of programmes.data ?? []) {
+    options.programmes.set(row.id, `${row.code} — ${row.name}`);
+  }
+  for (const row of semesters.data ?? []) options.semesters.set(row.id, row.name);
+  for (const row of sections.data ?? []) options.sections.set(row.id, row.name);
+  for (const row of years.data ?? []) {
+    options.years.set(row.id, `${row.code} — ${row.name}`);
+  }
+  for (const row of batches.data ?? []) {
+    options.batches.set(row.id, { yearId: row.academic_year_id });
+  }
+
+  const coordinatorRoleIds = (userRoles ?? [])
+    .filter((row) => roleById.get(row.role_id) === "FACULTY_COORDINATOR")
+    .map((row) => row.id);
+  const scopeByRole = new Map<string, AcademicsTeamMember["scopes"]>();
+  if (coordinatorRoleIds.length) {
+    const { data: scopes } = await supabase
+      .from("user_role_scopes")
+      .select("id, user_role_id, programme_id, batch_id, semester_id, section_id")
+      .in("user_role_id", coordinatorRoleIds);
+    for (const scope of scopes ?? []) {
+      const yearId = scope.batch_id ? options.batches.get(scope.batch_id)?.yearId ?? null : null;
+      const list = scopeByRole.get(scope.user_role_id) ?? [];
+      list.push({
+        id: scope.id,
+        programmeId: scope.programme_id,
+        batchId: scope.batch_id,
+        semesterId: scope.semester_id,
+        sectionId: scope.section_id,
+        programmeLabel: options.programmes.get(scope.programme_id ?? "") ?? "Programme",
+        semesterLabel: options.semesters.get(scope.semester_id ?? "") ?? "All semesters",
+        sectionLabel: options.sections.get(scope.section_id ?? "") ?? "All sections",
+        academicYearLabel: yearId ? options.years.get(yearId) ?? "—" : "—",
+      });
+      scopeByRole.set(scope.user_role_id, list);
+    }
+  }
+
+  const pending: AcademicsTeamMember[] = [];
+  for (const row of userRoles ?? []) {
+    const user = Array.isArray(row.users) ? row.users[0] : row.users;
+    if (!user || user.institution_id !== institutionId) continue;
+    const role = roleById.get(row.role_id);
+    if (!role) continue;
+    const accountStatus = (user.status as AcademicsTeamMember["accountStatus"]) ?? "ACTIVE";
+    pending.push({
+      userId: user.id,
+      userRoleId: row.id,
+      fullName: user.full_name,
+      email: user.email,
+      role,
+      accountStatus,
+      invitationStatus: "Active",
+      scopes: scopeByRole.get(row.id) ?? [],
+    });
+  }
+
+  await Promise.all(
+    pending.map(async (member) => {
+      member.invitationStatus = await invitationStatusForUser(member.userId, member.accountStatus);
+    }),
+  );
+
+  return pending.sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+export async function setAcademicsStaffStatus(input: {
+  userId: string;
+  status: "ACTIVE" | "INACTIVE";
+}) {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: user } = await supabase
+    .from("users")
+    .select("id, status")
+    .eq("id", input.userId)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!user) throw new AppError("NOT_FOUND", "User not found.");
+
+  await syncAppUserStatus({
+    userId: input.userId,
+    institutionId: session.user.institution_id,
+    status: input.status,
+  });
+  await supabase
+    .from("faculty_profiles")
+    .update({
+      status: input.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+      updated_by: session.user.id,
+    })
+    .eq("user_id", input.userId)
+    .eq("institution_id", session.user.institution_id);
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "MODULE_ADMIN",
+    action: input.status === "ACTIVE" ? "USER_ACTIVATED" : "USER_DEACTIVATED",
+    entityType: "USER",
+    entityId: input.userId,
+    after: { status: input.status },
+  });
+}

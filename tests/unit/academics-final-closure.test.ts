@@ -29,8 +29,8 @@ describe("Academics final closure contracts", () => {
   });
 
   it("keeps Staff Access, marks hub, specialization and Placement Data contracts", () => {
-    expect(read("src/app/(protected)/academics/admin/scopes/page.tsx")).toContain(
-      "Academics Admin creates Faculty Coordinators here, then assigns programme scope.",
+    expect(read("src/components/academic/academics-team-workspace.tsx")).toContain(
+      "Invite Faculty Coordinators and Faculty, then assign programme, academic year, semester",
     );
     const hub = read("src/components/academic-marks/marks-hub-view.tsx");
     expect(hub).toContain("Internal Marks");

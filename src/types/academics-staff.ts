@@ -1,0 +1,29 @@
+import type { AcademicsStaffInviteRole } from "@/lib/academic/staff-invite-roles";
+
+export type AcademicsTeamMember = {
+  userId: string;
+  userRoleId: string | null;
+  fullName: string;
+  email: string;
+  role: AcademicsStaffInviteRole;
+  accountStatus: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  invitationStatus: "Pending Invitation" | "Active" | "Inactive";
+  scopes: Array<{
+    id: string;
+    programmeId: string | null;
+    batchId: string | null;
+    semesterId: string | null;
+    sectionId: string | null;
+    programmeLabel: string;
+    semesterLabel: string;
+    sectionLabel: string;
+    academicYearLabel: string;
+  }>;
+};
+
+export type AcademicsStaffScopeInput = {
+  programmeId: string;
+  academicYearId: string;
+  semesterId: string;
+  sectionId: string;
+};
