@@ -110,8 +110,9 @@ describe("placement drive service contracts", () => {
     expect(workspace).toContain('label="Complete"');
     expect(workspace).toContain("Confirm cancel");
     expect(form).not.toContain('name="status"');
-    expect(nav).toContain('label: "Drives"');
+    expect(nav).toContain('label: "Placement Drives"');
     expect(nav).toContain("PLACEMENTS_DRIVES");
+    expect(academicsNav).not.toContain('label: "Placement Drives"');
     expect(academicsNav).not.toContain('label: "Drives"');
     expect(workspace).toContain("ACADEMICS_PLACEMENT_DRIVES");
     expect(workspace).toContain("basePath");

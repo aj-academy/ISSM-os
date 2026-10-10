@@ -2,7 +2,6 @@ import type { DriveWorkspaceTabKey } from "@/lib/placement/drive-workspace-nav";
 import { drivePrimaryWorkspaceForTab } from "@/lib/placement/drive-workspace-nav";
 import {
   PLACEMENTS_DRIVES,
-  PLACEMENTS_HIRING_JOURNEY,
   PLACEMENTS_OFFERS,
   PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
@@ -19,8 +18,8 @@ const OPERATIONS = {
     segment: "registrations",
   },
   "placement-hiring": {
-    landing: PLACEMENTS_HIRING_JOURNEY,
-    segment: "selection-stages",
+    landing: PLACEMENTS_DRIVES,
+    segment: "final-selection",
   },
   "placement-offers": {
     landing: PLACEMENTS_OFFERS,
@@ -30,7 +29,7 @@ const OPERATIONS = {
 
 const LANDING: Record<Exclude<PlacementOperationSection, "overview">, string> = {
   students: PLACEMENTS_STUDENTS,
-  hiring: PLACEMENTS_HIRING_JOURNEY,
+  hiring: PLACEMENTS_DRIVES,
   offers: PLACEMENTS_OFFERS,
 };
 
@@ -52,6 +51,14 @@ export function placementOperationalHref(key: string, pathname: string, search: 
   const section = OPERATIONS[key as keyof typeof OPERATIONS];
   if (!section) return null;
   const driveId = placementDriveIdFromLocation(pathname, search);
+  if (key === "placement-offers" && driveId) {
+    const companyId = new URLSearchParams(search).get("companyId");
+    const params = new URLSearchParams({ driveId });
+    if (isPlacementUuid(companyId)) {
+      params.set("companyId", companyId);
+    }
+    return `${PLACEMENTS_OFFERS}?${params.toString()}`;
+  }
   if (driveId) return `${PLACEMENTS_DRIVES}/${driveId}/${section.segment}`;
   const companyId = new URLSearchParams(search).get("companyId");
   if (isPlacementUuid(companyId)) {
@@ -62,7 +69,7 @@ export function placementOperationalHref(key: string, pathname: string, search: 
 
 export function placementDefaultSegment(section: PlacementOperationSection) {
   if (section === "students") return "registrations";
-  if (section === "hiring") return "selection-stages";
+  if (section === "hiring") return "final-selection";
   if (section === "offers") return "offers";
   return "";
 }
@@ -78,7 +85,7 @@ export function placementSectionForTab(tab: DriveWorkspaceTabKey): PlacementOper
 export function placementSidebarKeyForTab(tab: DriveWorkspaceTabKey) {
   const section = placementSectionForTab(tab);
   if (section === "students") return "placement-students";
-  if (section === "hiring") return "placement-hiring";
+  if (section === "hiring") return "placement-drives";
   if (section === "offers") return "placement-offers";
   return "placement-drives";
 }

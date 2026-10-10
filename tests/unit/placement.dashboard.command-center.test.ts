@@ -62,14 +62,113 @@ describe("placement dashboard command center", () => {
     expect(service).not.toContain("collectPlacementDriveReportRows");
   });
 
-  it("preserves metric meanings across summary cards and funnel", () => {
-    expect(ui).toContain("label=\"Candidates\"");
-    expect(ui).toContain("label=\"Participating\"");
-    expect(ui).toContain("label=\"Final Cleared\"");
+  it("preserves funnel metrics and field references in pipeline section", () => {
+    // FunnelStage pipeline items use {item.label} not literal attributes;
+    // check the pipeline array definitions and field references
+    expect(ui).toContain('"Candidates"');
+    expect(ui).toContain('"Participating"');
+    expect(ui).toContain('"Final Cleared"');
     expect(ui).toContain("summary.eligibleParticipation");
     expect(ui).toContain("summary.registeredParticipation");
     expect(ui).toContain("summary.finalSelectedParticipation");
     expect(ui).toContain("summary.joined");
     expect(ui).toContain("Positive final result (SELECTED)");
+  });
+
+  it("shows Placement Dashboard title and correct subtitle", () => {
+    expect(ui).toContain("Placement Dashboard");
+    expect(ui).not.toContain("Placement Overview");
+    expect(ui).toContain("Monitor recruitment outcomes, offers, joining, and placements.");
+  });
+
+  it("has 8 simplified top summary cards with correct labels and destinations", () => {
+    expect(ui).toContain('label="Total Participating"');
+    expect(ui).toContain('label="Cleared Students"');
+    expect(ui).toContain('label="Not Cleared"');
+    expect(ui).toContain('label="Pending Results"');
+    expect(ui).toContain('label="Offer Letters Received"');
+    expect(ui).toContain('label="Offers Accepted"');
+    expect(ui).toContain('label="Awaiting Joining"');
+    expect(ui).toContain('label="Students Joined"');
+    // New fields are referenced
+    expect(ui).toContain("summary.notCleared");
+    expect(ui).toContain("summary.pendingResults");
+    expect(ui).toContain("summary.offerLettersReceived");
+  });
+
+  it("includes notCleared, pendingResults, offerLettersReceived in the service", () => {
+    expect(service).toContain("notCleared");
+    expect(service).toContain("pendingResults");
+    expect(service).toContain("offerLettersReceived");
+    expect(service).toContain('status: "NOT_SELECTED"');
+    expect(service).toContain("countExactSafe");
+    expect(service).toContain("offer_letter_received_at");
+    expect(service).toContain("Math.max(0, registeredParticipation - finalSelectedParticipation - notCleared)");
+  });
+
+  it("includes Overall Placed Students section wired from dashboard page", () => {
+    const placedSection = readFileSync(
+      path.resolve(process.cwd(), "src/components/placement/placement-overall-placed-section.tsx"),
+      "utf8",
+    );
+    expect(placedSection).toContain("Overall Placed Students");
+    expect(placedSection).toContain("Unique Placed Students");
+    expect(placedSection).toContain("Total Accepted Offers");
+    expect(placedSection).toContain("Joined Students");
+    // Grain note: unique vs accepted distinction
+    expect(placedSection).toContain("Unique Placed Students counts distinct students");
+    expect(placedSection).toContain("Multiple offers per student");
+    // Filters
+    expect(placedSection).toContain("companyQuery");
+    expect(placedSection).toContain("driveQuery");
+    expect(placedSection).toContain("deptQuery");
+    expect(placedSection).toContain("joiningFilter");
+    expect(placedSection).toContain("studentSearch");
+    expect(placedSection).toContain("Clear filters");
+    // Export CSV
+    expect(placedSection).toContain("Export CSV");
+    // Table columns
+    expect(placedSection).toContain("Student Name");
+    expect(placedSection).toContain("Register Number");
+    expect(placedSection).toContain("Department");
+    expect(placedSection).toContain("Joining Status");
+    // Action links to offers with companyId/driveId params
+    expect(placedSection).toContain("View");
+    expect(placedSection).toContain("PLACEMENTS_OFFERS");
+    expect(placedSection).toContain("companyId");
+    expect(placedSection).toContain("driveId");
+    // No hiring journey links
+    expect(placedSection).not.toContain("PLACEMENTS_HIRING_JOURNEY");
+    expect(placedSection).not.toContain("/placements/hiring-journey");
+  });
+
+  it("dashboard page wires PlacementOverallPlacedSection with correct props", () => {
+    expect(page).toContain("PlacementOverallPlacedSection");
+    expect(page).toContain("placedRows={staffDashboard.placedRows}");
+    expect(page).toContain("uniqueStudentsPlaced={staffDashboard.summary.uniqueStudentsWithAcceptedOffers}");
+    expect(page).toContain("totalAcceptedOffers={staffDashboard.summary.acceptedOffers}");
+    expect(page).toContain("studentsJoined={staffDashboard.summary.joined}");
+    // Page must not have Export CSV text directly
+    expect(page).not.toContain("Export CSV");
+  });
+
+  it("does not retain Hiring Journey links in summary cards or placed section", () => {
+    const placedSection = readFileSync(
+      path.resolve(process.cwd(), "src/components/placement/placement-overall-placed-section.tsx"),
+      "utf8",
+    );
+    expect(ui).not.toContain("PLACEMENTS_HIRING_JOURNEY");
+    expect(ui).not.toContain("/placements/hiring-journey");
+    expect(placedSection).not.toContain("PLACEMENTS_HIRING_JOURNEY");
+    expect(page).not.toContain("PLACEMENTS_HIRING_JOURNEY");
+  });
+
+  it("service exposes placedRows in PlacementStaffDashboard", () => {
+    expect(service).toContain("PlacementOverallPlacedRow");
+    expect(service).toContain("placedRows");
+    expect(service).toContain("placement_offers");
+    expect(service).toContain("ACCEPTED");
+    // Unique placed: distinct students with accepted offers (existing field)
+    expect(service).toContain("uniqueStudentsWithAcceptedOffers");
   });
 });

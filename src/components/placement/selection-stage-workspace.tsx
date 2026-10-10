@@ -364,9 +364,8 @@ export function SelectionStageWorkspace({
         </p>
         <p className="text-xs text-[var(--issm-muted)]">
           Candidates {funnel.candidates} · Participating {funnel.participating} · Present{" "}
-          {funnel.present} · Hiring Journey {funnel.present} · Final Cleared{" "}
-          {funnel.finalSelected} · Offers {funnel.offers} · Accepted {funnel.accepted} · Joined{" "}
-          {funnel.joined}
+          {funnel.present} · Final Cleared {funnel.finalSelected} · Offers {funnel.offers} ·
+          Accepted {funnel.accepted} · Joined {funnel.joined}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

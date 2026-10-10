@@ -91,6 +91,11 @@ import {
   updatePlacementOfferDraft,
 } from "@/server/services/placement/offers";
 import {
+  attachPlacementOfferLetter,
+  getPlacementOfferLetterSignedUrl,
+  markPlacementOfferLetterReceived,
+} from "@/server/services/placement/offer-letters";
+import {
   correctPlacementJoining,
   createPlacementJoining,
   finalizePlacementJoiningJoined,
@@ -1290,5 +1295,51 @@ export async function searchPlacementStudentsForEntryAction(query: string, campu
     return { ok: true as const, students };
   } catch (error) {
     return { ok: false as const, message: toSafeClientError(error).message, students: [] };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Offer letter actions
+// ---------------------------------------------------------------------------
+
+export async function markPlacementOfferLetterReceivedAction(formData: FormData) {
+  try {
+    const offerId = String(formData.get("offerId") ?? "");
+    const result = await markPlacementOfferLetterReceived(offerId);
+    return { ok: true as const, message: "Offer letter marked as received.", receivedAt: result.receivedAt };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function attachPlacementOfferLetterAction(formData: FormData) {
+  try {
+    const offerId = String(formData.get("offerId") ?? "");
+    const file = formData.get("offerLetterFile");
+    if (!(file instanceof File) || file.size <= 0) {
+      return { ok: false as const, message: "Choose an offer letter file to upload." };
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await attachPlacementOfferLetter({
+      offerId,
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      byteSize: file.size,
+      bytes,
+    });
+    return { ok: true as const, message: "Offer letter uploaded." };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
+  }
+}
+
+export async function getPlacementOfferLetterSignedUrlAction(formData: FormData): Promise<PlacementActionResult & { url?: string; fileName?: string }> {
+  try {
+    const offerId = String(formData.get("offerId") ?? "");
+    const result = await getPlacementOfferLetterSignedUrl(offerId);
+    if (!result) return { ok: false as const, message: "No offer letter file attached." };
+    return { ok: true as const, message: "Signed URL ready.", url: result.url, fileName: result.fileName };
+  } catch (error) {
+    return { ok: false as const, message: toSafeClientError(error).message };
   }
 }

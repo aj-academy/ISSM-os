@@ -28,11 +28,10 @@ describe("placement operations sidebar", () => {
   it("shows shared operational sidebar; Team is Head-only", () => {
     const sharedLabels = [
       "Dashboard",
-      "Companies",
-      "Drives",
-      "Student Data",
       "Students",
-      "Hiring Journey",
+      "Student Data",
+      "Companies",
+      "Placement Drives",
       "Offers & Joining",
       "Reports",
     ];
@@ -45,11 +44,10 @@ describe("placement operations sidebar", () => {
     ).toEqual(sharedLabels);
     expect(placementsAdminNavLinks.map((link) => link.href)).toEqual([
       "/placements/dashboard",
+      "/placements/students",
+      "/placements/student-data",
       "/placements/companies",
       "/placements/drives",
-      "/placements/student-data",
-      "/placements/students",
-      "/placements/hiring-journey",
       "/placements/offers",
       "/placements/reports",
       "/placements/team",
@@ -77,10 +75,10 @@ describe("placement operations sidebar", () => {
       `/placements/drives/${driveId}/registrations`,
     );
     expect(placementOperationalHref("placement-hiring", pathName, "")).toBe(
-      `/placements/drives/${driveId}/selection-stages`,
+      `/placements/drives/${driveId}/final-selection`,
     );
     expect(placementOperationalHref("placement-offers", pathName, "")).toBe(
-      `/placements/drives/${driveId}/offers`,
+      `/placements/offers?driveId=${encodeURIComponent(driveId)}`,
     );
   });
 
@@ -105,7 +103,7 @@ describe("placement operations sidebar", () => {
       placementOperationalHref("placement-offers", "/placements/students", `companyId=${companyId}`),
     ).toBe(`/placements/offers?companyId=${encodeURIComponent(companyId)}`);
     expect(placementDefaultSegment("students")).toBe("registrations");
-    expect(placementDefaultSegment("hiring")).toBe("selection-stages");
+    expect(placementDefaultSegment("hiring")).toBe("final-selection");
     expect(placementDefaultSegment("offers")).toBe("offers");
     expect(
       placementContextHref({
@@ -130,13 +128,14 @@ describe("placement operations sidebar", () => {
     expect(driveWorkspaceModes("outcomes").map((mode) => mode.label)).toEqual(["Offers & Joining"]);
     expect(placementSidebarKeyForTab("eligibility")).toBe("placement-students");
     expect(placementSidebarKeyForTab("attendance")).toBe("placement-students");
-    expect(placementSidebarKeyForTab("interviews")).toBe("placement-hiring");
-    expect(placementSidebarKeyForTab("final-selection")).toBe("placement-hiring");
+    expect(placementSidebarKeyForTab("interviews")).toBe("placement-drives");
+    expect(placementSidebarKeyForTab("final-selection")).toBe("placement-drives");
+    expect(placementSidebarKeyForTab("selection-stages")).toBe("placement-drives");
     expect(placementSidebarKeyForTab("joining")).toBe("placement-offers");
     expect(placementSidebarKeyForTab("overview")).toBe("placement-drives");
 
     const chrome = read("src/components/placement/drive-workspace-chrome.tsx");
-    expect(chrome).toContain("placementsShell ? null");
+    expect(chrome).toContain("DRIVE_SIMPLIFIED_SHELL_TABS");
     expect(chrome).toContain("PlacementDriveContextBar");
     const drives = read("src/components/placement/drive-workspace.tsx");
     expect(drives).toContain(">Manage</Link>");

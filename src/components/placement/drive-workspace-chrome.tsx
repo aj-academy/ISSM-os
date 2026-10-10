@@ -7,7 +7,9 @@ import { PlacementDriveStatusBadge } from "@/components/placement/placement-stat
 import { formatDriveHeaderInstant } from "@/lib/placement/institution-datetime";
 import {
   DRIVE_PRIMARY_WORKSPACES,
+  DRIVE_SIMPLIFIED_SHELL_TABS,
   drivePrimaryWorkspaceForTab,
+  driveSimplifiedShellHighlightTab,
   driveWorkspaceHref,
   driveWorkspaceModes,
   type DriveWorkspaceTabKey,
@@ -169,61 +171,90 @@ export async function DriveWorkspaceChrome({
         ) : null}
       </header>
 
-      {!placementsShell || modes.length > 0 ? (
-      <nav aria-label="Drive workspace" className="space-y-2">
-        {placementsShell ? null : (
-          <ul className="flex flex-wrap gap-1 border-b border-[var(--issm-line)]">
-            {DRIVE_PRIMARY_WORKSPACES.map((workspace) => {
-              const active = workspace.key === activeWorkspace.key;
-              return (
-                <li key={workspace.key}>
-                  <Link
-                    href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
-                      active
-                        ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
-                        : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
-                    )}
-                  >
-                    <DriveWorkspaceIcon workspaceKey={workspace.key} />
-                    {workspace.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {modes.length > 0 ? (
-          <ul
-            className="inline-flex max-w-full flex-wrap gap-1 rounded-[12px] border border-[#E5E7EB] bg-[#F6F8FB] p-1"
-            aria-label="Workspace sections"
-          >
-            {modes.map((mode) => {
-              const active = mode.tab === activeTab;
-              return (
-                <li key={mode.tab}>
-                  <Link
-                    href={driveWorkspaceHref(driveId, mode.tab, basePath)}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "inline-flex min-h-9 items-center rounded-[10px] px-3.5 py-1.5 text-sm transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
-                      active
-                        ? "bg-[#102A43] font-semibold text-white shadow-sm"
-                        : "font-medium text-[#173B67] hover:bg-white/80",
-                    )}
-                  >
-                    {mode.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-      </nav>
+      {placementsShell || modes.length > 0 ? (
+        <nav aria-label="Drive workspace" className="space-y-2">
+          {placementsShell ? (
+            <ul
+              className="inline-flex max-w-full flex-wrap gap-1 rounded-[12px] border border-[#E5E7EB] bg-[#F6F8FB] p-1"
+              aria-label="Workspace sections"
+            >
+              {DRIVE_SIMPLIFIED_SHELL_TABS.map((item) => {
+                const highlight = driveSimplifiedShellHighlightTab(activeTab);
+                const active = highlight === item.tab;
+                return (
+                  <li key={item.tab}>
+                    <Link
+                      href={driveWorkspaceHref(driveId, item.tab, basePath)}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "inline-flex min-h-9 items-center rounded-[10px] px-3.5 py-1.5 text-sm transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
+                        active
+                          ? "bg-[#102A43] font-semibold text-white shadow-sm"
+                          : "font-medium text-[#173B67] hover:bg-white/80",
+                      )}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <>
+              <ul className="flex flex-wrap gap-1 border-b border-[var(--issm-line)]">
+                {DRIVE_PRIMARY_WORKSPACES.map((workspace) => {
+                  const active = workspace.key === activeWorkspace.key;
+                  return (
+                    <li key={workspace.key}>
+                      <Link
+                        href={driveWorkspaceHref(driveId, workspace.hrefTab, basePath)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-medium",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
+                          active
+                            ? "border-b-2 border-[var(--issm-brand)] text-[var(--issm-navy)]"
+                            : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
+                        )}
+                      >
+                        <DriveWorkspaceIcon workspaceKey={workspace.key} />
+                        {workspace.label}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              {modes.length > 0 ? (
+                <ul
+                  className="inline-flex max-w-full flex-wrap gap-1 rounded-[12px] border border-[#E5E7EB] bg-[#F6F8FB] p-1"
+                  aria-label="Workspace sections"
+                >
+                  {modes.map((mode) => {
+                    const active = mode.tab === activeTab;
+                    return (
+                      <li key={mode.tab}>
+                        <Link
+                          href={driveWorkspaceHref(driveId, mode.tab, basePath)}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "inline-flex min-h-9 items-center rounded-[10px] px-3.5 py-1.5 text-sm transition-colors",
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
+                            active
+                              ? "bg-[#102A43] font-semibold text-white shadow-sm"
+                              : "font-medium text-[#173B67] hover:bg-white/80",
+                          )}
+                        >
+                          {mode.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </>
+          )}
+        </nav>
       ) : null}
 
       <div>{children}</div>
