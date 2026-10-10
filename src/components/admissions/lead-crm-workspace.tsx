@@ -1001,6 +1001,18 @@ function ConvertModal({
     Boolean(universityConfigError) ||
     !resolvedUniversityId ||
     (mode === "EXISTING" && matchingApplicants.length === 0);
+  const convertBlockReason =
+    openOfferings.length === 0
+      ? "No OPEN programme offerings are available. Open an offering in Admissions Setup first."
+      : !offeringId
+        ? "Select a programme offering to continue."
+        : universityConfigError
+          ? universityConfigError
+          : !resolvedUniversityId
+            ? "Select an awarding university to continue."
+            : mode === "EXISTING" && matchingApplicants.length === 0
+              ? "No matching applicant found. Switch to Create new applicant."
+              : null;
 
   return (
     <ActionModal
@@ -1070,9 +1082,16 @@ function ConvertModal({
           className="sm:col-span-2"
         >
           {universityConfigError ? (
-            <p className="m-0 text-sm text-amber-800" role="alert">
-              {universityConfigError}
-            </p>
+            <div className="space-y-2" role="alert">
+              <p className="m-0 text-sm text-amber-800">{universityConfigError}</p>
+              <p className="m-0 text-sm text-[var(--issm-muted)]">
+                Map an ACTIVE awarding university to this offering in{" "}
+                <Link href="/admissions/settings" className="font-semibold text-[var(--issm-brand)]">
+                  Admissions Setup
+                </Link>
+                , then reopen convert.
+              </p>
+            </div>
           ) : !offeringId ? (
             <p className="m-0 text-sm text-[var(--issm-muted)]">
               Select a programme offering to choose the awarding university.
@@ -1196,6 +1215,12 @@ function ConvertModal({
             <dd className="m-0 font-medium">{selectedUniversity.name}</dd>
           </div>
         </dl>
+      ) : null}
+
+      {convertBlockReason ? (
+        <p className="m-0 text-sm text-amber-800" role="status">
+          {convertBlockReason}
+        </p>
       ) : null}
     </ActionModal>
   );
@@ -1500,8 +1525,12 @@ export function LeadCrmWorkspace({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot sync from URL hash after hydration
     if (hash === "#lead-followups") setTab("followups");
     else if (hash === "#lead-calls") setTab("calls");
-    else if (hash === "#lead-convert") setTab("application");
-  }, []);
+    else if (hash === "#lead-convert") {
+      setTab("application");
+      // List/drawer "Convert" must open the modal, not only the Application tab.
+      if (canConvertLead) setModal({ kind: "convert" });
+    }
+  }, [canConvertLead]);
 
   function logChannel(channel: "WHATSAPP" | "EMAIL" | "PHONE") {
     if (!canManageLeads || leadIsTerminal) return;
