@@ -31,6 +31,23 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("No completed items");
   });
 
+  it("keeps advanced filters behind a Filters popup with apply/reset draft behavior", () => {
+    expect(workspace).toContain("Filter My Work");
+    expect(workspace).toContain("AdmissionsModal");
+    expect(workspace).toContain("Apply Filters");
+    expect(workspace).toContain("Clear All");
+    expect(workspace).toContain("Clear Filters");
+    expect(workspace).toContain("No work items match these filters.");
+    expect(workspace).toContain("Filters (${activeFilterCount})");
+    expect(workspace).toContain("openFilters");
+    expect(workspace).toContain("applyFilters");
+    expect(workspace).toContain("setDraft");
+    // Permanent Activity / Counsellor dropdowns must not live on the page chrome.
+    expect(workspace).not.toContain('htmlFor="activityType"');
+    expect(workspace).not.toContain('htmlFor="counsellorId"');
+    expect(workspace).toContain("showTeamCounsellor");
+  });
+
   it("merges follow-ups and tasks into one queue with quick actions", () => {
     expect(workspace).toContain("AdmissionWorkQueueItem");
     expect(workspace).toContain("completeFollowupAction");
