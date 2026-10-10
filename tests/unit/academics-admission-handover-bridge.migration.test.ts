@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationPath =
-  "supabase/migrations/20261010160000_academics_admission_handover_auth_bridge.sql";
+  "supabase/migrations/20261010170000_academics_admission_handover_auth_bridge.sql";
 const migration = readFileSync(path.resolve(process.cwd(), migrationPath), "utf8");
 
 describe("academics admission handover auth bridge migration", () => {
