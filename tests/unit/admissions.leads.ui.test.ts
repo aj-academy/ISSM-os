@@ -85,6 +85,9 @@ describe("admissions leads UI contracts", () => {
     expect(detail).toContain(
       "No awarding university is configured for this programme offering.",
     );
+    expect(detail).toContain('hash === "#lead-convert"');
+    expect(detail).toContain('setModal({ kind: "convert" })');
+    expect(detail).toContain("Admissions Setup");
     expect(detailPage).toContain("listActiveOfferingUniversityOptions");
     expect(leadsService).toContain("p_awarding_university_id");
   });

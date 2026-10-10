@@ -669,7 +669,10 @@ export const admissionLeadConvertSchema = z
   .object({
     leadId: z.string().uuid("Select a valid lead."),
     admissionProgramOfferingId: z.string().uuid("Select a valid programme offering."),
-    awardingUniversityId: z.string().uuid("Select a valid awarding university.").optional().nullable(),
+    awardingUniversityId: z
+      .union([z.string().uuid("Select a valid awarding university."), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value === "" || value == null ? null : value)),
     mode: z.enum(["EXISTING", "NEW"]),
     applicantId: z.string().uuid("Select a valid applicant.").optional().nullable(),
     firstName: z.string().optional(),
@@ -682,6 +685,13 @@ export const admissionLeadConvertSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (!value.awardingUniversityId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["awardingUniversityId"],
+        message: "Select an awarding university for this programme offering.",
+      });
+    }
     if (value.mode === "EXISTING" && !value.applicantId) {
       ctx.addIssue({
         code: "custom",
