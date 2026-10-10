@@ -132,14 +132,21 @@ export async function listActiveOfferingUniversityOptions(): Promise<
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  // Disambiguate: offering_universities has two FKs to awarding_universities
+  // (id-only + composite id/institution_id). Unhinted embeds fail in PostgREST.
   const { data, error } = await supabase
     .from("admission_program_offering_universities")
     .select(
-      "admission_program_offering_id, awarding_university_id, admission_awarding_universities!inner(code, name, status)",
+      "admission_program_offering_id, awarding_university_id, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(code, name, status)",
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("status", "ACTIVE");
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) {
+    logger.error("Failed to list active offering university options", {
+      code: error.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
   return (data ?? [])
     .map((row) => {
       const univ = row.admission_awarding_universities as
@@ -169,7 +176,7 @@ export async function listOfferingUniversities(
   let query = supabase
     .from("admission_program_offering_universities")
     .select(
-      "*, admission_awarding_universities!inner(code, name)",
+      "*, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(code, name)",
     )
     .eq("institution_id", institutionId)
     .eq("admission_program_offering_id", offeringId)
@@ -178,7 +185,12 @@ export async function listOfferingUniversities(
     query = query.eq("status", options.status);
   }
   const { data, error } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) {
+    logger.error("Failed to list offering universities", {
+      code: error.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
   return (data ?? []).map((row) => {
     const univ = row.admission_awarding_universities as
       | { code?: string; name?: string }

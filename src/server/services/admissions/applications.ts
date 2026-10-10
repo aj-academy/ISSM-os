@@ -684,7 +684,9 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
   if (nextUniversityId) {
     const { data: mapping } = await supabase
       .from("admission_program_offering_universities")
-      .select("id, status, admission_awarding_universities!inner(status)")
+      .select(
+        "id, status, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(status)",
+      )
       .eq("institution_id", institutionId)
       .eq("admission_program_offering_id", data.admissionProgramOfferingId)
       .eq("awarding_university_id", nextUniversityId)

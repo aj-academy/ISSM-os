@@ -410,7 +410,7 @@ async function resolveAwardingUniversityId(input: {
   const { data: mappings } = await service
     .from("admission_program_offering_universities")
     .select(
-      "awarding_university_id, admission_awarding_universities!inner(status)",
+      "awarding_university_id, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(status)",
     )
     .eq("institution_id", input.institutionId)
     .eq("admission_program_offering_id", input.offeringId)
