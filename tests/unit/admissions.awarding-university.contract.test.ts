@@ -37,11 +37,22 @@ describe("admissions awarding university contracts", () => {
     const sql = read(migrationRpcs);
     expect(sql).toContain("create_admission_application");
     expect(sql).toContain("p_awarding_university_id");
+    expect(sql).not.toContain("min(awarding_university_id)");
     expect(sql).toContain("create_admission_offer");
     expect(sql).toContain("issue_admission_offer");
     expect(sql).toContain("snapshot_awarding_university_name");
     expect(sql).toContain("convert_admission_lead");
     expect(sql).toContain("Select an awarding university before creating an offer.");
+  });
+
+  it("ships follow-up migration that removes min(uuid) from create_admission_application", () => {
+    const fix =
+      "supabase/migrations/20261010170000_admissions_fix_create_application_min_uuid.sql";
+    expect(existsSync(resolve(fix))).toBe(true);
+    const sql = read(fix);
+    expect(sql).toContain("create_admission_application");
+    expect(sql).not.toContain("min(awarding_university_id)");
+    expect(sql).toContain("limit 1");
   });
 
   it("gates confirm_admission and university-scoped handover mapping", () => {
