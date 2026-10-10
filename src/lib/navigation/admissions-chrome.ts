@@ -82,6 +82,14 @@ const ROUTE_CHROME: Array<{
     },
   },
   {
+    match: /^\/admissions\/counselling(\/|$)/,
+    chrome: {
+      pageTitle: "Counselling",
+      pageSubtitle: "Manage student counselling sessions and follow-ups.",
+      sidebarCurrent: "counselling",
+    },
+  },
+  {
     match: /^\/admissions\/offers(\/|$)/,
     chrome: { pageTitle: "Offers", pageSubtitle: "Offer management", sidebarCurrent: "offers" },
   },
