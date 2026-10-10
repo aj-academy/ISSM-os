@@ -317,6 +317,7 @@ export async function getStudentHandoverReadiness(
       applicant_id,
       application_id,
       admission_program_offering_id,
+      awarding_university_id,
       admission_applicants!admission_confirmations_applicant_id_fkey!inner (
         id, email, mobile, user_id, first_name, middle_name, last_name
       ),
@@ -404,13 +405,16 @@ export async function getStudentHandoverReadiness(
   }
 
   const mapping = confirmationConfirmed
-    ? await getOfferingAcademicMapping(confirmation.admission_program_offering_id as string)
+    ? await getOfferingAcademicMapping(
+        confirmation.admission_program_offering_id as string,
+        (confirmation.awarding_university_id as string | null) ?? null,
+      )
     : null;
   if (confirmationConfirmed && !mapping) {
     blockers.push({
       code: "ACADEMIC_BATCH_MAPPING_MISSING",
       message:
-        "Configure an ACTIVE offering → batch/semester/section mapping in Admissions Setup.",
+        "Academic mapping is not configured for the confirmed awarding university.",
     });
   }
 

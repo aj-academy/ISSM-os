@@ -195,9 +195,16 @@ function mapApplicationRow(row: Record<string, unknown>): AdmissionApplicationLi
   const programme = one(offering?.programmes ?? null);
   const intake = one(offering?.admission_intakes ?? null);
   const cycle = one(intake?.admission_cycles ?? null);
+  const university = one(
+    row.admission_awarding_universities as
+      | { code: string; name: string }
+      | { code: string; name: string }[]
+      | null,
+  );
   const {
     admission_applicants: _a,
     admission_program_offerings: _o,
+    admission_awarding_universities: _u,
     ...rest
   } = row;
   return {
@@ -213,6 +220,8 @@ function mapApplicationRow(row: Record<string, unknown>): AdmissionApplicationLi
     intake_name: intake?.name ?? "",
     cycle_code: cycle?.code ?? "",
     cycle_name: cycle?.name ?? "",
+    awarding_university_name: university?.name ?? null,
+    awarding_university_code: university?.code ?? null,
   };
 }
 
@@ -220,6 +229,9 @@ const APPLICATION_LIST_SELECT = `
   *,
   admission_applicants!admission_applications_applicant_id_fkey!inner (
     first_name, middle_name, last_name, email, mobile
+  ),
+  admission_awarding_universities (
+    code, name
   ),
   admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
     id, status, programme_id, admission_intake_id,
@@ -262,6 +274,9 @@ export async function listApplications(input: unknown) {
     }
     if (query.offeringId) {
       next = next.eq("admission_program_offering_id", query.offeringId);
+    }
+    if (query.awardingUniversityId) {
+      next = next.eq("awarding_university_id", query.awardingUniversityId);
     }
     return next;
   }
@@ -442,6 +457,9 @@ export async function getApplication(applicationId: string) {
         first_name, middle_name, last_name, email, mobile,
         alternate_mobile, date_of_birth, status
       ),
+      admission_awarding_universities (
+        code, name
+      ),
       admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
         id, status, programme_id, admission_intake_id,
         programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
@@ -598,6 +616,7 @@ export async function createApplication(input: unknown, clientInstitutionId: str
   const { data: row, error } = await supabase.rpc("create_admission_application", {
     p_applicant_id: data.applicantId,
     p_admission_program_offering_id: data.admissionProgramOfferingId,
+    p_awarding_university_id: data.awardingUniversityId ?? null,
   });
   if (error) mapRpcError(error);
   const created = row as AdmissionApplication;
@@ -656,10 +675,63 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
     }
   }
 
+  let nextUniversityId =
+    data.awardingUniversityId ?? (before.awarding_university_id as string | null);
+  if (data.admissionProgramOfferingId !== before.admission_program_offering_id) {
+    // Offering change invalidates prior university unless re-validated for the new offering.
+    nextUniversityId = data.awardingUniversityId ?? null;
+  }
+  if (nextUniversityId) {
+    const { data: mapping } = await supabase
+      .from("admission_program_offering_universities")
+      .select("id, status, admission_awarding_universities!inner(status)")
+      .eq("institution_id", institutionId)
+      .eq("admission_program_offering_id", data.admissionProgramOfferingId)
+      .eq("awarding_university_id", nextUniversityId)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    const univ = mapping?.admission_awarding_universities as
+      | { status?: string }
+      | { status?: string }[]
+      | null
+      | undefined;
+    const univStatus = Array.isArray(univ) ? univ[0]?.status : univ?.status;
+    if (!mapping || univStatus !== "ACTIVE") {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Awarding university is not allowed for this programme offering.",
+      );
+    }
+  } else {
+    const { count } = await supabase
+      .from("admission_program_offering_universities")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("admission_program_offering_id", data.admissionProgramOfferingId)
+      .eq("status", "ACTIVE");
+    if ((count ?? 0) > 1) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Select an awarding university for this programme offering.",
+      );
+    }
+    if ((count ?? 0) === 1) {
+      const { data: only } = await supabase
+        .from("admission_program_offering_universities")
+        .select("awarding_university_id")
+        .eq("institution_id", institutionId)
+        .eq("admission_program_offering_id", data.admissionProgramOfferingId)
+        .eq("status", "ACTIVE")
+        .maybeSingle();
+      nextUniversityId = (only?.awarding_university_id as string | null) ?? null;
+    }
+  }
+
   const { data: row, error } = await supabase
     .from("admission_applications")
     .update({
       admission_program_offering_id: data.admissionProgramOfferingId,
+      awarding_university_id: nextUniversityId,
       updated_by: ctx.session.user.id,
     })
     .eq("id", data.id)

@@ -19,6 +19,7 @@ type AcademicOption = { id: string; label: string };
 
 function MappingForm({
   selectedOfferingId,
+  awardingUniversityId,
   programmeId,
   mapping,
   batches,
@@ -27,6 +28,7 @@ function MappingForm({
   institutionId,
 }: {
   selectedOfferingId: string;
+  awardingUniversityId: string;
   programmeId: string;
   mapping: AdmissionOfferingAcademicMapping | null;
   batches: AcademicOption[];
@@ -54,6 +56,7 @@ function MappingForm({
     <form action={action} className="grid gap-3 md:grid-cols-2">
       <input type="hidden" name="institutionId" value={institutionId} />
       <input type="hidden" name="admissionProgramOfferingId" value={selectedOfferingId} />
+      <input type="hidden" name="awardingUniversityId" value={awardingUniversityId} />
       <input type="hidden" name="programmeId" value={programmeId} />
       <input type="hidden" name="status" value="ACTIVE" />
 
@@ -132,7 +135,7 @@ function MappingForm({
         </p>
       ) : (
         <p className="md:col-span-2 text-xs text-[var(--issm-muted)]">
-          No ACTIVE mapping for this offering yet.
+          No ACTIVE mapping for this offering and awarding university yet.
         </p>
       )}
 
@@ -148,7 +151,10 @@ function MappingForm({
       ) : null}
 
       <div className="md:col-span-2">
-        <Button type="submit" disabled={pending || !batchId || !semesterId || !sectionId}>
+        <Button
+          type="submit"
+          disabled={pending || !batchId || !semesterId || !sectionId || !awardingUniversityId}
+        >
           {pending ? "Saving…" : "Save academic mapping"}
         </Button>
       </div>
@@ -159,6 +165,8 @@ function MappingForm({
 export function AcademicHandoverMappingPanel({
   offerings,
   selectedOfferingId,
+  selectedAwardingUniversityId,
+  offeringUniversities,
   mapping,
   batches,
   semesters,
@@ -167,6 +175,8 @@ export function AcademicHandoverMappingPanel({
 }: {
   offerings: AdmissionProgramOfferingListItem[];
   selectedOfferingId: string;
+  selectedAwardingUniversityId: string;
+  offeringUniversities: AcademicOption[];
   mapping: AdmissionOfferingAcademicMapping | null;
   batches: AcademicOption[];
   semesters: AcademicOption[];
@@ -177,10 +187,10 @@ export function AcademicHandoverMappingPanel({
   const selectedOffering =
     offerings.find((row) => row.id === selectedOfferingId) ?? offerings[0] ?? null;
   const programmeId = selectedOffering?.programme_id ?? "";
-  const formKey = `${selectedOfferingId}:${mapping?.id ?? "new"}:${mapping?.updated_at ?? "0"}`;
+  const formKey = `${selectedOfferingId}:${selectedAwardingUniversityId}:${mapping?.id ?? "new"}:${mapping?.updated_at ?? "0"}`;
 
   return (
-    <AdmissionsSectionCard title="Academic handover mapping" description="Map each admission programme offering to an Academics batch, semester, and section. Intake is not an academic batch — this mapping is required before student handover.">
+    <AdmissionsSectionCard title="Academic handover mapping" description="Map each admission programme offering and awarding university to an Academics batch, semester, and section. Intake is not an academic batch — this mapping is required before student handover.">
           <div className="space-y-4">
         <label className="block text-xs font-semibold uppercase">
           Programme offering
@@ -190,6 +200,7 @@ export function AcademicHandoverMappingPanel({
             onChange={(event) => {
               const url = new URL(window.location.href);
               url.searchParams.set("offeringId", event.target.value);
+              url.searchParams.delete("awardingUniversityId");
               router.push(`${url.pathname}?${url.searchParams.toString()}`);
             }}
           >
@@ -202,10 +213,36 @@ export function AcademicHandoverMappingPanel({
           </select>
         </label>
 
-        {selectedOfferingId && programmeId ? (
+        <label className="block text-xs font-semibold uppercase">
+          Awarding University
+          <select
+            className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+            value={selectedAwardingUniversityId}
+            onChange={(event) => {
+              const url = new URL(window.location.href);
+              url.searchParams.set("awardingUniversityId", event.target.value);
+              router.push(`${url.pathname}?${url.searchParams.toString()}`);
+            }}
+            disabled={offeringUniversities.length === 0}
+          >
+            <option value="">
+              {offeringUniversities.length === 0
+                ? "Map universities to this offering first"
+                : "Select awarding university"}
+            </option>
+            {offeringUniversities.map((university) => (
+              <option key={university.id} value={university.id}>
+                {university.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {selectedOfferingId && programmeId && selectedAwardingUniversityId ? (
           <MappingForm
             key={formKey}
             selectedOfferingId={selectedOfferingId}
+            awardingUniversityId={selectedAwardingUniversityId}
             programmeId={programmeId}
             mapping={mapping}
             batches={batches}
@@ -215,7 +252,7 @@ export function AcademicHandoverMappingPanel({
           />
         ) : (
           <p className="text-sm text-[var(--issm-muted)]">
-            Select a programme offering to configure its Academics placement.
+            Select a programme offering and awarding university to configure Academics placement.
           </p>
         )}
           </div>

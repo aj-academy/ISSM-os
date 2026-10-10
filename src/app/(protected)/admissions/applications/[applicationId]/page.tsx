@@ -11,6 +11,7 @@ import {
   getApplication,
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
+import { listOfferingUniversities } from "@/server/services/admissions/awarding-universities";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
 import {
   getApplicationInterviewPanel,
@@ -192,6 +193,7 @@ export default async function AdmissionsApplicationDetailPage({
   let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
   let interviewInvitationTemplates: Array<{ id: string; name: string; channel: string }> = [];
   let sourceAttribution = buildSourceAttributionView({ lead: null });
+  let offeringUniversities: Array<{ id: string; name: string; code: string }> = [];
 
   try {
     application = await getApplication(applicationId);
@@ -296,6 +298,20 @@ export default async function AdmissionsApplicationDetailPage({
   const formAttachments = take(16, [] as AdmissionFormAttachment[]);
   const timelineItems = take(17, [] as ApplicationTimelineItem[]);
 
+  try {
+    const mapped = await listOfferingUniversities(
+      application.admission_program_offering_id,
+      { status: "ACTIVE" },
+    );
+    offeringUniversities = mapped.map((row) => ({
+      id: row.awarding_university_id,
+      name: row.university_name ?? "University",
+      code: row.university_code ?? "",
+    }));
+  } catch {
+    offeringUniversities = [];
+  }
+
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
       ? "Global Super Admin"
@@ -359,6 +375,8 @@ export default async function AdmissionsApplicationDetailPage({
         sourceAttribution={sourceAttribution}
         timelineItems={timelineItems}
         roleLabel={roleLabel}
+        offeringUniversities={offeringUniversities}
+        canChangeAwardingUniversity={ctx.canManageSetup}
       />
     
     </>

@@ -15,6 +15,34 @@ export const DRIVE_WORKSPACE_TABS = [
 
 export type DriveWorkspaceTabKey = (typeof DRIVE_WORKSPACE_TABS)[number]["key"];
 
+/** Visible tabs in the simplified Placements drive shell (deep links stay on hidden routes). */
+export const DRIVE_SIMPLIFIED_SHELL_TABS = [
+  { tab: "overview" as const, label: "Overview" },
+  { tab: "registrations" as const, label: "Participants" },
+  { tab: "attendance" as const, label: "Attendance" },
+  { tab: "selection-stages" as const, label: "Recruitment Stages" },
+  { tab: "final-selection" as const, label: "Final Selection" },
+];
+
+export type DriveSimplifiedShellTabKey = (typeof DRIVE_SIMPLIFIED_SHELL_TABS)[number]["tab"];
+
+export function driveSimplifiedShellHighlightTab(
+  activeTab: DriveWorkspaceTabKey,
+): DriveSimplifiedShellTabKey | null {
+  if (activeTab === "overview") return "overview";
+  if (activeTab === "eligibility" || activeTab === "registrations") return "registrations";
+  if (activeTab === "attendance") return "attendance";
+  if (
+    activeTab === "assessments" ||
+    activeTab === "selection-stages" ||
+    activeTab === "interviews"
+  ) {
+    return "selection-stages";
+  }
+  if (activeTab === "final-selection") return "final-selection";
+  return null;
+}
+
 export function driveWorkspaceHref(
   driveId: string,
   tab: DriveWorkspaceTabKey,
@@ -51,7 +79,7 @@ export const DRIVE_PRIMARY_WORKSPACES = [
   },
   {
     key: "hiring",
-    label: "Hiring Journey",
+    label: "Recruitment",
     hrefTab: "selection-stages",
     tabs: ["assessments", "selection-stages", "interviews", "final-selection"],
   },

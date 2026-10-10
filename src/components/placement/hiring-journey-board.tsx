@@ -42,7 +42,7 @@ export function OpenedRoundBar({
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--issm-navy)] underline-offset-2 hover:underline"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
-          Hiring Journey
+          Recruitment Stages
         </Link>
         <h3 className="mt-1 text-base font-semibold text-[var(--issm-navy)]">{stageName}</h3>
         <p className="text-xs text-[var(--issm-muted)]">

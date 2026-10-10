@@ -301,6 +301,12 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
   if (filters.applicationStatus) {
     applicationsQuery = applicationsQuery.eq("status", filters.applicationStatus);
   }
+  if (filters.awardingUniversityId) {
+    applicationsQuery = applicationsQuery.eq(
+      "awarding_university_id",
+      filters.awardingUniversityId,
+    );
+  }
   if (applicationIds) applicationsQuery = applicationsQuery.in("id", applicationIds);
   if (noOfferingsForCycle) {
     applicationsQuery = applicationsQuery.eq("id", "00000000-0000-0000-0000-000000000000");
@@ -1272,6 +1278,9 @@ export async function getApplicationPipelineReport(
     .limit(MAX_REPORT_ROWS);
   query = applyCoalescedDateFilter(query, "submitted_at", "created_at", dateRange);
   if (filters.applicationStatus) query = query.eq("status", filters.applicationStatus);
+  if (filters.awardingUniversityId) {
+    query = query.eq("awarding_university_id", filters.awardingUniversityId);
+  }
   if (filters.programmeId) {
     query = query.eq("admission_program_offerings.programme_id", filters.programmeId);
   }
@@ -1793,7 +1802,7 @@ export async function getConfirmedAdmissionsReport(
   let query = supabase
     .from("admission_confirmations")
     .select(
-      "id, admission_number, status, confirmed_at, snapshot_applicant_name, snapshot_application_number, snapshot_programme_name, snapshot_intake_name, application_id",
+      "id, admission_number, status, confirmed_at, snapshot_applicant_name, snapshot_application_number, snapshot_programme_name, snapshot_intake_name, snapshot_awarding_university_name, application_id, awarding_university_id",
       { count: "exact" },
     )
     .eq("institution_id", institutionId)
@@ -1803,6 +1812,9 @@ export async function getConfirmedAdmissionsReport(
     .order("confirmed_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
   if (applicationIds) query = query.in("application_id", applicationIds);
+  if (filters.awardingUniversityId) {
+    query = query.eq("awarding_university_id", filters.awardingUniversityId);
+  }
 
   const { data, error, count } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");

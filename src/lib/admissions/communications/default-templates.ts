@@ -169,7 +169,7 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     name: "Offer Issued",
     subject: "Admission Offer Issued — {{programme_name}}",
     bodyText:
-      "Dear {{applicant_name}},\n\nCongratulations! An admission offer ({{offer_number}}) has been issued for {{programme_name}} against application {{application_number}}.\n\nPlease contact the admissions office or use the secure offer link shared by the college to review and respond to your offer before it expires." +
+      "Dear {{applicant_name}},\n\nCongratulations! An admission offer ({{offer_number}}) has been issued for {{programme_name}} (Awarding University: {{awarding_university_name}}) against application {{application_number}}.\n\nPlease contact the admissions office or use the secure offer link shared by the college to review and respond to your offer before it expires." +
       SIGN_OFF,
   },
   {
@@ -185,7 +185,7 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     name: "Admission Confirmation Pending",
     subject: "Offer Acceptance Received — Confirmation In Progress",
     bodyText:
-      "Dear {{applicant_name}},\n\nWe have received your offer acceptance for {{programme_name}} (application {{application_number}}).\n\nYour application is now undergoing final admission confirmation checks.\n\nYour admission is not yet confirmed. We will notify you once final confirmation is complete." +
+      "Dear {{applicant_name}},\n\nWe have received your offer acceptance for {{programme_name}} under {{awarding_university_name}} (application {{application_number}}).\n\nYour application is now undergoing final admission confirmation checks.\n\nYour admission is not yet confirmed. We will notify you once final confirmation is complete." +
       SIGN_OFF,
   },
   {
@@ -193,7 +193,7 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     name: "Admission Confirmed",
     subject: "Congratulations — Your Admission is Confirmed",
     bodyText:
-      "Dear {{applicant_name}},\n\nCongratulations!\n\nYour admission to {{programme_name}} at {{institution_name}} has been officially confirmed.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\nProgramme: {{programme_name}}\nAcademic Year / Cycle: {{cycle_name}}\n\nFurther onboarding instructions will be shared with you shortly.\n\nWelcome to {{institution_name}}." +
+      "Dear {{applicant_name}},\n\nCongratulations!\n\nYour admission to {{programme_name}} at {{institution_name}} (Awarding University: {{awarding_university_name}}) has been officially confirmed.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\nProgramme: {{programme_name}}\nAwarding University: {{awarding_university_name}}\nAcademic Year / Cycle: {{cycle_name}}\n\nFurther onboarding instructions will be shared with you shortly.\n\nWelcome to {{institution_name}}." +
       SIGN_OFF,
   },
   {
@@ -201,7 +201,7 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     name: "Student Onboarding",
     subject: "Welcome to {{institution_name}} — Student Onboarding",
     bodyText:
-      "Dear {{applicant_name}},\n\nWelcome to {{institution_name}}.\n\nYour student onboarding for {{programme_name}} is ready to continue.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\n\nPlease use the secure student portal / activation link shared by the college to complete setup. Account credentials are never sent by email. Contact Admissions if you need help." +
+      "Dear {{applicant_name}},\n\nWelcome to {{institution_name}}.\n\nYour student onboarding for {{programme_name}} (Awarding University: {{awarding_university_name}}) is ready to continue.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\n\nPlease use the secure student portal / activation link shared by the college to complete setup. Account credentials are never sent by email. Contact Admissions if you need help." +
       SIGN_OFF,
   },
 ] as const;

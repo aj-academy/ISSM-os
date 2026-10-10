@@ -4,6 +4,8 @@ import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-pan
 import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibility-assessment-setup-panel";
 import { InterviewSetupPanel } from "@/components/admissions/interview-setup-panel";
 import { AcademicHandoverMappingPanel } from "@/components/admissions/academic-handover-mapping-panel";
+import { AwardingUniversitiesSetupPanel } from "@/components/admissions/awarding-universities-setup-panel";
+import { OfferingUniversitiesSetupPanel } from "@/components/admissions/offering-universities-setup-panel";
 import { AdmissionsLeadAssignmentSetupPanel } from "@/components/admissions/lead-assignment-setup-panel";
 import { AdmissionsLeadSourcesSetupPanel } from "@/components/admissions/lead-sources-setup-panel";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -16,6 +18,10 @@ import {
   listSectionsForBatchSemester,
   listSemestersForProgramme,
 } from "@/server/services/admissions/academic-handover-mapping";
+import {
+  listAwardingUniversities,
+  listOfferingUniversities,
+} from "@/server/services/admissions/awarding-universities";
 import {
   listAssessmentDefinitions,
   listProgramAssessmentsForOffering,
@@ -52,6 +58,8 @@ export default async function AdmissionsSettingsPage({
   const cycleId = typeof params.cycleId === "string" ? params.cycleId : "";
   const intakeId = typeof params.intakeId === "string" ? params.intakeId : "";
   const offeringId = typeof params.offeringId === "string" ? params.offeringId : "";
+  const awardingUniversityId =
+    typeof params.awardingUniversityId === "string" ? params.awardingUniversityId : "";
   const batchIdParam = typeof params.batchId === "string" ? params.batchId : "";
   const semesterIdParam = typeof params.semesterId === "string" ? params.semesterId : "";
   const configured = isPublicSupabaseConfigured();
@@ -76,9 +84,12 @@ export default async function AdmissionsSettingsPage({
   let assignmentRules: Awaited<ReturnType<typeof listProgrammeAssignmentRules>> = [];
   let eligibleCounsellors: Awaited<ReturnType<typeof listEligibleCounsellors>> = [];
   let leadSources: Awaited<ReturnType<typeof listLeadSources>> = [];
+  let awardingUniversities: Awaited<ReturnType<typeof listAwardingUniversities>> = [];
+  let offeringUniversityMappings: Awaited<ReturnType<typeof listOfferingUniversities>> = [];
 
   if (configured) {
     try {
+      awardingUniversities = await listAwardingUniversities({ status: "ALL" });
       const cycleResult = await listAdmissionCycles({ page: 1, pageSize: 50, status: "ALL" });
       cycles = cycleResult.rows;
       const effectiveCycleId =
@@ -127,13 +138,26 @@ export default async function AdmissionsSettingsPage({
           ? offeringId
           : (offerings[0]?.id ?? "");
       if (effectiveOfferingId) {
+        offeringUniversityMappings = await listOfferingUniversities(effectiveOfferingId, {
+          status: "ALL",
+        });
+        const activeMappedUniversities = offeringUniversityMappings.filter(
+          (row) => row.status === "ACTIVE",
+        );
+        const effectiveAwardingUniversityId =
+          awardingUniversityId &&
+          activeMappedUniversities.some(
+            (row) => row.awarding_university_id === awardingUniversityId,
+          )
+            ? awardingUniversityId
+            : (activeMappedUniversities[0]?.awarding_university_id ?? null);
         [requirements, eligibilityRules, programAssessments, interviewRounds, academicMapping] =
           await Promise.all([
             listDocumentRequirementsForOffering(effectiveOfferingId),
             listEligibilityRulesForOffering(effectiveOfferingId),
             listProgramAssessmentsForOffering(effectiveOfferingId),
             listInterviewRoundsForOffering(effectiveOfferingId),
-            getOfferingAcademicMapping(effectiveOfferingId),
+            getOfferingAcademicMapping(effectiveOfferingId, effectiveAwardingUniversityId),
           ]);
         if (interviewRounds.length > 0) {
           const criteriaLists = await Promise.all(
@@ -176,6 +200,14 @@ export default async function AdmissionsSettingsPage({
     offeringId && offerings.some((offering) => offering.id === offeringId)
       ? offeringId
       : (offerings[0]?.id ?? "");
+  const selectedAwardingUniversityId =
+    awardingUniversityId &&
+    offeringUniversityMappings.some(
+      (row) => row.awarding_university_id === awardingUniversityId && row.status === "ACTIVE",
+    )
+      ? awardingUniversityId
+      : (offeringUniversityMappings.find((row) => row.status === "ACTIVE")
+          ?.awarding_university_id ?? "");
   const filteredOfferings = selectedIntakeId
     ? offerings.filter((offering) => offering.admission_intake_id === selectedIntakeId)
     : offerings;
@@ -234,6 +266,17 @@ export default async function AdmissionsSettingsPage({
         ) : null}
         {configured && !loadError ? (
           <>
+            <AwardingUniversitiesSetupPanel
+              universities={awardingUniversities}
+              institutionId={ctx.session.user.institution_id}
+            />
+            <OfferingUniversitiesSetupPanel
+              offerings={filteredOfferings}
+              selectedOfferingId={selectedOfferingId}
+              universities={awardingUniversities}
+              mappings={offeringUniversityMappings}
+              institutionId={ctx.session.user.institution_id}
+            />
             <DocumentsSetupPanel
               documentTypes={documentTypes}
               requirements={
@@ -283,6 +326,13 @@ export default async function AdmissionsSettingsPage({
             <AcademicHandoverMappingPanel
               offerings={filteredOfferings}
               selectedOfferingId={selectedOfferingId}
+              selectedAwardingUniversityId={selectedAwardingUniversityId}
+              offeringUniversities={offeringUniversityMappings
+                .filter((row) => row.status === "ACTIVE")
+                .map((row) => ({
+                  id: row.awarding_university_id,
+                  label: row.university_name ?? row.university_code ?? "University",
+                }))}
               mapping={academicMapping}
               batches={batches}
               semesters={semesters}

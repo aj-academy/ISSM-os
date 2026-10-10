@@ -31,7 +31,7 @@ export async function listStudentEnrolments(studentProfileId: string) {
   const { data, error } = await supabase
     .from("student_academic_enrolments")
     .select(
-      "*, programmes(name, code), batches(name), semesters(name, sequence_no), sections(name), specializations(name)",
+      "*, programmes(name, code), batches(name), semesters(name, sequence_no), sections(name), specializations(name), admission_awarding_universities(name, code)",
     )
     .eq("student_profile_id", studentProfileId)
     .eq("institution_id", session.user.institution_id)
@@ -50,7 +50,7 @@ export async function listScopedEnrolments() {
   const { data, error } = await supabase
     .from("student_academic_enrolments")
     .select(
-      "*, student_profiles(register_number, full_name), programmes(name, code), batches(name), semesters(name), sections(name)",
+      "*, student_profiles(register_number, full_name), programmes(name, code), batches(name), semesters(name), sections(name), admission_awarding_universities(name, code)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
@@ -79,7 +79,7 @@ export async function listOwnStudentEnrolments() {
   const { data, error } = await supabase
     .from("student_academic_enrolments")
     .select(
-      "*, programmes(name, code), batches(name), semesters(name, sequence_no), sections(name), specializations(name)",
+      "*, programmes(name, code), batches(name), semesters(name, sequence_no), sections(name), specializations(name), admission_awarding_universities(name, code)",
     )
     .eq("student_profile_id", profile.id)
     .order("effective_from", { ascending: false });

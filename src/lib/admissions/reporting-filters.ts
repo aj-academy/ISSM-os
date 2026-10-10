@@ -40,6 +40,7 @@ export type AdmissionsReportFilters = {
   intakeId: string | null;
   programmeId: string | null;
   offeringId: string | null;
+  awardingUniversityId: string | null;
   counsellorUserId: string | null;
   source: string | null;
   leadStatus: string | null;
@@ -56,6 +57,7 @@ export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
   intakeId: null,
   programmeId: null,
   offeringId: null,
+  awardingUniversityId: null,
   counsellorUserId: null,
   source: null,
   leadStatus: null,
@@ -145,6 +147,7 @@ export function parseReportingFilters(
     intakeId: readUuid(get("intakeId")),
     programmeId: readUuid(get("programmeId")),
     offeringId: readUuid(get("offeringId")),
+    awardingUniversityId: readUuid(get("awardingUniversityId")),
     counsellorUserId: readUuid(get("counsellorUserId")),
     source: readString(get("source")),
     leadStatus: readString(get("leadStatus")),
@@ -188,6 +191,9 @@ export function reportingFiltersToParams(filters: AdmissionsReportFilters): Reco
   if (filters.intakeId) params.intakeId = filters.intakeId;
   if (filters.programmeId) params.programmeId = filters.programmeId;
   if (filters.offeringId) params.offeringId = filters.offeringId;
+  if (filters.awardingUniversityId) {
+    params.awardingUniversityId = filters.awardingUniversityId;
+  }
   if (filters.counsellorUserId) params.counsellorUserId = filters.counsellorUserId;
   if (filters.source) params.source = filters.source;
   if (filters.leadStatus) params.leadStatus = filters.leadStatus;

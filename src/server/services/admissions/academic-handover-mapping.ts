@@ -53,7 +53,10 @@ function mapWriteError(error: { message?: string; code?: string } | null) {
     );
   }
   if (error?.code === "23505") {
-    throw new AppError("CONFLICT", "An active mapping already exists for this offering.");
+    throw new AppError(
+      "CONFLICT",
+      "An active mapping already exists for this offering and awarding university.",
+    );
   }
   logger.error("Admissions academic mapping mutation failed", {
     code: error?.code ?? "UNKNOWN",
@@ -146,18 +149,24 @@ export async function listOfferingAcademicMappings(): Promise<
 
 export async function getOfferingAcademicMapping(
   offeringId: string,
+  awardingUniversityId?: string | null,
 ): Promise<AdmissionOfferingAcademicMapping | null> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("admission_offering_academic_mappings")
     .select("*")
     .eq("institution_id", institutionId)
     .eq("admission_program_offering_id", offeringId)
-    .eq("status", "ACTIVE")
-    .maybeSingle();
+    .eq("status", "ACTIVE");
+  if (awardingUniversityId) {
+    query = query.eq("awarding_university_id", awardingUniversityId);
+  } else {
+    query = query.is("awarding_university_id", null);
+  }
+  const { data, error } = await query.maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data as AdmissionOfferingAcademicMapping | null) ?? null;
 }
@@ -172,6 +181,7 @@ export async function upsertOfferingAcademicMapping(
   const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const data = parseOrThrow(admissionOfferingAcademicMappingSchema, {
     admissionProgramOfferingId: raw.admissionProgramOfferingId,
+    awardingUniversityId: raw.awardingUniversityId,
     programmeId: raw.programmeId,
     batchId: raw.batchId,
     semesterId: raw.semesterId,
@@ -202,6 +212,7 @@ export async function upsertOfferingAcademicMapping(
     .select("id")
     .eq("institution_id", institutionId)
     .eq("admission_program_offering_id", data.admissionProgramOfferingId)
+    .eq("awarding_university_id", data.awardingUniversityId)
     .eq("status", "ACTIVE")
     .maybeSingle();
 
@@ -209,6 +220,7 @@ export async function upsertOfferingAcademicMapping(
     const { data: updated, error } = await supabase
       .from("admission_offering_academic_mappings")
       .update({
+        awarding_university_id: data.awardingUniversityId,
         programme_id: data.programmeId,
         batch_id: data.batchId,
         semester_id: data.semesterId,
@@ -229,6 +241,7 @@ export async function upsertOfferingAcademicMapping(
     .insert({
       institution_id: institutionId,
       admission_program_offering_id: data.admissionProgramOfferingId,
+      awarding_university_id: data.awardingUniversityId,
       programme_id: data.programmeId,
       batch_id: data.batchId,
       semester_id: data.semesterId,

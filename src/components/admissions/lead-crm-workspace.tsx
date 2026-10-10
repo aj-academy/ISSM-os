@@ -95,6 +95,12 @@ import {
 
 type StaffOption = { id: string; full_name: string; email: string; role_code?: string };
 type OfferingOption = { id: string; label: string };
+type OfferingUniversityOption = {
+  offeringId: string;
+  awardingUniversityId: string;
+  name: string;
+  code: string;
+};
 
 export type LeadCrmWorkspaceProps = {
   lead: AdmissionLeadListItem;
@@ -104,6 +110,7 @@ export type LeadCrmWorkspaceProps = {
   matchingApplicants: AdmissionApplicant[];
   staffOptions: StaffOption[];
   openOfferings: OfferingOption[];
+  offeringUniversities?: OfferingUniversityOption[];
   institutionId: string;
   canManageLeads: boolean;
   canManageApplications: boolean;
@@ -921,18 +928,52 @@ function ConvertModal({
   lead,
   institutionId,
   openOfferings,
+  offeringUniversities,
   matchingApplicants,
   onClose,
 }: {
   lead: AdmissionLeadListItem;
   institutionId: string;
   openOfferings: OfferingOption[];
+  offeringUniversities: OfferingUniversityOption[];
   matchingApplicants: AdmissionApplicant[];
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<"EXISTING" | "NEW">(
     matchingApplicants.length > 0 ? "EXISTING" : "NEW",
   );
+  const initialOfferingId =
+    lead.admission_program_offering_id &&
+    openOfferings.some((row) => row.id === lead.admission_program_offering_id)
+      ? lead.admission_program_offering_id
+      : "";
+  const [offeringId, setOfferingId] = useState(initialOfferingId);
+  const [awardingUniversityId, setAwardingUniversityId] = useState("");
+
+  const universityOptions = useMemo(
+    () => offeringUniversities.filter((row) => row.offeringId === offeringId),
+    [offeringId, offeringUniversities],
+  );
+  const resolvedUniversityId =
+    universityOptions.length === 1
+      ? universityOptions[0].awardingUniversityId
+      : universityOptions.some((row) => row.awardingUniversityId === awardingUniversityId)
+        ? awardingUniversityId
+        : "";
+
+  const selectedOffering = openOfferings.find((row) => row.id === offeringId) ?? null;
+  const selectedUniversity =
+    universityOptions.find((row) => row.awardingUniversityId === resolvedUniversityId) ?? null;
+  const universityConfigError =
+    Boolean(offeringId) && universityOptions.length === 0
+      ? "No awarding university is configured for this programme offering."
+      : null;
+  const convertBlocked =
+    openOfferings.length === 0 ||
+    !offeringId ||
+    Boolean(universityConfigError) ||
+    !resolvedUniversityId ||
+    (mode === "EXISTING" && matchingApplicants.length === 0);
 
   return (
     <ActionModal
@@ -943,9 +984,7 @@ function ConvertModal({
       size="lg"
       submit={convertLeadAction}
       onClose={onClose}
-      submitDisabled={
-        openOfferings.length === 0 || (mode === "EXISTING" && matchingApplicants.length === 0)
-      }
+      submitDisabled={convertBlocked}
     >
       <div className="flex flex-wrap gap-2">
         <Button
@@ -979,7 +1018,11 @@ function ConvertModal({
             id="crm-convert-offering"
             name="admissionProgramOfferingId"
             required
-            defaultValue={lead.admission_program_offering_id ?? ""}
+            value={offeringId}
+            onChange={(event) => {
+              setOfferingId(event.target.value);
+              setAwardingUniversityId("");
+            }}
             className={admissionsControlClassName}
           >
             <option value="" disabled>
@@ -991,6 +1034,51 @@ function ConvertModal({
               </option>
             ))}
           </select>
+        </AdmissionsField>
+
+        <AdmissionsField
+          id="crm-convert-university"
+          label="Awarding University"
+          required
+          className="sm:col-span-2"
+        >
+          {universityConfigError ? (
+            <p className="m-0 text-sm text-amber-800" role="alert">
+              {universityConfigError}
+            </p>
+          ) : !offeringId ? (
+            <p className="m-0 text-sm text-[var(--issm-muted)]">
+              Select a programme offering to choose the awarding university.
+            </p>
+          ) : universityOptions.length === 1 ? (
+            <>
+              <input type="hidden" name="awardingUniversityId" value={resolvedUniversityId} />
+              <p className="m-0 rounded border border-[var(--issm-border)] bg-[var(--issm-bg)] px-3 py-2 text-sm font-medium">
+                {universityOptions[0].name}
+              </p>
+            </>
+          ) : (
+            <select
+              id="crm-convert-university"
+              name="awardingUniversityId"
+              required
+              value={resolvedUniversityId}
+              onChange={(event) => setAwardingUniversityId(event.target.value)}
+              className={admissionsControlClassName}
+            >
+              <option value="" disabled>
+                Select awarding university
+              </option>
+              {universityOptions.map((university) => (
+                <option
+                  key={university.awardingUniversityId}
+                  value={university.awardingUniversityId}
+                >
+                  {university.name}
+                </option>
+              ))}
+            </select>
+          )}
         </AdmissionsField>
 
         {mode === "EXISTING" ? (
@@ -1059,6 +1147,29 @@ function ConvertModal({
           </>
         )}
       </div>
+
+      {offeringId && selectedUniversity ? (
+        <dl className="grid gap-2 rounded border border-[var(--issm-border)] bg-[var(--issm-bg)] p-3 text-sm sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Lead / Applicant
+            </dt>
+            <dd className="m-0 font-medium">{admissionLeadDisplayName(lead)}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Programme / Offering
+            </dt>
+            <dd className="m-0 font-medium">{selectedOffering?.label ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Awarding University
+            </dt>
+            <dd className="m-0 font-medium">{selectedUniversity.name}</dd>
+          </div>
+        </dl>
+      ) : null}
     </ActionModal>
   );
 }
@@ -1240,6 +1351,7 @@ export function LeadCrmWorkspace({
   matchingApplicants,
   staffOptions,
   openOfferings,
+  offeringUniversities = [],
   institutionId,
   canManageLeads,
   canManageApplications,
@@ -2303,6 +2415,7 @@ export function LeadCrmWorkspace({
           lead={lead}
           institutionId={institutionId}
           openOfferings={openOfferings}
+          offeringUniversities={offeringUniversities}
           matchingApplicants={matchingApplicants}
           onClose={closeModal}
         />

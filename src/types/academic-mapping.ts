@@ -32,6 +32,7 @@ export type StudentAcademicEnrolment = {
   semester_id: string;
   section_id: string;
   specialization_id: string | null;
+  awarding_university_id?: string | null;
   status: EnrolmentStatus;
   effective_from: string;
   effective_to: string | null;
@@ -63,6 +64,7 @@ export type EnrolmentLabelView = StudentAcademicEnrolment & {
   semester_name?: string | null;
   section_name?: string | null;
   specialization_name?: string | null;
+  awarding_university_name?: string | null;
 };
 
 export type MappingListQuery = {

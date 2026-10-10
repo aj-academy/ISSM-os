@@ -80,6 +80,13 @@ describe("admissions leads UI contracts", () => {
     expect(detail).toContain("Create new applicant");
     expect(detail).toContain("Convert lead");
     expect(detail).toContain("Open Application");
+    expect(detail).toContain("Awarding University");
+    expect(detail).toContain("awardingUniversityId");
+    expect(detail).toContain(
+      "No awarding university is configured for this programme offering.",
+    );
+    expect(detailPage).toContain("listActiveOfferingUniversityOptions");
+    expect(leadsService).toContain("p_awarding_university_id");
   });
 
   it("wires protected routes, navigation and dashboard counts", () => {

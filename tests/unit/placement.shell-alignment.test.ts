@@ -60,22 +60,20 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
   it("9-13. Head / Coordinator / Student navigation remain correct without role destinations", () => {
     expect(resolveSidebarLinks("Placement Head", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",
-      "Companies",
-      "Drives",
-      "Student Data",
       "Students",
-      "Hiring Journey",
+      "Student Data",
+      "Companies",
+      "Placement Drives",
       "Offers & Joining",
       "Reports",
       "Team",
     ]);
     expect(resolveSidebarLinks("Placement Coordinator", "PLACEMENTS").map((l) => l.label)).toEqual([
       "Dashboard",
-      "Companies",
-      "Drives",
-      "Student Data",
       "Students",
-      "Hiring Journey",
+      "Student Data",
+      "Companies",
+      "Placement Drives",
       "Offers & Joining",
       "Reports",
     ]);
