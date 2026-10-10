@@ -70,9 +70,8 @@ describe("admissions awarding university contracts", () => {
 
     expect(service).toContain("listAwardingUniversities");
     expect(service).toContain("listOfferingUniversities");
-    expect(service).toContain(
-      "admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner",
-    );
+    expect(service).toContain("loadAwardingUniversityLookup");
+    expect(service).not.toContain("admission_awarding_universities!inner");
     expect(service).toContain("setApplicationAwardingUniversity");
     expect(actions).toContain("setApplicationAwardingUniversityAction");
     expect(apps).toContain("p_awarding_university_id");

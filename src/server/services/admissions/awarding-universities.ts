@@ -121,6 +121,46 @@ export async function upsertAwardingUniversity(
   return row as AdmissionAwardingUniversity;
 }
 
+type AwardingUniversityLookup = {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+};
+
+async function loadAwardingUniversityLookup(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  universityIds: string[],
+): Promise<Map<string, AwardingUniversityLookup>> {
+  const uniqueIds = [...new Set(universityIds.filter(Boolean))];
+  const byId = new Map<string, AwardingUniversityLookup>();
+  if (uniqueIds.length === 0) return byId;
+
+  // Avoid PostgREST embeds: offering_universities has two FKs to awarding_universities,
+  // which makes nested selects ambiguous/fail and hides names in convert/settings UI.
+  const { data, error } = await supabase
+    .from("admission_awarding_universities")
+    .select("id, code, name, status")
+    .eq("institution_id", institutionId)
+    .in("id", uniqueIds);
+  if (error) {
+    logger.error("Failed to load awarding universities for offering maps", {
+      code: error.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  for (const row of data ?? []) {
+    byId.set(row.id as string, {
+      id: row.id as string,
+      code: (row.code as string) ?? "",
+      name: (row.name as string) ?? "University",
+      status: (row.status as string) ?? "INACTIVE",
+    });
+  }
+  return byId;
+}
+
 export async function listActiveOfferingUniversityOptions(): Promise<
   Array<{
     offeringId: string;
@@ -131,15 +171,12 @@ export async function listActiveOfferingUniversityOptions(): Promise<
 > {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
+  const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  // Disambiguate: offering_universities has two FKs to awarding_universities
-  // (id-only + composite id/institution_id). Unhinted embeds fail in PostgREST.
   const { data, error } = await supabase
     .from("admission_program_offering_universities")
-    .select(
-      "admission_program_offering_id, awarding_university_id, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(code, name, status)",
-    )
-    .eq("institution_id", ctx.session.user.institution_id)
+    .select("admission_program_offering_id, awarding_university_id")
+    .eq("institution_id", institutionId)
     .eq("status", "ACTIVE");
   if (error) {
     logger.error("Failed to list active offering university options", {
@@ -147,19 +184,23 @@ export async function listActiveOfferingUniversityOptions(): Promise<
     });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? [])
+
+  const mappings = data ?? [];
+  const universities = await loadAwardingUniversityLookup(
+    supabase,
+    institutionId,
+    mappings.map((row) => row.awarding_university_id as string),
+  );
+
+  return mappings
     .map((row) => {
-      const univ = row.admission_awarding_universities as
-        | { code?: string; name?: string; status?: string }
-        | { code?: string; name?: string; status?: string }[]
-        | null;
-      const u = Array.isArray(univ) ? univ[0] : univ;
-      if (u?.status !== "ACTIVE") return null;
+      const university = universities.get(row.awarding_university_id as string);
+      if (!university || university.status !== "ACTIVE") return null;
       return {
         offeringId: row.admission_program_offering_id as string,
         awardingUniversityId: row.awarding_university_id as string,
-        name: u?.name ?? "University",
-        code: u?.code ?? "",
+        name: university.name,
+        code: university.code,
       };
     })
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
@@ -175,9 +216,7 @@ export async function listOfferingUniversities(
   const supabase = await createAuthenticatedServerClient();
   let query = supabase
     .from("admission_program_offering_universities")
-    .select(
-      "*, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(code, name)",
-    )
+    .select("*")
     .eq("institution_id", institutionId)
     .eq("admission_program_offering_id", offeringId)
     .order("created_at");
@@ -191,12 +230,16 @@ export async function listOfferingUniversities(
     });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => {
-    const univ = row.admission_awarding_universities as
-      | { code?: string; name?: string }
-      | { code?: string; name?: string }[]
-      | null;
-    const u = Array.isArray(univ) ? univ[0] : univ;
+
+  const mappings = data ?? [];
+  const universities = await loadAwardingUniversityLookup(
+    supabase,
+    institutionId,
+    mappings.map((row) => row.awarding_university_id as string),
+  );
+
+  return mappings.map((row) => {
+    const university = universities.get(row.awarding_university_id as string);
     return {
       id: row.id as string,
       institution_id: row.institution_id as string,
@@ -208,8 +251,8 @@ export async function listOfferingUniversities(
       updated_at: row.updated_at as string,
       created_by: (row.created_by as string | null) ?? null,
       updated_by: (row.updated_by as string | null) ?? null,
-      university_code: u?.code,
-      university_name: u?.name,
+      university_code: university?.code,
+      university_name: university?.name,
     };
   });
 }
