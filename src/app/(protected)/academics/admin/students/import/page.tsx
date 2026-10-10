@@ -1,3 +1,4 @@
+import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { ImportWorkspace } from "@/components/people/import-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -35,6 +36,8 @@ export default async function StudentImportPage({
   }
 
   return (
+    <div className="space-y-4">
+      <StudentsSectionNav active="import" />
       <ImportWorkspace
         type="STUDENT"
         configured={configured}
@@ -43,5 +46,6 @@ export default async function StudentImportPage({
         currentJob={currentJob}
         rows={rows}
       />
+    </div>
   );
 }
