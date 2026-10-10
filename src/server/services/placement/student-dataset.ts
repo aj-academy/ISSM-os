@@ -396,6 +396,82 @@ function qualificationRow(
   };
 }
 
+function qualificationFieldPatch(
+  institutionId: string,
+  userId: string,
+  student: ConsolidatedStudent,
+  provenance: "BULK_UPLOAD" | "MANUAL",
+  options?: { includeFullName?: boolean },
+) {
+  const row = qualificationRow(institutionId, userId, student, provenance);
+  return {
+    ...(options?.includeFullName ? { full_name: student.name } : {}),
+    campus: row.campus,
+    study_year: row.study_year,
+    specialization: row.specialization,
+    section_name: row.section_name,
+    house: row.house,
+    mentor_id: row.mentor_id,
+    tenth_percentage: row.tenth_percentage,
+    twelfth_percentage: row.twelfth_percentage,
+    ug_degree: row.ug_degree,
+    ug_college: row.ug_college,
+    ug_cgpa: row.ug_cgpa,
+    ug_percentage: row.ug_percentage,
+    mba_semester_1: row.mba_semester_1,
+    mba_semester_2: row.mba_semester_2,
+    mba_semester_3: row.mba_semester_3,
+    mba_semester_4: row.mba_semester_4,
+    provenance: row.provenance,
+    updated_by: userId,
+  };
+}
+
+/**
+ * Student Data list/edit keys students by placement_student_identities.id
+ * (`studentId` from list_placement_student_dataset). Updates must match
+ * placement_identity_id first; legacy qualification.id / student_id are fallbacks.
+ */
+async function updateQualificationByStudentKey(
+  studentKey: string,
+  patch: Record<string, unknown>,
+  options?: { placementOwnedOnly?: boolean },
+) {
+  const session = await requirePlacementOperator();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+  const key = studentKey.trim();
+  if (!key) {
+    throw new AppError("VALIDATION_ERROR", "Select a student.");
+  }
+
+  const tryUpdate = async (column: "placement_identity_id" | "student_id" | "id") => {
+    let request = supabase
+      .from("placement_student_qualifications")
+      .update(patch)
+      .eq("institution_id", institutionId)
+      .eq(column, key);
+    if (column === "id" || options?.placementOwnedOnly) {
+      request = request.is("student_id", null);
+    }
+    const { data, error } = await request.select("id");
+    if (error) {
+      logger.error("Placement qualification update failed", { code: error.code, column });
+      throw new AppError(
+        "VALIDATION_ERROR",
+        placementDatabaseMessage(error.message, "Student data could not be saved."),
+      );
+    }
+    return data?.length ?? 0;
+  };
+
+  if ((await tryUpdate("placement_identity_id")) > 0) return;
+  if (!options?.placementOwnedOnly && (await tryUpdate("student_id")) > 0) return;
+  if ((await tryUpdate("id")) > 0) return;
+
+  throw new AppError("NOT_FOUND", "Student data could not be saved.");
+}
+
 async function saveLinked(
   studentId: string,
   input: Parameters<typeof normalizeQualification>[0],
@@ -415,15 +491,39 @@ async function saveLinked(
       name: normalized.name,
     });
   const merged = mergeQualification(base, normalized);
-  const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase
-    .from("placement_student_qualifications")
-    .upsert(qualificationRow(session.user.institution_id, session.user.id, merged, provenance), {
-      onConflict: "institution_id,student_id",
+  const patch = qualificationFieldPatch(
+    session.user.institution_id,
+    session.user.id,
+    merged,
+    provenance,
+  );
+  try {
+    await updateQualificationByStudentKey(studentId, patch);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.code !== "NOT_FOUND") throw error;
+    // First-time academic link: resolve profile id from journey identity, then insert.
+    const supabase = await createAuthenticatedServerClient();
+    const { data: identity, error: identityError } = await supabase
+      .from("placement_student_identities")
+      .select("id, student_profile_id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("id", studentId)
+      .maybeSingle();
+    if (identityError || !identity?.student_profile_id) {
+      throw new AppError("NOT_FOUND", "Student data could not be saved.");
+    }
+    const { error: insertError } = await supabase.from("placement_student_qualifications").insert({
+      ...qualificationRow(session.user.institution_id, session.user.id, merged, provenance),
+      student_id: identity.student_profile_id,
+      placement_identity_id: identity.id,
     });
-  if (error) {
-    logger.error("Placement qualification save failed", { code: error.code });
-    throw new AppError("VALIDATION_ERROR", placementDatabaseMessage(error.message, "Student data could not be saved."));
+    if (insertError) {
+      logger.error("Placement qualification save failed", { code: insertError.code });
+      throw new AppError(
+        "VALIDATION_ERROR",
+        placementDatabaseMessage(insertError.message, "Student data could not be saved."),
+      );
+    }
   }
   return merged;
 }
@@ -489,7 +589,7 @@ async function insertPlacementOwned(
 }
 
 async function updatePlacementOwned(
-  qualificationId: string,
+  studentKey: string,
   input: Parameters<typeof normalizeQualification>[0],
   provenance: "BULK_UPLOAD" | "MANUAL",
 ) {
@@ -499,47 +599,23 @@ async function updatePlacementOwned(
     throw new AppError("VALIDATION_ERROR", normalized.errors[0] ?? "Please check the submitted information.");
   }
   const dataset = await listPlacementStudentDataset();
-  const current = dataset.find((row) => row.studentId === qualificationId);
+  const current = dataset.find((row) => row.studentId === studentKey);
   const student = mergeQualification(
     current ??
       blankConsolidated({
-        studentId: qualificationId,
+        studentId: studentKey,
         name: normalized.name,
       }),
     normalized,
   );
-  const row = storedQualification(session.user.institution_id, session.user.id, student, provenance);
-  const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase
-    .from("placement_student_qualifications")
-    .update({
-      full_name: row.full_name,
-      campus: row.campus,
-      study_year: row.study_year,
-      specialization: row.specialization,
-      section_name: row.section_name,
-      house: row.house,
-      mentor_id: row.mentor_id,
-      tenth_percentage: row.tenth_percentage,
-      twelfth_percentage: row.twelfth_percentage,
-      ug_degree: row.ug_degree,
-      ug_college: row.ug_college,
-      ug_cgpa: row.ug_cgpa,
-      ug_percentage: row.ug_percentage,
-      mba_semester_1: row.mba_semester_1,
-      mba_semester_2: row.mba_semester_2,
-      mba_semester_3: row.mba_semester_3,
-      mba_semester_4: row.mba_semester_4,
-      provenance: row.provenance,
-      updated_by: session.user.id,
-    })
-    .eq("id", qualificationId)
-    .eq("institution_id", session.user.institution_id)
-    .is("student_id", null);
-  if (error) {
-    logger.error("Placement student update failed", { code: error.code });
-    throw new AppError("VALIDATION_ERROR", placementDatabaseMessage(error.message, "Student data could not be saved."));
-  }
+  const patch = qualificationFieldPatch(
+    session.user.institution_id,
+    session.user.id,
+    student,
+    provenance,
+    { includeFullName: true },
+  );
+  await updateQualificationByStudentKey(studentKey, patch, { placementOwnedOnly: true });
 }
 
 async function persistPlacementStudent(
