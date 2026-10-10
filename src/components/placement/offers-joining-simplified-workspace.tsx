@@ -56,6 +56,8 @@ import {
   rosterAcceptanceLabel,
   rosterJoiningLabel,
   rosterOfferLetterLabel,
+  isDraftClearedRosterRow,
+  rosterFinalResultLabel,
   rosterRowCategory,
   type PlacementDriveOutcomeRosterRow,
 } from "@/types/placement";
@@ -70,6 +72,7 @@ type RosterSummary = {
   cleared: number;
   actionableCleared: number;
   notCleared: number;
+  draftCleared?: number;
   pending: number;
   withOffers: number;
   accepted: number;
@@ -116,9 +119,10 @@ function SectionActionFeedback({ result }: { result: PlacementActionResult | nul
 }
 
 function FinalResultBadge({ row }: { row: PlacementDriveOutcomeRosterRow }) {
-  const cat = rosterRowCategory(row);
+  const label = rosterFinalResultLabel(row);
   const colors = {
     Cleared: "bg-[#E3F9E5] text-[#05603A]",
+    "Draft Cleared": "bg-[#FFF3CD] text-[#7D5700]",
     "Not Cleared": "bg-[#FFE3E3] text-[#A61C00]",
     Pending: "bg-[#FFF3CD] text-[#7D5700]",
   };
@@ -126,10 +130,10 @@ function FinalResultBadge({ row }: { row: PlacementDriveOutcomeRosterRow }) {
     <span
       className={cn(
         "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
-        colors[cat],
+        colors[label],
       )}
     >
-      {cat}
+      {label}
     </span>
   );
 }
@@ -294,28 +298,31 @@ function ManagePlacementModal({
             <span className="text-xs text-[var(--staff-muted,#627D98)]">{row.department}</span>
           ) : null}
           <FinalResultBadge row={row} />
-          {category === "Cleared" && !isActionable ? (
+          {isDraftClearedRosterRow(row) ? (
             <span className="rounded-full bg-[#FFF3CD] px-2 py-0.5 text-xs font-medium text-[#7D5700]">
               Draft — view only
             </span>
           ) : null}
         </div>
 
-        {!isActionable && category !== "Cleared" ? (
+        {!isActionable && category === "Not Cleared" ? (
           <PlacementFeedback
             ok={false}
-            message={
-              category === "Not Cleared"
-                ? "Student did not clear final selection. No offer actions available."
-                : "No final result yet. No offer actions available."
-            }
+            message="Student did not clear final selection. No offer actions available."
           />
         ) : null}
 
-        {category === "Cleared" && !isActionable ? (
+        {!isActionable && category === "Pending" && !isDraftClearedRosterRow(row) ? (
           <PlacementFeedback
             ok={false}
-            message="Draft Final Result — preparation only. Publish Final Selection before creating or issuing an offer."
+            message="No final result yet. No offer actions available."
+          />
+        ) : null}
+
+        {isDraftClearedRosterRow(row) ? (
+          <PlacementFeedback
+            ok={false}
+            message="Draft Cleared — view only until Final Selection is published. Offer management stays locked."
           />
         ) : null}
 

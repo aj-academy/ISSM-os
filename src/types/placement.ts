@@ -1760,10 +1760,8 @@ export type PlacementDriveOutcomeRosterRow = {
  * Categorise a roster row for TAB display purposes.
  *
  * Cleared     = SELECTED AND header is PUBLISHED or CLOSED (is_actionable).
- *               Note: the Final Result COLUMN always displays "Cleared" for any SELECTED student,
- *               but the tab only shows actionable ones under "Cleared".
  * Not Cleared = NOT_SELECTED | WAITLISTED | WITHDRAWN.
- * Pending     = no result row OR header DRAFT/RESULTS_DRAFT (includes SELECTED+DRAFT) OR result null.
+ * Pending     = no result row OR SELECTED under DRAFT/RESULTS_DRAFT (Draft Cleared).
  */
 export function rosterRowCategory(
   row: Pick<PlacementDriveOutcomeRosterRow, "final_result_status" | "final_selection_header_status">,
@@ -1783,6 +1781,31 @@ export function rosterRowCategory(
     return "Cleared";
   }
   // SELECTED + DRAFT/RESULTS_DRAFT header, or no result at all → Pending
+  return "Pending";
+}
+
+/** True when Final Result is SELECTED but the header is not yet published/closed. */
+export function isDraftClearedRosterRow(
+  row: Pick<PlacementDriveOutcomeRosterRow, "final_result_status" | "final_selection_header_status">,
+): boolean {
+  return (
+    row.final_result_status === "SELECTED" &&
+    !!row.final_selection_header_status &&
+    ["DRAFT", "RESULTS_DRAFT"].includes(row.final_selection_header_status)
+  );
+}
+
+/**
+ * Final Result column label.
+ * Distinguishes Draft Cleared (view-only) from Published Cleared (Manage).
+ */
+export function rosterFinalResultLabel(
+  row: Pick<PlacementDriveOutcomeRosterRow, "final_result_status" | "final_selection_header_status">,
+): "Cleared" | "Draft Cleared" | "Not Cleared" | "Pending" {
+  const category = rosterRowCategory(row);
+  if (category === "Cleared") return "Cleared";
+  if (category === "Not Cleared") return "Not Cleared";
+  if (isDraftClearedRosterRow(row)) return "Draft Cleared";
   return "Pending";
 }
 

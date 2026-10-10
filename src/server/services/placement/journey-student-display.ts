@@ -49,23 +49,83 @@ async function displaysFromProfiles(
 ): Promise<Map<string, PlacementJourneyStudentDisplay>> {
   const map = new Map<string, PlacementJourneyStudentDisplay>();
   if (identityIds.length === 0) return map;
-  const { data, error } = await supabase
-    .from("student_profiles")
-    .select("id, register_number, full_name, official_email, mobile")
+
+  const { data: identities } = await supabase
+    .from("placement_student_identities")
+    .select("id, student_profile_id")
     .eq("institution_id", institutionId)
     .in("id", identityIds);
-  if (error || !data) return map;
-  for (const row of data) {
-    const id = String(row.id);
-    map.set(id, {
-      identityId: id,
-      studentProfileId: id,
-      name: String(row.full_name ?? ""),
-      campus: null,
-      specialization: null,
-      email: row.official_email == null ? null : String(row.official_email),
-      mobile: row.mobile == null ? null : String(row.mobile),
-      registerNumber: String(row.register_number ?? ""),
+
+  const profileIds = [
+    ...new Set(
+      (identities ?? [])
+        .map((row) => (row.student_profile_id == null ? null : String(row.student_profile_id)))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  // Legacy academic-linked rows may still equal identity id == profile id.
+  const directProfileIds = identityIds.filter((id) => !profileIds.includes(id));
+  const allProfileIds = [...new Set([...profileIds, ...directProfileIds])];
+
+  const profileById = new Map<
+    string,
+    { id: string; register_number: string | null; full_name: string | null; official_email: string | null; mobile: string | null }
+  >();
+  if (allProfileIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("student_profiles")
+      .select("id, register_number, full_name, official_email, mobile")
+      .eq("institution_id", institutionId)
+      .in("id", allProfileIds);
+    for (const row of profiles ?? []) {
+      profileById.set(String(row.id), row);
+    }
+  }
+
+  const { data: qualifications } = await supabase
+    .from("placement_student_qualifications")
+    .select("placement_identity_id, full_name, campus, specialization, updated_at")
+    .eq("institution_id", institutionId)
+    .in("placement_identity_id", identityIds)
+    .order("updated_at", { ascending: false });
+
+  const qualByIdentity = new Map<
+    string,
+    { full_name: string | null; campus: string | null; specialization: string | null }
+  >();
+  for (const row of qualifications ?? []) {
+    const identityId = String(row.placement_identity_id ?? "");
+    if (!identityId || qualByIdentity.has(identityId)) continue;
+    qualByIdentity.set(identityId, {
+      full_name: row.full_name == null ? null : String(row.full_name),
+      campus: row.campus == null ? null : String(row.campus),
+      specialization: row.specialization == null ? null : String(row.specialization),
+    });
+  }
+
+  const identityById = new Map(
+    (identities ?? []).map((row) => [String(row.id), row] as const),
+  );
+
+  for (const identityId of identityIds) {
+    const identity = identityById.get(identityId);
+    const profileId =
+      identity?.student_profile_id == null ? null : String(identity.student_profile_id);
+    const profile =
+      (profileId ? profileById.get(profileId) : undefined) ??
+      profileById.get(identityId);
+    const qual = qualByIdentity.get(identityId);
+    const name = String(profile?.full_name ?? qual?.full_name ?? "").trim();
+    if (!profile && !qual) continue;
+    map.set(identityId, {
+      identityId,
+      studentProfileId: profile ? String(profile.id) : profileId,
+      name,
+      campus: qual?.campus ?? null,
+      specialization: qual?.specialization ?? null,
+      email: profile?.official_email == null ? null : String(profile.official_email),
+      mobile: profile?.mobile == null ? null : String(profile.mobile),
+      registerNumber: String(profile?.register_number ?? "").trim(),
     });
   }
   return map;
