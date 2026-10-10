@@ -27,6 +27,7 @@ import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { recordCrmEvent } from "@/server/services/admissions/crm-events";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
   ADMISSION_LEAD_TRANSITIONS,
@@ -43,6 +44,8 @@ import {
   type CreateAdmissionLeadResult,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
+
+export type LeadChannelOpenKind = "PHONE" | "EMAIL" | "WHATSAPP";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -833,6 +836,14 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     .select("*")
     .single();
   if (error) mapWriteError(error, "Unable to update lead status.");
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: data.id,
+    eventType: "STATUS_CHANGED",
+    performedBy: ctx.session.user.id,
+    fromValue: before.status as string,
+    toValue: data.status,
+  });
   await audit(
     ctx.session,
     "LEAD_STATUS_CHANGED",
@@ -1012,9 +1023,41 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     .select("*")
     .single();
   if (error) mapWriteError(error, "Unable to assign lead.");
+
+  const isReassignment = previousOwner != null && nextOwner != null;
+  const selfClaim = previousOwner === null && nextOwner === ctx.session.user.id;
+  const eventType = isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
+  const reason = isReassignment
+    ? "Manual reassignment."
+    : selfClaim
+      ? "Self-claim."
+      : previousOwner != null && nextOwner == null
+        ? "Owner cleared."
+        : "Manual assignment.";
+
+  await supabase.from("admission_lead_assignment_events").insert({
+    institution_id: ctx.session.user.institution_id,
+    lead_id: data.id,
+    event_type: eventType,
+    previous_owner_user_id: previousOwner,
+    new_owner_user_id: nextOwner,
+    assignment_mode: null,
+    reason,
+    performed_by: ctx.session.user.id,
+  });
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: data.id,
+    eventType,
+    performedBy: ctx.session.user.id,
+    fromValue: previousOwner,
+    toValue: nextOwner,
+    remarks: reason,
+  });
+
   await audit(
     ctx.session,
-    "LEAD_ASSIGNED",
+    isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED",
     row!.id,
     admissionLeadAuditSnapshot(before as AdmissionLead),
     admissionLeadAuditSnapshot(row as AdmissionLead),
@@ -1094,13 +1137,20 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
     .single();
   if (error) mapWriteError(error, "Unable to add follow-up.");
 
+  const isInternalNote =
+    data.followUpType === "OTHER" && String(data.summary ?? "").startsWith("Note:");
+  // Channel opens use logLeadChannelOpened — never treat INITIATED / notes as contact.
+  const countsAsContact = data.outcome !== "INITIATED" && !isInternalNote;
+
   const leadPatch: Record<string, unknown> = {
     updated_by: ctx.session.user.id,
   };
   if (nextFollowUpAt) leadPatch.next_follow_up_at = nextFollowUpAt;
-  if (lead.status === "NEW") leadPatch.status = "CONTACTED";
-  else if (lead.status === "CONTACTED" || lead.status === "QUALIFIED") {
-    leadPatch.status = "FOLLOW_UP";
+  if (countsAsContact) {
+    if (lead.status === "NEW") leadPatch.status = "CONTACTED";
+    else if (lead.status === "CONTACTED" || lead.status === "QUALIFIED") {
+      leadPatch.status = "FOLLOW_UP";
+    }
   }
 
   const { error: leadUpdateError } = await supabase
@@ -1110,12 +1160,70 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
     .eq("institution_id", ctx.session.user.institution_id);
   if (leadUpdateError) mapWriteError(leadUpdateError, "Unable to update lead follow-up.");
 
+  if (isInternalNote) {
+    await recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      eventType: "NOTE_ADDED",
+      performedBy: ctx.session.user.id,
+      followupId: followup!.id,
+      remarks: data.summary,
+    });
+  }
+
   await audit(ctx.session, "LEAD_FOLLOWUP_ADDED", data.leadId, null, {
     followup_id: followup!.id,
     follow_up_type: followup!.follow_up_type,
     occurred_at: followup!.occurred_at,
   });
   return followup as AdmissionLeadFollowup;
+}
+
+/**
+ * Records that staff opened tel: / mailto: / wa.me — not a sent/connected claim.
+ * Does not change lead status and does not create a follow-up work item.
+ */
+export async function logLeadChannelOpened(
+  input: { leadId: string; channel: LeadChannelOpenKind },
+  clientInstitutionId: string,
+) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("id")
+    .eq("id", input.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+
+  const eventType =
+    input.channel === "PHONE"
+      ? "PHONE_ACTION_OPENED"
+      : input.channel === "EMAIL"
+        ? "EMAIL_COMPOSE_OPENED"
+        : "WHATSAPP_OPENED";
+  const remarks =
+    input.channel === "PHONE"
+      ? "Phone dialer opened (outcome not verified)."
+      : input.channel === "EMAIL"
+        ? "Email compose opened (not sent by CRM)."
+        : "WhatsApp deep link opened (not sent by CRM).";
+
+  await recordCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: input.leadId,
+    eventType,
+    performedBy: ctx.session.user.id,
+    toValue: input.channel,
+    remarks,
+  });
+
+  return { leadId: input.leadId, eventType };
 }
 
 export async function convertLead(input: unknown, clientInstitutionId: string) {

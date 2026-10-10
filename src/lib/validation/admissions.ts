@@ -1769,11 +1769,13 @@ export const admissionLeadCallLogSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.createFollowupAfterCall && !value.followupDueAt) {
+    const needsFollowup =
+      value.createFollowupAfterCall || value.outcome === "CALLBACK_REQUESTED";
+    if (needsFollowup && !value.followupDueAt) {
       ctx.addIssue({
         code: "custom",
         path: ["followupDueAt"],
-        message: "Follow-up due date/time is required.",
+        message: "Follow-up due date/time is required for this call outcome.",
       });
     }
   });

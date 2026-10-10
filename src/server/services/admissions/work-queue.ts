@@ -1,8 +1,10 @@
 import "server-only";
 
 import {
+  deriveFirstContactOperationalState,
   isFirstContactSlaBreached,
   normalizeFirstContactSlaMinutes,
+  type FirstContactOperationalState,
 } from "@/lib/admissions/first-contact-sla";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
@@ -124,16 +126,20 @@ export type AdmissionAwaitingFirstContactLead = {
   leadNumber: string | null;
   leadName: string;
   source: string;
+  /** Intake/created time (lead age). */
   receivedAt: string;
+  /** Latest assignment clock used for assignment-response SLA. */
+  assignedAt: string;
   assignedToUserId: string | null;
   slaBreached: boolean;
+  operationalState: FirstContactOperationalState;
 };
 
 /**
- * NEW leads (from any provider or manual entry) that nobody has contacted
- * yet. Surfaced on My Work so provider leads are actionable before any
- * follow-up exists. No due time is invented; when the institution configures
- * first_contact_sla_minutes, leads older than that are flagged.
+ * Newly assigned / uncontacted NEW leads. Surfaced on My Work.
+ * Assignment-response SLA clock = latest LEAD_ASSIGNED / LEAD_REASSIGNED /
+ * ASSIGNMENT_ENGINE_APPLIED when present; otherwise intake/created time.
+ * Channel opens and notes do not clear NEW (see logLeadChannelOpened).
  */
 export async function listLeadsAwaitingFirstContact(
   scope: "MY" | "TEAM",
@@ -166,14 +172,35 @@ export async function listLeadsAwaitingFirstContact(
   ]);
   if (error) throw new AppError("INTERNAL_ERROR");
 
+  const rows = data ?? [];
+  const leadIds = rows.map((row) => row.id as string);
+  const latestAssignmentByLead = new Map<string, string>();
+  if (leadIds.length > 0) {
+    const { data: assignmentRows } = await supabase
+      .from("admission_lead_assignment_events")
+      .select("lead_id, performed_at")
+      .eq("institution_id", institutionId)
+      .in("lead_id", leadIds)
+      .in("event_type", ["LEAD_ASSIGNED", "LEAD_REASSIGNED", "ASSIGNMENT_ENGINE_APPLIED"])
+      .order("performed_at", { ascending: false });
+    for (const event of assignmentRows ?? []) {
+      const leadId = event.lead_id as string;
+      if (!latestAssignmentByLead.has(leadId)) {
+        latestAssignmentByLead.set(leadId, event.performed_at as string);
+      }
+    }
+  }
+
   const slaMinutes = normalizeFirstContactSlaMinutes(
     (settings as { first_contact_sla_minutes?: number | null } | null)?.first_contact_sla_minutes,
   );
   const now = Date.now();
   return {
     slaMinutes,
-    items: (data ?? []).map((row) => {
+    items: rows.map((row) => {
       const receivedAt = (row.intake_received_at as string | null) ?? (row.created_at as string);
+      const assignedToUserId = (row.assigned_to_user_id as string | null) ?? null;
+      const assignedAt = latestAssignmentByLead.get(row.id as string) ?? receivedAt;
       return {
         id: row.id as string,
         leadNumber: (row.lead_number as string | null) ?? null,
@@ -184,8 +211,16 @@ export async function listLeadsAwaitingFirstContact(
         }),
         source: row.source as string,
         receivedAt,
-        assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
-        slaBreached: isFirstContactSlaBreached(receivedAt, slaMinutes, now),
+        assignedAt,
+        assignedToUserId,
+        slaBreached: isFirstContactSlaBreached(assignedAt, slaMinutes, now),
+        operationalState: deriveFirstContactOperationalState({
+          assignedToUserId,
+          hasSuccessfulContact: false,
+          clockStartedAt: assignedAt,
+          slaMinutes,
+          now,
+        }),
       };
     }),
   };

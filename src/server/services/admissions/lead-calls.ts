@@ -110,8 +110,10 @@ function mapCallRow(row: Record<string, unknown>): AdmissionLeadCall {
 }
 
 /**
- * Logs a call outcome for a lead. CALLBACK_REQUESTED does NOT automatically
- * create a follow-up — callers must opt in via createFollowupAfterCall.
+ * Logs a call outcome for a lead.
+ * CALLBACK_REQUESTED requires followupDueAt (validation) and creates a scheduled
+ * follow-up. Other outcomes create a follow-up only when createFollowupAfterCall
+ * is explicitly set with a due time.
  */
 export async function logCall(input: unknown, clientInstitutionId: string) {
   requireConfigured();
@@ -130,6 +132,7 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
 
   const calledAt = data.calledAt ? new Date(data.calledAt).toISOString() : new Date().toISOString();
+  const successfulContact = data.outcome === "CONNECTED";
 
   const { data: row, error } = await supabase
     .from("admission_lead_calls")
@@ -147,6 +150,26 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
     .single();
   if (error) mapWriteError(error, "Unable to log call.");
 
+  // CONNECTED = successful contact → move NEW → CONTACTED.
+  // NO_ANSWER / BUSY / ATTEMPTED must not auto-close or mark not-interested.
+  if (successfulContact && lead.status === "NEW") {
+    const { error: statusError } = await supabase
+      .from("admission_leads")
+      .update({ status: "CONTACTED", updated_by: ctx.session.user.id })
+      .eq("id", data.leadId)
+      .eq("institution_id", ctx.session.user.institution_id);
+    if (statusError) mapWriteError(statusError, "Unable to update lead after connected call.");
+    await recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      eventType: "STATUS_CHANGED",
+      performedBy: ctx.session.user.id,
+      fromValue: "NEW",
+      toValue: "CONTACTED",
+      remarks: "Auto-advanced after connected call.",
+    });
+  }
+
   await audit(ctx.session, "LEAD_CALL_LOGGED", row!.id, {
     lead_id: data.leadId,
     outcome: data.outcome,
@@ -162,7 +185,10 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
   });
 
   let createdFollowupId: string | null = null;
-  if (data.createFollowupAfterCall && data.followupDueAt) {
+  const shouldCreateFollowup =
+    Boolean(data.followupDueAt) &&
+    (data.createFollowupAfterCall || data.outcome === "CALLBACK_REQUESTED");
+  if (shouldCreateFollowup && data.followupDueAt) {
     const { createScheduledFollowup } = await import("@/server/services/admissions/lead-followups");
     const followup = await createScheduledFollowup(
       {

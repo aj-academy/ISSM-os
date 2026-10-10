@@ -177,11 +177,18 @@ const DATE_PRESETS: Array<{ id: DatePreset; label: string }> = [
 const ACTIVITY_PAGE_SIZE = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const INTAKE_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], string>> = {
+const CRM_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], string>> = {
   LEAD_RECEIVED: "Lead received",
   LEAD_IMPORTED: "Lead imported",
   LEAD_CREATED_FROM_INTEGRATION: "Lead created from integration",
   INTEGRATION_DUPLICATE: "Repeat enquiry from integration (duplicate)",
+  PHONE_ACTION_OPENED: "Phone dialer opened",
+  EMAIL_COMPOSE_OPENED: "Email compose opened",
+  WHATSAPP_OPENED: "WhatsApp opened",
+  NOTE_ADDED: "Internal note added",
+  STATUS_CHANGED: "Lead status changed",
+  // LEAD_ASSIGNED / LEAD_REASSIGNED are rendered from assignment_events only
+  // to avoid duplicate timeline rows.
 };
 
 /* -------------------------------------------------------------------------- */
@@ -340,19 +347,30 @@ function buildActivityEntries({
         time: event.performed_at,
       })),
     ...crmEvents
-      .filter((event) => INTAKE_TIMELINE_TITLES[event.event_type])
-      .map((event) => ({
-        id: `crm-event-${event.id}`,
-        kind: "crm" as const,
-        title: INTAKE_TIMELINE_TITLES[event.event_type]!,
-        detail: event.remarks ?? undefined,
-        meta: formatDateTime(event.performed_at),
-        tone:
-          event.event_type === "INTEGRATION_DUPLICATE"
-            ? ("warning" as const)
-            : ("neutral" as const),
-        time: event.performed_at,
-      })),
+      .filter((event) => CRM_TIMELINE_TITLES[event.event_type])
+      .map((event) => {
+        const statusDetail =
+          event.event_type === "STATUS_CHANGED" && event.from_value && event.to_value
+            ? `${event.from_value} → ${event.to_value}`
+            : null;
+        return {
+          id: `crm-event-${event.id}`,
+          kind: "crm" as const,
+          title: CRM_TIMELINE_TITLES[event.event_type]!,
+          detail: statusDetail ?? event.remarks ?? undefined,
+          meta: `${formatDateTime(event.performed_at)}${
+            event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+          }`,
+          tone:
+            event.event_type === "INTEGRATION_DUPLICATE" ||
+            event.event_type === "PHONE_ACTION_OPENED" ||
+            event.event_type === "EMAIL_COMPOSE_OPENED" ||
+            event.event_type === "WHATSAPP_OPENED"
+              ? ("warning" as const)
+              : ("neutral" as const),
+          time: event.performed_at,
+        };
+      }),
     ...sourceAttributions.map((attr) => ({
       id: `source-attr-${attr.id}`,
       kind: "source" as const,
@@ -756,17 +774,19 @@ function CallModal({
   leadId,
   mobile,
   onClose,
+  onDialOpened,
 }: {
   institutionId: string;
   leadId: string;
   mobile: string;
   onClose: () => void;
+  onDialOpened?: () => void;
 }) {
   return (
     <ActionModal
-      title="Log Call"
-      description="Record the outcome of a call. No telephony integration."
-      submitLabel="Log call"
+      title="Log Call Outcome"
+      description="Opening the dialer is not a completed call. Log the outcome after you return."
+      submitLabel="Log call outcome"
       pendingLabel="Logging…"
       submit={logCallAction}
       onClose={onClose}
@@ -774,18 +794,22 @@ function CallModal({
       <HiddenLead institutionId={institutionId} leadId={leadId} />
       <a
         href={`tel:${mobile}`}
+        onClick={() => onDialOpened?.()}
         className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 text-sm font-semibold text-[var(--issm-navy)] no-underline"
       >
         <Phone className="h-4 w-4" aria-hidden />
-        Dial {mobile}
+        Open phone dialer · {mobile}
       </a>
+      <p className="m-0 text-xs text-[var(--issm-muted)]">
+        No telephony provider is connected — duration and connect state are manual.
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <AdmissionsField id="crm-call-outcome" label="Outcome" required>
           <select
             id="crm-call-outcome"
             name="outcome"
             required
-            defaultValue="CONNECTED"
+            defaultValue="ATTEMPTED"
             className={admissionsControlClassName}
           >
             {ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => (
@@ -795,7 +819,7 @@ function CallModal({
             ))}
           </select>
         </AdmissionsField>
-        <AdmissionsField id="crm-call-duration" label="Duration (seconds)">
+        <AdmissionsField id="crm-call-duration" label="Duration (seconds, optional)">
           <Input id="crm-call-duration" name="durationSeconds" type="number" min={0} />
         </AdmissionsField>
         <AdmissionsField id="crm-call-remarks" label="Remarks" className="sm:col-span-2">
@@ -814,7 +838,10 @@ function CallModal({
           />
           Schedule callback follow-up
         </label>
-        <AdmissionsField id="crm-call-callback-due" label="Callback due">
+        <AdmissionsField
+          id="crm-call-callback-due"
+          label="Next follow-up (required for Callback requested)"
+        >
           <Input id="crm-call-callback-due" name="followupDueAt" type="datetime-local" />
         </AdmissionsField>
       </div>
@@ -1476,7 +1503,7 @@ export function LeadCrmWorkspace({
     else if (hash === "#lead-convert") setTab("application");
   }, []);
 
-  function logChannel(channel: "WHATSAPP" | "EMAIL") {
+  function logChannel(channel: "WHATSAPP" | "EMAIL" | "PHONE") {
     if (!canManageLeads || leadIsTerminal) return;
     const formData = new FormData();
     formData.set("institutionId", institutionId);
@@ -1592,14 +1619,15 @@ export function LeadCrmWorkspace({
                   rel="noopener noreferrer"
                   className={cn(quickBtn, quickBtnEnabled)}
                   onClick={() => logChannel("WHATSAPP")}
+                  title="Opens WhatsApp — not marked sent by CRM"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  WhatsApp
+                  Open WhatsApp
                 </a>
               ) : (
                 <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  WhatsApp
+                  Open WhatsApp
                 </span>
               )}
               {canLogCall ? (
@@ -1607,14 +1635,20 @@ export function LeadCrmWorkspace({
                   type="button"
                   className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
                   onClick={() => setModal({ kind: "call" })}
+                  title="Open dialer, then log call outcome"
                 >
                   <Phone className="h-4 w-4" aria-hidden />
-                  Call
+                  Log Call
                 </button>
               ) : (
-                <a href={`tel:${lead.mobile}`} className={cn(quickBtn, quickBtnEnabled)}>
+                <a
+                  href={`tel:${lead.mobile}`}
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  onClick={() => logChannel("PHONE")}
+                  title="Opens phone dialer only — not a logged call"
+                >
                   <Phone className="h-4 w-4" aria-hidden />
-                  Call
+                  Open phone
                 </a>
               )}
               {hasEmail ? (
@@ -1622,14 +1656,15 @@ export function LeadCrmWorkspace({
                   href={`mailto:${lead.email}`}
                   className={cn(quickBtn, quickBtnEnabled)}
                   onClick={() => logChannel("EMAIL")}
+                  title="Opens email client — not marked sent by CRM"
                 >
                   <Mail className="h-4 w-4" aria-hidden />
-                  Email
+                  Open Email
                 </a>
               ) : (
                 <span aria-disabled title="No email on lead" className={cn(quickBtn, quickBtnDisabled)}>
                   <Mail className="h-4 w-4" aria-hidden />
-                  Email
+                  Open Email
                 </span>
               )}
               {canAddFollowup ? (
@@ -2323,14 +2358,15 @@ export function LeadCrmWorkspace({
             rel="noopener noreferrer"
             className={cn(sheetBtn, "text-[var(--issm-green)]")}
             onClick={() => logChannel("WHATSAPP")}
+            title="Opens WhatsApp — not marked sent by CRM"
           >
             <MessageCircle className="h-5 w-5" aria-hidden />
-            WhatsApp
+            Open WhatsApp
           </a>
         ) : (
           <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
             <MessageCircle className="h-5 w-5" aria-hidden />
-            WhatsApp
+            Open WhatsApp
           </span>
         )}
         {canLogCall ? (
@@ -2338,14 +2374,20 @@ export function LeadCrmWorkspace({
             type="button"
             className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
             onClick={() => setModal({ kind: "call" })}
+            title="Open dialer, then log call outcome"
           >
             <Phone className="h-5 w-5" aria-hidden />
-            Call
+            Log Call
           </button>
         ) : (
-          <a href={`tel:${lead.mobile}`} className={cn(sheetBtn, "text-[var(--issm-navy)]")}>
+          <a
+            href={`tel:${lead.mobile}`}
+            className={cn(sheetBtn, "text-[var(--issm-navy)]")}
+            onClick={() => logChannel("PHONE")}
+            title="Opens phone dialer only — not a logged call"
+          >
             <Phone className="h-5 w-5" aria-hidden />
-            Call
+            Open phone
           </a>
         )}
         {hasEmail ? (
@@ -2353,14 +2395,15 @@ export function LeadCrmWorkspace({
             href={`mailto:${lead.email}`}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
             onClick={() => logChannel("EMAIL")}
+            title="Opens email client — not marked sent by CRM"
           >
             <Mail className="h-5 w-5" aria-hidden />
-            Email
+            Open Email
           </a>
         ) : (
           <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
             <Mail className="h-5 w-5" aria-hidden />
-            Email
+            Open Email
           </span>
         )}
         {canAddFollowup ? (
@@ -2390,6 +2433,7 @@ export function LeadCrmWorkspace({
           leadId={lead.id}
           mobile={lead.mobile}
           onClose={closeModal}
+          onDialOpened={() => logChannel("PHONE")}
         />
       ) : null}
       {modal?.kind === "task" ? (
