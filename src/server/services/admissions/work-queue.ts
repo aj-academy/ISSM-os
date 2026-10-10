@@ -228,7 +228,12 @@ export async function listLeadsAwaitingFirstContact(
 
 export async function getWorkQueueCounts(
   scope: "MY" | "TEAM",
-  filters: { counsellorId?: string; programmeId?: string; activityType?: "FOLLOW_UP" | "TASK" | "ALL" } = {},
+  filters: {
+    counsellorId?: string;
+    programmeId?: string;
+    activityType?: "FOLLOW_UP" | "TASK" | "ALL";
+    date?: string;
+  } = {},
 ) {
   requireConfigured();
   await requireAdmissionsUser();
