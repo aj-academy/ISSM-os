@@ -7,7 +7,7 @@ describe("academics admissions handover placement regression", () => {
     const migration = readFileSync(
       path.resolve(
         process.cwd(),
-        "supabase/migrations/20261010120000_academics_admission_handover_auth_bridge.sql",
+        "supabase/migrations/20261010160000_academics_admission_handover_auth_bridge.sql",
       ),
       "utf8",
     );

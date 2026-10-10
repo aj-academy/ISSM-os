@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationPath =
-  "supabase/migrations/20261010120000_academics_admission_handover_auth_bridge.sql";
+  "supabase/migrations/20261010160000_academics_admission_handover_auth_bridge.sql";
 const migration = readFileSync(path.resolve(process.cwd(), migrationPath), "utf8");
 
 describe("academics admission handover auth bridge migration", () => {
@@ -52,4 +52,15 @@ describe("academics admission handover auth bridge migration", () => {
       /function public\.academics_finalize_admission_student_handover[\s\S]*_finalize_admission_student_handover_core/,
     );
   });
+
+  it("preserves awarding-university mapping contract from main", () => {
+    expect(migration).toContain("awarding_university_id = v_conf.awarding_university_id");
+    expect(migration).toContain(
+      "Academic mapping is not configured for the confirmed awarding university.",
+    );
+    expect(migration).toContain(
+      "m.awarding_university_id is not distinct from c.awarding_university_id",
+    );
+  });
 });
+

@@ -52,6 +52,9 @@ begin
   if v_conf.status <> 'CONFIRMED' then
     raise exception 'ADMISSIONS_VALIDATION: only CONFIRMED admissions can be handed over';
   end if;
+  if v_conf.awarding_university_id is null then
+    raise exception 'ADMISSIONS_VALIDATION: Academic mapping is not configured for the confirmed awarding university.';
+  end if;
 
   select * into v_handover
   from public.admission_student_handovers
@@ -70,6 +73,10 @@ begin
     and institution_id = v_inst
   for update;
 
+  if v_app.awarding_university_id is distinct from v_conf.awarding_university_id then
+    raise exception 'ADMISSIONS_VALIDATION: application awarding university does not match confirmation';
+  end if;
+
   select * into v_applicant
   from public.admission_applicants
   where id = v_conf.applicant_id
@@ -79,11 +86,12 @@ begin
   select * into v_map
   from public.admission_offering_academic_mappings
   where admission_program_offering_id = v_conf.admission_program_offering_id
+    and awarding_university_id = v_conf.awarding_university_id
     and institution_id = v_inst
     and status = 'ACTIVE'
   for update;
   if not found then
-    raise exception 'ADMISSIONS_VALIDATION: ACADEMIC_BATCH_MAPPING_MISSING';
+    raise exception 'ADMISSIONS_VALIDATION: Academic mapping is not configured for the confirmed awarding university.';
   end if;
 
   select * into v_user
@@ -159,14 +167,25 @@ begin
        or v_enrol.batch_id is distinct from v_map.batch_id then
       raise exception 'ADMISSIONS_VALIDATION: ACADEMIC_ENROLLMENT_CONFLICT';
     end if;
+    if v_enrol.awarding_university_id is null then
+      update public.student_academic_enrolments
+      set awarding_university_id = v_conf.awarding_university_id,
+          updated_at = now()
+      where id = v_enrol.id
+        and institution_id = v_inst
+      returning * into v_enrol;
+    elsif v_enrol.awarding_university_id is distinct from v_conf.awarding_university_id then
+      raise exception 'ADMISSIONS_VALIDATION: ACADEMIC_ENROLLMENT_CONFLICT';
+    end if;
   else
     insert into public.student_academic_enrolments (
       institution_id, student_profile_id, programme_id, batch_id,
-      semester_id, section_id, status, effective_from,
+      semester_id, section_id, awarding_university_id, status, effective_from,
       created_by
     ) values (
       v_inst, v_student.id, v_map.programme_id, v_map.batch_id,
-      v_map.semester_id, v_map.section_id, 'ACTIVE', current_date,
+      v_map.semester_id, v_map.section_id, v_conf.awarding_university_id,
+      'ACTIVE', current_date,
       auth.uid()
     )
     returning * into v_enrol;
@@ -242,6 +261,7 @@ begin
       'user_id', v_handover.user_id,
       'student_profile_id', v_handover.student_profile_id,
       'academic_enrollment_id', v_handover.academic_enrollment_id,
+      'awarding_university_id', v_conf.awarding_university_id,
       'status', v_handover.status,
       'actor_user_id', auth.uid()
     )
@@ -327,10 +347,14 @@ begin
   if v_conf.status <> 'CONFIRMED' then
     raise exception 'ACADEMICS_VALIDATION: only CONFIRMED admissions can be activated';
   end if;
+  if v_conf.awarding_university_id is null then
+    raise exception 'ACADEMICS_VALIDATION: Academic mapping is not configured for the confirmed awarding university.';
+  end if;
 
   select m.id into v_map_id
   from public.admission_offering_academic_mappings m
   where m.admission_program_offering_id = v_conf.admission_program_offering_id
+    and m.awarding_university_id = v_conf.awarding_university_id
     and m.institution_id = v_inst
     and m.status = 'ACTIVE'
   limit 1;
@@ -529,6 +553,7 @@ begin
       on m.admission_program_offering_id = c.admission_program_offering_id
      and m.institution_id = c.institution_id
      and m.status = 'ACTIVE'
+     and m.awarding_university_id is not distinct from c.awarding_university_id
     left join public.programmes p
       on p.id = coalesce(h.programme_id, m.programme_id, o.programme_id)
     left join public.batches b
@@ -750,6 +775,7 @@ begin
     on m.admission_program_offering_id = c.admission_program_offering_id
    and m.institution_id = c.institution_id
    and m.status = 'ACTIVE'
+   and m.awarding_university_id is not distinct from c.awarding_university_id
   left join public.programmes p
     on p.id = coalesce(h.programme_id, m.programme_id, o.programme_id)
   left join public.batches b
