@@ -85,11 +85,11 @@ describe("placement student My Offers joining integration (Phase 11 Step 4)", ()
     expect(PLACEMENT_NOT_JOINED_REASON_LABELS.DID_NOT_REPORT).toBe("Did not report");
   });
 
-  it("preserves P10 Accept/Decline gating and blocks reversal", () => {
+  it("keeps student My Offers view-only for decisions and blocks joining mutations", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain('const actionable = offer.status === "PUBLISHED"');
-    expect(workspace).toContain("Accept Offer");
-    expect(workspace).toContain("Decline Offer");
+    expect(workspace).not.toContain("Accept Offer");
+    expect(workspace).not.toContain("Decline Offer");
+    expect(workspace).not.toContain("acceptOwnPlacementOfferAction");
     expect(workspace).not.toContain("Reverse");
     expect(workspace).not.toContain("Undo");
     expect(workspace).not.toContain("Accept Joining");

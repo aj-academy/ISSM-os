@@ -415,15 +415,34 @@ export function assertCanViewOwnPlacementOffer(roles: RoleCode[]) {
   }
 }
 
-export function canDecideOwnPlacementOffer(roles: RoleCode[]) {
-  return hasAnyRole(roles, ["STUDENT"]);
+/** @deprecated Student self-service accept/decline is disabled. Always false. */
+export function canDecideOwnPlacementOffer(_roles: RoleCode[]) {
+  return false;
 }
 
-export function assertCanDecideOwnPlacementOffer(roles: RoleCode[]) {
-  if (!canDecideOwnPlacementOffer(roles)) {
+export function assertCanDecideOwnPlacementOffer(_roles: RoleCode[]) {
+  throw new AppError(
+    "FORBIDDEN",
+    "Students cannot accept or decline placement offers. Placement Admin records decisions.",
+  );
+}
+
+/** Placement Admin (Head / GSA / module admin) records Accepted/Declined. */
+export function canRecordPlacementOfferDecision(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  return canPublishPlacementOffer(roles, moduleRoles);
+}
+
+export function assertCanRecordPlacementOfferDecision(
+  roles: RoleCode[],
+  moduleRoles: ModuleRoleAssignment[] = [],
+) {
+  if (!canRecordPlacementOfferDecision(roles, moduleRoles)) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a student can accept or decline their own placement offers.",
+      "Only Placement Head or Global Super Admin can record offer accept/decline decisions.",
     );
   }
 }

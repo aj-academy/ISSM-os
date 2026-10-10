@@ -15,12 +15,14 @@ import {
   listPlacementFinalSelectionPool,
   listPlacementFinalSelectionResults,
 } from "@/server/services/placement/final-selection";
+import { listPlacementOffersForDrive } from "@/server/services/placement/offers";
 import { listPlacementSelectionStagesForDrive } from "@/server/services/placement/selection-stages";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
   PlacementFinalSelection,
   PlacementFinalSelectionPoolItem,
   PlacementFinalSelectionResult,
+  PlacementOfferStatus,
   PlacementSelectionStageListItem,
   PlacementSelectionStageStatus,
 } from "@/types/placement";
@@ -56,19 +58,24 @@ export default async function PlacementsFinalSelectionPage({
   let stages: PlacementSelectionStageListItem[] = [];
   let timeZone: string | null = null;
   let loadError: string | undefined;
+  let offerStatusByResultId: Record<string, PlacementOfferStatus> = {};
 
   if (configured) {
     try {
-      const [driveRow, stageRows, headerRow, tz] = await Promise.all([
+      const [driveRow, stageRows, headerRow, tz, offerRows] = await Promise.all([
         getPlacementDrive(driveId),
         listPlacementSelectionStagesForDrive(driveId),
         getPlacementFinalSelectionForDrive(driveId),
         getInstitutionTimezone(session.user.institution_id),
+        listPlacementOffersForDrive(driveId).catch(() => []),
       ]);
       drive = driveRow as unknown as Record<string, unknown>;
       stages = stageRows;
       header = headerRow ?? (await createOrGetPlacementFinalSelection(driveId));
       timeZone = tz;
+      offerStatusByResultId = Object.fromEntries(
+        offerRows.map((row) => [row.final_selection_result_id, row.status]),
+      );
 
       if (header) {
         const [poolRows, resultRows] = await Promise.all([
@@ -111,6 +118,7 @@ export default async function PlacementsFinalSelectionPage({
             canCorrect={canCorrect}
             configured={configured}
             loadError={loadError}
+            offerStatusByResultId={offerStatusByResultId}
           />
         </DriveWorkspaceChrome>
       ) : (

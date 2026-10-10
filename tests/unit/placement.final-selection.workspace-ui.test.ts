@@ -130,7 +130,7 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(workspace).not.toContain("completePlacementDrive");
   });
 
-  it("39-41. empty states, Academics visual primitives, no Phase 10; student P9 uses My Selection Status", () => {
+  it("39-41. empty states, Academics visual primitives; Offer shortcut deep-links without embedding offer mutations", () => {
     const workspace = read(workspacePath);
     const page = read(pagePath);
     expect(workspace).not.toContain("Final Selection is not initialized");
@@ -143,8 +143,10 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(workspace).toContain('size="compact"');
     expect(workspace).not.toContain("createAcademicYear");
     expect(workspace).not.toContain("AcademicWorkspace");
-    expect(workspace).not.toContain("offer");
-    expect(workspace).not.toContain("Offer");
+    expect(workspace).toContain("Manage Offer");
+    expect(workspace).toContain("offersBoardHref");
+    expect(workspace).not.toContain("createPlacementOfferAction");
+    expect(workspace).not.toContain("recordPlacementOfferDecisionAction");
     expect(page).not.toContain("listStudentOwnPlacementFinalSelection");
   });
 

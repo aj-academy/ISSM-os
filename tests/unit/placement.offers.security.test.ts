@@ -38,33 +38,28 @@ describe("placement offers security contracts", () => {
     expect(service).toContain("assertCanWithdrawPlacementOffer");
   });
 
-  it("student accept/decline derive student identity from auth.uid(), no p_student_id in signature", () => {
-    const migration = read(migrationPath);
-    // Check accept function signature (the param list only)
-    const acceptStart = migration.indexOf("create or replace function public.accept_own_placement_offer");
-    const acceptParenOpen = migration.indexOf("(", acceptStart);
-    const acceptParenClose = migration.indexOf(")", acceptParenOpen);
-    const acceptSignature = migration.slice(acceptParenOpen, acceptParenClose + 1);
-    expect(acceptSignature).not.toContain("p_student_id");
-
-    // Check decline function signature (the param list only)
-    const declineStart = migration.indexOf("create or replace function public.decline_own_placement_offer");
-    const declineParenOpen = migration.indexOf("(", declineStart);
-    const declineParenClose = migration.indexOf(")", declineParenOpen);
-    const declineSignature = migration.slice(declineParenOpen, declineParenClose + 1);
-    expect(declineSignature).not.toContain("p_student_id");
-
-    // Both functions derive student from auth.uid()
-    const acceptBody = migration.slice(
-      migration.indexOf("create or replace function public.accept_own_placement_offer"),
-      migration.indexOf("create or replace function public.decline_own_placement_offer"),
+  it("student accept/decline RPCs are retired; staff decision requires placements admin", () => {
+    const staffMigration = read(
+      "supabase/migrations/20261009180000_placement_offers_staff_decision.sql",
     );
-    expect(acceptBody).toContain("sp.user_id = auth.uid()");
+    expect(staffMigration).toContain("PLACEMENT_OFFER_STUDENT_DECISION_DISABLED");
+    expect(staffMigration).toContain("record_placement_offer_decision");
+    expect(staffMigration).toContain("is_placements_admin()");
+    expect(staffMigration).toContain("PLACEMENT_OFFER_FORBIDDEN_DECISION");
 
-    // Service must not pass p_student_id either
-    const acceptRpc = service.slice(service.indexOf('"accept_own_placement_offer"'));
-    const acceptRpcBlock = acceptRpc.slice(0, acceptRpc.indexOf(");") + 2);
-    expect(acceptRpcBlock).not.toContain("p_student_id");
+    const acceptBody = staffMigration.slice(
+      staffMigration.indexOf("create or replace function public.accept_own_placement_offer"),
+      staffMigration.indexOf("create or replace function public.decline_own_placement_offer"),
+    );
+    expect(acceptBody).toContain("PLACEMENT_OFFER_STUDENT_DECISION_DISABLED");
+    expect(acceptBody).not.toContain("p_student_id");
+
+    expect(service).toContain("Students cannot accept or decline placement offers");
+    expect(service).not.toContain('rpc("accept_own_placement_offer"');
+    expect(service).toContain('rpc("record_placement_offer_decision"');
+    expect(authz).toContain("canRecordPlacementOfferDecision");
+    expect(authz).toContain("canDecideOwnPlacementOffer");
+    expect(authz).toMatch(/canDecideOwnPlacementOffer[\s\S]*return false/);
   });
 
   it("student list hides DRAFT and READY_TO_PUBLISH statuses from student projection", () => {

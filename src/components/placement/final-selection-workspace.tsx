@@ -41,6 +41,7 @@ import {
   recordBulkSave,
   staffRoundResult,
 } from "@/lib/placement/hiring-flow";
+import { offersBoardHref } from "@/lib/placement/offers-joining-display";
 import {
   correctPlacementFinalSelectionResultAction,
   deletePlacementFinalSelectionResultAction,
@@ -55,9 +56,36 @@ import {
   type PlacementFinalSelectionPoolItem,
   type PlacementFinalSelectionResult,
   type PlacementFinalSelectionResultStatus,
+  type PlacementOfferStatus,
   type PlacementSelectionStageStatus,
 } from "@/types/placement";
 import { cn } from "@/lib/utils";
+
+function clearedOfferStatusLabel(
+  published: boolean,
+  offerStatus: PlacementOfferStatus | undefined,
+): string {
+  if (!published) return "Draft Cleared (prep)";
+  if (!offerStatus) return "Awaiting Offer";
+  switch (offerStatus) {
+    case "DRAFT":
+      return "Draft";
+    case "READY_TO_PUBLISH":
+      return "Ready to publish";
+    case "PUBLISHED":
+      return "Issued";
+    case "ACCEPTED":
+      return "Accepted";
+    case "DECLINED":
+      return "Declined";
+    case "WITHDRAWN":
+      return "Withdrawn";
+    case "EXPIRED":
+      return "Expired";
+    default:
+      return "—";
+  }
+}
 
 function MutationSuccessWatcher({
   result,
@@ -124,6 +152,7 @@ export function FinalSelectionWorkspace({
   canCorrect,
   configured,
   loadError,
+  offerStatusByResultId = {},
 }: {
   drive: Record<string, unknown>;
   driveId: string;
@@ -136,6 +165,7 @@ export function FinalSelectionWorkspace({
   canCorrect: boolean;
   configured: boolean;
   loadError?: string;
+  offerStatusByResultId?: Record<string, PlacementOfferStatus>;
 }) {
   const driveRole = String(drive.job_role ?? "");
   const driveLocation = String(drive.job_location ?? "");
@@ -498,6 +528,7 @@ export function FinalSelectionWorkspace({
                   <th className={PLACEMENT_TH}>Latest Stage</th>
                   <th className={PLACEMENT_TH}>Latest Stage Result</th>
                   <th className={PLACEMENT_TH}>Final Result</th>
+                  <th className={PLACEMENT_TH}>Offer Status</th>
                   <th className={PLACEMENT_TH}>Role</th>
                   <th className={PLACEMENT_TH}>Location</th>
                   <th className={PLACEMENT_TH}>Selection Date</th>
@@ -544,10 +575,28 @@ export function FinalSelectionWorkspace({
                       <td className={PLACEMENT_TD}>
                         <PlacementFinalSelectionResultBadge status={uiStatus} />
                       </td>
+                      <td className={PLACEMENT_TD}>
+                        {uiStatus === "SELECTED"
+                          ? clearedOfferStatusLabel(
+                              published,
+                              row.result_id
+                                ? offerStatusByResultId[row.result_id]
+                                : undefined,
+                            )
+                          : "—"}
+                      </td>
                       <td className={PLACEMENT_TD}>{effectiveRole}</td>
                       <td className={PLACEMENT_TD}>{effectiveLocation}</td>
                       <td className={PLACEMENT_TD}>{selectionDate}</td>
                       <td className={cn(PLACEMENT_TD, PLACEMENT_ROW_ACTIONS_CELL)}>
+                        {published && uiStatus === "SELECTED" && row.result_id ? (
+                          <a
+                            href={offersBoardHref(row.result_id)}
+                            className={PLACEMENT_ROW_ACTION}
+                          >
+                            Manage Offer
+                          </a>
+                        ) : null}
                         {unpublished && uiStatus === "NOT_DECIDED" ? (
                           <button
                             type="button"

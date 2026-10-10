@@ -1369,6 +1369,40 @@ export const PLACEMENT_OFFER_AUDIT_ACTIONS = [
 ] as const;
 export type PlacementOfferAuditAction = (typeof PLACEMENT_OFFER_AUDIT_ACTIONS)[number];
 
+export const PLACEMENT_OFFER_DECISION_CONFIRMATION_SOURCES = [
+  "PHONE",
+  "WHATSAPP",
+  "EMAIL",
+  "IN_PERSON",
+  "COMPANY_CONFIRMATION",
+  "OTHER",
+] as const;
+export type PlacementOfferDecisionConfirmationSource =
+  (typeof PLACEMENT_OFFER_DECISION_CONFIRMATION_SOURCES)[number];
+
+export const PLACEMENT_OFFER_DECISION_CONFIRMATION_SOURCE_LABELS: Record<
+  PlacementOfferDecisionConfirmationSource,
+  string
+> = {
+  PHONE: "Phone",
+  WHATSAPP: "WhatsApp",
+  EMAIL: "Email",
+  IN_PERSON: "In person",
+  COMPANY_CONFIRMATION: "Company confirmation",
+  OTHER: "Other",
+};
+
+/** Display lifecycle for unified Offers & Joining board (calculated, not a DB enum). */
+export type PlacementOffersJoiningDisplayOfferStatus =
+  | "AWAITING_OFFER"
+  | "DRAFT"
+  | "READY_TO_PUBLISH"
+  | "ISSUED"
+  | "ACCEPTED"
+  | "DECLINED"
+  | "WITHDRAWN"
+  | "EXPIRED";
+
 export type PlacementOffer = {
   id: string;
   institution_id: string;
@@ -1392,6 +1426,9 @@ export type PlacementOffer = {
   decline_reason_code: PlacementOfferDeclineReasonCode | null;
   decline_reason_text: string | null;
   student_decision_at: string | null;
+  decision_confirmation_source?: PlacementOfferDecisionConfirmationSource | null;
+  decision_confirmation_reference?: string | null;
+  decision_notes?: string | null;
   published_at: string | null;
   published_by: string | null;
   withdrawn_at: string | null;
@@ -1409,6 +1446,53 @@ export type PlacementOffer = {
   full_name?: string;
   company_name?: string;
   drive_title?: string;
+};
+
+/** Institution-scoped board row: one Cleared final-selection result ± offer ± joining. */
+export type PlacementOffersJoiningBoardRow = {
+  final_selection_result_id: string;
+  student_id: string;
+  drive_id: string;
+  company_id: string;
+  final_result_status: "SELECTED";
+  final_selection_header_status: string;
+  is_actionable: boolean;
+  company_name: string;
+  drive_title: string;
+  hiring_role: string;
+  register_number: string;
+  full_name: string;
+  campus: string | null;
+  specialization: string | null;
+  offer_id: string | null;
+  offer_status: PlacementOfferStatus | null;
+  offered_role: string | null;
+  offered_location: string | null;
+  employment_type: PlacementOfferEmploymentType | null;
+  annual_ctc: number | null;
+  fixed_compensation: number | null;
+  variable_compensation: number | null;
+  stipend: number | null;
+  offer_date: string | null;
+  acceptance_deadline: string | null;
+  expected_joining_date: string | null;
+  offer_letter_reference: string | null;
+  staff_remarks: string | null;
+  student_decision_at: string | null;
+  decline_reason_code: PlacementOfferDeclineReasonCode | null;
+  decline_reason_text: string | null;
+  decision_confirmation_source: PlacementOfferDecisionConfirmationSource | null;
+  decision_confirmation_reference: string | null;
+  decision_notes: string | null;
+  published_at: string | null;
+  joining_id: string | null;
+  joining_status: PlacementJoiningStatus | null;
+  actual_joining_date: string | null;
+  joining_reference: string | null;
+  joining_remarks: string | null;
+  not_joined_reason: PlacementNotJoinedReason | null;
+  not_joined_reason_text: string | null;
+  finalized_at: string | null;
 };
 
 export type PlacementOfferIdentifier = {
