@@ -227,6 +227,8 @@ export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
   "lead_name",
   "applicant_name",
   "programme_name",
+  "awarding_university_name",
+  "awarding_university_code",
   "intake_name",
   "cycle_name",
   "application_number",

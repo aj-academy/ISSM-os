@@ -10,9 +10,10 @@ import {
 } from "@/server/actions/academic-action-modals";
 
 function label(value: unknown) {
-  if (!value || typeof value !== "object") return "—";
-  const row = value as { name?: string; code?: string };
-  return row.name ?? row.code ?? "—";
+  const row = Array.isArray(value) ? value[0] : value;
+  if (!row || typeof row !== "object") return "—";
+  const typed = row as { name?: string; code?: string };
+  return typed.name ?? typed.code ?? "—";
 }
 
 function semesterSequence(value: unknown) {
@@ -179,6 +180,11 @@ export function StudentAcademicActionModal({
                 <span className="text-[var(--issm-muted)]">Programme</span>
                 <br />
                 {label(current.programmes)}
+              </p>
+              <p>
+                <span className="text-[var(--issm-muted)]">Awarding University</span>
+                <br />
+                {label(current.admission_awarding_universities) || "—"}
               </p>
               <p>
                 <span className="text-[var(--issm-muted)]">Batch</span>

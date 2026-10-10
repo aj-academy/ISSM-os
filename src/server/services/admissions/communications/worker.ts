@@ -237,12 +237,24 @@ export async function buildTemplateVars(
   if (job.application_id) {
     const { data: app } = await service
       .from("admission_applications")
-      .select("application_number, applicant_id, admission_program_offering_id")
+      .select(
+        "application_number, applicant_id, admission_program_offering_id, awarding_university_id",
+      )
       .eq("id", job.application_id)
       .eq("institution_id", inst)
       .maybeSingle();
     if (app) {
       vars.application_number = app.application_number;
+      if (app.awarding_university_id) {
+        const { data: univ } = await service
+          .from("admission_awarding_universities")
+          .select("name, code")
+          .eq("id", app.awarding_university_id)
+          .eq("institution_id", inst)
+          .maybeSingle();
+        vars.awarding_university_name = (univ?.name as string | null) ?? null;
+        vars.awarding_university_code = (univ?.code as string | null) ?? null;
+      }
       if (app.applicant_id) {
         vars.applicant_name = personName(await loadInstitutionApplicant(service, inst, app.applicant_id));
       }

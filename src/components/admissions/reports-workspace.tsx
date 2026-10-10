@@ -133,6 +133,7 @@ export function AdmissionsReportsWorkspace({
   report,
   filters,
   programmes,
+  awardingUniversities = [],
   counsellors,
   canViewTeamReports,
   configured,
@@ -143,6 +144,7 @@ export function AdmissionsReportsWorkspace({
   report: AdmissionsReportResult | null;
   filters: AdmissionsReportFilters;
   programmes: ProgrammeOption[];
+  awardingUniversities?: ProgrammeOption[];
   counsellors: CounsellorOption[];
   canViewTeamReports: boolean;
   configured: boolean;
@@ -165,6 +167,9 @@ export function AdmissionsReportsWorkspace({
       if (merged.to) params.set("to", merged.to);
     }
     if (merged.programmeId) params.set("programmeId", merged.programmeId);
+    if (merged.awardingUniversityId) {
+      params.set("awardingUniversityId", merged.awardingUniversityId);
+    }
     if (merged.counsellorUserId) params.set("counsellorUserId", merged.counsellorUserId);
     if (merged.source) params.set("source", merged.source);
     if (merged.leadStatus) params.set("leadStatus", merged.leadStatus);
@@ -183,6 +188,9 @@ export function AdmissionsReportsWorkspace({
       if (filters.to) params.set("to", filters.to);
     }
     if (filters.programmeId) params.set("programmeId", filters.programmeId);
+    if (filters.awardingUniversityId) {
+      params.set("awardingUniversityId", filters.awardingUniversityId);
+    }
     if (filters.counsellorUserId) params.set("counsellorUserId", filters.counsellorUserId);
     if (filters.source) params.set("source", filters.source);
     if (filters.leadStatus) params.set("leadStatus", filters.leadStatus);
@@ -286,6 +294,8 @@ export function AdmissionsReportsWorkspace({
                     from: String(formData.get("from") ?? "") || null,
                     to: String(formData.get("to") ?? "") || null,
                     programmeId: String(formData.get("programmeId") ?? "") || null,
+                    awardingUniversityId:
+                      String(formData.get("awardingUniversityId") ?? "") || null,
                     counsellorUserId: String(formData.get("counsellorUserId") ?? "") || null,
                     source: String(formData.get("source") ?? "") || null,
                     assignedState: (() => {
@@ -327,6 +337,21 @@ export function AdmissionsReportsWorkspace({
                   {programmes.map((programme) => (
                     <option key={programme.id} value={programme.id}>
                       {programme.code} — {programme.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="awardingUniversityId" label="Awarding University">
+                <select
+                  id="awardingUniversityId"
+                  name="awardingUniversityId"
+                  defaultValue={filters.awardingUniversityId ?? ""}
+                  className={admissionsControlClassName}
+                >
+                  <option value="">All</option>
+                  {awardingUniversities.map((university) => (
+                    <option key={university.id} value={university.id}>
+                      {university.code} — {university.name}
                     </option>
                   ))}
                 </select>
@@ -381,6 +406,7 @@ export function AdmissionsReportsWorkspace({
                       from: null,
                       to: null,
                       programmeId: null,
+                      awardingUniversityId: null,
                       counsellorUserId: null,
                       source: null,
                       assignedState: null,

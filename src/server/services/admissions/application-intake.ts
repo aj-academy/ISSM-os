@@ -52,6 +52,8 @@ export type ProcessAdmissionApplicationIntakeInput = {
   mobile: string;
   dateOfBirth?: string | null;
   admissionProgramOfferingId: string;
+  /** Optional awarding university (auto-resolved when a single ACTIVE mapping exists). */
+  awardingUniversityId?: string | null;
   /** Optional existing applicant (staff flows). */
   applicantId?: string | null;
   /** Optional existing application (resume). */
@@ -399,10 +401,51 @@ async function resolveOrCreateApplicant(input: {
   return { id: created.id as string, placeholderEmail };
 }
 
+async function resolveAwardingUniversityId(input: {
+  institutionId: string;
+  offeringId: string;
+  awardingUniversityId?: string | null;
+}): Promise<string | null> {
+  const service = createServiceRoleClient();
+  const { data: mappings } = await service
+    .from("admission_program_offering_universities")
+    .select(
+      "awarding_university_id, admission_awarding_universities!inner(status)",
+    )
+    .eq("institution_id", input.institutionId)
+    .eq("admission_program_offering_id", input.offeringId)
+    .eq("status", "ACTIVE");
+  const active = (mappings ?? []).filter((row) => {
+    const univ = row.admission_awarding_universities as
+      | { status?: string }
+      | { status?: string }[]
+      | null;
+    const status = Array.isArray(univ) ? univ[0]?.status : univ?.status;
+    return status === "ACTIVE";
+  });
+  if (input.awardingUniversityId) {
+    const allowed = active.some(
+      (row) => row.awarding_university_id === input.awardingUniversityId,
+    );
+    if (!allowed) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Awarding university is not allowed for this programme offering.",
+      );
+    }
+    return input.awardingUniversityId;
+  }
+  if (active.length === 1) {
+    return active[0].awarding_university_id as string;
+  }
+  return null;
+}
+
 async function resolveOrCreateApplication(input: {
   institutionId: string;
   applicantId: string;
   offeringId: string;
+  awardingUniversityId?: string | null;
   applicationId?: string | null;
   channel: AdmissionApplicationChannel;
   actorUserId?: string | null;
@@ -469,6 +512,12 @@ async function resolveOrCreateApplication(input: {
     // fallback
   }
 
+  const awardingUniversityId = await resolveAwardingUniversityId({
+    institutionId: input.institutionId,
+    offeringId: input.offeringId,
+    awardingUniversityId: input.awardingUniversityId,
+  });
+
   const now = new Date().toISOString();
   const { data: created, error } = await service
     .from("admission_applications")
@@ -476,6 +525,7 @@ async function resolveOrCreateApplication(input: {
       institution_id: input.institutionId,
       applicant_id: input.applicantId,
       admission_program_offering_id: input.offeringId,
+      awarding_university_id: awardingUniversityId,
       application_number: applicationNumber,
       status: "DRAFT",
       started_at: now,
@@ -636,6 +686,7 @@ export async function processAdmissionApplicationIntake(
     institutionId: input.institutionId,
     applicantId,
     offeringId: input.admissionProgramOfferingId,
+    awardingUniversityId: input.awardingUniversityId,
     applicationId: input.applicationId,
     channel: applicationChannel,
     actorUserId: input.actorUserId,

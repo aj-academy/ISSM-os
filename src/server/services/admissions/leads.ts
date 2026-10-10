@@ -1153,6 +1153,7 @@ export async function convertLead(input: unknown, clientInstitutionId: string) {
     p_lead_id: data.leadId,
     p_applicant_id: data.mode === "EXISTING" ? data.applicantId : null,
     p_admission_program_offering_id: data.admissionProgramOfferingId,
+    p_awarding_university_id: data.awardingUniversityId ?? null,
     p_create_applicant: data.mode === "NEW",
     p_first_name: data.firstName ?? null,
     p_middle_name: data.middleName ?? null,

@@ -5,6 +5,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { parseReportingFilters } from "@/lib/admissions/reporting-filters";
 import { guardAdmissionsReportsRoute } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
 import {
   ADMISSIONS_REPORT_IDS,
@@ -40,12 +41,13 @@ export default async function AdmissionsReportsPage({
   let loadError: string | undefined;
   let report: AdmissionsReportResult | null = null;
   let programmes: Array<{ id: string; code: string; name: string }> = [];
+  let awardingUniversities: Array<{ id: string; code: string; name: string }> = [];
   let counsellors: Array<{ id: string; full_name: string; email: string; role_code: string }> = [];
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
-      const [reportResult, programmeRows, staff] = await Promise.all([
+      const [reportResult, programmeRows, staff, universities] = await Promise.all([
         getAdmissionsReport(reportId, params),
         supabase
           .from("programmes")
@@ -54,9 +56,15 @@ export default async function AdmissionsReportsPage({
           .eq("status", "ACTIVE")
           .order("code"),
         ctx.canViewTeamReports ? listAssignableLeadStaff() : Promise.resolve([]),
+        listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
       ]);
       report = reportResult;
       programmes = (programmeRows.data ?? []) as typeof programmes;
+      awardingUniversities = universities.map((row) => ({
+        id: row.id,
+        code: row.code,
+        name: row.name,
+      }));
       counsellors = staff;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "The report could not be loaded.";
@@ -77,6 +85,7 @@ export default async function AdmissionsReportsPage({
         report={report}
         filters={filters}
         programmes={programmes}
+        awardingUniversities={awardingUniversities}
         counsellors={counsellors}
         canViewTeamReports={ctx.canViewTeamReports}
         configured={configured}

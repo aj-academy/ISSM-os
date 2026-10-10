@@ -41,6 +41,10 @@ import {
   updateDraftApplicationAction,
   type AdmissionsCrmActionResult,
 } from "@/server/actions/admissions-applications";
+import {
+  setApplicationAwardingUniversityAction,
+  type AdmissionsAwardingUniversityActionResult,
+} from "@/server/actions/admissions-awarding-universities";
 import { labelAdmissionStatus } from "@/lib/admissions/status-labels";
 import {
   ADMISSION_APPLICATION_TRANSITIONS,
@@ -71,6 +75,12 @@ type EligiblePanelMember = {
 type OfferingOption = {
   id: string;
   label: string;
+};
+
+type UniversityOption = {
+  id: string;
+  name: string;
+  code: string;
 };
 
 function formatDateTime(value: string | null) {
@@ -123,11 +133,15 @@ export function AdmissionsApplicationDetail({
   sourceAttribution,
   timelineItems = [],
   roleLabel,
+  offeringUniversities = [],
+  canChangeAwardingUniversity = false,
 }: {
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
   institutionId: string;
   canManageApplications: boolean;
+  offeringUniversities?: UniversityOption[];
+  canChangeAwardingUniversity?: boolean;
   canUploadDocuments: boolean;
   canVerifyDocuments: boolean;
   canRequestDocuments?: boolean;
@@ -222,6 +236,28 @@ export function AdmissionsApplicationDetail({
     null,
   );
 
+  const [univResult, univAction, univPending] = useActionState(
+    async (
+      _prev: AdmissionsAwardingUniversityActionResult | null,
+      formData: FormData,
+    ) => {
+      const result = await setApplicationAwardingUniversityAction(formData);
+      if (result.ok) router.refresh();
+      return result;
+    },
+    null,
+  );
+
+  const universityLocked = confirmationPanel.confirmation?.status === "CONFIRMED";
+  const blockingOffer =
+    offerPanel.offers.find((offer) => offer.status === "ACCEPTED") ??
+    offerPanel.offers.find((offer) => offer.status === "ISSUED") ??
+    null;
+  const acceptedOffer = blockingOffer;
+  const universityChangeBlockedByOffer = Boolean(blockingOffer);
+  const canEditAwardingUniversity =
+    canChangeAwardingUniversity && !universityLocked && !universityChangeBlockedByOffer;
+
   const historyItems = timelineItems.map((item) => ({
     id: item.id,
     title: item.title,
@@ -275,6 +311,17 @@ export function AdmissionsApplicationDetail({
           <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Intake</dt>
             <dd className="m-0">{application.intake_name}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Awarding University
+            </dt>
+            <dd className="m-0 font-semibold">
+              {application.awarding_university_name || "Not selected"}
+              {application.awarding_university_code
+                ? ` (${application.awarding_university_code})`
+                : ""}
+            </dd>
           </div>
           <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Cycle</dt>
@@ -337,6 +384,42 @@ export function AdmissionsApplicationDetail({
                         </option>
                       ) : null}
                     </select>
+                    <label
+                      htmlFor="awardingUniversityId"
+                      className="text-xs font-semibold uppercase"
+                    >
+                      Awarding University
+                    </label>
+                    {offeringUniversities.length === 0 ? (
+                      <p className="text-sm text-amber-800">
+                        No ACTIVE awarding universities are mapped to this offering. Configure
+                        them in Admissions Setup.
+                      </p>
+                    ) : (
+                      <select
+                        id="awardingUniversityId"
+                        name="awardingUniversityId"
+                        required={offeringUniversities.length > 1}
+                        className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                        defaultValue={
+                          application.awarding_university_id ??
+                          (offeringUniversities.length === 1
+                            ? offeringUniversities[0].id
+                            : "")
+                        }
+                      >
+                        {offeringUniversities.length > 1 ? (
+                          <option value="" disabled>
+                            Select awarding university
+                          </option>
+                        ) : null}
+                        {offeringUniversities.map((university) => (
+                          <option key={university.id} value={university.id}>
+                            {university.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     {updateResult && !updateResult.ok ? (
                       <p className="text-sm text-red-700" role="alert">
                         {updateResult.message}
@@ -383,6 +466,77 @@ export function AdmissionsApplicationDetail({
                   {cancelPending ? "Cancelling…" : "Cancel application"}
                 </Button>
               </form>
+            ) : null}
+
+            {canEditAwardingUniversity ? (
+              <form action={univAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+                <input type="hidden" name="institutionId" value={institutionId} />
+                <input type="hidden" name="applicationId" value={application.id} />
+                <p className="m-0 text-sm font-semibold">Change awarding university</p>
+                <p className="m-0 text-xs text-[var(--issm-muted)]">
+                  Issued or accepted offers must be withdrawn before university can change. A new
+                  offer and acceptance are required afterward.
+                </p>
+                {offeringUniversities.length === 0 ? (
+                  <p className="text-sm text-amber-800">
+                    No ACTIVE awarding universities mapped to this offering.
+                  </p>
+                ) : (
+                  <select
+                    name="awardingUniversityId"
+                    required
+                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    defaultValue={application.awarding_university_id ?? ""}
+                  >
+                    <option value="" disabled>
+                      Select awarding university
+                    </option>
+                    {offeringUniversities.map((university) => (
+                      <option key={university.id} value={university.id}>
+                        {university.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <label className="block text-xs font-semibold uppercase">
+                  Reason (optional)
+                  <input
+                    name="reason"
+                    maxLength={500}
+                    className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                  />
+                </label>
+                {univResult && !univResult.ok ? (
+                  <p className="text-sm text-red-700" role="alert">
+                    {univResult.message}
+                  </p>
+                ) : null}
+                {univResult?.ok ? (
+                  <p className="text-sm text-emerald-700" role="status">
+                    {univResult.message}
+                  </p>
+                ) : null}
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={univPending || offeringUniversities.length === 0}
+                >
+                  {univPending ? "Updating…" : "Update awarding university"}
+                </Button>
+              </form>
+            ) : null}
+            {universityLocked ? (
+              <p className="text-xs text-[var(--issm-muted)]">
+                Awarding university is locked after confirmation.
+              </p>
+            ) : null}
+            {canChangeAwardingUniversity &&
+            !universityLocked &&
+            universityChangeBlockedByOffer ? (
+              <p className="text-xs text-[var(--issm-muted)]">
+                Withdraw the {blockingOffer?.status.toLowerCase()} offer ({blockingOffer?.offer_number})
+                before changing awarding university, then issue a new offer.
+              </p>
             ) : null}
 
             {application.status === "CANCELLED" ? (
@@ -622,6 +776,12 @@ export function AdmissionsApplicationDetail({
                 institutionId={institutionId}
                 panel={confirmationPanel}
                 canManage={canManageConfirmations}
+                awardingUniversityName={application.awarding_university_name}
+                programmeName={application.programme_name}
+                intakeName={application.intake_name}
+                offerNumber={
+                  acceptedOffer?.offer_number ?? offerPanel.confirmation.offerNumber
+                }
               />
             ),
           },

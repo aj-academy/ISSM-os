@@ -77,6 +77,9 @@ export async function createManualApplicationIntakeAction(
       admissionProgramOfferingId: String(
         payload.admissionProgramOfferingId ?? payload.offering_id ?? "",
       ).trim(),
+      awardingUniversityId:
+        String(payload.awardingUniversityId ?? payload.awarding_university_id ?? "").trim() ||
+        null,
       applicantId: String(payload.applicantId ?? "").trim() || null,
       applicationId: String(payload.applicationId ?? "").trim() || null,
       submit,
