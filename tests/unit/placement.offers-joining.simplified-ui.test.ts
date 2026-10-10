@@ -534,6 +534,12 @@ describe("migration 20261010 — offer letter and drive roster", () => {
     expect(sql).toContain("PLACEMENT_ROSTER_DRIVE_NOT_FOUND");
   });
 
+  it("uses current_app_user_institution_id (not nonexistent app_users)", () => {
+    const sql = read(newMigrationPath);
+    expect(sql).toContain("current_app_user_institution_id()");
+    expect(sql).not.toContain("from public.app_users");
+  });
+
   it("roster RPC joins journey identity → profile/qualification (no INNER drop on profiles)", () => {
     const sql = read(newMigrationPath);
     expect(sql).toContain("placement_student_identities");

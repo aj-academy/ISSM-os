@@ -16,8 +16,13 @@ export type PlacementTeamMember = {
   user_id: string;
   full_name: string;
   email: string;
+  /** Account status from users.status (ACTIVE / INACTIVE / …). */
   status: string;
   role: "PLACEMENT_COORDINATOR";
+  /** Institution-wide Placements access until finer scopes exist. */
+  assigned_scope: string;
+  /** Derived from account status for Team UI. */
+  invitation_status: "Active" | "Inactive" | "Pending";
 };
 
 function requireConfigured() {
@@ -38,8 +43,18 @@ async function resolvePlacementIds() {
   return { moduleId: moduleRow.id as string, roleId: roleRow.id as string };
 }
 
+function invitationStatusFromAccount(status: string): PlacementTeamMember["invitation_status"] {
+  if (status === "ACTIVE") return "Active";
+  if (status === "INVITED" || status === "PENDING") return "Pending";
+  return "Inactive";
+}
+
 /**
- * Placement Head (MODULE_ADMIN) lists active Placement Coordinators for the institution.
+ * Placement Head (MODULE_ADMIN) lists Placement Coordinators for the institution.
+ *
+ * IMPORTANT: user_module_roles has two FKs to users (user_id, assigned_by).
+ * The embed MUST disambiguate with users!user_module_roles_user_id_fkey or PostgREST
+ * returns PGRST201 and the Team page fails with INTERNAL_ERROR.
  */
 export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]> {
   requireConfigured();
@@ -48,13 +63,16 @@ export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]
   const { data, error } = await supabase
     .from("user_module_roles")
     .select(
-      "user_id, status, users!inner(full_name, email, status, institution_id), modules!inner(code), roles!inner(code)",
+      "user_id, status, users!user_module_roles_user_id_fkey!inner(full_name, email, status, institution_id), modules!inner(code), roles!inner(code)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE");
   if (error) {
-    logger.error("Failed to list placement coordinators", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    logger.error("Failed to list placement coordinators", {
+      code: error.code,
+      message: error.message,
+    });
+    throw new AppError("INTERNAL_ERROR", "Placement team could not be loaded.");
   }
 
   const rows: PlacementTeamMember[] = [];
@@ -64,12 +82,16 @@ export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]
     const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
     if (!user || !moduleRow || !role) continue;
     if (moduleRow.code !== "PLACEMENTS" || role.code !== "PLACEMENT_COORDINATOR") continue;
+    if (String(user.institution_id) !== session.user.institution_id) continue;
+    const accountStatus = String(user.status ?? "");
     rows.push({
       user_id: row.user_id,
-      full_name: user.full_name,
-      email: user.email,
-      status: user.status,
+      full_name: String(user.full_name ?? ""),
+      email: String(user.email ?? ""),
+      status: accountStatus,
       role: "PLACEMENT_COORDINATOR",
+      assigned_scope: "Institution — Placements",
+      invitation_status: invitationStatusFromAccount(accountStatus),
     });
   }
   return rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
