@@ -74,12 +74,16 @@ create policy "Placement operators same institution can manage offer letter docs
   for all
   using (
     auth.uid() is not null
-    and institution_id = public.current_app_user_institution_id()
+    and institution_id = (
+      select institution_id from public.app_users where id = auth.uid()
+    )
     and public.is_placement_operator()
   )
   with check (
     auth.uid() is not null
-    and institution_id = public.current_app_user_institution_id()
+    and institution_id = (
+      select institution_id from public.app_users where id = auth.uid()
+    )
     and public.is_placement_operator()
   );
 
@@ -127,8 +131,9 @@ begin
   v_path_inst := split_part(p_path, '/', 1);
 
   -- Verify caller belongs to the same institution as the path prefix
-  v_inst := public.current_app_user_institution_id();
-  if v_inst is null or v_inst::text <> v_path_inst then return false; end if;
+  select institution_id::text into v_inst
+    from public.app_users where id = auth.uid();
+  if v_inst is null or v_inst <> v_path_inst then return false; end if;
 
   -- Allow JD paths: {inst}/drives/{drive_id}/jd/{filename}
   if p_path ~ '^[0-9a-f-]{36}/drives/[0-9a-f-]{36}/jd/[^/]+$' then return true; end if;
