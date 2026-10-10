@@ -322,7 +322,9 @@ export function AdmissionsCrmWorkQueueWorkspace({
       {awaitingFirstContact.items.length > 0 && filters.bucket === "TODAY" ? (
         <div className="rounded-lg border border-[var(--issm-line)] bg-white px-3 py-2">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="m-0 text-xs font-bold text-[var(--issm-ink)]">Awaiting first contact</p>
+            <p className="m-0 text-xs font-bold text-[var(--issm-ink)]">
+              Newly assigned / awaiting first contact
+            </p>
             <Button asChild size="sm" variant="ghost">
               <Link href="/admissions/leads?status=NEW">View all</Link>
             </Button>
@@ -337,10 +339,14 @@ export function AdmissionsCrmWorkQueueWorkspace({
                   {lead.leadNumber ? `${lead.leadNumber} · ` : ""}
                   {lead.leadName}
                 </Link>
-                {lead.slaBreached ? (
+                {lead.operationalState === "SLA_BREACHED" || lead.slaBreached ? (
                   <AdmissionsStatusBadge label="SLA breached" tone="danger" />
+                ) : lead.operationalState === "SLA_DUE_SOON" ? (
+                  <AdmissionsStatusBadge label="SLA due soon" tone="warning" />
+                ) : lead.operationalState === "WITHIN_SLA" ? (
+                  <AdmissionsStatusBadge label="Within SLA" tone="info" />
                 ) : (
-                  <AdmissionsStatusBadge label="New" tone="info" />
+                  <AdmissionsStatusBadge label="Newly assigned" tone="info" />
                 )}
               </li>
             ))}

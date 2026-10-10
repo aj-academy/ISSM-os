@@ -23,18 +23,22 @@ describe("admissions CRM call logging contracts", () => {
     expect(service).toContain("resolveInstitutionId");
   });
 
-  it("does NOT auto-create a follow-up on CALLBACK_REQUESTED; opt-in only", () => {
+  it("requires follow-up due time for CALLBACK_REQUESTED and optional opt-in for others", () => {
     expect(service).toContain("createFollowupAfterCall");
     expect(migration).toContain("CALLBACK_REQUESTED");
-    expect(service).not.toMatch(
-      /outcome === ["']CALLBACK_REQUESTED["'][\s\S]{0,120}createScheduledFollowup/,
-    );
     expect(validation).toContain('path: ["followupDueAt"]');
+    expect(validation).toContain('outcome === "CALLBACK_REQUESTED"');
   });
 
-  it("creates a follow-up only when createFollowupAfterCall is explicitly set", () => {
-    expect(service).toContain("if (data.createFollowupAfterCall && data.followupDueAt)");
+  it("creates a follow-up when opted in or CALLBACK_REQUESTED with a due time", () => {
+    expect(service).toContain("createFollowupAfterCall || data.outcome === \"CALLBACK_REQUESTED\"");
     expect(service).toContain("createScheduledFollowup");
+  });
+
+  it("advances NEW → CONTACTED only on CONNECTED outcomes", () => {
+    expect(service).toContain('data.outcome === "CONNECTED"');
+    expect(service).toContain('status: "CONTACTED"');
+    expect(service).toContain("STATUS_CHANGED");
   });
 
   it("lists calls for a lead and supports scoped (mine/team) filters", () => {
