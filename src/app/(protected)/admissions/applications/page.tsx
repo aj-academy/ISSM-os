@@ -141,7 +141,7 @@ export default async function AdmissionsApplicationsPage({
             ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
             : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
           getApplicationsOperationsAnalytics(scope).catch(() => null),
-          listActiveOfferingUniversityOptions().catch(() => []),
+          listActiveOfferingUniversityOptions(),
           listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
         ]);
       applications = apps;

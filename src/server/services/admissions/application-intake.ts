@@ -409,20 +409,26 @@ async function resolveAwardingUniversityId(input: {
   const service = createServiceRoleClient();
   const { data: mappings } = await service
     .from("admission_program_offering_universities")
-    .select(
-      "awarding_university_id, admission_awarding_universities!admission_program_offering_universities_university_inst_fkey!inner(status)",
-    )
+    .select("awarding_university_id")
     .eq("institution_id", input.institutionId)
     .eq("admission_program_offering_id", input.offeringId)
     .eq("status", "ACTIVE");
-  const active = (mappings ?? []).filter((row) => {
-    const univ = row.admission_awarding_universities as
-      | { status?: string }
-      | { status?: string }[]
-      | null;
-    const status = Array.isArray(univ) ? univ[0]?.status : univ?.status;
-    return status === "ACTIVE";
-  });
+  const universityIds = [...new Set((mappings ?? []).map((row) => row.awarding_university_id as string))];
+  const activeUniversityIds = new Set<string>();
+  if (universityIds.length > 0) {
+    const { data: universities } = await service
+      .from("admission_awarding_universities")
+      .select("id, status")
+      .eq("institution_id", input.institutionId)
+      .eq("status", "ACTIVE")
+      .in("id", universityIds);
+    for (const row of universities ?? []) {
+      activeUniversityIds.add(row.id as string);
+    }
+  }
+  const active = (mappings ?? []).filter((row) =>
+    activeUniversityIds.has(row.awarding_university_id as string),
+  );
   if (input.awardingUniversityId) {
     const allowed = active.some(
       (row) => row.awarding_university_id === input.awardingUniversityId,
