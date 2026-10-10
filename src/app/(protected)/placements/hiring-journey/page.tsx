@@ -1,5 +1,7 @@
-import { PlacementOperationsLanding } from "@/components/placement/placement-operations-landing";
+import { redirect } from "next/navigation";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
+import { isPlacementUuid } from "@/lib/placement/operational-nav";
+import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +17,14 @@ export default async function PlacementsHiringJourneyPage({
     "PLACEMENT_COORDINATOR",
   ]);
   const params = await searchParams;
+  const driveId = Array.isArray(params.driveId) ? params.driveId[0] : params.driveId;
   const companyId = Array.isArray(params.companyId) ? params.companyId[0] : params.companyId;
 
-  return <PlacementOperationsLanding section="hiring" companyId={companyId ?? ""} />;
+  if (isPlacementUuid(driveId)) {
+    redirect(`${PLACEMENTS_DRIVES}/${driveId}/final-selection`);
+  }
+  if (isPlacementUuid(companyId)) {
+    redirect(`${PLACEMENTS_DRIVES}?companyId=${encodeURIComponent(companyId)}`);
+  }
+  redirect(PLACEMENTS_DRIVES);
 }

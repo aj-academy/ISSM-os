@@ -6,7 +6,6 @@ import { PlacementDriveStatusBadge } from "@/components/placement/placement-stat
 import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DRIVES,
-  PLACEMENTS_HIRING_JOURNEY,
   PLACEMENTS_OFFERS,
   PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
@@ -200,7 +199,10 @@ export function PlacementStaffSummaryCards({
     registeredParticipation: 0,
     presentParticipation: 0,
     finalSelectedParticipation: 0,
+    notCleared: 0,
+    pendingResults: 0,
     offersIssued: 0,
+    offerLettersReceived: 0,
     acceptedOffers: 0,
     awaitingJoining: 0,
     joined: 0,
@@ -235,7 +237,6 @@ export function PlacementStaffSummaryCards({
   }, [dashboard?.companies, companyFilter, companyQuery]);
 
   const visibleCompanies = filteredCompanies.slice(0, COMPANY_VISIBLE);
-  const activeDrives = summary.drivesOpen + summary.drivesInProgress;
 
   const pipeline = [
     {
@@ -259,7 +260,7 @@ export function PlacementStaffSummaryCards({
     {
       label: "Final Cleared",
       value: summary.finalSelectedParticipation,
-      href: PLACEMENTS_HIRING_JOURNEY,
+      href: PLACEMENTS_DRIVES,
       hint: "Positive final result (SELECTED)",
     },
     {
@@ -321,9 +322,9 @@ export function PlacementStaffSummaryCards({
     <div className="space-y-4 text-[var(--staff-navy)]" style={paletteStyle}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Placement Overview</h2>
+          <h2 className="text-lg font-semibold text-[var(--staff-blue)]">Placement Dashboard</h2>
           <p className="mt-0.5 text-xs text-[var(--staff-muted)]">
-            Institution placement operations command center.
+            Monitor recruitment outcomes, offers, joining, and placements.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -360,34 +361,51 @@ export function PlacementStaffSummaryCards({
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Top 8 summary cards — 4 per row desktop, 2 tablet, 2 mobile */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <MetricCard
-          label="Companies"
-          value={summary.companyTotal}
-          href={`${PLACEMENTS_COMPANIES}?status=ALL`}
-        />
-        <MetricCard
-          label="Active Drives"
-          value={activeDrives}
-          href={`${PLACEMENTS_DRIVES}?status=OPEN`}
-          emphasize={activeDrives > 0}
-        />
-        <MetricCard
-          label="Candidates"
-          value={summary.eligibleParticipation}
-          href={PLACEMENTS_STUDENTS}
-        />
-        <MetricCard
-          label="Participating"
+          label="Total Participating"
           value={summary.registeredParticipation}
           href={PLACEMENTS_STUDENTS}
         />
         <MetricCard
-          label="Final Cleared"
+          label="Cleared Students"
           value={summary.finalSelectedParticipation}
-          href={PLACEMENTS_HIRING_JOURNEY}
+          href={PLACEMENTS_DRIVES}
+          emphasize={summary.finalSelectedParticipation > 0}
         />
-        <MetricCard label="Joined" value={summary.joined} href={PLACEMENTS_OFFERS} />
+        <MetricCard
+          label="Not Cleared"
+          value={summary.notCleared}
+          href={PLACEMENTS_DRIVES}
+        />
+        <MetricCard
+          label="Pending Results"
+          value={summary.pendingResults}
+          href={PLACEMENTS_DRIVES}
+        />
+        <MetricCard
+          label="Offer Letters Received"
+          value={summary.offerLettersReceived}
+          href={PLACEMENTS_OFFERS}
+        />
+        <MetricCard
+          label="Offers Accepted"
+          value={summary.acceptedOffers}
+          href={PLACEMENTS_OFFERS}
+          emphasize={summary.acceptedOffers > 0}
+        />
+        <MetricCard
+          label="Awaiting Joining"
+          value={summary.awaitingJoining}
+          href={PLACEMENTS_OFFERS}
+        />
+        <MetricCard
+          label="Students Joined"
+          value={summary.joined}
+          href={PLACEMENTS_OFFERS}
+          emphasize={summary.joined > 0}
+        />
       </div>
 
       <Surface>

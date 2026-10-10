@@ -21,6 +21,21 @@ import type {
   PlacementStudentSelectionItem,
 } from "@/types/placement";
 
+export type PlacementOverallPlacedRow = {
+  offerId: string;
+  studentId: string;
+  studentName: string;
+  registerNumber: string;
+  department: string | null;
+  companyId: string;
+  companyName: string;
+  driveId: string;
+  driveTitle: string;
+  offerLetterReceived: boolean;
+  joiningStatus: string | null;
+  resultId: string | null;
+};
+
 export type PlacementStaffSummary = {
   companyTotal: number;
   companyActive: number;
@@ -35,7 +50,10 @@ export type PlacementStaffSummary = {
   registeredParticipation: number;
   presentParticipation: number;
   finalSelectedParticipation: number;
+  notCleared: number;
+  pendingResults: number;
   offersIssued: number;
+  offerLettersReceived: number;
   acceptedOffers: number;
   awaitingJoining: number;
   joined: number;
@@ -102,6 +120,7 @@ export type PlacementStaffDashboard = {
   activeHiring: PlacementDashboardActiveDriveRow[];
   upcoming: PlacementDashboardUpcomingRow[];
   needsAttention: PlacementDashboardAttentionItem[];
+  placedRows: PlacementOverallPlacedRow[];
 };
 
 const emptyRates: PlacementReportDashboardSummary["rates"] = {
@@ -127,7 +146,10 @@ const emptyStaff: PlacementStaffSummary = {
   registeredParticipation: 0,
   presentParticipation: 0,
   finalSelectedParticipation: 0,
+  notCleared: 0,
+  pendingResults: 0,
   offersIssued: 0,
+  offerLettersReceived: 0,
   acceptedOffers: 0,
   awaitingJoining: 0,
   joined: 0,
@@ -153,6 +175,7 @@ const emptyDashboard: PlacementStaffDashboard = {
   activeHiring: [],
   upcoming: [],
   needsAttention: [],
+  placedRows: [],
 };
 
 type Authed = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
@@ -187,6 +210,20 @@ async function countExact(
   const { count, error } = await request;
   if (error) throw error;
   return count ?? 0;
+}
+
+async function countExactSafe(
+  supabase: Authed,
+  table: string,
+  institutionId: string,
+  extra?: Record<string, string | number | boolean | null>,
+  notNullColumn?: string,
+): Promise<number> {
+  try {
+    return await countExact(supabase, table, institutionId, extra, notNullColumn);
+  } catch {
+    return 0;
+  }
 }
 
 function bump(map: Map<string, number>, key: string) {
@@ -269,7 +306,9 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       registeredParticipation,
       presentParticipation,
       finalSelectedParticipation,
+      notCleared,
       offersIssued,
+      offerLettersReceived,
       acceptedOffers,
       awaitingJoining,
       joined,
@@ -301,7 +340,12 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       countExact(supabase, "placement_final_selection_results", institutionId, {
         status: "SELECTED",
       }),
+      countExact(supabase, "placement_final_selection_results", institutionId, {
+        status: "NOT_SELECTED",
+      }),
       countExact(supabase, "placement_offers", institutionId, undefined, "published_at"),
+      // Offer letters received — tries offer_letter_received_at first, falls back to 0 on error
+      countExactSafe(supabase, "placement_offers", institutionId, undefined, "offer_letter_received_at"),
       countExact(supabase, "placement_offers", institutionId, { status: "ACCEPTED" }),
       countExact(supabase, "placement_joinings", institutionId, { status: "AWAITING_JOINING" }),
       countExact(supabase, "placement_joinings", institutionId, { status: "JOINED" }),
@@ -422,6 +466,9 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       (joinedStudentRows.data ?? []).map((row) => String(row.student_id)),
     ).size;
 
+    // pendingResults: registered students without a published final disposition (approx)
+    const pendingResults = Math.max(0, registeredParticipation - finalSelectedParticipation - notCleared);
+
     const summary: PlacementStaffSummary = {
       companyTotal,
       companyActive,
@@ -436,7 +483,10 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       registeredParticipation,
       presentParticipation,
       finalSelectedParticipation,
+      notCleared,
+      pendingResults,
       offersIssued,
+      offerLettersReceived,
       acceptedOffers,
       awaitingJoining,
       joined,
@@ -662,16 +712,119 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       });
     }
 
+    // Build driveInfoById map for placed rows lookup
+    type DriveInfoEntry = { title: string; companyName: string; companyId: string };
+    const driveInfoById = new Map<string, DriveInfoEntry>();
+    for (const drive of drives) {
+      driveInfoById.set(String(drive.id), {
+        title: (drive.job_role || drive.title || "—").trim(),
+        companyName: driveCompanyName(drive.placement_companies),
+        companyId: String(drive.company_id),
+      });
+    }
+
+    // Load overall placed rows (ACCEPTED offers with student + drive + company + joining)
+    const PLACED_ROWS_LIMIT = 500;
+    let placedRows: PlacementOverallPlacedRow[] = [];
+    try {
+      const { data: aoOffers, error: aoErr } = await supabase
+        .from("placement_offers")
+        .select(
+          "id, student_id, drive_id, company_id, final_selection_result_id, offer_letter_received_at, offer_letter_reference",
+        )
+        .eq("institution_id", institutionId)
+        .eq("status", "ACCEPTED")
+        .limit(PLACED_ROWS_LIMIT);
+
+      if (!aoErr && aoOffers && aoOffers.length > 0) {
+        const aoIds = aoOffers.map((o) => String(o.id));
+        const aoStudentIds = [...new Set(aoOffers.map((o) => String(o.student_id)))];
+
+        const [joiningsPlaced, profilesPlaced, qualsPlaced] = await Promise.all([
+          supabase
+            .from("placement_joinings")
+            .select("offer_id, status")
+            .in("offer_id", aoIds)
+            .eq("institution_id", institutionId),
+          supabase
+            .from("student_profiles")
+            .select("id, full_name, register_number")
+            .in("id", aoStudentIds)
+            .eq("institution_id", institutionId),
+          supabase
+            .from("placement_student_qualifications")
+            .select("student_id, specialization")
+            .in("student_id", aoStudentIds)
+            .eq("institution_id", institutionId),
+        ]);
+
+        const profileById = new Map(
+          (profilesPlaced.data ?? []).map((p) => [
+            String(p.id),
+            {
+              fullName: String(p.full_name ?? "—"),
+              registerNumber: String(p.register_number ?? "—"),
+            },
+          ]),
+        );
+        const deptByStudent = new Map(
+          (qualsPlaced.data ?? []).map((q) => [
+            String(q.student_id),
+            (q.specialization as string | null) ?? null,
+          ]),
+        );
+        const joiningByOffer = new Map(
+          (joiningsPlaced.data ?? []).map((j) => [
+            String(j.offer_id),
+            (j.status as string | null) ?? null,
+          ]),
+        );
+
+        placedRows = aoOffers.map((offer) => {
+          const offerId = String(offer.id);
+          const studentId = String(offer.student_id);
+          const driveId = String(offer.drive_id);
+          const driveInfo = driveInfoById.get(driveId);
+          const profile = profileById.get(studentId) ?? { fullName: "—", registerNumber: "—" };
+          const offerAny = offer as Record<string, unknown>;
+          const offerLetterReceived = Boolean(
+            offerAny.offer_letter_received_at ?? offerAny.offer_letter_reference,
+          );
+          return {
+            offerId,
+            studentId,
+            studentName: profile.fullName,
+            registerNumber: profile.registerNumber,
+            department: deptByStudent.get(studentId) ?? null,
+            companyId: driveInfo?.companyId ?? String(offer.company_id),
+            companyName: driveInfo?.companyName ?? "—",
+            driveId,
+            driveTitle: driveInfo?.title ?? "—",
+            offerLetterReceived,
+            joiningStatus: joiningByOffer.get(offerId) ?? null,
+            resultId: offer.final_selection_result_id
+              ? String(offer.final_selection_result_id)
+              : null,
+          };
+        });
+      }
+    } catch {
+      // Non-fatal: placed rows are supplemental
+      placedRows = [];
+    }
+
     return {
       summary,
       companies,
       activeHiring,
       upcoming,
       needsAttention: needsAttention.slice(0, ATTENTION_LIMIT),
+      placedRows,
     };
   } catch (error) {
     return {
       ...emptyDashboard,
+      placedRows: [],
       summary: {
         ...emptyStaff,
         loadError: isAppError(error)

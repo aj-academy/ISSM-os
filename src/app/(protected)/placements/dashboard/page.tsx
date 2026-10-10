@@ -1,3 +1,4 @@
+import { PlacementOverallPlacedSection } from "@/components/placement/placement-overall-placed-section";
 import { PlacementStaffSummaryCards } from "@/components/placement/placement-role-summaries";
 import { StudentPlacementDashboard } from "@/components/placement/student-placement-dashboard";
 import { guardModuleRoute } from "@/server/authz/guard-route";
@@ -31,11 +32,19 @@ export default async function PlacementsDashboardPage() {
     <>
       <div className="space-y-8">
         {staffDashboard ? (
-          <PlacementStaffSummaryCards
-            dashboard={staffDashboard}
-            summary={staffDashboard.summary}
-            variant={isCoordinator && !isPlacementHead ? "coordinator" : "head"}
-          />
+          <>
+            <PlacementStaffSummaryCards
+              dashboard={staffDashboard}
+              summary={staffDashboard.summary}
+              variant={isCoordinator && !isPlacementHead ? "coordinator" : "head"}
+            />
+            <PlacementOverallPlacedSection
+              placedRows={staffDashboard.placedRows}
+              uniqueStudentsPlaced={staffDashboard.summary.uniqueStudentsWithAcceptedOffers}
+              totalAcceptedOffers={staffDashboard.summary.acceptedOffers}
+              studentsJoined={staffDashboard.summary.joined}
+            />
+          </>
         ) : null}
 
         {studentSummary ? <StudentPlacementDashboard summary={studentSummary} /> : null}

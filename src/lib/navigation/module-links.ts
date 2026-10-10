@@ -4,7 +4,6 @@ import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DASHBOARD,
   PLACEMENTS_DRIVES,
-  PLACEMENTS_HIRING_JOURNEY,
   PLACEMENTS_MY_DRIVES,
   PLACEMENTS_MY_OFFERS,
   PLACEMENTS_MY_SELECTION_STATUS,
@@ -393,11 +392,15 @@ export const placementsNavLinks: NavLink[] = [
 
 export const placementsAdminNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
-  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
-  { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "BriefcaseBusiness" },
-  { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
   { href: PLACEMENTS_STUDENTS, label: "Students", key: "placement-students", icon: "Users" },
-  { href: PLACEMENTS_HIRING_JOURNEY, label: "Hiring Journey", key: "placement-hiring", icon: "Workflow" },
+  { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
+  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
+  {
+    href: PLACEMENTS_DRIVES,
+    label: "Placement Drives",
+    key: "placement-drives",
+    icon: "BriefcaseBusiness",
+  },
   { href: PLACEMENTS_OFFERS, label: "Offers & Joining", key: "placement-offers", icon: "BadgeCheck" },
   { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
   { href: PLACEMENTS_TEAM, label: "Team", key: "placement-team", icon: "UsersRound" },
@@ -405,11 +408,15 @@ export const placementsAdminNavLinks: NavLink[] = [
 
 export const placementsCoordinatorNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
-  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
-  { href: PLACEMENTS_DRIVES, label: "Drives", key: "placement-drives", icon: "BriefcaseBusiness" },
-  { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
   { href: PLACEMENTS_STUDENTS, label: "Students", key: "placement-students", icon: "Users" },
-  { href: PLACEMENTS_HIRING_JOURNEY, label: "Hiring Journey", key: "placement-hiring", icon: "Workflow" },
+  { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
+  { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
+  {
+    href: PLACEMENTS_DRIVES,
+    label: "Placement Drives",
+    key: "placement-drives",
+    icon: "BriefcaseBusiness",
+  },
   { href: PLACEMENTS_OFFERS, label: "Offers & Joining", key: "placement-offers", icon: "BadgeCheck" },
   { href: PLACEMENTS_REPORTS, label: "Reports", key: "placement-reports", icon: "ChartNoAxesCombined" },
 ];

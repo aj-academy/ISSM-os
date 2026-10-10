@@ -12,24 +12,22 @@ function read(file: string) {
 }
 
 describe("placement visual foundation contracts", () => {
-  it("staff sidebar is Dashboard / Companies / Drives / Students / Hiring Journey / Offers & Joining / Reports; Team is Head-only", () => {
+  it("staff sidebar is Dashboard / Students / Student Data / Companies / Placement Drives / Offers & Joining / Reports; Team is Head-only", () => {
     const operationalLabels = [
       "Dashboard",
-      "Companies",
-      "Drives",
-      "Student Data",
       "Students",
-      "Hiring Journey",
+      "Student Data",
+      "Companies",
+      "Placement Drives",
       "Offers & Joining",
       "Reports",
     ];
     const operationalIcons = [
       "LayoutDashboard",
+      "Users",
+      "BookUser",
       "Building2",
       "BriefcaseBusiness",
-      "BookUser",
-      "Users",
-      "Workflow",
       "BadgeCheck",
       "ChartNoAxesCombined",
     ];

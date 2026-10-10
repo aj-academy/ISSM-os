@@ -1662,3 +1662,182 @@ export function joiningAuditSnapshot(row: {
     status: row.status,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Offer letter receipt / upload metadata
+// ---------------------------------------------------------------------------
+
+export type PlacementOfferLetterDocument = {
+  id: string;
+  institution_id: string;
+  offer_id: string;
+  storage_bucket: string;
+  storage_path: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+  uploaded_at: string;
+  replaced_at: string | null;
+  is_current: boolean;
+  created_at: string;
+};
+
+// ---------------------------------------------------------------------------
+// Drive outcome roster — ALL registered students for a drive with outcome
+// ---------------------------------------------------------------------------
+
+/**
+ * Represents a single row in the Offers & Joining roster for a specific drive.
+ * Unlike PlacementOffersJoiningBoardRow (SELECTED-only), this includes ALL
+ * REGISTERED participants so the page can show Cleared / Not Cleared / Pending tabs.
+ */
+export type PlacementDriveOutcomeRosterRow = {
+  // Registration
+  registration_id: string;
+  student_id: string;
+  drive_id: string;
+  company_id: string;
+  company_name: string;
+  drive_title: string;
+  hiring_role: string;
+  // Student identity
+  full_name: string;
+  register_number: string;
+  department: string | null; // specialization ?? campus
+  campus: string | null;
+  specialization: string | null;
+  // Final selection result
+  final_selection_result_id: string | null;
+  final_result_status: PlacementFinalSelectionResultStatus | null;
+  final_selection_header_status: string | null;
+  /** True when SELECTED and final selection header is PUBLISHED or CLOSED. */
+  is_actionable: boolean;
+  // Offer — all core fields mirrored from placement_offers
+  offer_id: string | null;
+  offer_status: PlacementOfferStatus | null;
+  offered_role: string | null;
+  offered_location: string | null;
+  employment_type: PlacementOfferEmploymentType | null;
+  annual_ctc: number | null;
+  fixed_compensation: number | null;
+  variable_compensation: number | null;
+  stipend: number | null;
+  offer_date: string | null;
+  acceptance_deadline: string | null;
+  expected_joining_date: string | null;
+  offer_letter_reference: string | null;
+  staff_remarks: string | null;
+  student_decision_at: string | null;
+  decline_reason_code: PlacementOfferDeclineReasonCode | null;
+  decline_reason_text: string | null;
+  decision_confirmation_source: PlacementOfferDecisionConfirmationSource | null;
+  decision_confirmation_reference: string | null;
+  decision_notes: string | null;
+  published_at: string | null;
+  // Offer letter receipt metadata (from migration columns; null before migration applied)
+  offer_letter_received_at: string | null;
+  offer_letter_received_by: string | null;
+  offer_letter_storage_path: string | null;
+  offer_letter_storage_bucket: string | null;
+  offer_letter_file_name: string | null;
+  offer_letter_mime_type: string | null;
+  offer_letter_size_bytes: number | null;
+  offer_letter_uploaded_at: string | null;
+  offer_letter_uploaded_by: string | null;
+  // Joining
+  joining_id: string | null;
+  joining_status: PlacementJoiningStatus | null;
+  actual_joining_date: string | null;
+  joining_reference: string | null;
+  joining_remarks: string | null;
+  not_joined_reason: PlacementNotJoinedReason | null;
+  not_joined_reason_text: string | null;
+  finalized_at: string | null;
+};
+
+/**
+ * Categorise a roster row for TAB display purposes.
+ *
+ * Cleared     = SELECTED AND header is PUBLISHED or CLOSED (is_actionable).
+ *               Note: the Final Result COLUMN always displays "Cleared" for any SELECTED student,
+ *               but the tab only shows actionable ones under "Cleared".
+ * Not Cleared = NOT_SELECTED | WAITLISTED | WITHDRAWN.
+ * Pending     = no result row OR header DRAFT/RESULTS_DRAFT (includes SELECTED+DRAFT) OR result null.
+ */
+export function rosterRowCategory(
+  row: Pick<PlacementDriveOutcomeRosterRow, "final_result_status" | "final_selection_header_status">,
+): "Cleared" | "Not Cleared" | "Pending" {
+  if (
+    row.final_result_status === "NOT_SELECTED" ||
+    row.final_result_status === "WAITLISTED" ||
+    row.final_result_status === "WITHDRAWN"
+  ) {
+    return "Not Cleared";
+  }
+  if (
+    row.final_result_status === "SELECTED" &&
+    row.final_selection_header_status &&
+    ["PUBLISHED", "CLOSED"].includes(row.final_selection_header_status)
+  ) {
+    return "Cleared";
+  }
+  // SELECTED + DRAFT/RESULTS_DRAFT header, or no result at all → Pending
+  return "Pending";
+}
+
+/**
+ * Returns the UI label for the Offer Letter column.
+ * Received ONLY if receipt metadata exists (offer_letter_received_at set);
+ * — (dash) when not cleared/actionable; Awaiting otherwise.
+ */
+export function rosterOfferLetterLabel(
+  row: Pick<
+    PlacementDriveOutcomeRosterRow,
+    | "final_result_status"
+    | "is_actionable"
+    | "offer_letter_received_at"
+    | "offer_letter_storage_path"
+    | "offer_letter_reference"
+    | "offer_id"
+  >,
+): "Received" | "Awaiting" | "—" {
+  if (row.final_result_status !== "SELECTED") return "—";
+  if (!row.is_actionable) return "—";
+  // Receipt confirmed by explicit metadata only (spec: must not infer from offer_letter_reference alone)
+  if (row.offer_letter_received_at) return "Received";
+  if (row.offer_letter_storage_path) return "Received";
+  // offer_letter_reference alone is NOT sufficient per spec
+  return "Awaiting";
+}
+
+/**
+ * Returns the UI label for the Acceptance column.
+ */
+export function rosterAcceptanceLabel(
+  row: Pick<PlacementDriveOutcomeRosterRow, "offer_status" | "is_actionable">,
+): "Awaiting" | "Accepted" | "Declined" | "—" {
+  if (!row.offer_status) return "—";
+  if (row.offer_status === "ACCEPTED") return "Accepted";
+  if (row.offer_status === "DECLINED") return "Declined";
+  if (row.offer_status === "PUBLISHED" || row.offer_status === "DRAFT" || row.offer_status === "READY_TO_PUBLISH") {
+    return "Awaiting";
+  }
+  return "—";
+}
+
+/**
+ * Returns the UI label for the Joining column.
+ */
+export function rosterJoiningLabel(
+  row: Pick<PlacementDriveOutcomeRosterRow, "joining_status" | "offer_status">,
+): "Awaiting" | "Joined" | "Not Joined" | "—" {
+  if (!row.joining_status) {
+    // Not started yet, N/A if offer not accepted
+    return "—";
+  }
+  if (row.joining_status === "AWAITING_JOINING") return "Awaiting";
+  if (row.joining_status === "JOINED") return "Joined";
+  if (row.joining_status === "NOT_JOINED") return "Not Joined";
+  return "—";
+}

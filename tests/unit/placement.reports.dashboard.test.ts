@@ -61,7 +61,7 @@ describe("placement phase 12 step 2 dashboard integration", () => {
       expect(dashboardSummary).toContain(token);
       expect(staffCards).toContain(token);
     }
-    expect(staffCards).toContain("Placement Overview");
+    expect(staffCards).toContain("Placement Dashboard");
     expect(staffCards).toContain("Company Overview");
     expect(staffCards).toContain("Recruitment Pipeline");
     expect(staffCards).toContain("Active Hiring");
@@ -69,7 +69,6 @@ describe("placement phase 12 step 2 dashboard integration", () => {
     expect(staffCards).toContain("Needs Attention");
     expect(staffCards).toContain("Joining outcomes");
     expect(staffCards).toContain("Companies");
-    expect(staffCards).toContain("Active Drives");
     expect(staffCards).toContain("Candidates");
     expect(staffCards).toContain("Participating");
     expect(staffCards).toContain("Present");
