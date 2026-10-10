@@ -31,8 +31,9 @@ begin
     raise exception 'ADMISSIONS_VALIDATION: applicant and programme offering are required';
   end if;
 
-  select count(*)::int, min(awarding_university_id)
-  into v_mapped_count, v_only_univ
+  -- Avoid min(uuid): Postgres has no min(uuid) aggregate (42883), which broke convert.
+  select count(*)::int
+  into v_mapped_count
   from public.admission_program_offering_universities m
   join public.admission_awarding_universities u
     on u.id = m.awarding_university_id
@@ -46,6 +47,17 @@ begin
     -- Legacy offerings may have no mapping yet; leave null (blocked at confirm).
     v_univ_id := null;
   elsif v_mapped_count = 1 then
+    select m.awarding_university_id
+    into v_only_univ
+    from public.admission_program_offering_universities m
+    join public.admission_awarding_universities u
+      on u.id = m.awarding_university_id
+     and u.institution_id = m.institution_id
+    where m.institution_id = v_inst
+      and m.admission_program_offering_id = p_admission_program_offering_id
+      and m.status = 'ACTIVE'
+      and u.status = 'ACTIVE'
+    limit 1;
     v_univ_id := coalesce(v_univ_id, v_only_univ);
   elsif v_univ_id is null then
     raise exception 'ADMISSIONS_VALIDATION: select an awarding university for this programme offering';

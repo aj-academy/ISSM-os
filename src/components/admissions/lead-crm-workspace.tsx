@@ -976,6 +976,7 @@ function ConvertModal({
       : "";
   const [offeringId, setOfferingId] = useState(initialOfferingId);
   const [awardingUniversityId, setAwardingUniversityId] = useState("");
+  const [newApplicantEmail, setNewApplicantEmail] = useState(lead.email ?? "");
 
   const universityOptions = useMemo(
     () => offeringUniversities.filter((row) => row.offeringId === offeringId),
@@ -995,11 +996,13 @@ function ConvertModal({
     Boolean(offeringId) && universityOptions.length === 0
       ? "No awarding university is configured for this programme offering."
       : null;
+  const emailMissing = mode === "NEW" && newApplicantEmail.trim().length === 0;
   const convertBlocked =
     openOfferings.length === 0 ||
     !offeringId ||
     Boolean(universityConfigError) ||
     !resolvedUniversityId ||
+    emailMissing ||
     (mode === "EXISTING" && matchingApplicants.length === 0);
   const convertBlockReason =
     openOfferings.length === 0
@@ -1010,9 +1013,11 @@ function ConvertModal({
           ? universityConfigError
           : !resolvedUniversityId
             ? "Select an awarding university to continue."
-            : mode === "EXISTING" && matchingApplicants.length === 0
-              ? "No matching applicant found. Switch to Create new applicant."
-              : null;
+            : emailMissing
+              ? "Email is required to create a new applicant."
+              : mode === "EXISTING" && matchingApplicants.length === 0
+                ? "No matching applicant found. Switch to Create new applicant."
+                : null;
 
   return (
     <ActionModal
@@ -1176,7 +1181,8 @@ function ConvertModal({
                 id="crm-convert-email"
                 name="email"
                 type="email"
-                defaultValue={lead.email ?? ""}
+                value={newApplicantEmail}
+                onChange={(event) => setNewApplicantEmail(event.target.value)}
                 required
               />
             </AdmissionsField>
