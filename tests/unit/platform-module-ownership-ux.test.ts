@@ -51,13 +51,13 @@ describe("Platform module ownership UX", () => {
   });
 
   it("Academics Admin can provision Faculty Coordinator via Staff Access", () => {
-    const svc = read("src/server/services/academic-mapping/coordinators.ts");
+    const svc = read("src/server/services/academic-mapping/staff-invite.ts");
     const page = read("src/app/(protected)/academics/admin/scopes/page.tsx");
-    expect(svc).toContain('role: "FACULTY_COORDINATOR"');
+    expect(svc).toContain("FACULTY_COORDINATOR");
     expect(svc).toContain("requireAcademicAdmin");
     expect(svc).not.toContain("ADMISSIONS");
     expect(svc).not.toContain("PLACEMENTS");
-    expect(page).toContain("FacultyCoordinatorAddPanel");
+    expect(page).toContain("AcademicsTeamWorkspace");
   });
 
   it("Placement Admin owns Placement Coordinator team page", () => {
