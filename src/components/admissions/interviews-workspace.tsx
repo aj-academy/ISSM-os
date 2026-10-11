@@ -15,11 +15,14 @@ import {
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
   toneForInterviewStatus,
 } from "@/components/admissions/ui";
+import { OPERATIONAL_QUEUE_UNIVERSITY_UNSET } from "@/lib/admissions/operational-queue";
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -37,12 +40,16 @@ function formatDateTime(value: string | null) {
 export function InterviewsWorkspace({
   interviews,
   filter,
+  universities,
+  awardingUniversityId = "",
   configured,
   loadError,
   roleLabel,
 }: {
   interviews: AdmissionInterview[];
   filter: "all" | "mine" | "upcoming";
+  universities?: Array<{ id: string; name: string }>;
+  awardingUniversityId?: string;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -59,11 +66,36 @@ export function InterviewsWorkspace({
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   };
 
+  const setUniversity = (value: string) => {
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set("awardingUniversityId", value);
+    else url.searchParams.delete("awardingUniversityId");
+    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
         <AdmissionsFilterBar>
+          {universities ? (
+            <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[12rem] flex-1">
+              <select
+                id="awardingUniversityId"
+                className={admissionsControlClassName}
+                value={awardingUniversityId}
+                onChange={(event) => setUniversity(event.target.value)}
+              >
+                <option value="">All Universities</option>
+                <option value={OPERATIONAL_QUEUE_UNIVERSITY_UNSET}>University Not Set</option>
+                {universities.map((university) => (
+                  <option key={university.id} value={university.id}>
+                    {university.name}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+          ) : null}
           {(
             [
               ["all", "All"],

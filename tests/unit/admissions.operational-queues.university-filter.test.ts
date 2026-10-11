@@ -215,7 +215,13 @@ describe("operational queue university source contracts", () => {
     expect(documentsFn).toContain("is_current");
     expect(eligibilityFn).toContain('.eq("institution_id", institutionId)');
     expect(eligibilityFn).toContain("PENDING_INFORMATION");
-    expect(assessmentFn).not.toContain("awarding_university");
+    expect(assessmentFn).toContain("applyEmbeddedUniversityFilter");
+    expect(assessmentFn.indexOf("applyEmbeddedUniversityFilter")).toBeLessThan(
+      assessmentFn.indexOf(".limit(QUEUE_LIMIT * 2)"),
+    );
+    expect(assessmentFn.indexOf("applyEmbeddedUniversityFilter")).toBeLessThan(
+      assessmentFn.lastIndexOf(".limit(QUEUE_LIMIT * 3)"),
+    );
     expect(service).toContain("requireAdmissionsUser");
     expect(service).not.toContain("createServiceRoleClient");
     expect(service).not.toContain(".insert(");
@@ -231,7 +237,8 @@ describe("operational queue university source contracts", () => {
     expect(eligibilityPage).toContain("listAwardingUniversities");
     expect(eligibilityPage).toContain("awardingUniversityId");
     expect(eligibilityPage).toContain("guardAdmissionsStaffRoute");
-    expect(assessmentsPage).not.toContain("awardingUniversityId");
+    expect(assessmentsPage).toContain("awardingUniversityId");
+    expect(assessmentsPage).toContain("listAwardingUniversities");
     expect(workspace).toContain("All Universities");
     expect(workspace).toContain("University Not Set");
     expect(workspace).toContain("url.searchParams.set(queueParam, next)");
