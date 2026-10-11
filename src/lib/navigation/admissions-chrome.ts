@@ -90,6 +90,14 @@ const ROUTE_CHROME: Array<{
     },
   },
   {
+    match: /^\/admissions\/fees(\/|$)/,
+    chrome: {
+      pageTitle: "Fee Discussion",
+      pageSubtitle: "Track student fee discussions and pending actions.",
+      sidebarCurrent: "fees",
+    },
+  },
+  {
     match: /^\/admissions\/offers(\/|$)/,
     chrome: { pageTitle: "Offers", pageSubtitle: "Offer management", sidebarCurrent: "offers" },
   },

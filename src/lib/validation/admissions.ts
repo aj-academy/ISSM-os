@@ -1690,6 +1690,77 @@ export const admissionCounsellorDiscussionListQuerySchema = z
     };
   });
 
+export const admissionFeeDiscussionListQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    status: z.unknown().optional(),
+    awardingUniversityId: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    counsellorId: z.unknown().optional(),
+    intakeId: z.unknown().optional(),
+    scheduledFrom: z.unknown().optional(),
+    scheduledTo: z.unknown().optional(),
+    completedFrom: z.unknown().optional(),
+    completedTo: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const statusRaw =
+      typeof input.status === "string" ? input.status.trim().toUpperCase() : "AWAITING";
+    const status =
+      statusRaw === "SCHEDULED" ||
+      statusRaw === "COMPLETED" ||
+      statusRaw === "CANCELLED" ||
+      statusRaw === "AWAITING"
+        ? statusRaw
+        : "AWAITING";
+    const awardingRaw =
+      typeof input.awardingUniversityId === "string" ? input.awardingUniversityId.trim() : "";
+    const awardingUniversityId =
+      awardingRaw === "NONE"
+        ? "NONE"
+        : z.string().uuid().safeParse(awardingRaw).success
+          ? awardingRaw
+          : "";
+    const programmeId =
+      typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+    const counsellorId =
+      typeof input.counsellorId === "string" &&
+      z.string().uuid().safeParse(input.counsellorId).success
+        ? input.counsellorId
+        : "";
+    const intakeId =
+      typeof input.intakeId === "string" && z.string().uuid().safeParse(input.intakeId).success
+        ? input.intakeId
+        : "";
+    const asDate = (value: unknown) => {
+      if (typeof value !== "string") return "";
+      const trimmed = value.trim();
+      if (!trimmed) return "";
+      return Number.isFinite(Date.parse(trimmed)) ? trimmed : "";
+    };
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      status: status as "AWAITING" | "SCHEDULED" | "COMPLETED" | "CANCELLED",
+      awardingUniversityId,
+      programmeId,
+      counsellorId,
+      intakeId,
+      scheduledFrom: asDate(input.scheduledFrom),
+      scheduledTo: asDate(input.scheduledTo),
+      completedFrom: asDate(input.completedFrom),
+      completedTo: asDate(input.completedTo),
+    };
+  });
+
 export const admissionCounsellorDiscussionSaveSchema = z
   .object({
     applicationId: z.string().uuid("Select a valid application."),

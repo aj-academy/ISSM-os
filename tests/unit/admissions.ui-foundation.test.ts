@@ -29,6 +29,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toContain("calls");
     expect(staff.map((l) => l.key)).toContain("applications");
     expect(staff.map((l) => l.key)).toContain("counselling");
+    expect(staff.map((l) => l.key)).toContain("fees");
     expect(staff.find((l) => l.key === "dashboard")?.group).toBe("Overview");
     expect(staff.find((l) => l.key === "leads")?.group).toBe("CRM");
     expect(staff.find((l) => l.key === "work")?.label).toBe("Follow-ups / My Work");
@@ -37,6 +38,12 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.find((l) => l.key === "applications")?.group).toBe("Admissions Process");
     expect(staff.find((l) => l.key === "counselling")?.group).toBe("Admissions Process");
     expect(staff.find((l) => l.key === "counselling")?.href).toBe("/admissions/counselling");
+    expect(staff.find((l) => l.key === "fees")?.group).toBe("Admissions Process");
+    expect(staff.find((l) => l.key === "fees")?.href).toBe("/admissions/fees");
+    expect(staff.find((l) => l.key === "fees")?.label).toBe("Fee Discussion");
+    const counsellingIdx = staff.findIndex((l) => l.key === "counselling");
+    const feesIdx = staff.findIndex((l) => l.key === "fees");
+    expect(feesIdx).toBe(counsellingIdx + 1);
     // Counsellors no longer receive Imports / Integrations / Automation in nav.
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);
