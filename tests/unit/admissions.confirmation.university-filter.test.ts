@@ -64,6 +64,53 @@ describe("admissionConfirmationListFilterSchema university filter", () => {
     ).toMatchObject({ status: "CANCELLED", awardingUniversityId: ALAGAPPA });
   });
 
+  it("rejects unknown keys", () => {
+    const result = admissionConfirmationListFilterSchema.safeParse({
+      status: "CONFIRMED",
+      unexpectedField: "value",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.some((issue) => issue.code === "unrecognized_keys")).toBe(true);
+    }
+  });
+
+  it("keeps search, status, and handover combinations with university filters", () => {
+    expect(
+      admissionConfirmationListFilterSchema.parse({
+        status: "confirmed",
+        handoverStatus: "completed",
+        search: "late-page",
+        awardingUniversityId: ALAGAPPA,
+      }),
+    ).toMatchObject({
+      status: "CONFIRMED",
+      handoverStatus: "COMPLETED",
+      search: "late-page",
+      awardingUniversityId: ALAGAPPA,
+    });
+    expect(
+      admissionConfirmationListFilterSchema.parse({
+        status: "READY",
+        handoverStatus: "NONE",
+        awardingUniversityId: "NONE",
+      }),
+    ).toMatchObject({
+      status: "READY",
+      handoverStatus: "NONE",
+      awardingUniversityId: "NONE",
+    });
+    expect(
+      admissionConfirmationListFilterSchema.parse({
+        status: "not-a-status",
+        handoverStatus: "not-a-handover",
+        awardingUniversityId: "bad id",
+      }),
+    ).toMatchObject({
+      awardingUniversityId: "",
+    });
+  });
+
   it("supports handover NONE / FAILED with university", () => {
     expect(
       admissionConfirmationListFilterSchema.parse({

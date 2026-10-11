@@ -1585,54 +1585,43 @@ export const admissionConfirmationIdSchema = z
   .object({ id: z.string().uuid("Select a valid confirmation.") })
   .strict();
 
+const confirmationListStatusSchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return raw === "CONFIRMED" || raw === "CANCELLED" || raw === "READY" ? raw : undefined;
+}, z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional());
+
+const confirmationListHandoverSchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return raw === "PENDING" ||
+    raw === "COMPLETED" ||
+    raw === "FAILED" ||
+    raw === "NEEDS_REVIEW" ||
+    raw === "NEEDS_RETRY" ||
+    raw === "NONE"
+    ? raw
+    : undefined;
+}, z.enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NEEDS_RETRY", "NONE"]).optional());
+
+const confirmationListSearchSchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return raw ? raw.slice(0, 200) : undefined;
+}, z.string().max(200).optional());
+
+const confirmationListUniversitySchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return "";
+  if (raw === "NONE") return "NONE";
+  return z.string().uuid().safeParse(raw).success ? raw : "";
+}, z.union([z.literal(""), z.literal("NONE"), z.string().uuid()]));
+
 export const admissionConfirmationListFilterSchema = z
   .object({
-    status: z.unknown().optional(),
-    handoverStatus: z.unknown().optional(),
-    search: z.unknown().optional(),
-    awardingUniversityId: z.unknown().optional(),
+    status: confirmationListStatusSchema,
+    handoverStatus: confirmationListHandoverSchema,
+    search: confirmationListSearchSchema,
+    awardingUniversityId: confirmationListUniversitySchema,
   })
-  .transform((input) => {
-    const statusRaw =
-      typeof input.status === "string" ? input.status.trim().toUpperCase() : "";
-    const status =
-      statusRaw === "CONFIRMED" || statusRaw === "CANCELLED" || statusRaw === "READY"
-        ? (statusRaw as "CONFIRMED" | "CANCELLED" | "READY")
-        : undefined;
-    const handoverRaw =
-      typeof input.handoverStatus === "string" ? input.handoverStatus.trim().toUpperCase() : "";
-    const handoverStatus =
-      handoverRaw === "PENDING" ||
-      handoverRaw === "COMPLETED" ||
-      handoverRaw === "FAILED" ||
-      handoverRaw === "NEEDS_REVIEW" ||
-      handoverRaw === "NEEDS_RETRY" ||
-      handoverRaw === "NONE"
-        ? (handoverRaw as
-            | "PENDING"
-            | "COMPLETED"
-            | "FAILED"
-            | "NEEDS_REVIEW"
-            | "NEEDS_RETRY"
-            | "NONE")
-        : undefined;
-    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
-    const search = rawSearch ? rawSearch.slice(0, 200) : undefined;
-    const awardingRaw =
-      typeof input.awardingUniversityId === "string" ? input.awardingUniversityId.trim() : "";
-    const awardingUniversityId =
-      awardingRaw === "NONE"
-        ? "NONE"
-        : z.string().uuid().safeParse(awardingRaw).success
-          ? awardingRaw
-          : "";
-    return {
-      status,
-      handoverStatus,
-      search,
-      awardingUniversityId,
-    };
-  });
+  .strict();
 
 export const admissionOfferingAcademicMappingSchema = z
   .object({
