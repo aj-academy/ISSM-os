@@ -30,6 +30,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.map((l) => l.key)).toContain("applications");
     expect(staff.map((l) => l.key)).toContain("counselling");
     expect(staff.map((l) => l.key)).toContain("fees");
+    expect(staff.map((l) => l.key)).toContain("selected");
     expect(staff.find((l) => l.key === "dashboard")?.group).toBe("Overview");
     expect(staff.find((l) => l.key === "leads")?.group).toBe("CRM");
     expect(staff.find((l) => l.key === "work")?.label).toBe("Follow-ups / My Work");
@@ -41,9 +42,20 @@ describe("admissions UI foundation — navigation", () => {
     expect(staff.find((l) => l.key === "fees")?.group).toBe("Admissions Process");
     expect(staff.find((l) => l.key === "fees")?.href).toBe("/admissions/fees");
     expect(staff.find((l) => l.key === "fees")?.label).toBe("Fee Discussion");
+    expect(staff.find((l) => l.key === "selected")?.group).toBe("Admissions Process");
+    expect(staff.find((l) => l.key === "selected")?.href).toBe("/admissions/selected");
+    expect(staff.find((l) => l.key === "selected")?.label).toBe("Selected Students");
     const counsellingIdx = staff.findIndex((l) => l.key === "counselling");
     const feesIdx = staff.findIndex((l) => l.key === "fees");
+    const selectedIdx = staff.findIndex((l) => l.key === "selected");
     expect(feesIdx).toBe(counsellingIdx + 1);
+    expect(selectedIdx).toBe(feesIdx + 1);
+
+    const adminNav = getAdmissionsNavLinks(true, true, "Admin");
+    const adminSelectedIdx = adminNav.findIndex((l) => l.key === "selected");
+    const adminConfirmedIdx = adminNav.findIndex((l) => l.key === "confirmed");
+    expect(adminSelectedIdx).toBeGreaterThan(-1);
+    expect(adminSelectedIdx).toBeLessThan(adminConfirmedIdx);
     // Counsellors no longer receive Imports / Integrations / Automation in nav.
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);

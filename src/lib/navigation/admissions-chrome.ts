@@ -98,6 +98,14 @@ const ROUTE_CHROME: Array<{
     },
   },
   {
+    match: /^\/admissions\/selected(\/|$)/,
+    chrome: {
+      pageTitle: "Selected Students",
+      pageSubtitle: "Track selected applicants awaiting admission confirmation.",
+      sidebarCurrent: "selected",
+    },
+  },
+  {
     match: /^\/admissions\/offers(\/|$)/,
     chrome: { pageTitle: "Offers", pageSubtitle: "Offer management", sidebarCurrent: "offers" },
   },

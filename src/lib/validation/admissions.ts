@@ -1761,6 +1761,77 @@ export const admissionFeeDiscussionListQuerySchema = z
     };
   });
 
+export const admissionSelectedStudentsListQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    scope: z.unknown().optional(),
+    offerBucket: z.unknown().optional(),
+    awardingUniversityId: z.unknown().optional(),
+    programmeId: z.unknown().optional(),
+    counsellorId: z.unknown().optional(),
+    intakeId: z.unknown().optional(),
+    selectedFrom: z.unknown().optional(),
+    selectedTo: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const scopeRaw =
+      typeof input.scope === "string" ? input.scope.trim().toUpperCase() : "ACTIVE";
+    const scope = scopeRaw === "HISTORY" ? "HISTORY" : "ACTIVE";
+    const offerRaw =
+      typeof input.offerBucket === "string" ? input.offerBucket.trim().toUpperCase() : "";
+    const offerBucket =
+      offerRaw === "AWAITING_OFFER" ||
+      offerRaw === "OFFER_OPEN" ||
+      offerRaw === "OFFER_ACCEPTED"
+        ? offerRaw
+        : "";
+    const awardingRaw =
+      typeof input.awardingUniversityId === "string" ? input.awardingUniversityId.trim() : "";
+    const awardingUniversityId =
+      awardingRaw === "NONE"
+        ? "NONE"
+        : z.string().uuid().safeParse(awardingRaw).success
+          ? awardingRaw
+          : "";
+    const programmeId =
+      typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
+        ? input.programmeId
+        : "";
+    const counsellorId =
+      typeof input.counsellorId === "string" &&
+      z.string().uuid().safeParse(input.counsellorId).success
+        ? input.counsellorId
+        : "";
+    const intakeId =
+      typeof input.intakeId === "string" && z.string().uuid().safeParse(input.intakeId).success
+        ? input.intakeId
+        : "";
+    const asDate = (value: unknown) => {
+      if (typeof value !== "string") return "";
+      const trimmed = value.trim();
+      if (!trimmed) return "";
+      return Number.isFinite(Date.parse(trimmed)) ? trimmed : "";
+    };
+    return {
+      page,
+      pageSize,
+      search: rawSearch.slice(0, MAX_SEARCH),
+      scope: scope as "ACTIVE" | "HISTORY",
+      offerBucket: offerBucket as "" | "AWAITING_OFFER" | "OFFER_OPEN" | "OFFER_ACCEPTED",
+      awardingUniversityId,
+      programmeId,
+      counsellorId,
+      intakeId,
+      selectedFrom: asDate(input.selectedFrom),
+      selectedTo: asDate(input.selectedTo),
+    };
+  });
+
 export const admissionCounsellorDiscussionSaveSchema = z
   .object({
     applicationId: z.string().uuid("Select a valid application."),
