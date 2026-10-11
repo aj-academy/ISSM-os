@@ -4,7 +4,9 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { DOCUMENT_QUEUE_HREF } from "@/lib/navigation/module-links";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
+import { normalizeOperationalQueueUniversityId } from "@/lib/admissions/operational-queue";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 import {
   listDocumentQueue,
   type DocumentQueueBucket,
@@ -39,13 +41,22 @@ export default async function AdmissionsDocumentsQueuePage({
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
   const queue = parseQueue(first(params.queue));
+  const awardingUniversityId = normalizeOperationalQueueUniversityId(
+    first(params.awardingUniversityId),
+  );
 
   let loadError: string | undefined;
   let rows: OperationalQueueRow[] = [];
+  let universities: Array<{ id: string; name: string }> = [];
 
   if (configured) {
     try {
-      rows = await listDocumentQueue({ queue });
+      universities = await listAwardingUniversities({ status: "ACTIVE" });
+    } catch {
+      universities = [];
+    }
+    try {
+      rows = await listDocumentQueue({ queue, awardingUniversityId });
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -75,6 +86,8 @@ export default async function AdmissionsDocumentsQueuePage({
         activeQueue={queue}
         filters={[...FILTERS]}
         rows={rows}
+        universities={universities}
+        awardingUniversityId={awardingUniversityId}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
