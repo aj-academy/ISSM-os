@@ -214,26 +214,26 @@ export async function addLeadFollowupAction(formData: FormData) {
 }
 
 /**
- * Logs WhatsApp / email compose initiation (no delivery claim).
- * Used when staff opens wa.me / mailto from Lead Desk.
+ * Logs phone / WhatsApp / email deep-link open (no send/connect claim).
+ * Used when staff opens tel: / wa.me / mailto from Lead Desk.
  */
 export async function logLeadChannelInitiationAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   const channel = String(formData.get("channel") ?? "").toUpperCase();
-  const followUpType = channel === "EMAIL" ? "EMAIL" : "WHATSAPP";
+  const kind =
+    channel === "PHONE" ? "PHONE" : channel === "EMAIL" ? "EMAIL" : "WHATSAPP";
   const summary =
-    followUpType === "EMAIL" ? "Email compose initiated" : "WhatsApp initiated";
+    kind === "PHONE"
+      ? "Phone dialer opened"
+      : kind === "EMAIL"
+        ? "Email compose opened"
+        : "WhatsApp opened";
+  const { logLeadChannelOpened } = await import("@/server/services/admissions/leads");
   return run(
     summary,
     () =>
-      addLeadFollowup(
-        {
-          leadId,
-          followUpType,
-          summary,
-          outcome: "INITIATED",
-          occurredAt: new Date().toISOString(),
-        },
+      logLeadChannelOpened(
+        { leadId, channel: kind },
         String(formData.get("institutionId") ?? ""),
       ),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],

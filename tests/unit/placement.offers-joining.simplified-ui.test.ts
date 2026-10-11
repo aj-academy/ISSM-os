@@ -524,6 +524,17 @@ describe("migration 20261010 — offer letter and drive roster", () => {
     expect(sql).toContain("placement_documents_storage_path_is_offer_letter");
     expect(sql).toContain("placement_documents_storage_can_manage");
     expect(sql).toContain("offers/{offer_id}/letters/");
+    expect(sql).not.toContain("public.app_users");
+    expect(sql).toContain("current_app_user_institution_id()");
+    // Preserve one-arg storage.objects policy contract; do not add unused two-arg overload.
+    expect(sql).toMatch(
+      /create or replace function public\.placement_documents_storage_can_manage\(\s*object_name text\s*\)/,
+    );
+    expect(sql).not.toMatch(
+      /placement_documents_storage_can_manage\(\s*p_bucket text\s*,\s*p_path\s+text\s*\)/,
+    );
+    expect(sql).toContain("placement_documents_storage_path_is_jd(object_name)");
+    expect(sql).toContain("placement_documents_storage_path_is_offer_letter(object_name)");
   });
 
   it("creates drive roster RPC", () => {

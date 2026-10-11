@@ -5,6 +5,7 @@ import { isAppError } from "@/lib/errors/app-error";
 import { admissionWorkQueueQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
 import {
   getWorkQueue,
@@ -50,6 +51,7 @@ export default async function AdmissionsWorkQueuePage({
     COMPLETED: 0,
   };
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
+  let programmes: Array<{ id: string; code: string; name: string }> = [];
   let awaitingFirstContact: Awaited<ReturnType<typeof listLeadsAwaitingFirstContact>> = {
     items: [],
     slaMinutes: null,
@@ -57,20 +59,29 @@ export default async function AdmissionsWorkQueuePage({
 
   if (configured) {
     try {
-      const [rows, bucketCounts, staff, awaiting] = await Promise.all([
+      const supabase = await createAuthenticatedServerClient();
+      const [rows, bucketCounts, staff, awaiting, programmeRows] = await Promise.all([
         getWorkQueue(effectiveQuery),
         getWorkQueueCounts(scope, {
           counsellorId: query.counsellorId || undefined,
           programmeId: query.programmeId || undefined,
           activityType: query.activityType,
+          date: query.date || undefined,
         }),
         ctx.canManageLeadOps ? listAssignableLeadStaff() : Promise.resolve([]),
         listLeadsAwaitingFirstContact(scope),
+        supabase
+          .from("programmes")
+          .select("id, code, name")
+          .eq("institution_id", ctx.session.user.institution_id)
+          .eq("status", "ACTIVE")
+          .order("code"),
       ]);
       items = rows;
       counts = bucketCounts;
       staffOptions = staff;
       awaitingFirstContact = awaiting;
+      programmes = (programmeRows.data ?? []) as typeof programmes;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Work queue could not be loaded.";
     }
@@ -90,7 +101,6 @@ export default async function AdmissionsWorkQueuePage({
         pageSubtitle="Overdue, today, upcoming & completed"
       />
 
-
       <AdmissionsCrmWorkQueueWorkspace
         items={items}
         awaitingFirstContact={awaitingFirstContact}
@@ -101,16 +111,17 @@ export default async function AdmissionsWorkQueuePage({
           counsellorId: query.counsellorId,
           programmeId: query.programmeId,
           activityType: query.activityType,
+          date: query.date,
           followUpType: followUpType || undefined,
         }}
         staffOptions={staffOptions}
+        programmes={programmes}
         institutionId={ctx.session.user.institution_id}
         canManageLeadOps={ctx.canManageLeadOps}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    
     </>
   );
 }

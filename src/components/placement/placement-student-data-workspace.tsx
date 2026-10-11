@@ -420,6 +420,7 @@ export function PlacementStudentDataWorkspace() {
   async function onSave() {
     setPending(true);
     setError(null);
+    setMessage(null);
     const result = await savePlacementStudentDataAction({
       studentId,
       fields: form,
@@ -430,12 +431,14 @@ export function PlacementStudentDataWorkspace() {
       setError(result.message);
       return;
     }
-    setMessage(result.message);
-    if (result.persisted) {
-      setFormBaseline(form);
-      setFormMode(null);
-      await refresh();
+    if (!result.persisted) {
+      setError(result.message);
+      return;
     }
+    setMessage(result.message);
+    setFormBaseline(form);
+    setFormMode(null);
+    await refresh();
   }
 
   return (

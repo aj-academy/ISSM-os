@@ -21,6 +21,7 @@ async function run(
     await work();
     revalidatePath("/admissions/settings");
     revalidatePath("/admissions/applications");
+    revalidatePath("/admissions/leads");
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);

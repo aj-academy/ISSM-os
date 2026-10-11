@@ -22,7 +22,11 @@ export default async function PlacementsTeamPage() {
       listPlacementCoordinatorCandidates(),
     ]);
   } catch (error) {
-    loadError = isAppError(error) ? error.safeMessage : "Placement team could not be loaded.";
+    loadError = isAppError(error)
+      ? error.safeMessage
+      : "Placement team could not be loaded. Please retry.";
+    members = [];
+    candidates = [];
   }
 
   return (

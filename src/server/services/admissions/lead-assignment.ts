@@ -452,6 +452,15 @@ export async function applyAssignmentToLead(
       import_batch_id: options.importBatchId ?? null,
       performed_by: ctx.session.user.id,
     });
+    const { recordCrmEvent } = await import("@/server/services/admissions/crm-events");
+    await recordCrmEvent(supabase, {
+      institutionId,
+      leadId,
+      eventType: "LEAD_ASSIGNED",
+      performedBy: ctx.session.user.id,
+      toValue: assigneeUserId,
+      remarks: options.reason ?? `Assignment engine (${mode}).`,
+    });
     return row as AdmissionLead;
   }
 
@@ -526,6 +535,17 @@ async function reassignLeadInternal(params: {
     reason: params.reason,
     import_batch_id: params.importBatchId ?? null,
     performed_by: ctx.session.user.id,
+  });
+
+  const { recordCrmEvent } = await import("@/server/services/admissions/crm-events");
+  await recordCrmEvent(supabase, {
+    institutionId,
+    leadId: params.leadId,
+    eventType: "LEAD_REASSIGNED",
+    performedBy: ctx.session.user.id,
+    fromValue: previousOwner,
+    toValue: params.assigneeUserId,
+    remarks: params.reason,
   });
 
   await audit(ctx.session, "LEAD_REASSIGNED", params.leadId, { assigned_to_user_id: previousOwner }, {

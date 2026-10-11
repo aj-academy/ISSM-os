@@ -1,10 +1,20 @@
 import "server-only";
 
+import {
+  classifyCounsellingQueueStatus,
+  counsellingQueueLastActivity,
+  counsellingQueueNextAction,
+  COUNSELLING_UNIVERSITY_UNSET,
+  type CounsellingQueueStatus,
+} from "@/lib/admissions/counselling-queue";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { sanitizeSearchTerm } from "@/lib/search";
 import {
+  admissionCounsellorDiscussionListQuerySchema,
   admissionCounsellorDiscussionSaveSchema,
+  admissionsListOffset,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -14,9 +24,15 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import type {
-  AdmissionApplicationCounsellorPanel,
-  AdmissionCounsellorDiscussion,
+import {
+  loadBusinessJourneySnapshots,
+} from "@/server/services/admissions/business-journey-snapshots";
+import {
+  admissionApplicantDisplayName,
+  type AdmissionApplicationCounsellorPanel,
+  type AdmissionApplicationStatus,
+  type AdmissionCounsellorDiscussion,
+  type AdmissionCounsellorDiscussionListItem,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -91,6 +107,346 @@ async function emitDiscussionEvent(input: {
   } catch {
     logger.warn("Counsellor discussion domain event emit skipped", { eventType: input.eventType });
   }
+}
+
+const COUNSELLING_LIST_SELECT = `
+  id, application_number, status, awarding_university_id, admission_program_offering_id,
+  updated_at, created_at, applicant_id,
+  admission_applicants!admission_applications_applicant_id_fkey!inner (
+    first_name, middle_name, last_name, email, mobile
+  ),
+  admission_awarding_universities (
+    code, name
+  ),
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+    id, programme_id, admission_intake_id,
+    programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
+    admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
+      id, code, name
+    )
+  )
+`;
+
+function oneJoin<T>(value: T | T[] | null | undefined): T | null {
+  if (value == null) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function inDateRange(value: string | null, from: string, to: string): boolean {
+  if (!from && !to) return true;
+  if (!value || !Number.isFinite(Date.parse(value))) return false;
+  const ts = Date.parse(value);
+  if (from && ts < Date.parse(from)) return false;
+  if (to) {
+    const end = Date.parse(to);
+    // Inclusive end-of-day when only a date (YYYY-MM-DD) is provided.
+    const endTs = /^\d{4}-\d{2}-\d{2}$/.test(to) ? end + 24 * 60 * 60 * 1000 - 1 : end;
+    if (ts > endTs) return false;
+  }
+  return true;
+}
+
+function sortCounsellingRows(
+  rows: AdmissionCounsellorDiscussionListItem[],
+  status: CounsellingQueueStatus,
+): AdmissionCounsellorDiscussionListItem[] {
+  const copy = [...rows];
+  if (status === "SCHEDULED") {
+    copy.sort((a, b) => {
+      const aTs = a.scheduled_at ? Date.parse(a.scheduled_at) : Number.POSITIVE_INFINITY;
+      const bTs = b.scheduled_at ? Date.parse(b.scheduled_at) : Number.POSITIVE_INFINITY;
+      if (aTs !== bTs) return aTs - bTs;
+      return a.application_number.localeCompare(b.application_number);
+    });
+    return copy;
+  }
+  if (status === "COMPLETED") {
+    copy.sort((a, b) => {
+      const aTs = a.completed_at ? Date.parse(a.completed_at) : 0;
+      const bTs = b.completed_at ? Date.parse(b.completed_at) : 0;
+      if (aTs !== bTs) return bTs - aTs;
+      return a.application_number.localeCompare(b.application_number);
+    });
+    return copy;
+  }
+  copy.sort((a, b) => {
+    const aTs = Date.parse(a.last_activity);
+    const bTs = Date.parse(b.last_activity);
+    if (aTs !== bTs) return bTs - aTs;
+    return a.application_number.localeCompare(b.application_number);
+  });
+  return copy;
+}
+
+export type CounsellorDiscussionListResult = {
+  rows: AdmissionCounsellorDiscussionListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<CounsellingQueueStatus, number>;
+};
+
+/**
+ * Operational counselling workspace list.
+ * AWAITING includes R3-eligible applications without a discussion row.
+ * Does not create tables/RPCs; reuses journey snapshots + discussion rows.
+ */
+export async function listCounsellorDiscussions(
+  input: unknown = {},
+): Promise<CounsellorDiscussionListResult> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionCounsellorDiscussionListQuerySchema, input ?? {});
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const from = admissionsListOffset(query);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  let request: any = supabase
+    .from("admission_applications")
+    .select(COUNSELLING_LIST_SELECT)
+    .eq("institution_id", institutionId)
+    .eq("status", "SUBMITTED")
+    .order("updated_at", { ascending: false });
+
+  if (query.programmeId) {
+    request = request.eq("admission_program_offerings.programme_id", query.programmeId);
+  }
+  if (query.intakeId) {
+    request = request.eq("admission_program_offerings.admission_intake_id", query.intakeId);
+  }
+  if (query.awardingUniversityId === COUNSELLING_UNIVERSITY_UNSET) {
+    request = request.is("awarding_university_id", null);
+  } else if (query.awardingUniversityId) {
+    request = request.eq("awarding_university_id", query.awardingUniversityId);
+  }
+
+  if (query.search) {
+    const term = sanitizeSearchTerm(query.search);
+    const { data: applicantMatches, error: applicantSearchError } = await supabase
+      .from("admission_applicants")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .or(
+        `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
+      )
+      .limit(50);
+    if (applicantSearchError) {
+      logger.error("Counselling list applicant search failed", {
+        code: applicantSearchError.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
+    if (applicantIds.length > 0) {
+      request = request.or(
+        `application_number.ilike.%${term}%,applicant_id.in.(${applicantIds.join(",")})`,
+      );
+    } else {
+      request = request.ilike("application_number", `%${term}%`);
+    }
+  }
+
+  const { data, error } = await request;
+  if (error) {
+    logger.error("Counselling list load failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const appRows = (data ?? []) as Record<string, unknown>[];
+  const applicationIds = appRows.map((row) => String(row.id));
+
+  const emptyCounts: Record<CounsellingQueueStatus, number> = {
+    AWAITING: 0,
+    SCHEDULED: 0,
+    COMPLETED: 0,
+    CANCELLED: 0,
+  };
+  if (applicationIds.length === 0) {
+    return {
+      rows: [],
+      total: 0,
+      page: query.page,
+      pageSize: query.pageSize,
+      counts: emptyCounts,
+    };
+  }
+
+  const [snapshots, discussionsResult, leadsResult] = await Promise.all([
+    loadBusinessJourneySnapshots({
+      institutionId,
+      applications: appRows.map((row) => ({
+        id: String(row.id),
+        status: row.status as AdmissionApplicationStatus,
+        offeringId: (row.admission_program_offering_id as string | null) ?? null,
+      })),
+    }),
+    supabase
+      .from("admission_counsellor_discussions")
+      .select(
+        "id, application_id, status, scheduled_at, discussed_at, next_action_notes, updated_at, created_at",
+      )
+      .eq("institution_id", institutionId)
+      .in("application_id", applicationIds),
+    supabase
+      .from("admission_leads")
+      .select(
+        "converted_application_id, assigned_to_user_id, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+      )
+      .eq("institution_id", institutionId)
+      .in("converted_application_id", applicationIds),
+  ]);
+
+  if (discussionsResult.error) {
+    logger.error("Counselling discussions batch failed", {
+      code: discussionsResult.error.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (leadsResult.error) {
+    logger.error("Counselling leads batch failed", {
+      code: leadsResult.error.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const discussionByApp = new Map<string, Record<string, unknown>>();
+  for (const row of discussionsResult.data ?? []) {
+    discussionByApp.set(String(row.application_id), row as Record<string, unknown>);
+  }
+
+  const counsellorByApp = new Map<
+    string,
+    { id: string | null; name: string | null }
+  >();
+  for (const row of leadsResult.data ?? []) {
+    const appId = row.converted_application_id as string | null;
+    if (!appId) continue;
+    const user = oneJoin(
+      row.users as { full_name: string } | { full_name: string }[] | null,
+    );
+    counsellorByApp.set(appId, {
+      id: (row.assigned_to_user_id as string | null) ?? null,
+      name: user?.full_name ?? null,
+    });
+  }
+
+  const classified: AdmissionCounsellorDiscussionListItem[] = [];
+  const counts = { ...emptyCounts };
+
+  for (const row of appRows) {
+    const applicationId = String(row.id);
+    const snapshot = snapshots.get(applicationId);
+    if (!snapshot) continue;
+
+    const discussion = discussionByApp.get(applicationId) ?? null;
+    const discussionStatus =
+      (discussion?.status as AdmissionCounsellorDiscussion["status"] | undefined) ?? null;
+    const queueStatus = classifyCounsellingQueueStatus(snapshot, discussionStatus);
+    if (!queueStatus) continue;
+
+    const applicant = oneJoin(
+      row.admission_applicants as
+        | {
+            first_name: string;
+            middle_name: string | null;
+            last_name: string;
+          }
+        | {
+            first_name: string;
+            middle_name: string | null;
+            last_name: string;
+          }[]
+        | null,
+    );
+    const offering = oneJoin(
+      row.admission_program_offerings as Record<string, unknown> | Record<string, unknown>[] | null,
+    );
+    const programme = oneJoin(
+      offering?.programmes as
+        | { id: string; code: string; name: string }
+        | { id: string; code: string; name: string }[]
+        | null,
+    );
+    const intake = oneJoin(
+      offering?.admission_intakes as
+        | { id: string; code: string; name: string }
+        | { id: string; code: string; name: string }[]
+        | null,
+    );
+    const university = oneJoin(
+      row.admission_awarding_universities as
+        | { code: string; name: string }
+        | { code: string; name: string }[]
+        | null,
+    );
+    const counsellor = counsellorByApp.get(applicationId) ?? { id: null, name: null };
+
+    if (query.counsellorId && counsellor.id !== query.counsellorId) {
+      continue;
+    }
+
+    const scheduledAt = (discussion?.scheduled_at as string | null) ?? null;
+    const completedAt = (discussion?.discussed_at as string | null) ?? null;
+    if (
+      (query.scheduledFrom || query.scheduledTo) &&
+      !inDateRange(scheduledAt, query.scheduledFrom, query.scheduledTo)
+    ) {
+      continue;
+    }
+    if (
+      (query.completedFrom || query.completedTo) &&
+      !inDateRange(completedAt, query.completedFrom, query.completedTo)
+    ) {
+      continue;
+    }
+
+    const item: AdmissionCounsellorDiscussionListItem = {
+      application_id: applicationId,
+      application_number: String(row.application_number ?? ""),
+      student_name: applicant
+        ? admissionApplicantDisplayName(applicant)
+        : "—",
+      programme_id: programme?.id ?? null,
+      programme_code: programme?.code ?? "",
+      programme_name: programme?.name ?? "",
+      intake_id: intake?.id ?? null,
+      intake_code: intake?.code ?? "",
+      awarding_university_id: (row.awarding_university_id as string | null) ?? null,
+      awarding_university_name: university?.name ?? null,
+      awarding_university_code: university?.code ?? null,
+      assigned_counsellor_id: counsellor.id,
+      assigned_counsellor_name: counsellor.name,
+      discussion_id: discussion ? String(discussion.id) : null,
+      discussion_status: discussionStatus,
+      queue_status: queueStatus,
+      scheduled_at: scheduledAt,
+      completed_at: completedAt,
+      last_activity: counsellingQueueLastActivity({
+        discussionUpdatedAt: (discussion?.updated_at as string | null) ?? null,
+        discussedAt: completedAt,
+        scheduledAt,
+        applicationUpdatedAt: String(row.updated_at ?? row.created_at),
+      }),
+      next_action: counsellingQueueNextAction(snapshot, queueStatus),
+      next_action_notes: (discussion?.next_action_notes as string | null) ?? null,
+    };
+
+    counts[queueStatus] += 1;
+    classified.push(item);
+  }
+
+  const filtered = classified.filter((row) => row.queue_status === query.status);
+  const sorted = sortCounsellingRows(filtered, query.status);
+  const rows = sorted.slice(from, from + query.pageSize);
+
+  return {
+    rows,
+    total: sorted.length,
+    page: query.page,
+    pageSize: query.pageSize,
+    counts,
+  };
 }
 
 export async function getApplicationCounsellorPanel(

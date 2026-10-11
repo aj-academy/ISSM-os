@@ -71,7 +71,7 @@ export default async function AdmissionsLeadDetailPage({
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
-        listActiveOfferingUniversityOptions().catch(() => []),
+        listActiveOfferingUniversityOptions(),
         searchLeadDuplicates({
           mobile: lead.mobile,
           email: lead.email,

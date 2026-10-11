@@ -24,9 +24,14 @@ export async function assignPlacementCoordinatorAction(input: {
   phone?: string | null;
 }): Promise<PlacementTeamActionResult> {
   try {
-    await assignPlacementCoordinator(input);
+    const assigned = await assignPlacementCoordinator(input);
     revalidateTeam();
-    return { ok: true, message: "Placement team member created successfully." };
+    return {
+      ok: true,
+      message: input.userId
+        ? `${assigned.fullName} is now a Placement Coordinator.`
+        : `Invitation sent to ${assigned.email}. They can set a password and sign in to Placements.`,
+    };
   } catch (error) {
     return { ok: false, message: toSafeClientError(error).message };
   }

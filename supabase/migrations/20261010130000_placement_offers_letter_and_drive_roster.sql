@@ -74,16 +74,12 @@ create policy "Placement operators same institution can manage offer letter docs
   for all
   using (
     auth.uid() is not null
-    and institution_id = (
-      select institution_id from public.app_users where id = auth.uid()
-    )
+    and institution_id = public.current_app_user_institution_id()
     and public.is_placement_operator()
   )
   with check (
     auth.uid() is not null
-    and institution_id = (
-      select institution_id from public.app_users where id = auth.uid()
-    )
+    and institution_id = public.current_app_user_institution_id()
     and public.is_placement_operator()
   );
 
@@ -94,56 +90,53 @@ create policy "Placement operators same institution can manage offer letter docs
 -- ---------------------------------------------------------------------------
 
 -- Helper: returns true if a path is a valid offer-letter storage path.
+-- Expected structure: {institution_id}/offers/{offer_id}/letters/{filename}
 create or replace function public.placement_documents_storage_path_is_offer_letter(
-  p_path text
+  object_name text
 )
 returns boolean
 language sql
 immutable
-security definer
-set search_path = public
 as $$
-  -- Expected structure: {institution_id}/offers/{offer_id}/letters/{filename}
-  select p_path ~ '^[0-9a-f-]{36}/offers/[0-9a-f-]{36}/letters/[^/]+$'
+  select
+    split_part(object_name, '/', 2) = 'offers'
+    and nullif(split_part(object_name, '/', 3), '') is not null
+    and split_part(object_name, '/', 4) = 'letters'
+    and nullif(split_part(object_name, '/', 5), '') is not null;
 $$;
 
--- Extend the existing manage policy to also allow the offer-letter sub-path.
--- The original function placement_documents_storage_can_manage checks JD paths;
--- we now create/replace to also allow offer-letter paths.
-create or replace function public.placement_documents_storage_can_manage(
-  p_bucket text,
-  p_path   text
-)
+revoke all on function public.placement_documents_storage_path_is_offer_letter(text)
+  from public, anon;
+grant execute on function public.placement_documents_storage_path_is_offer_letter(text)
+  to authenticated;
+
+comment on function public.placement_documents_storage_path_is_offer_letter(text) is
+  'True when object path matches {institution_id}/offers/{offer_id}/letters/{filename}.';
+
+-- Extend the EXISTING one-arg helper used by storage.objects policies.
+-- Do NOT introduce a different-signature overload that would leave JD policies
+-- calling placement_documents_storage_can_manage(name) unchanged while adding
+-- an unused (bucket, path) variant.
+create or replace function public.placement_documents_storage_can_manage(object_name text)
 returns boolean
-language plpgsql
+language sql
+stable
 security definer
 set search_path = public
 as $$
-declare
-  v_inst uuid;
-  v_path_inst text;
-begin
-  if auth.uid() is null then return false; end if;
-  if not public.is_placement_operator() then return false; end if;
-  if p_bucket <> 'placement-documents' then return false; end if;
-
-  -- Extract institution_id prefix from path (first UUID-like segment)
-  v_path_inst := split_part(p_path, '/', 1);
-
-  -- Verify caller belongs to the same institution as the path prefix
-  select institution_id::text into v_inst
-    from public.app_users where id = auth.uid();
-  if v_inst is null or v_inst <> v_path_inst then return false; end if;
-
-  -- Allow JD paths: {inst}/drives/{drive_id}/jd/{filename}
-  if p_path ~ '^[0-9a-f-]{36}/drives/[0-9a-f-]{36}/jd/[^/]+$' then return true; end if;
-
-  -- Allow offer-letter paths: {inst}/offers/{offer_id}/letters/{filename}
-  if public.placement_documents_storage_path_is_offer_letter(p_path) then return true; end if;
-
-  return false;
-end;
+  select
+    public.current_app_user_is_active()
+    and public.is_placement_operator()
+    and (
+      public.placement_documents_storage_path_is_jd(object_name)
+      or public.placement_documents_storage_path_is_offer_letter(object_name)
+    )
+    and public.placement_documents_storage_institution_id(object_name)
+      = public.current_app_user_institution_id();
 $$;
+
+comment on function public.placement_documents_storage_can_manage(text) is
+  'SECURITY DEFINER. Placement operators may manage institution-scoped JD PDFs under {institution_id}/drives/{drive_id}/jd/ and offer letters under {institution_id}/offers/{offer_id}/letters/. Students have no storage write access.';
 
 -- ---------------------------------------------------------------------------
 -- 4. RPC: list_placement_drive_outcome_roster

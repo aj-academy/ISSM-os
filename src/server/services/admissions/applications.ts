@@ -684,19 +684,22 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
   if (nextUniversityId) {
     const { data: mapping } = await supabase
       .from("admission_program_offering_universities")
-      .select("id, status, admission_awarding_universities!inner(status)")
+      .select("id, status, awarding_university_id")
       .eq("institution_id", institutionId)
       .eq("admission_program_offering_id", data.admissionProgramOfferingId)
       .eq("awarding_university_id", nextUniversityId)
       .eq("status", "ACTIVE")
       .maybeSingle();
-    const univ = mapping?.admission_awarding_universities as
-      | { status?: string }
-      | { status?: string }[]
-      | null
-      | undefined;
-    const univStatus = Array.isArray(univ) ? univ[0]?.status : univ?.status;
-    if (!mapping || univStatus !== "ACTIVE") {
+    const { data: university } = mapping
+      ? await supabase
+          .from("admission_awarding_universities")
+          .select("id, status")
+          .eq("institution_id", institutionId)
+          .eq("id", nextUniversityId)
+          .eq("status", "ACTIVE")
+          .maybeSingle()
+      : { data: null };
+    if (!mapping || !university) {
       throw new AppError(
         "VALIDATION_ERROR",
         "Awarding university is not allowed for this programme offering.",
