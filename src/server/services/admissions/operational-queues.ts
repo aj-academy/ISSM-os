@@ -1,5 +1,13 @@
 import "server-only";
 
+import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
+import { chunkIds, APPLICATION_SEARCH_ID_CHUNK } from "@/lib/admissions/application-search";
+import {
+  classifyMissingRequiredQueue,
+  normalizeOperationalQueueUniversityId,
+  OPERATIONAL_QUEUE_LIMIT,
+  OPERATIONAL_QUEUE_UNIVERSITY_UNSET,
+} from "@/lib/admissions/operational-queue";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -39,7 +47,8 @@ export type OperationalQueueRow = {
   href: string;
 };
 
-const QUEUE_LIMIT = 200;
+const QUEUE_LIMIT = OPERATIONAL_QUEUE_LIMIT;
+const CURRENT_DOCUMENT_PAGE_SIZE = 500;
 
 const APPLICATION_ENRICH_SELECT = `
   id,
@@ -174,6 +183,82 @@ function sortByUpdatedAtDesc(rows: OperationalQueueRow[]) {
   });
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+function applyEmbeddedUniversityFilter(request: any, awardingUniversityId: string): any {
+  if (awardingUniversityId === OPERATIONAL_QUEUE_UNIVERSITY_UNSET) {
+    return request.is("admission_applications.awarding_university_id", null);
+  }
+  if (awardingUniversityId) {
+    return request.eq("admission_applications.awarding_university_id", awardingUniversityId);
+  }
+  return request;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+function applyApplicationUniversityFilter(request: any, awardingUniversityId: string): any {
+  if (awardingUniversityId === OPERATIONAL_QUEUE_UNIVERSITY_UNSET) {
+    return request.is("awarding_university_id", null);
+  }
+  if (awardingUniversityId) {
+    return request.eq("awarding_university_id", awardingUniversityId);
+  }
+  return request;
+}
+
+type QueuePageError = {
+  code?: string | null;
+  message?: string | null;
+  details?: string | null;
+  hint?: string | null;
+};
+
+async function collectQueuePages<T extends { id: string }>(
+  label: string,
+  countQuery: PromiseLike<{ count: number | null; error: QueuePageError | null }>,
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: QueuePageError | null }>,
+): Promise<T[]> {
+  const { count, error: countError } = await countQuery;
+  if (countError) {
+    logger.error(label, { code: countError.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  try {
+    return await collectBoundedPages(
+      async (from, to) => {
+        const { data, error } = await fetchPage(from, to);
+        if (error) {
+          return {
+            rows: [],
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+          };
+        }
+        return { rows: data ?? [] };
+      },
+      {
+        pageSize: CURRENT_DOCUMENT_PAGE_SIZE,
+        expectedTotal: typeof count === "number" ? count : null,
+      },
+    );
+  } catch (error) {
+    if (error instanceof BoundedPageFetchError) {
+      logger.error(label, {
+        message: error.message,
+        code: error.causeError?.code ?? error.code,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    throw error;
+  }
+}
+
 /**
  * Document operational queues for managers/admins.
  * Uses admission_application_documents.document_status and
@@ -181,21 +266,29 @@ function sortByUpdatedAtDesc(rows: OperationalQueueRow[]) {
  */
 export async function listDocumentQueue(input: {
   queue: DocumentQueueBucket;
+  awardingUniversityId?: string;
 }): Promise<OperationalQueueRow[]> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
+  const awardingUniversityId = normalizeOperationalQueueUniversityId(input.awardingUniversityId);
 
   if (input.queue === "AWAITING_REVIEW" || input.queue === "REJECTED") {
     const statuses: AdmissionApplicationDocumentStatus[] =
       input.queue === "AWAITING_REVIEW" ? ["UPLOADED", "UNDER_REVIEW"] : ["REJECTED"];
-    const { data, error } = await supabase
+    const documentSelect = awardingUniversityId
+      ? "application_id, document_status, updated_at, admission_applications!admission_application_documents_application_id_fkey!inner(awarding_university_id)"
+      : "application_id, document_status, updated_at";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic university embed is outside the generated select parser
+    let documentQuery: any = supabase
       .from("admission_application_documents")
-      .select("application_id, document_status, updated_at")
+      .select(documentSelect)
       .eq("institution_id", institutionId)
       .eq("is_current", true)
-      .in("document_status", statuses)
+      .in("document_status", statuses);
+    documentQuery = applyEmbeddedUniversityFilter(documentQuery, awardingUniversityId);
+    const { data, error } = await documentQuery
       .order("updated_at", { ascending: false })
       .limit(QUEUE_LIMIT * 3);
     if (error) {
@@ -207,12 +300,17 @@ export async function listDocumentQueue(input: {
       string,
       { document_status: AdmissionApplicationDocumentStatus; updated_at: string }
     >();
-    for (const row of data ?? []) {
-      const appId = row.application_id as string;
+    const documentRows = (data ?? []) as Array<{
+      application_id: string;
+      document_status: AdmissionApplicationDocumentStatus;
+      updated_at: string;
+    }>;
+    for (const row of documentRows) {
+      const appId = row.application_id;
       if (latestByApp.has(appId)) continue;
       latestByApp.set(appId, {
-        document_status: row.document_status as AdmissionApplicationDocumentStatus,
-        updated_at: row.updated_at as string,
+        document_status: row.document_status,
+        updated_at: row.updated_at,
       });
     }
 
@@ -231,72 +329,109 @@ export async function listDocumentQueue(input: {
     return sortByUpdatedAtDesc(rows).slice(0, QUEUE_LIMIT);
   }
 
-  // MISSING_REQUIRED: submitted apps with at least one ACTIVE REQUIRED requirement
-  // that has no current document row for that document_type_id.
-  const [{ data: applications, error: appsError }, { data: requirements, error: reqError }, { data: documents, error: docsError }] =
-    await Promise.all([
-      supabase
-        .from("admission_applications")
-        .select(APPLICATION_ENRICH_SELECT)
-        .eq("institution_id", institutionId)
-        .eq("status", "SUBMITTED")
-        .order("updated_at", { ascending: false })
-        .limit(QUEUE_LIMIT * 2),
-      supabase
-        .from("admission_document_requirements")
-        .select("admission_program_offering_id, document_type_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .eq("requirement_level", "REQUIRED"),
-      supabase
-        .from("admission_application_documents")
-        .select("application_id, document_type_id")
-        .eq("institution_id", institutionId)
-        .eq("is_current", true),
-    ]);
-  if (appsError || reqError || docsError) {
-    logger.error("Document missing-required queue failed", {
-      code: appsError?.code ?? reqError?.code ?? docsError?.code ?? "UNKNOWN",
-    });
+  // MISSING_REQUIRED: university-scoped submitted apps first, then the existing
+  // candidate cap. Current documents for those apps are loaded in full.
+  let applicationQuery = supabase
+    .from("admission_applications")
+    .select(APPLICATION_ENRICH_SELECT)
+    .eq("institution_id", institutionId)
+    .eq("status", "SUBMITTED");
+  applicationQuery = applyApplicationUniversityFilter(applicationQuery, awardingUniversityId);
+  const { data: applications, error: appsError } = await applicationQuery
+    .order("updated_at", { ascending: false })
+    .limit(QUEUE_LIMIT * 2);
+  if (appsError) {
+    logger.error("Document missing-required queue failed", { code: appsError.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const candidates = (applications ?? []).map((row) =>
+    mapEnrichedApplication(row as Record<string, unknown>),
+  );
+  const requirementRows = await collectQueuePages<{
+    id: string;
+    admission_program_offering_id: string;
+    document_type_id: string;
+  }>(
+    "Document requirement fetch failed",
+    supabase
+      .from("admission_document_requirements")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .eq("requirement_level", "REQUIRED"),
+    (from, to) =>
+      supabase
+        .from("admission_document_requirements")
+        .select("id, admission_program_offering_id, document_type_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .eq("requirement_level", "REQUIRED")
+        .order("id", { ascending: true })
+        .range(from, to),
+  );
   const requiredByOffering = new Map<string, string[]>();
-  for (const req of requirements ?? []) {
-    const offeringId = req.admission_program_offering_id as string;
-    const list = requiredByOffering.get(offeringId) ?? [];
-    list.push(req.document_type_id as string);
-    requiredByOffering.set(offeringId, list);
+  for (const req of requirementRows) {
+    const list = requiredByOffering.get(req.admission_program_offering_id) ?? [];
+    list.push(req.document_type_id);
+    requiredByOffering.set(req.admission_program_offering_id, list);
   }
 
   const docsByApp = new Map<string, Set<string>>();
-  for (const doc of documents ?? []) {
-    const appId = doc.application_id as string;
-    const set = docsByApp.get(appId) ?? new Set<string>();
-    set.add(doc.document_type_id as string);
-    docsByApp.set(appId, set);
+  for (const ids of chunkIds(
+    candidates.map((candidate) => candidate.applicationId),
+    APPLICATION_SEARCH_ID_CHUNK,
+  )) {
+    const documentRows = await collectQueuePages<{
+      id: string;
+      application_id: string;
+      document_type_id: string;
+    }>(
+      "Current document fetch failed",
+      supabase
+        .from("admission_application_documents")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .eq("is_current", true)
+        .in("application_id", ids),
+      (from, to) =>
+        supabase
+          .from("admission_application_documents")
+          .select("id, application_id, document_type_id")
+          .eq("institution_id", institutionId)
+          .eq("is_current", true)
+          .in("application_id", ids)
+          .order("id", { ascending: true })
+          .range(from, to),
+    );
+    for (const doc of documentRows) {
+      const set = docsByApp.get(doc.application_id) ?? new Set<string>();
+      set.add(doc.document_type_id);
+      docsByApp.set(doc.application_id, set);
+    }
   }
 
-  const rows: OperationalQueueRow[] = [];
-  for (const row of applications ?? []) {
-    const app = mapEnrichedApplication(row as Record<string, unknown>);
-    const requiredTypes = requiredByOffering.get(app.offeringId) ?? [];
-    if (requiredTypes.length === 0) continue;
-    const present = docsByApp.get(app.applicationId) ?? new Set<string>();
-    const missing = requiredTypes.filter((typeId) => !present.has(typeId));
-    if (missing.length === 0) continue;
-    rows.push(
+  const missing = classifyMissingRequiredQueue({
+    candidates: candidates.map((candidate) => ({
+      ...candidate,
+      offeringId: candidate.offeringId,
+      updatedAt: candidate.updatedAt,
+    })),
+    requiredTypeIdsByOffering: requiredByOffering,
+    currentTypeIdsByApplication: docsByApp,
+    limit: QUEUE_LIMIT,
+  });
+  return sortByUpdatedAtDesc(
+    missing.map((candidate) =>
       toDocumentQueueRow(
-        app,
-        missing.length === 1
+        candidate,
+        candidate.missingCount === 1
           ? "1 required document missing"
-          : `${missing.length} required documents missing`,
-        app.updatedAt,
+          : `${candidate.missingCount} required documents missing`,
+        candidate.updatedAt,
       ),
-    );
-    if (rows.length >= QUEUE_LIMIT) break;
-  }
-  return sortByUpdatedAtDesc(rows);
+    ),
+  );
 }
 
 /**
@@ -305,11 +440,13 @@ export async function listDocumentQueue(input: {
  */
 export async function listEligibilityQueue(input: {
   queue: EligibilityQueueBucket;
+  awardingUniversityId?: string;
 }): Promise<OperationalQueueRow[]> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
+  const awardingUniversityId = normalizeOperationalQueueUniversityId(input.awardingUniversityId);
 
   const statusMap: Record<EligibilityQueueBucket, AdmissionEligibilityReviewStatus> = {
     PENDING: "PENDING",
@@ -317,12 +454,17 @@ export async function listEligibilityQueue(input: {
     INFORMATION_REQUIRED: "PENDING_INFORMATION",
   };
   const dbStatus = statusMap[input.queue];
-
-  const { data, error } = await supabase
+  const reviewSelect = awardingUniversityId
+    ? "application_id, status, updated_at, admission_applications!admission_eligibility_reviews_application_id_fkey!inner(awarding_university_id)"
+    : "application_id, status, updated_at";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic university embed is outside the generated select parser
+  let reviewQuery: any = supabase
     .from("admission_eligibility_reviews")
-    .select("application_id, status, updated_at")
+    .select(reviewSelect)
     .eq("institution_id", institutionId)
-    .eq("status", dbStatus)
+    .eq("status", dbStatus);
+  reviewQuery = applyEmbeddedUniversityFilter(reviewQuery, awardingUniversityId);
+  const { data, error } = await reviewQuery
     .order("updated_at", { ascending: false })
     .limit(QUEUE_LIMIT);
   if (error) {
@@ -330,21 +472,30 @@ export async function listEligibilityQueue(input: {
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const reviewRows = (data ?? []) as Array<{
+    application_id: string;
+    status: AdmissionEligibilityReviewStatus;
+    updated_at: string | null;
+  }>;
   const apps = await hydrateApplications(
     institutionId,
-    (data ?? []).map((row) => row.application_id as string),
+    reviewRows.map((row) => row.application_id),
   );
 
   const rows: OperationalQueueRow[] = [];
-  for (const row of data ?? []) {
-    const app = apps.get(row.application_id as string);
+  const seen = new Set<string>();
+  for (const row of reviewRows) {
+    const applicationId = row.application_id as string;
+    if (seen.has(applicationId)) continue;
+    seen.add(applicationId);
+    const app = apps.get(applicationId);
     if (!app) continue;
-    const status = row.status as AdmissionEligibilityReviewStatus;
+    const status = row.status;
     rows.push(
       toEligibilityQueueRow(
         app,
         ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS[status] ?? status,
-        (row.updated_at as string) ?? app.updatedAt,
+        row.updated_at ?? app.updatedAt,
       ),
     );
   }

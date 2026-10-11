@@ -7,11 +7,14 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
+  AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
 } from "@/components/admissions/ui";
+import { OPERATIONAL_QUEUE_UNIVERSITY_UNSET } from "@/lib/admissions/operational-queue";
 import type { OperationalQueueRow } from "@/server/services/admissions/operational-queues";
 
 export type OperationalQueueFilterOption = {
@@ -40,6 +43,8 @@ export function OperationalQueueWorkspace({
   activeQueue,
   filters,
   rows,
+  universities,
+  awardingUniversityId = "",
   configured,
   loadError,
   roleLabel,
@@ -53,6 +58,8 @@ export function OperationalQueueWorkspace({
   activeQueue: string;
   filters: OperationalQueueFilterOption[];
   rows: OperationalQueueRow[];
+  universities?: Array<{ id: string; name: string }>;
+  awardingUniversityId?: string;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -68,6 +75,14 @@ export function OperationalQueueWorkspace({
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   }
 
+  function setUniversity(value: string) {
+    const url = new URL(window.location.href);
+    url.pathname = basePath;
+    if (value) url.searchParams.set("awardingUniversityId", value);
+    else url.searchParams.delete("awardingUniversityId");
+    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+  }
+
   return (
     <div className="space-y-4">
       <AdmissionsPageHeader
@@ -77,6 +92,24 @@ export function OperationalQueueWorkspace({
       />
 
       <AdmissionsFilterBar>
+        {universities ? (
+          <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[12rem] flex-1">
+            <select
+              id="awardingUniversityId"
+              className={admissionsControlClassName}
+              value={awardingUniversityId}
+              onChange={(event) => setUniversity(event.target.value)}
+            >
+              <option value="">All Universities</option>
+              <option value={OPERATIONAL_QUEUE_UNIVERSITY_UNSET}>University Not Set</option>
+              {universities.map((university) => (
+                <option key={university.id} value={university.id}>
+                  {university.name}
+                </option>
+              ))}
+            </select>
+          </AdmissionsField>
+        ) : null}
         {filters.map((filter) => (
           <Button
             key={filter.value}
