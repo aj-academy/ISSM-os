@@ -1,5 +1,12 @@
 import "server-only";
 
+import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
+import {
+  OFFER_LIST_BATCH_SIZE,
+  OFFER_UNIVERSITY_UNSET,
+  offerMatchesListFilters,
+  presentOfferForList,
+} from "@/lib/admissions/offer-list";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -389,6 +396,18 @@ async function loadSnapshotForLetter(
   };
 }
 
+function mapBoundedOfferFetchFailure(error: unknown): never {
+  if (error instanceof BoundedPageFetchError) {
+    logger.error("Admissions offer bounded fetch failed", {
+      message: error.message,
+      code: error.causeError?.code ?? error.code,
+      details: error.causeError?.details ?? null,
+      hint: error.causeError?.hint ?? null,
+    });
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
 export async function listOffers(filters: unknown = {}): Promise<AdmissionOffer[]> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
@@ -396,55 +415,81 @@ export async function listOffers(filters: unknown = {}): Promise<AdmissionOffer[
   const data = parseOrThrow(admissionOfferListFilterSchema, filters ?? {});
   const supabase = await createAuthenticatedServerClient();
 
-  let query = supabase
-    .from("admission_offers")
-    .select(OFFER_LIST_SELECT)
-    .eq("institution_id", institutionId)
-    .order("created_at", { ascending: false });
-
-  if (data.status) {
-    query = query.eq("status", data.status);
+  // University is the stored offer column. Status stays in memory so logical
+  // expiry can move ISSUED rows into EXPIRED before the status chip applies.
+  let expectedTotal: number | null = null;
+  {
+    let countQuery = supabase
+      .from("admission_offers")
+      .select(OFFER_LIST_SELECT, { count: "exact", head: true })
+      .eq("institution_id", institutionId);
+    if (data.awardingUniversityId === OFFER_UNIVERSITY_UNSET) {
+      countQuery = countQuery.is("awarding_university_id", null);
+    } else if (data.awardingUniversityId) {
+      countQuery = countQuery.eq("awarding_university_id", data.awardingUniversityId);
+    }
+    const { count, error } = await countQuery;
+    if (error) {
+      logger.error("Admissions offer list count failed", {
+        code: error.code ?? "UNKNOWN",
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    expectedTotal = typeof count === "number" ? count : null;
   }
 
-  const { data: rows, error } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  let rows: OfferJoinRow[] = [];
+  try {
+    rows = await collectBoundedPages<OfferJoinRow>(
+      async (from, to) => {
+        let query = supabase
+          .from("admission_offers")
+          .select(OFFER_LIST_SELECT)
+          .eq("institution_id", institutionId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false });
+        if (data.awardingUniversityId === OFFER_UNIVERSITY_UNSET) {
+          query = query.is("awarding_university_id", null);
+        } else if (data.awardingUniversityId) {
+          query = query.eq("awarding_university_id", data.awardingUniversityId);
+        }
+        const { data: pageRows, error } = await query.range(from, to);
+        if (error) {
+          return {
+            rows: [],
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+          };
+        }
+        return { rows: (pageRows ?? []) as OfferJoinRow[] };
+      },
+      { pageSize: OFFER_LIST_BATCH_SIZE, expectedTotal },
+    );
+  } catch (error) {
+    mapBoundedOfferFetchFailure(error);
+  }
 
   // List path: apply logical expiry in-memory only (no per-row RPC). Persist via detail/mutation.
-  let offers = (rows ?? []).map((row) => {
-    const mapped = mapOfferRow(row as OfferJoinRow);
+  const offers = rows.map((row) => {
+    const mapped = mapOfferRow(row);
     if (!isAdmissionOfferLogicallyExpired(mapped)) return mapped;
-    return { ...mapped, status: "EXPIRED" as AdmissionOfferStatus };
+    return presentOfferForList(mapped);
   });
 
-  if (data.search) {
-    const needle = data.search.toLowerCase();
-    offers = offers.filter((offer) => {
-      const haystack = [
-        offer.offer_number,
-        offer.application_number,
-        offer.applicant_name,
-        offer.programme_name,
-        offer.snapshot_applicant_name,
-        offer.snapshot_application_number,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
-    });
-  }
-
-  if (data.expiringSoon) {
-    const now = Date.now();
-    const week = now + 7 * 24 * 60 * 60 * 1000;
-    offers = offers.filter((offer) => {
-      if (offer.status !== "ISSUED" || !offer.valid_until) return false;
-      const until = new Date(offer.valid_until).getTime();
-      return Number.isFinite(until) && until >= now && until <= week;
-    });
-  }
-
-  return offers;
+  return offers.filter((offer) =>
+    offerMatchesListFilters(offer, {
+      status: data.status,
+      search: data.search,
+      expiringSoon: data.expiringSoon,
+    }),
+  );
 }
 
 export async function listApplicationOffers(

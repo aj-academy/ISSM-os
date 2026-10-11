@@ -2,12 +2,14 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { OffersWorkspace } from "@/components/admissions/offers-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import { admissionOfferListFilterSchema } from "@/lib/validation/admissions";
 import {
   ADMISSION_OFFER_STATUSES,
   ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionOfferStatus,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 import { listOffers } from "@/server/services/admissions/offers";
 
 export const dynamic = "force-dynamic";
@@ -27,15 +29,35 @@ export default async function AdmissionsOffersPage({
   const search = typeof params.search === "string" ? params.search : undefined;
   const expiringSoon =
     params.expiringSoon === "true" || params.expiringSoon === "on";
+  const filters = admissionOfferListFilterSchema.parse({
+    status,
+    search,
+    expiringSoon,
+    awardingUniversityId:
+      typeof params.awardingUniversityId === "string" ? params.awardingUniversityId : "",
+  });
 
   let loadError: string | undefined;
   let offers: Awaited<ReturnType<typeof listOffers>> = [];
+  let universities: Array<{ id: string; name: string; code: string }> = [];
 
   if (configured) {
-    try {
-      offers = await listOffers({ status, search, expiringSoon });
-    } catch (error) {
+    const [offerOutcome, universityOutcome] = await Promise.allSettled([
+      listOffers(filters),
+      listAwardingUniversities({ status: "ACTIVE" }),
+    ]);
+    if (offerOutcome.status === "fulfilled") {
+      offers = offerOutcome.value;
+    } else {
+      const error = offerOutcome.reason;
       loadError = isAppError(error) ? error.safeMessage : "Offers could not be loaded.";
+    }
+    if (universityOutcome.status === "fulfilled") {
+      universities = universityOutcome.value.map((row) => ({
+        id: row.id,
+        name: row.name,
+        code: row.code,
+      }));
     }
   }
 
@@ -56,9 +78,11 @@ export default async function AdmissionsOffersPage({
 
       <OffersWorkspace
         offers={offers}
-        status={status}
-        search={search}
-        expiringSoon={expiringSoon}
+        universities={universities}
+        status={filters.status}
+        search={filters.search ?? undefined}
+        expiringSoon={filters.expiringSoon}
+        awardingUniversityId={filters.awardingUniversityId}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
