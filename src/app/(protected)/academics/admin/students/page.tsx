@@ -1,3 +1,4 @@
+import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { PeopleWorkspace } from "@/components/people/people-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -36,6 +37,8 @@ export default async function StudentsPage({
   }
 
   return (
+    <div className="space-y-4">
+      <StudentsSectionNav active="all" />
       <PeopleWorkspace
         kind="students"
         rows={rows}
@@ -47,5 +50,6 @@ export default async function StudentsPage({
         configured={configured}
         loadError={loadError}
       />
+    </div>
   );
 }

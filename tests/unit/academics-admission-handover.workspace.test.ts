@@ -1,0 +1,122 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { deriveAcademicsHandoverWorkspaceStatus } from "@/lib/academic/admissions-handover-status";
+
+describe("academics admissions handover workspace status", () => {
+  it("maps completed handovers to Activated", () => {
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: "COMPLETED",
+      }),
+    ).toBe("ACTIVATED");
+  });
+
+  it("maps missing mapping to Awaiting Setup", () => {
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: false,
+        handoverStatus: null,
+      }),
+    ).toBe("AWAITING_SETUP");
+  });
+
+  it("maps confirmed + mapping + pending to Ready", () => {
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: "PENDING",
+      }),
+    ).toBe("READY");
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: null,
+      }),
+    ).toBe("READY");
+  });
+
+  it("maps identity and failed states to Exceptions", () => {
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: "NEEDS_REVIEW",
+        failureCode: "IDENTITY_AMBIGUOUS",
+      }),
+    ).toBe("EXCEPTIONS");
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: "FAILED",
+      }),
+    ).toBe("EXCEPTIONS");
+  });
+
+  it("does not treat cancelled/unconfirmed as Ready", () => {
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CANCELLED",
+        mappingPresent: true,
+        handoverStatus: null,
+      }),
+    ).toBe("EXCEPTIONS");
+  });
+});
+
+describe("academics admissions handover UI contracts", () => {
+  const workspace = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/components/academic/academics-admissions-handover-workspace.tsx",
+    ),
+    "utf8",
+  );
+  const nav = readFileSync(
+    path.resolve(process.cwd(), "src/components/academic/students-section-nav.tsx"),
+    "utf8",
+  );
+  const service = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/server/services/academic-mapping/admissions-handover.ts",
+    ),
+    "utf8",
+  );
+
+  it("exposes Students IA tabs All / Handover / Bulk Import", () => {
+    expect(nav).toContain("All Students");
+    expect(nav).toContain("Admissions Handover");
+    expect(nav).toContain("Bulk Import");
+  });
+
+  it("keeps Admissions fields read-only and offering mapping non-editable", () => {
+    expect(workspace).toContain("Admission Details");
+    expect(workspace).toContain("Academic Mapping");
+    expect(workspace).toContain("Contact Admissions Admin");
+    expect(workspace).toContain("detail.mappingNote");
+    expect(workspace).not.toMatch(/<select[^>]+semester/i);
+    expect(workspace).not.toMatch(/onChange=\{.*section/i);
+  });
+
+  it("uses Academics RPC bridge service rather than direct Admissions table queries", () => {
+    expect(service).toContain("academics_list_admission_handovers");
+    expect(service).toContain("academics_get_admission_handover");
+    expect(service).toContain("academics_finalize_admission_student_handover");
+    expect(service).toContain("requireAcademicAdmin");
+    expect(service).not.toContain('.from("admission_student_handovers")');
+    expect(service).not.toContain('.from("admission_applicants")');
+  });
+
+  it("denies Faculty Coordinator / Faculty style writes in service surface", () => {
+    expect(service).not.toContain("requireAcademicRole([\"FACULTY\"");
+    expect(service).not.toContain("FACULTY_COORDINATOR");
+    expect(service).toContain("requireAcademicAdmin");
+  });
+});
