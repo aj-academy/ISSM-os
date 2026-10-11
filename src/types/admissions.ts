@@ -2166,6 +2166,9 @@ export type AdmissionConfirmationListItem = AdmissionConfirmation & {
   handover_status?: AdmissionStudentHandoverStatus | null;
   handover_id?: string | null;
   student_profile_id?: string | null;
+  handover_completed_at?: string | null;
+  /** Compact Academics placement summary from handover batch/semester/section. */
+  academic_mapping_summary?: string | null;
 };
 
 export type AdmissionApplicationSelectionPanel = {

@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  BoundedPageFetchError,
+  collectBoundedPages,
+} from "@/lib/admissions/bounded-page-fetch";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -146,6 +150,21 @@ async function areRequiredAssessmentsPassed(
   };
 }
 
+type NamedCodeEmbed =
+  | { code?: string | null; name?: string | null }
+  | { code?: string | null; name?: string | null }[]
+  | null;
+
+type ConfirmationHandoverEmbed = {
+  id: string;
+  status: AdmissionStudentHandoverStatus;
+  student_profile_id: string | null;
+  completed_at: string | null;
+  academic_batch_id: string | null;
+  academic_semester_id: string | null;
+  academic_section_id: string | null;
+};
+
 type ConfirmationJoinRow = AdmissionConfirmation & {
   admission_applications?:
     | {
@@ -164,19 +183,22 @@ type ConfirmationJoinRow = AdmissionConfirmation & {
       }[]
     | null;
   admission_program_offerings?: OfferingProgrammeEmbed;
-  admission_student_handovers?:
-    | {
-        id: string;
-        status: AdmissionStudentHandoverStatus;
-        student_profile_id: string | null;
-      }
-    | {
-        id: string;
-        status: AdmissionStudentHandoverStatus;
-        student_profile_id: string | null;
-      }[]
-    | null;
+  admission_student_handovers?: ConfirmationHandoverEmbed | ConfirmationHandoverEmbed[] | null;
 };
+
+function academicMappingSummary(handover: ConfirmationHandoverEmbed | null): string | null {
+  if (!handover) return null;
+  // Scalar IDs only — nested batch/semester/section name embeds are not used
+  // (semesters has no `code` column; PostgREST 42703 on invalid embeds).
+  if (
+    handover.academic_batch_id &&
+    handover.academic_semester_id &&
+    handover.academic_section_id
+  ) {
+    return "Mapped";
+  }
+  return null;
+}
 
 function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationListItem {
   const application = one(row.admission_applications);
@@ -200,6 +222,8 @@ function mapConfirmationRow(row: ConfirmationJoinRow): AdmissionConfirmationList
     handover_status: handover?.status ?? null,
     handover_id: handover?.id ?? null,
     student_profile_id: handover?.student_profile_id ?? null,
+    handover_completed_at: handover?.completed_at ?? null,
+    academic_mapping_summary: academicMappingSummary(handover),
   };
 }
 
@@ -213,9 +237,27 @@ const CONFIRMATION_LIST_SELECT = `
     ${OFFERING_PROGRAMME_SELECT}
   ),
   admission_student_handovers!admission_student_handovers_admission_confirmation_id_fkey (
-    id, status, student_profile_id
+    id, status, student_profile_id, completed_at,
+    academic_batch_id, academic_semester_id, academic_section_id
   )
 `;
+
+const CONFIRMATION_UNIVERSITY_UNSET = "NONE";
+
+/** Bounded page size below typical PostgREST max-rows (~1000). */
+export const CONFIRMATION_LIST_BATCH_SIZE = 500;
+
+function mapBoundedFetchFailure(error: unknown): never {
+  if (error instanceof BoundedPageFetchError) {
+    logger.error("Admissions confirmation bounded fetch failed", {
+      message: error.message,
+      code: error.causeError?.code ?? error.code,
+      details: error.causeError?.details ?? null,
+      hint: error.causeError?.hint ?? null,
+    });
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
 
 export async function getDetailedAdmissionConfirmationReadiness(
   applicationId: string,
@@ -469,7 +511,15 @@ export async function getAdmissionConfirmation(
     .eq("id", confirmationId)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) {
+    logger.error("Admissions confirmation detail failed", {
+      code: error.code ?? "UNKNOWN",
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
   if (!row) throw new AppError("NOT_FOUND", "Confirmation was not found.");
 
   const confirmation = mapConfirmationRow(row as ConfirmationJoinRow);
@@ -489,96 +539,272 @@ export async function getAdmissionConfirmation(
   };
 }
 
+type ReadyOfferJoinRow = {
+  id: string;
+  offer_number: string | null;
+  application_id: string;
+  admission_program_offering_id: string | null;
+  accepted_at?: string | null;
+  admission_applications?:
+    | {
+        id: string;
+        application_number: string;
+        status: string;
+        admission_program_offering_id: string;
+        awarding_university_id: string | null;
+        admission_applicants?:
+          | { first_name: string; middle_name: string | null; last_name: string }
+          | { first_name: string; middle_name: string | null; last_name: string }[]
+          | null;
+        admission_program_offerings?: OfferingProgrammeEmbed;
+        admission_awarding_universities?: NamedCodeEmbed;
+      }
+    | {
+        id: string;
+        application_number: string;
+        status: string;
+        admission_program_offering_id: string;
+        awarding_university_id: string | null;
+        admission_applicants?:
+          | { first_name: string; middle_name: string | null; last_name: string }
+          | { first_name: string; middle_name: string | null; last_name: string }[]
+          | null;
+        admission_program_offerings?: OfferingProgrammeEmbed;
+        admission_awarding_universities?: NamedCodeEmbed;
+      }[]
+    | null;
+};
+
+async function fetchAllInstitutionApplicationIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  table: "admission_selection_decisions" | "admission_confirmations",
+  statusColumn: "decision" | "status",
+  statusValue: string,
+): Promise<Set<string>> {
+  type IdRow = { id: string; application_id: string };
+  let expectedTotal: number | null = null;
+  {
+    const countQuery = supabase
+      .from(table)
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq(statusColumn, statusValue);
+    const { count, error } = await countQuery;
+    if (error) {
+      logger.error("Admissions confirmation support-id count failed", {
+        table,
+        code: error.code ?? "UNKNOWN",
+        message: error.message,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    expectedTotal = typeof count === "number" ? count : null;
+  }
+
+  try {
+    const rows = await collectBoundedPages<IdRow>(
+      async (from, to) => {
+        const { data, error } = await supabase
+          .from(table)
+          .select("id, application_id")
+          .eq("institution_id", institutionId)
+          .eq(statusColumn, statusValue)
+          .order("id", { ascending: true })
+          .range(from, to);
+        if (error) {
+          return {
+            rows: [],
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+          };
+        }
+        return {
+          rows: ((data ?? []) as Array<{ id: string; application_id: string }>).map((row) => ({
+            id: String(row.id),
+            application_id: String(row.application_id),
+          })),
+        };
+      },
+      {
+        pageSize: CONFIRMATION_LIST_BATCH_SIZE,
+        expectedTotal,
+        onError: (error) =>
+          logger.error("Admissions confirmation support-id page failed", {
+            table,
+            code: error.code ?? "UNKNOWN",
+            message: error.message,
+          }),
+      },
+    );
+    return new Set(rows.map((row) => row.application_id));
+  } catch (error) {
+    mapBoundedFetchFailure(error);
+  }
+}
+
 async function listReadyApplications(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
   search?: string,
+  awardingUniversityId?: string,
 ): Promise<AdmissionConfirmationListItem[]> {
-  const { data: acceptedOffers, error } = await supabase
-    .from("admission_offers")
-    .select(
-      `
+  const readyOfferSelect = `
       id,
       offer_number,
       application_id,
       admission_program_offering_id,
+      accepted_at,
       admission_applications!admission_offers_application_id_fkey!inner (
         id,
         application_number,
         status,
         admission_program_offering_id,
+        awarding_university_id,
         admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name),
         admission_program_offerings!admission_applications_admission_program_offering_id_fkey (
           ${OFFERING_PROGRAMME_SELECT}
+        ),
+        admission_awarding_universities (
+          name, code
         )
       )
-    `,
-    )
-    .eq("institution_id", institutionId)
-    .eq("status", "ACCEPTED")
-    .order("accepted_at", { ascending: false });
-  if (error) throw new AppError("INTERNAL_ERROR");
+    `;
 
-  const { data: decisions } = await supabase
-    .from("admission_selection_decisions")
-    .select("application_id, decision")
-    .eq("institution_id", institutionId)
-    .eq("decision", "SELECTED");
-  const selectedIds = new Set((decisions ?? []).map((row) => row.application_id as string));
+  let expectedOfferTotal: number | null = null;
+  {
+    let countQuery = supabase
+      .from("admission_offers")
+      .select(
+        "id, admission_applications!admission_offers_application_id_fkey!inner(id)",
+        { count: "exact", head: true },
+      )
+      .eq("institution_id", institutionId)
+      .eq("status", "ACCEPTED");
+    if (awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
+      countQuery = countQuery.is("admission_applications.awarding_university_id", null);
+    } else if (awardingUniversityId) {
+      countQuery = countQuery.eq(
+        "admission_applications.awarding_university_id",
+        awardingUniversityId,
+      );
+    }
+    const { count, error } = await countQuery;
+    if (error) {
+      logger.error("Admissions ready-offer count failed", {
+        code: error.code ?? "UNKNOWN",
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    expectedOfferTotal = typeof count === "number" ? count : null;
+  }
 
-  const { data: confirmed } = await supabase
-    .from("admission_confirmations")
-    .select("application_id")
-    .eq("institution_id", institutionId)
-    .eq("status", "CONFIRMED");
-  const confirmedIds = new Set((confirmed ?? []).map((row) => row.application_id as string));
+  let acceptedOffers: ReadyOfferJoinRow[] = [];
+  try {
+    acceptedOffers = await collectBoundedPages<ReadyOfferJoinRow>(
+      async (from, to) => {
+        let query = supabase
+          .from("admission_offers")
+          .select(readyOfferSelect)
+          .eq("institution_id", institutionId)
+          .eq("status", "ACCEPTED")
+          .order("accepted_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
+          query = query.is("admission_applications.awarding_university_id", null);
+        } else if (awardingUniversityId) {
+          query = query.eq(
+            "admission_applications.awarding_university_id",
+            awardingUniversityId,
+          );
+        }
+        const { data, error } = await query;
+        if (error) {
+          return {
+            rows: [],
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+          };
+        }
+        return { rows: (data ?? []) as ReadyOfferJoinRow[] };
+      },
+      {
+        pageSize: CONFIRMATION_LIST_BATCH_SIZE,
+        expectedTotal: expectedOfferTotal,
+        onError: (error) =>
+          logger.error("Admissions ready-offer page failed", {
+            code: error.code ?? "UNKNOWN",
+            message: error.message,
+            details: error.details,
+            hint: error.hint,
+          }),
+      },
+    );
+  } catch (error) {
+    mapBoundedFetchFailure(error);
+  }
+
+  const [selectedIds, confirmedIds] = await Promise.all([
+    fetchAllInstitutionApplicationIds(
+      supabase,
+      institutionId,
+      "admission_selection_decisions",
+      "decision",
+      "SELECTED",
+    ),
+    fetchAllInstitutionApplicationIds(
+      supabase,
+      institutionId,
+      "admission_confirmations",
+      "status",
+      "CONFIRMED",
+    ),
+  ]);
 
   const seenApplications = new Set<string>();
   const items: AdmissionConfirmationListItem[] = [];
 
-  for (const offer of acceptedOffers ?? []) {
+  for (const offer of acceptedOffers) {
     const applicationId = offer.application_id as string;
     if (seenApplications.has(applicationId)) continue;
     seenApplications.add(applicationId);
     if (!selectedIds.has(applicationId) || confirmedIds.has(applicationId)) continue;
 
-    const application = one(
-      offer.admission_applications as
-        | {
-            id: string;
-            application_number: string;
-            status: string;
-            admission_program_offering_id: string;
-            admission_applicants?:
-              | { first_name: string; middle_name: string | null; last_name: string }
-              | { first_name: string; middle_name: string | null; last_name: string }[]
-              | null;
-            admission_program_offerings?: OfferingProgrammeEmbed;
-          }
-        | {
-            id: string;
-            application_number: string;
-            status: string;
-            admission_program_offering_id: string;
-            admission_applicants?:
-              | { first_name: string; middle_name: string | null; last_name: string }
-              | { first_name: string; middle_name: string | null; last_name: string }[]
-              | null;
-            admission_program_offerings?: OfferingProgrammeEmbed;
-          }[]
-        | null,
-    );
+    const application = one(offer.admission_applications);
     if (!application || application.status !== "SUBMITTED") continue;
 
+    const applicationUniversityId = application.awarding_university_id ?? null;
     const applicant = one(application.admission_applicants);
     const programme = offeringProgrammeLabel(application.admission_program_offerings);
+    const university = one(application.admission_awarding_universities);
     const applicantName = applicantDisplayName(applicant) || "Applicant";
     const programmeName = programme.name ?? "";
     const applicationNumber = application.application_number;
+    const universityName = university?.name ?? null;
+    const universityCode = university?.code ?? null;
 
     if (search) {
       const needle = search.toLowerCase();
-      const haystack = [applicantName, applicationNumber, programmeName, offer.offer_number]
+      const haystack = [
+        applicantName,
+        applicationNumber,
+        programmeName,
+        offer.offer_number,
+        universityName,
+        universityCode,
+      ]
         .join(" ")
         .toLowerCase();
       if (!haystack.includes(needle)) continue;
@@ -592,7 +818,7 @@ async function listReadyApplications(
       admission_program_offering_id: application.admission_program_offering_id,
       selection_decision_id: "",
       accepted_offer_id: offer.id as string,
-      awarding_university_id: null,
+      awarding_university_id: applicationUniversityId,
       admission_number: "",
       status: "CONFIRMED",
       confirmed_at: "",
@@ -610,8 +836,8 @@ async function listReadyApplications(
       snapshot_institution_name: null,
       snapshot_offer_number: (offer.offer_number as string) ?? "",
       snapshot_offer_version: 0,
-      snapshot_awarding_university_name: null,
-      snapshot_awarding_university_code: null,
+      snapshot_awarding_university_name: universityName,
+      snapshot_awarding_university_code: universityCode,
       letter_html: null,
       created_at: "",
       updated_at: "",
@@ -638,23 +864,91 @@ export async function listAdmissionConfirmations(
   const supabase = await createAuthenticatedServerClient();
 
   if (data.status === "READY") {
-    return listReadyApplications(supabase, institutionId, data.search ?? undefined);
+    return listReadyApplications(
+      supabase,
+      institutionId,
+      data.search ?? undefined,
+      data.awardingUniversityId || undefined,
+    );
   }
 
-  let query = supabase
-    .from("admission_confirmations")
-    .select(CONFIRMATION_LIST_SELECT)
-    .eq("institution_id", institutionId)
-    .order("confirmed_at", { ascending: false });
-
-  if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
-    query = query.eq("status", data.status);
+  let expectedTotal: number | null = null;
+  {
+    let countQuery = supabase
+      .from("admission_confirmations")
+      .select(CONFIRMATION_LIST_SELECT, { count: "exact", head: true })
+      .eq("institution_id", institutionId);
+    if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
+      countQuery = countQuery.eq("status", data.status);
+    }
+    if (data.awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
+      countQuery = countQuery.is("awarding_university_id", null);
+    } else if (data.awardingUniversityId) {
+      countQuery = countQuery.eq("awarding_university_id", data.awardingUniversityId);
+    }
+    const { count, error } = await countQuery;
+    if (error) {
+      logger.error("Admissions confirmation list count failed", {
+        code: error.code ?? "UNKNOWN",
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    expectedTotal = typeof count === "number" ? count : null;
   }
 
-  const { data: rows, error } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  let rows: ConfirmationJoinRow[] = [];
+  try {
+    rows = await collectBoundedPages<ConfirmationJoinRow>(
+      async (from, to) => {
+        let query = supabase
+          .from("admission_confirmations")
+          .select(CONFIRMATION_LIST_SELECT)
+          .eq("institution_id", institutionId)
+          .order("confirmed_at", { ascending: false })
+          .order("id", { ascending: false });
+        if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
+          query = query.eq("status", data.status);
+        }
+        // Authoritative confirmation university (not live application university).
+        if (data.awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
+          query = query.is("awarding_university_id", null);
+        } else if (data.awardingUniversityId) {
+          query = query.eq("awarding_university_id", data.awardingUniversityId);
+        }
+        const { data: pageRows, error } = await query.range(from, to);
+        if (error) {
+          return {
+            rows: [],
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+          };
+        }
+        return { rows: (pageRows ?? []) as ConfirmationJoinRow[] };
+      },
+      {
+        pageSize: CONFIRMATION_LIST_BATCH_SIZE,
+        expectedTotal,
+        onError: (error) =>
+          logger.error("Admissions confirmation list page failed", {
+            code: error.code ?? "UNKNOWN",
+            message: error.message,
+            details: error.details,
+            hint: error.hint,
+          }),
+      },
+    );
+  } catch (error) {
+    mapBoundedFetchFailure(error);
+  }
 
-  let items = (rows ?? []).map((row) => mapConfirmationRow(row as ConfirmationJoinRow));
+  let items = rows.map((row) => mapConfirmationRow(row));
 
   if (data.handoverStatus === "NONE") {
     items = items.filter((item) => !item.handover_status);
@@ -673,7 +967,10 @@ export async function listAdmissionConfirmations(
         item.snapshot_applicant_name,
         item.snapshot_application_number,
         item.snapshot_offer_number,
+        item.snapshot_awarding_university_name,
+        item.snapshot_awarding_university_code,
         item.handover_status,
+        item.academic_mapping_summary,
       ]
         .filter(Boolean)
         .join(" ")

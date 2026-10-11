@@ -1587,13 +1587,52 @@ export const admissionConfirmationIdSchema = z
 
 export const admissionConfirmationListFilterSchema = z
   .object({
-    status: z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional(),
-    handoverStatus: z
-      .enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NEEDS_RETRY", "NONE"])
-      .optional(),
-    search: optionalTrimmed(200),
+    status: z.unknown().optional(),
+    handoverStatus: z.unknown().optional(),
+    search: z.unknown().optional(),
+    awardingUniversityId: z.unknown().optional(),
   })
-  .strict();
+  .transform((input) => {
+    const statusRaw =
+      typeof input.status === "string" ? input.status.trim().toUpperCase() : "";
+    const status =
+      statusRaw === "CONFIRMED" || statusRaw === "CANCELLED" || statusRaw === "READY"
+        ? (statusRaw as "CONFIRMED" | "CANCELLED" | "READY")
+        : undefined;
+    const handoverRaw =
+      typeof input.handoverStatus === "string" ? input.handoverStatus.trim().toUpperCase() : "";
+    const handoverStatus =
+      handoverRaw === "PENDING" ||
+      handoverRaw === "COMPLETED" ||
+      handoverRaw === "FAILED" ||
+      handoverRaw === "NEEDS_REVIEW" ||
+      handoverRaw === "NEEDS_RETRY" ||
+      handoverRaw === "NONE"
+        ? (handoverRaw as
+            | "PENDING"
+            | "COMPLETED"
+            | "FAILED"
+            | "NEEDS_REVIEW"
+            | "NEEDS_RETRY"
+            | "NONE")
+        : undefined;
+    const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const search = rawSearch ? rawSearch.slice(0, 200) : undefined;
+    const awardingRaw =
+      typeof input.awardingUniversityId === "string" ? input.awardingUniversityId.trim() : "";
+    const awardingUniversityId =
+      awardingRaw === "NONE"
+        ? "NONE"
+        : z.string().uuid().safeParse(awardingRaw).success
+          ? awardingRaw
+          : "";
+    return {
+      status,
+      handoverStatus,
+      search,
+      awardingUniversityId,
+    };
+  });
 
 export const admissionOfferingAcademicMappingSchema = z
   .object({
