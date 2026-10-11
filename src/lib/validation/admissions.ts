@@ -1585,13 +1585,41 @@ export const admissionConfirmationIdSchema = z
   .object({ id: z.string().uuid("Select a valid confirmation.") })
   .strict();
 
+const confirmationListStatusSchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return raw === "CONFIRMED" || raw === "CANCELLED" || raw === "READY" ? raw : undefined;
+}, z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional());
+
+const confirmationListHandoverSchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return raw === "PENDING" ||
+    raw === "COMPLETED" ||
+    raw === "FAILED" ||
+    raw === "NEEDS_REVIEW" ||
+    raw === "NEEDS_RETRY" ||
+    raw === "NONE"
+    ? raw
+    : undefined;
+}, z.enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NEEDS_RETRY", "NONE"]).optional());
+
+const confirmationListSearchSchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return raw ? raw.slice(0, 200) : undefined;
+}, z.string().max(200).optional());
+
+const confirmationListUniversitySchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return "";
+  if (raw === "NONE") return "NONE";
+  return z.string().uuid().safeParse(raw).success ? raw : "";
+}, z.union([z.literal(""), z.literal("NONE"), z.string().uuid()]));
+
 export const admissionConfirmationListFilterSchema = z
   .object({
-    status: z.enum(["CONFIRMED", "CANCELLED", "READY"]).optional(),
-    handoverStatus: z
-      .enum(["PENDING", "COMPLETED", "FAILED", "NEEDS_REVIEW", "NEEDS_RETRY", "NONE"])
-      .optional(),
-    search: optionalTrimmed(200),
+    status: confirmationListStatusSchema,
+    handoverStatus: confirmationListHandoverSchema,
+    search: confirmationListSearchSchema,
+    awardingUniversityId: confirmationListUniversitySchema,
   })
   .strict();
 

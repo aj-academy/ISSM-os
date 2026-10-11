@@ -42,4 +42,40 @@ describe("admissions confirmation service contracts", () => {
     expect(service).toContain("getStudentHandoverReadinessForApplication");
     expect(service).toMatch(/Delegates to Phase 9|student-handover/);
   });
+
+  it("filters confirmations by authoritative awarding university including NONE", () => {
+    expect(service).toContain('.is("awarding_university_id", null)');
+    expect(service).toContain('.eq("awarding_university_id", data.awardingUniversityId)');
+    expect(service).toContain("CONFIRMATION_UNIVERSITY_UNSET");
+    expect(service).toContain("listReadyApplications");
+    expect(service).toContain("awarding_university_id");
+    expect(service).toContain("completed_at");
+    expect(service).toContain("academic_mapping_summary");
+    expect(service).toContain("handover_completed_at");
+  });
+
+  it("pages confirmation lists with bounded retrieval instead of a single uncapped select", () => {
+    expect(service).toContain("collectBoundedPages");
+    expect(service).toContain("CONFIRMATION_LIST_BATCH_SIZE");
+    expect(service).toContain(".range(from, to)");
+    expect(service).toContain('{ count: "exact", head: true }');
+    // Regression: a single uncapped list query must not return as "complete".
+    expect(service).not.toMatch(
+      /\.from\("admission_confirmations"\)\s*\n\s*\.select\(CONFIRMATION_LIST_SELECT\)\s*\n\s*\.eq\("institution_id", institutionId\)\s*\n\s*\.order\("confirmed_at"[^]*?const \{ data: rows, error \} = await query;/,
+    );
+  });
+
+  it("keeps confirmation list select free of invalid academic master embeds", () => {
+    // semesters has name/sequence_no but no code — selecting code caused PostgREST 42703.
+    expect(service).not.toMatch(/semesters!\w*\s*\([^)]*\bcode\b/);
+    expect(service).not.toMatch(/batches!\s*academic_batch_id/);
+    expect(service).not.toMatch(/semesters!\s*academic_semester_id/);
+    expect(service).not.toMatch(/sections!\s*academic_section_id/);
+    expect(service).toContain("academic_batch_id, academic_semester_id, academic_section_id");
+    expect(service).toContain("completed_at");
+    expect(service).toMatch(/function academicMappingSummary/);
+    expect(service).toMatch(
+      /handover\.academic_batch_id &&\s*handover\.academic_semester_id &&\s*handover\.academic_section_id/,
+    );
+  });
 });

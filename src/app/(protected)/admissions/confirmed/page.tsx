@@ -2,52 +2,60 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { ConfirmedAdmissionsWorkspace } from "@/components/admissions/confirmed-admissions-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import { admissionConfirmationListFilterSchema } from "@/lib/validation/admissions";
 import {
-  ADMISSION_CONFIRMATION_STATUSES,
-  ADMISSION_STUDENT_HANDOVER_STATUSES,
   ADMISSIONS_STAFF_ROLE_LABELS,
-  type AdmissionConfirmationStatus,
-  type AdmissionStudentHandoverStatus,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAdmissionConfirmations } from "@/server/services/admissions/admission-confirmations";
+import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 
 export const dynamic = "force-dynamic";
+
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function first(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 export default async function AdmissionsConfirmedPage({
   searchParams,
 }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: SearchParams;
 }) {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
-  const statusRaw = typeof params.status === "string" ? params.status : undefined;
-  const status =
-    statusRaw === "READY" ||
-    ADMISSION_CONFIRMATION_STATUSES.includes(statusRaw as AdmissionConfirmationStatus)
-      ? (statusRaw as AdmissionConfirmationStatus | "READY")
-      : undefined;
-  const handoverRaw =
-    typeof params.handoverStatus === "string" ? params.handoverStatus : undefined;
-  const handoverStatus =
-    handoverRaw === "NONE" ||
-    ADMISSION_STUDENT_HANDOVER_STATUSES.includes(handoverRaw as AdmissionStudentHandoverStatus)
-      ? (handoverRaw as AdmissionStudentHandoverStatus | "NONE")
-      : undefined;
-  const search = typeof params.search === "string" ? params.search : undefined;
+  const query = admissionConfirmationListFilterSchema.parse({
+    status: first(params.status),
+    handoverStatus: first(params.handoverStatus),
+    search: first(params.search),
+    awardingUniversityId: first(params.awardingUniversityId),
+  });
 
   let loadError: string | undefined;
   let items: Awaited<ReturnType<typeof listAdmissionConfirmations>> = [];
+  let universities: Array<{ id: string; code: string; name: string }> = [];
 
   if (configured) {
-    try {
-      items = await listAdmissionConfirmations({ status, handoverStatus, search });
-    } catch (error) {
-      loadError = isAppError(error)
-        ? error.safeMessage
-        : "Confirmed admissions could not be loaded.";
-    }
+    const [listResult, universityRows] = await Promise.all([
+      listAdmissionConfirmations(query)
+        .then((rows) => ({ rows, error: undefined as string | undefined }))
+        .catch((error: unknown) => ({
+          rows: [] as Awaited<ReturnType<typeof listAdmissionConfirmations>>,
+          error: isAppError(error)
+            ? error.safeMessage
+            : "Confirmed admissions could not be loaded.",
+        })),
+      listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
+    ]);
+    items = listResult.rows;
+    loadError = listResult.error;
+    universities = (universityRows ?? []).map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+    }));
   }
 
   const roleLabel =
@@ -64,17 +72,17 @@ export default async function AdmissionsConfirmedPage({
         pageSubtitle="Confirm admissions and hand over students to Academics"
       />
 
-
       <ConfirmedAdmissionsWorkspace
         items={items}
-        status={status}
-        handoverStatus={handoverStatus}
-        search={search}
+        status={query.status}
+        handoverStatus={query.handoverStatus}
+        search={query.search}
+        awardingUniversityId={query.awardingUniversityId}
+        universities={universities}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    
     </>
   );
 }

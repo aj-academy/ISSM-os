@@ -17,14 +17,19 @@ import {
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
   toneForConfirmationStatus,
   toneForHandoverStatus,
 } from "@/components/admissions/ui";
 
-function formatDateTime(value: string | null) {
+const CONFIRMATION_UNIVERSITY_UNSET = "NONE";
+const BASE = "/admissions/confirmed";
+
+function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
@@ -37,14 +42,31 @@ function formatDateTime(value: string | null) {
   });
 }
 
+function universityLabel(item: AdmissionConfirmationListItem) {
+  return (
+    item.snapshot_awarding_university_name ||
+    item.snapshot_awarding_university_code ||
+    "—"
+  );
+}
+
+function handoverStatusLabel(status: AdmissionStudentHandoverStatus | null | undefined) {
+  if (!status) return "Not handed over";
+  if (status === "COMPLETED") return "Handed over";
+  return ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[status];
+}
+
 type FilterStatus = AdmissionConfirmationStatus | "READY" | undefined;
 type HandoverFilter = AdmissionStudentHandoverStatus | "NONE" | undefined;
+type UniversityOption = { id: string; code: string; name: string };
 
 export function ConfirmedAdmissionsWorkspace({
   items,
   status,
   handoverStatus,
   search,
+  awardingUniversityId = "",
+  universities = [],
   configured,
   loadError,
   roleLabel,
@@ -53,6 +75,8 @@ export function ConfirmedAdmissionsWorkspace({
   status?: FilterStatus;
   handoverStatus?: HandoverFilter;
   search?: string;
+  awardingUniversityId?: string;
+  universities?: UniversityOption[];
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -63,15 +87,17 @@ export function ConfirmedAdmissionsWorkspace({
     status?: string;
     handoverStatus?: string;
     search?: string;
+    awardingUniversityId?: string;
   }) => {
-    const url = new URL(window.location.href);
-    if (next.status) url.searchParams.set("status", next.status);
-    else url.searchParams.delete("status");
-    if (next.handoverStatus) url.searchParams.set("handoverStatus", next.handoverStatus);
-    else url.searchParams.delete("handoverStatus");
-    if (next.search) url.searchParams.set("search", next.search);
-    else url.searchParams.delete("search");
-    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+    const params = new URLSearchParams();
+    if (next.status) params.set("status", next.status);
+    if (next.handoverStatus) params.set("handoverStatus", next.handoverStatus);
+    if (next.search) params.set("search", next.search);
+    if (next.awardingUniversityId) {
+      params.set("awardingUniversityId", next.awardingUniversityId);
+    }
+    const qs = params.toString();
+    router.push(qs ? `${BASE}?${qs}` : BASE);
   };
 
   const filters: { value?: FilterStatus; label: string }[] = [
@@ -91,11 +117,49 @@ export function ConfirmedAdmissionsWorkspace({
     { value: "NEEDS_REVIEW", label: "Needs review" },
   ];
 
+  const universityFilterLabel =
+    awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET
+      ? "University Not Set"
+      : universities.find((row) => row.id === awardingUniversityId)?.name;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
+        <p className="text-sm tabular-nums text-[var(--issm-muted)]">
+          {items.length} record{items.length === 1 ? "" : "s"}
+        </p>
       </div>
+
+      <AdmissionsFilterBar className="items-end">
+        <AdmissionsField
+          id="awardingUniversityId"
+          label="University"
+          className="min-w-[180px] flex-1"
+        >
+          <select
+            id="awardingUniversityId"
+            className={admissionsControlClassName}
+            value={awardingUniversityId}
+            onChange={(event) =>
+              setFilters({
+                status,
+                handoverStatus,
+                search,
+                awardingUniversityId: event.target.value,
+              })
+            }
+          >
+            <option value="">All Universities</option>
+            <option value={CONFIRMATION_UNIVERSITY_UNSET}>University Not Set</option>
+            {universities.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+      </AdmissionsFilterBar>
 
       <AdmissionsFilterBar>
         {filters.map((filter) => (
@@ -109,6 +173,7 @@ export function ConfirmedAdmissionsWorkspace({
                 status: filter.value,
                 handoverStatus,
                 search,
+                awardingUniversityId,
               })
             }
           >
@@ -129,6 +194,7 @@ export function ConfirmedAdmissionsWorkspace({
                 status,
                 handoverStatus: filter.value,
                 search,
+                awardingUniversityId,
               })
             }
           >
@@ -146,6 +212,7 @@ export function ConfirmedAdmissionsWorkspace({
             status,
             handoverStatus,
             search: String(form.get("search") ?? "").trim() || undefined,
+            awardingUniversityId,
           });
         }}
       >
@@ -178,7 +245,7 @@ export function ConfirmedAdmissionsWorkspace({
         title="Confirmed admissions"
         description={
           (status === "READY"
-            ? "Applications with accepted offers ready for confirmation."
+            ? "Applications with accepted offers ready for confirmation (pre-confirmation — not Ready for Academics)."
             : status
               ? `${ADMISSION_CONFIRMATION_STATUS_LABELS[status]} admission confirmations.`
               : "Admission confirmations for this institution.") +
@@ -188,7 +255,8 @@ export function ConfirmedAdmissionsWorkspace({
                   ? "Not handed over"
                   : ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[handoverStatus]
               }`
-            : "")
+            : "") +
+          (universityFilterLabel ? ` · ${universityFilterLabel}` : "")
         }
       >
         {items.length === 0 ? (
@@ -202,9 +270,13 @@ export function ConfirmedAdmissionsWorkspace({
               <tr>
                 <th className="px-2 py-2 font-semibold">Admission No.</th>
                 <th className="px-2 py-2 font-semibold">Student</th>
+                <th className="px-2 py-2 font-semibold">University</th>
                 <th className="px-2 py-2 font-semibold">Programme</th>
+                <th className="px-2 py-2 font-semibold">Intake</th>
                 <th className="px-2 py-2 font-semibold">Confirmed Date</th>
                 <th className="px-2 py-2 font-semibold">Handover Status</th>
+                <th className="px-2 py-2 font-semibold">Academic Mapping</th>
+                <th className="px-2 py-2 font-semibold">Handover Date</th>
                 <th className="px-2 py-2 font-semibold">Academic Enrollment</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
                 <th className="px-2 py-2 font-semibold">Action</th>
@@ -224,21 +296,29 @@ export function ConfirmedAdmissionsWorkspace({
                     <td className="px-2 py-3 font-semibold">
                       {item.applicant_name || item.snapshot_applicant_name || "Applicant"}
                     </td>
+                    <td className="px-2 py-3">{universityLabel(item)}</td>
                     <td className="px-2 py-3">
                       {item.programme_name || item.snapshot_programme_name || "—"}
                     </td>
+                    <td className="px-2 py-3">{item.snapshot_intake_name || "—"}</td>
                     <td className="px-2 py-3">{ready ? "—" : formatDateTime(item.confirmed_at)}</td>
                     <td className="px-2 py-3">
                       {ready ? (
                         "—"
                       ) : (
                         <AdmissionsStatusBadge
-                          domain="handover"
-                          value={item.handover_status}
-                          label={item.handover_status ? undefined : "Not started"}
+                          label={handoverStatusLabel(item.handover_status)}
                           tone={toneForHandoverStatus(item.handover_status)}
                         />
                       )}
+                    </td>
+                    <td className="px-2 py-3">
+                      {ready ? "—" : item.academic_mapping_summary || "—"}
+                    </td>
+                    <td className="px-2 py-3">
+                      {ready
+                        ? "—"
+                        : formatDateTime(item.handover_completed_at)}
                     </td>
                     <td className="px-2 py-3">
                       {item.student_profile_id ? (
