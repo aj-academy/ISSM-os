@@ -21,6 +21,40 @@ export function applicationMatchesOperationalQueueUniversity(
   return awardingUniversityId === filter;
 }
 
+export type NeedsSchedulingCandidate = {
+  applicationId: string;
+  offeringId: string;
+  updatedAt: string;
+};
+
+/**
+ * Candidates must already be university-scoped. A qualifying attempt key is
+ * `${applicationId}:${programAssessmentId}` for SCHEDULED or COMPLETED attempts.
+ */
+export function classifyNeedsSchedulingQueue<T extends NeedsSchedulingCandidate>(input: {
+  candidates: readonly T[];
+  requiredMappingIdsByOffering: ReadonlyMap<string, readonly string[]>;
+  coveredAttemptKeys: ReadonlySet<string>;
+  limit?: number;
+}): Array<T & { missingCount: number }> {
+  const limit = input.limit ?? OPERATIONAL_QUEUE_LIMIT;
+  const seen = new Set<string>();
+  const rows: Array<T & { missingCount: number }> = [];
+  for (const candidate of input.candidates) {
+    if (!candidate.applicationId || seen.has(candidate.applicationId)) continue;
+    seen.add(candidate.applicationId);
+    const required = input.requiredMappingIdsByOffering.get(candidate.offeringId) ?? [];
+    if (required.length === 0) continue;
+    const missingCount = required.filter(
+      (mappingId) => !input.coveredAttemptKeys.has(`${candidate.applicationId}:${mappingId}`),
+    ).length;
+    if (missingCount === 0) continue;
+    rows.push({ ...candidate, missingCount });
+    if (rows.length >= limit) break;
+  }
+  return rows;
+}
+
 export type MissingRequiredCandidate = {
   applicationId: string;
   offeringId: string;

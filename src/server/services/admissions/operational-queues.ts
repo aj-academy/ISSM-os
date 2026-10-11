@@ -4,6 +4,7 @@ import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bou
 import { chunkIds, APPLICATION_SEARCH_ID_CHUNK } from "@/lib/admissions/application-search";
 import {
   classifyMissingRequiredQueue,
+  classifyNeedsSchedulingQueue,
   normalizeOperationalQueueUniversityId,
   OPERATIONAL_QUEUE_LIMIT,
   OPERATIONAL_QUEUE_UNIVERSITY_UNSET,
@@ -509,93 +510,150 @@ export async function listEligibilityQueue(input: {
  */
 export async function listAssessmentQueue(input: {
   queue: AssessmentQueueBucket;
+  awardingUniversityId?: string;
 }): Promise<OperationalQueueRow[]> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
   const nowIso = new Date().toISOString();
+  const awardingUniversityId = normalizeOperationalQueueUniversityId(input.awardingUniversityId);
 
   if (input.queue === "NEEDS_SCHEDULING") {
-    const [
-      { data: eligibleReviews, error: reviewError },
-      { data: mappings, error: mapError },
-      { data: attempts, error: attemptError },
-    ] = await Promise.all([
-      supabase
-        .from("admission_eligibility_reviews")
-        .select("application_id, updated_at")
-        .eq("institution_id", institutionId)
-        .in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"])
-        .order("updated_at", { ascending: false })
-        .limit(QUEUE_LIMIT * 2),
-      supabase
-        .from("admission_program_assessments")
-        .select("id, admission_program_offering_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .eq("requirement_level", "REQUIRED"),
-      supabase
-        .from("admission_assessment_attempts")
-        .select("application_id, program_assessment_id, attempt_status")
-        .eq("institution_id", institutionId)
-        .in("attempt_status", ["SCHEDULED", "COMPLETED"]),
-    ]);
-    if (reviewError || mapError || attemptError) {
+    const reviewSelect = awardingUniversityId
+      ? "application_id, updated_at, admission_applications!admission_eligibility_reviews_application_id_fkey!inner(awarding_university_id)"
+      : "application_id, updated_at";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic university embed is outside the generated select parser
+    let reviewQuery: any = supabase
+      .from("admission_eligibility_reviews")
+      .select(reviewSelect)
+      .eq("institution_id", institutionId)
+      .in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"]);
+    reviewQuery = applyEmbeddedUniversityFilter(reviewQuery, awardingUniversityId);
+    const { data: eligibleReviews, error: reviewError } = await reviewQuery
+      .order("updated_at", { ascending: false })
+      .limit(QUEUE_LIMIT * 2);
+    if (reviewError) {
       logger.error("Assessment needs-scheduling queue failed", {
-        code: reviewError?.code ?? mapError?.code ?? attemptError?.code ?? "UNKNOWN",
+        code: reviewError.code ?? "UNKNOWN",
       });
       throw new AppError("INTERNAL_ERROR");
     }
 
-    const eligibleAppIds = (eligibleReviews ?? []).map((r) => r.application_id as string);
+    const reviewRows = (eligibleReviews ?? []) as Array<{
+      application_id: string;
+      updated_at: string;
+    }>;
+    const eligibleAppIds = reviewRows.map((row) => row.application_id);
     const apps = await hydrateApplications(institutionId, eligibleAppIds);
+    const offeringIds = [
+      ...new Set(
+        eligibleAppIds
+          .map((appId) => apps.get(appId)?.offeringId)
+          .filter((offeringId): offeringId is string => !!offeringId),
+      ),
+    ];
 
     const requiredByOffering = new Map<string, string[]>();
-    for (const mapping of mappings ?? []) {
-      const offeringId = mapping.admission_program_offering_id as string;
-      const list = requiredByOffering.get(offeringId) ?? [];
-      list.push(mapping.id as string);
-      requiredByOffering.set(offeringId, list);
+    for (const ids of chunkIds(offeringIds, APPLICATION_SEARCH_ID_CHUNK)) {
+      const mappingRows = await collectQueuePages<{
+        id: string;
+        admission_program_offering_id: string;
+      }>(
+        "Assessment mapping fetch failed",
+        supabase
+          .from("admission_program_assessments")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .in("admission_program_offering_id", ids)
+          .eq("status", "ACTIVE")
+          .eq("requirement_level", "REQUIRED"),
+        (from, to) =>
+          supabase
+            .from("admission_program_assessments")
+            .select("id, admission_program_offering_id")
+            .eq("institution_id", institutionId)
+            .in("admission_program_offering_id", ids)
+            .eq("status", "ACTIVE")
+            .eq("requirement_level", "REQUIRED")
+            .order("id", { ascending: true })
+            .range(from, to),
+      );
+      for (const mapping of mappingRows) {
+        const list = requiredByOffering.get(mapping.admission_program_offering_id) ?? [];
+        list.push(mapping.id);
+        requiredByOffering.set(mapping.admission_program_offering_id, list);
+      }
     }
 
     const covered = new Set<string>();
-    for (const attempt of attempts ?? []) {
-      covered.add(`${attempt.application_id}:${attempt.program_assessment_id}`);
-    }
-
-    const reviewUpdated = new Map(
-      (eligibleReviews ?? []).map((r) => [r.application_id as string, r.updated_at as string]),
-    );
-
-    const rows: OperationalQueueRow[] = [];
-    for (const appId of eligibleAppIds) {
-      const app = apps.get(appId);
-      if (!app) continue;
-      const required = requiredByOffering.get(app.offeringId) ?? [];
-      if (required.length === 0) continue;
-      const missing = required.filter((mappingId) => !covered.has(`${appId}:${mappingId}`));
-      if (missing.length === 0) continue;
-      rows.push(
-        toAssessmentQueueRow(
-          app,
-          missing.length === 1
-            ? "Needs scheduling"
-            : `${missing.length} assessments need scheduling`,
-          reviewUpdated.get(appId) ?? app.updatedAt,
-        ),
+    for (const ids of chunkIds(eligibleAppIds, APPLICATION_SEARCH_ID_CHUNK)) {
+      const attemptRows = await collectQueuePages<{
+        id: string;
+        application_id: string;
+        program_assessment_id: string;
+        attempt_status: string;
+      }>(
+        "Assessment attempt fetch failed",
+        supabase
+          .from("admission_assessment_attempts")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .in("application_id", ids)
+          .in("attempt_status", ["SCHEDULED", "COMPLETED"]),
+        (from, to) =>
+          supabase
+            .from("admission_assessment_attempts")
+            .select("id, application_id, program_assessment_id, attempt_status")
+            .eq("institution_id", institutionId)
+            .in("application_id", ids)
+            .in("attempt_status", ["SCHEDULED", "COMPLETED"])
+            .order("id", { ascending: true })
+            .range(from, to),
       );
-      if (rows.length >= QUEUE_LIMIT) break;
+      for (const attempt of attemptRows) {
+        covered.add(`${attempt.application_id}:${attempt.program_assessment_id}`);
+      }
     }
-    return sortByUpdatedAtDesc(rows);
+
+    const candidates = eligibleAppIds.flatMap((appId) => {
+      const app = apps.get(appId);
+      if (!app) return [];
+      return [
+        {
+          ...app,
+          updatedAt: reviewRows.find((row) => row.application_id === appId)?.updated_at ?? app.updatedAt,
+        },
+      ];
+    });
+    const needing = classifyNeedsSchedulingQueue({
+      candidates,
+      requiredMappingIdsByOffering: requiredByOffering,
+      coveredAttemptKeys: covered,
+      limit: QUEUE_LIMIT,
+    });
+    return sortByUpdatedAtDesc(
+      needing.map((candidate) =>
+        toAssessmentQueueRow(
+          candidate,
+          candidate.missingCount === 1
+            ? "Needs scheduling"
+            : `${candidate.missingCount} assessments need scheduling`,
+          candidate.updatedAt,
+        ),
+      ),
+    );
   }
 
-  let attemptQuery = supabase
+  const attemptSelect = awardingUniversityId
+    ? "application_id, attempt_status, result, scheduled_at, updated_at, admission_applications!admission_assessment_attempts_application_id_fkey!inner(awarding_university_id)"
+    : "application_id, attempt_status, result, scheduled_at, updated_at";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic university embed is outside the generated select parser
+  let attemptQuery: any = supabase
     .from("admission_assessment_attempts")
-    .select("application_id, attempt_status, result, scheduled_at, updated_at")
-    .eq("institution_id", institutionId)
-    .order("updated_at", { ascending: false })
-    .limit(QUEUE_LIMIT * 3);
+    .select(attemptSelect)
+    .eq("institution_id", institutionId);
+  attemptQuery = applyEmbeddedUniversityFilter(attemptQuery, awardingUniversityId);
 
   if (input.queue === "UPCOMING") {
     attemptQuery = attemptQuery
@@ -609,7 +667,10 @@ export async function listAssessmentQueue(input: {
     attemptQuery = attemptQuery.eq("attempt_status", "COMPLETED");
   }
 
-  const { data, error } = await attemptQuery;
+  const { data, error } = await attemptQuery
+    .order("updated_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(QUEUE_LIMIT * 3);
   if (error) {
     logger.error("Assessment queue list failed", { code: error.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");
@@ -623,13 +684,19 @@ export async function listAssessmentQueue(input: {
       scheduled_at: string | null;
     }
   >();
-  for (const row of data ?? []) {
-    const appId = row.application_id as string;
+  const attemptRows = (data ?? []) as Array<{
+    application_id: string;
+    attempt_status: AdmissionAssessmentAttemptStatus;
+    updated_at: string;
+    scheduled_at: string | null;
+  }>;
+  for (const row of attemptRows) {
+    const appId = row.application_id;
     if (latestByApp.has(appId)) continue;
     latestByApp.set(appId, {
-      attempt_status: row.attempt_status as AdmissionAssessmentAttemptStatus,
-      updated_at: row.updated_at as string,
-      scheduled_at: (row.scheduled_at as string | null) ?? null,
+      attempt_status: row.attempt_status,
+      updated_at: row.updated_at,
+      scheduled_at: row.scheduled_at ?? null,
     });
   }
 

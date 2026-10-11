@@ -3,7 +3,9 @@ import { InterviewsWorkspace } from "@/components/admissions/interviews-workspac
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
+import { normalizeOperationalQueueUniversityId } from "@/lib/admissions/operational-queue";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 import { listInterviews } from "@/server/services/admissions/interviews";
 
 export const dynamic = "force-dynamic";
@@ -23,15 +25,26 @@ export default async function AdmissionsInterviewsPage({
         ? ("mine" as const)
         : (filterRaw as "mine" | "upcoming")
       : ("all" as const);
+  const awardingRaw = Array.isArray(params.awardingUniversityId)
+    ? params.awardingUniversityId[0]
+    : params.awardingUniversityId;
+  const awardingUniversityId = normalizeOperationalQueueUniversityId(awardingRaw);
 
   let loadError: string | undefined;
   let interviews: Awaited<ReturnType<typeof listInterviews>> = [];
+  let universities: Array<{ id: string; name: string }> = [];
 
   if (configured) {
+    try {
+      universities = await listAwardingUniversities({ status: "ACTIVE" });
+    } catch {
+      universities = [];
+    }
     try {
       interviews = await listInterviews({
         mineOnly: filter === "mine",
         upcomingOnly: filter === "upcoming",
+        awardingUniversityId,
       });
     } catch (error) {
       loadError = isAppError(error)
@@ -57,6 +70,8 @@ export default async function AdmissionsInterviewsPage({
       <InterviewsWorkspace
         interviews={interviews}
         filter={filter}
+        universities={universities}
+        awardingUniversityId={awardingUniversityId}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}
