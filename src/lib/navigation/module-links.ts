@@ -291,6 +291,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/fees",
+      label: "Fee Discussion",
+      key: "fees",
+      icon: "ClipboardCheck",
+      group: "Admissions Process",
+    },
+    showApplications,
+  );
+  push(
+    links,
+    {
       href: "/admissions/offers",
       label: "Offers",
       key: "offers",

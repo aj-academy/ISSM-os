@@ -2298,6 +2298,34 @@ export type AdmissionApplicationFeePanel = {
   discussion: AdmissionFeeDiscussion | null;
 };
 
+/**
+ * Operational fee-discussion workspace row (list service projection).
+ * Does not include amounts, scholarship notes, payment-plan notes, or remarks.
+ */
+export type AdmissionFeeDiscussionListItem = {
+  application_id: string;
+  application_number: string;
+  student_name: string;
+  programme_id: string | null;
+  programme_code: string;
+  programme_name: string;
+  intake_id: string | null;
+  intake_code: string;
+  awarding_university_id: string | null;
+  awarding_university_name: string | null;
+  awarding_university_code: string | null;
+  assigned_counsellor_id: string | null;
+  assigned_counsellor_name: string | null;
+  discussion_id: string | null;
+  discussion_status: AdmissionFeeDiscussionStatus | null;
+  /** Derived workspace bucket (Awaiting is not a DB status). */
+  queue_status: "AWAITING" | "SCHEDULED" | "COMPLETED" | "CANCELLED";
+  scheduled_at: string | null;
+  completed_at: string | null;
+  last_activity: string;
+  next_action: string;
+};
+
 export function isAdmissionOfferLogicallyExpired(
   offer: Pick<AdmissionOffer, "status" | "valid_until">,
   nowMs = Date.now(),
