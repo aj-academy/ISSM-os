@@ -2175,6 +2175,39 @@ export type AdmissionApplicationSelectionPanel = {
   interviewRecommendation: AdmissionInterviewFinalRecommendation | null;
 };
 
+/**
+ * Operational Selected Students workspace row (list service projection).
+ * One row per SELECTED application (offers are deduplicated to one authoritative status).
+ */
+export type AdmissionSelectedStudentListItem = {
+  application_id: string;
+  application_number: string;
+  student_name: string;
+  programme_id: string | null;
+  programme_code: string;
+  programme_name: string;
+  intake_id: string | null;
+  intake_code: string;
+  awarding_university_id: string | null;
+  awarding_university_name: string | null;
+  awarding_university_code: string | null;
+  selection_decision: AdmissionSelectionDecisionStatus;
+  selection_decided_at: string | null;
+  offer_id: string | null;
+  offer_number: string | null;
+  offer_status: AdmissionOfferStatus | null;
+  /** Non-overlapping offer bucket for active KPI filters. */
+  offer_bucket: "AWAITING_OFFER" | "OFFER_OPEN" | "OFFER_ACCEPTED";
+  confirmation_status: AdmissionConfirmationStatus | null;
+  confirmation_label: string;
+  handover_status: string | null;
+  assigned_counsellor_id: string | null;
+  assigned_counsellor_name: string | null;
+  /** ACTIVE = selected not confirmed; HISTORY = confirmed / handed-over / cancelled app. */
+  scope: "ACTIVE" | "HISTORY";
+  next_action: string;
+};
+
 export type AdmissionApplicationOfferPanel = {
   offers: AdmissionOffer[];
   confirmation: AdmissionConfirmationReadiness;

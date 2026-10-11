@@ -302,6 +302,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/selected",
+      label: "Selected Students",
+      key: "selected",
+      icon: "FileCheck2",
+      group: "Admissions Process",
+    },
+    showApplications,
+  );
+  push(
+    links,
+    {
       href: "/admissions/offers",
       label: "Offers",
       key: "offers",
