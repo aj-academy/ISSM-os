@@ -490,6 +490,7 @@ export const admissionsApplicationsListQuerySchema = z
     reachedRound: z.unknown().optional(),
     roundStatus: z.unknown().optional(),
   })
+  .strict()
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
     const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
@@ -515,11 +516,14 @@ export const admissionsApplicationsListQuerySchema = z
       typeof input.offeringId === "string" && z.string().uuid().safeParse(input.offeringId).success
         ? input.offeringId
         : "";
+    const awardingRaw =
+      typeof input.awardingUniversityId === "string" ? input.awardingUniversityId.trim() : "";
     const awardingUniversityId =
-      typeof input.awardingUniversityId === "string" &&
-      z.string().uuid().safeParse(input.awardingUniversityId).success
-        ? input.awardingUniversityId
-        : "";
+      awardingRaw === "NONE"
+        ? "NONE"
+        : z.string().uuid().safeParse(awardingRaw).success
+          ? awardingRaw
+          : "";
     const businessRoundRaw =
       typeof input.businessRound === "string" ? input.businessRound.trim().toUpperCase() : "";
     const businessRound =

@@ -104,6 +104,7 @@ export default async function AdmissionsApplicationsPage({
         programmeId: query.programmeId || undefined,
         offeringId: query.offeringId || undefined,
         intakeId: query.intakeId || undefined,
+        awardingUniversityId: query.awardingUniversityId || undefined,
       };
       const [
         apps,

@@ -1,5 +1,12 @@
 import "server-only";
 
+import {
+  APPLICATION_SEARCH_APPLICANT_BATCH,
+  APPLICATION_SEARCH_ID_CHUNK,
+  chunkIds,
+  mergeRowsById,
+} from "@/lib/admissions/application-search";
+import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -225,6 +232,9 @@ function mapApplicationRow(row: Record<string, unknown>): AdmissionApplicationLi
   };
 }
 
+const APPLICATION_LIST_BATCH_SIZE = 500;
+const APPLICATION_UNIVERSITY_UNSET = "NONE";
+
 const APPLICATION_LIST_SELECT = `
   *,
   admission_applicants!admission_applications_applicant_id_fkey!inner (
@@ -275,32 +285,135 @@ export async function listApplications(input: unknown) {
     if (query.offeringId) {
       next = next.eq("admission_program_offering_id", query.offeringId);
     }
-    if (query.awardingUniversityId) {
+    if (query.awardingUniversityId === APPLICATION_UNIVERSITY_UNSET) {
+      next = next.is("awarding_university_id", null);
+    } else if (query.awardingUniversityId) {
       next = next.eq("awarding_university_id", query.awardingUniversityId);
     }
     return next;
   }
 
+  const searchTerm = query.search ? sanitizeSearchTerm(query.search) : "";
+  const searchApplicantIds = query.search
+    ? await (async () => {
+        const applicantOr = `first_name.ilike.%${searchTerm}%,middle_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%,email.ilike.%${searchTerm}%,mobile.ilike.%${searchTerm}%`;
+        const { count, error: countError } = await supabase
+          .from("admission_applicants")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .or(applicantOr);
+        if (countError) throw new AppError("INTERNAL_ERROR");
+        try {
+          const matches = await collectBoundedPages(
+            async (rangeFrom, rangeTo) => {
+              const { data: pageRows, error } = await supabase
+                .from("admission_applicants")
+                .select("id")
+                .eq("institution_id", institutionId)
+                .or(applicantOr)
+                .order("id", { ascending: true })
+                .range(rangeFrom, rangeTo);
+              if (error) {
+                return {
+                  rows: [],
+                  error: {
+                    code: error.code,
+                    message: error.message,
+                    details: error.details,
+                    hint: error.hint,
+                  },
+                };
+              }
+              return { rows: (pageRows ?? []) as Array<{ id: string }> };
+            },
+            {
+              pageSize: APPLICATION_SEARCH_APPLICANT_BATCH,
+              expectedTotal: typeof count === "number" ? count : null,
+            },
+          );
+          return matches.map((row) => row.id);
+        } catch (error) {
+          if (error instanceof BoundedPageFetchError) {
+            logger.error("Admissions applicant search fetch failed", {
+              message: error.message,
+              code: error.causeError?.code ?? error.code,
+            });
+            throw new AppError("INTERNAL_ERROR");
+          }
+          throw error;
+        }
+      })()
+    : null;
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  async function applySearchFilter(request: any): Promise<any> {
-    if (!query.search) return request;
-    const term = sanitizeSearchTerm(query.search);
-    const { data: applicantMatches, error: applicantSearchError } = await supabase
-      .from("admission_applicants")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .or(
-        `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
-      )
-      .limit(50);
-    if (applicantSearchError) throw new AppError("INTERNAL_ERROR");
-    const applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
-    if (applicantIds.length > 0) {
-      return request.or(
-        `application_number.ilike.%${term}%,applicant_id.in.(${applicantIds.join(",")})`,
+  async function fetchBoundedApplications(applyExtra: (request: any) => any) {
+    const countQuery = applyExtra(
+      applyCommonFilters(
+        supabase
+          .from("admission_applications")
+          .select(APPLICATION_LIST_SELECT, { count: "exact", head: true })
+          .eq("institution_id", institutionId),
+      ),
+    );
+    const { count, error: countError } = await countQuery;
+    if (countError) {
+      logger.error("Admissions application count failed", { code: countError.code ?? "UNKNOWN" });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    try {
+      return await collectBoundedPages(
+        async (rangeFrom, rangeTo) => {
+          const { data: pageRows, error } = await applyExtra(
+            applyCommonFilters(
+              supabase
+                .from("admission_applications")
+                .select(APPLICATION_LIST_SELECT)
+                .eq("institution_id", institutionId)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false }),
+            ),
+          ).range(rangeFrom, rangeTo);
+          if (error) {
+            return {
+              rows: [],
+              error: {
+                code: error.code,
+                message: error.message,
+                details: error.details,
+                hint: error.hint,
+              },
+            };
+          }
+          return { rows: (pageRows ?? []) as Array<{ id: string; created_at?: string | null }> };
+        },
+        {
+          pageSize: APPLICATION_LIST_BATCH_SIZE,
+          expectedTotal: typeof count === "number" ? count : null,
+        },
+      );
+    } catch (error) {
+      if (error instanceof BoundedPageFetchError) {
+        logger.error("Admissions application fetch failed", {
+          message: error.message,
+          code: error.causeError?.code ?? error.code,
+        });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      throw error;
+    }
+  }
+
+  async function fetchSearchMatches() {
+    const byNumber = await fetchBoundedApplications((request) =>
+      request.ilike("application_number", `%${searchTerm}%`),
+    );
+    const byApplicant = [];
+    for (const ids of chunkIds(searchApplicantIds ?? [], APPLICATION_SEARCH_ID_CHUNK)) {
+      byApplicant.push(
+        ...(await fetchBoundedApplications((request) => request.in("applicant_id", ids))),
       );
     }
-    return request.ilike("application_number", `%${term}%`);
+    return mergeRowsById([...byNumber, ...byApplicant]);
   }
 
   const needsJourneyEnrich =
@@ -311,19 +424,9 @@ export async function listApplications(input: unknown) {
   // When filtering by college-facing journey fields, enrich then paginate so
   // Dashboard funnel/queue drill-downs match Applications totals.
   if (needsJourneyEnrich) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-    let idRequest: any = supabase
-      .from("admission_applications")
-      .select(APPLICATION_LIST_SELECT)
-      .eq("institution_id", institutionId)
-      .order("created_at", { ascending: false });
-    idRequest = applyCommonFilters(idRequest);
-    idRequest = await applySearchFilter(idRequest);
-    const { data, error } = await idRequest;
-    if (error) {
-      logger.error("Admissions application list failed", { code: error.code ?? "UNKNOWN" });
-      throw new AppError("INTERNAL_ERROR");
-    }
+    const data = query.search
+      ? await fetchSearchMatches()
+      : await fetchBoundedApplications((request) => request);
     const mapped = ((data ?? []) as Record<string, unknown>[]).map(
       (row: Record<string, unknown>) => mapApplicationRow(row),
     );
@@ -382,16 +485,51 @@ export async function listApplications(input: unknown) {
     return { rows, total, page: query.page, pageSize: query.pageSize };
   }
 
+  if (query.search) {
+    const matched = await fetchSearchMatches();
+    const pageRows = matched.slice(from, from + query.pageSize);
+    const mapped = (pageRows as Record<string, unknown>[]).map((row: Record<string, unknown>) =>
+      mapApplicationRow(row),
+    );
+    const snapshots = await loadBusinessJourneySnapshots({
+      institutionId,
+      applications: mapped.map((row: AdmissionApplicationListItem) => ({
+        id: row.id,
+        status: row.status,
+        offeringId: row.admission_program_offering_id,
+      })),
+    });
+    const rows: AdmissionApplicationListItem[] = mapped.map((row: AdmissionApplicationListItem) => {
+      const snap = snapshots.get(row.id);
+      const presentation = snap
+        ? presentBusinessJourneyForList(snap)
+        : {
+            currentStage: "—",
+            nextAction: "Open application",
+            roundId: null,
+            roundStatus: "—",
+          };
+      return {
+        ...row,
+        business_round_label: presentation.currentStage,
+        business_round_id: presentation.roundId,
+        business_next_action: presentation.nextAction,
+        business_round_status: presentation.roundStatus,
+      };
+    });
+    return { rows, total: matched.length, page: query.page, pageSize: query.pageSize };
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_applications")
     .select(APPLICATION_LIST_SELECT, { count: "exact" })
     .eq("institution_id", institutionId)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(from, from + query.pageSize - 1);
 
   request = applyCommonFilters(request);
-  request = await applySearchFilter(request);
 
   const { data, error, count } = await request;
   if (error) {

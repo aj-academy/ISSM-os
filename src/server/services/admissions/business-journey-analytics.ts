@@ -14,8 +14,10 @@ import {
   type BusinessQueueStageKey,
   type SeatCapacityHealth,
 } from "@/lib/admissions/business-journey";
+import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsReportsViewer, requireAdmissionsUser } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
@@ -42,12 +44,27 @@ export type BusinessJourneyDashboardAnalytics = {
   }>;
 };
 
+const ANALYTICS_APPLICATION_BATCH_SIZE = 500;
+const APPLICATION_UNIVERSITY_UNSET = "NONE";
+
 function normalizeScope(input?: AdmissionsPopulationScope | null): AdmissionsPopulationScope {
+  const university = input?.awardingUniversityId?.trim() ?? "";
   return {
     cycleId: input?.cycleId || undefined,
     programmeId: input?.programmeId || undefined,
     intakeId: input?.intakeId || undefined,
     offeringId: input?.offeringId || undefined,
+    awardingUniversityId:
+      university === APPLICATION_UNIVERSITY_UNSET || university ? university : undefined,
+  };
+}
+
+function scopeWithoutUniversity(scope: AdmissionsPopulationScope): AdmissionsPopulationScope {
+  return {
+    cycleId: scope.cycleId,
+    programmeId: scope.programmeId,
+    intakeId: scope.intakeId,
+    offeringId: scope.offeringId,
   };
 }
 
@@ -62,10 +79,7 @@ async function loadScopedApplicationRows(
   }>
 > {
   const supabase = await createAuthenticatedServerClient();
-  let request = supabase
-    .from("admission_applications")
-    .select(
-      `
+  const select = `
       id,
       status,
       admission_program_offering_id,
@@ -77,31 +91,84 @@ async function loadScopedApplicationRows(
           admission_cycle_id
         )
       )
-    `,
-    )
-    .eq("institution_id", institutionId)
-    .order("created_at", { ascending: false });
+    `;
 
-  if (scope.offeringId) {
-    request = request.eq("admission_program_offering_id", scope.offeringId);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  function applyScope(request: any): any {
+    let next = request.eq("institution_id", institutionId);
+    if (scope.offeringId) {
+      next = next.eq("admission_program_offering_id", scope.offeringId);
+    }
+    if (scope.programmeId) {
+      next = next.eq("admission_program_offerings.programme_id", scope.programmeId);
+    }
+    if (scope.intakeId) {
+      next = next.eq("admission_program_offerings.admission_intake_id", scope.intakeId);
+    }
+    if (scope.cycleId) {
+      next = next.eq(
+        "admission_program_offerings.admission_intakes.admission_cycle_id",
+        scope.cycleId,
+      );
+    }
+    if (scope.awardingUniversityId === APPLICATION_UNIVERSITY_UNSET) {
+      next = next.is("awarding_university_id", null);
+    } else if (scope.awardingUniversityId) {
+      next = next.eq("awarding_university_id", scope.awardingUniversityId);
+    }
+    return next;
   }
-  if (scope.programmeId) {
-    request = request.eq("admission_program_offerings.programme_id", scope.programmeId);
-  }
-  if (scope.intakeId) {
-    request = request.eq("admission_program_offerings.admission_intake_id", scope.intakeId);
-  }
-  if (scope.cycleId) {
-    request = request.eq(
-      "admission_program_offerings.admission_intakes.admission_cycle_id",
-      scope.cycleId,
+
+  const { count, error: countError } = await applyScope(
+    supabase.from("admission_applications").select(select, { count: "exact", head: true }),
+  );
+  if (countError) throw new AppError("INTERNAL_ERROR");
+
+  type AnalyticsApplicationRow = {
+    id: string;
+    status: AdmissionApplicationStatus;
+    admission_program_offering_id: string;
+  };
+  let data: AnalyticsApplicationRow[] = [];
+  try {
+    data = await collectBoundedPages(
+      async (from, to) => {
+        const { data: pageRows, error } = await applyScope(
+          supabase.from("admission_applications").select(select),
+        )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (error) {
+          return {
+            rows: [],
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+          };
+        }
+        return { rows: (pageRows ?? []) as AnalyticsApplicationRow[] };
+      },
+      {
+        pageSize: ANALYTICS_APPLICATION_BATCH_SIZE,
+        expectedTotal: typeof count === "number" ? count : null,
+      },
     );
+  } catch (error) {
+    if (error instanceof BoundedPageFetchError) {
+      logger.error("Admissions analytics application fetch failed", {
+        message: error.message,
+        code: error.causeError?.code ?? error.code,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    throw error;
   }
 
-  const { data, error } = await request;
-  if (error) throw new AppError("INTERNAL_ERROR");
-
-  return (data ?? []).map((row) => ({
+  return data.map((row) => ({
     id: row.id as string,
     status: row.status as AdmissionApplicationStatus,
     offeringId: row.admission_program_offering_id as string,
@@ -179,11 +246,23 @@ export async function getBusinessJourneyDashboardAnalytics(input?: {
   const funnelCounts = countBusinessFunnelFromSnapshots(snapshots);
   const queueCounts = countBusinessQueueFromSnapshots(snapshots);
   const overviewCounts = countBusinessOverviewFromSnapshots(snapshots);
-  const seatHealth = await loadSeatHealthForScope(
-    institutionId,
-    scope,
-    overviewCounts.confirmed,
-  );
+  // Capacity stays offering-wide. University selection does not change seat_capacity.
+  const seatScope = scopeWithoutUniversity(scope);
+  const seatApplications = scope.awardingUniversityId
+    ? await loadScopedApplicationRows(institutionId, seatScope)
+    : applications;
+  const seatSnapshots = scope.awardingUniversityId
+    ? [
+        ...(
+          await loadBusinessJourneySnapshots({
+            institutionId,
+            applications: seatApplications,
+          })
+        ).values(),
+      ]
+    : snapshots;
+  const seatConfirmed = countBusinessOverviewFromSnapshots(seatSnapshots).confirmed;
+  const seatHealth = await loadSeatHealthForScope(institutionId, seatScope, seatConfirmed);
 
   return {
     overview: {
