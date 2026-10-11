@@ -14,11 +14,17 @@ import {
   type AdmissionOfferStatus,
 } from "@/types/admissions";
 import {
+  OFFER_UNIVERSITY_UNSET,
+  offerAwardingUniversityLabel,
+} from "@/lib/admissions/offer-list";
+import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
   toneForOfferStatus,
 } from "@/components/admissions/ui";
 
@@ -37,17 +43,21 @@ function formatDateTime(value: string | null) {
 
 export function OffersWorkspace({
   offers,
+  universities,
   status,
   search,
   expiringSoon,
+  awardingUniversityId = "",
   configured,
   loadError,
   roleLabel,
 }: {
   offers: AdmissionOffer[];
+  universities: Array<{ id: string; name: string; code: string }>;
   status?: AdmissionOfferStatus;
   search?: string;
   expiringSoon: boolean;
+  awardingUniversityId?: string;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -69,13 +79,44 @@ export function OffersWorkspace({
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   };
 
+  const setUniversity = (value: string) => {
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set("awardingUniversityId", value);
+    else url.searchParams.delete("awardingUniversityId");
+    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+  };
+
+  const universityLabel =
+    awardingUniversityId === OFFER_UNIVERSITY_UNSET
+      ? "University Not Set"
+      : universities.find((row) => row.id === awardingUniversityId)?.name;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
+        <p className="text-sm tabular-nums text-[var(--issm-muted)]">
+          {offers.length} offer{offers.length === 1 ? "" : "s"}
+        </p>
       </div>
 
       <AdmissionsFilterBar>
+        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[12rem] flex-1">
+          <select
+            id="awardingUniversityId"
+            className={admissionsControlClassName}
+            value={awardingUniversityId}
+            onChange={(event) => setUniversity(event.target.value)}
+          >
+            <option value="">All Universities</option>
+            <option value={OFFER_UNIVERSITY_UNSET}>University Not Set</option>
+            {universities.map((university) => (
+              <option key={university.id} value={university.id}>
+                {university.name}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
         <Button
           type="button"
           size="sm"
@@ -151,11 +192,16 @@ export function OffersWorkspace({
       <AdmissionsSectionCard
         title="Offers"
         description={
-          expiringSoon
-            ? "Issued offers expiring within 7 days."
-            : status
-              ? `${ADMISSION_OFFER_STATUS_LABELS[status]} offers.`
-              : "All admission offers for this institution."
+          [
+            expiringSoon
+              ? "Issued offers expiring within 7 days."
+              : status
+                ? `${ADMISSION_OFFER_STATUS_LABELS[status]} offers.`
+                : "All admission offers for this institution.",
+            universityLabel ? `University: ${universityLabel}.` : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
         }
       >
         {offers.length === 0 ? (
@@ -170,6 +216,7 @@ export function OffersWorkspace({
                 <th className="px-2 py-2 font-semibold">Offer No.</th>
                 <th className="px-2 py-2 font-semibold">Applicant</th>
                 <th className="px-2 py-2 font-semibold">Programme</th>
+                <th className="px-2 py-2 font-semibold">University</th>
                 <th className="px-2 py-2 font-semibold">Issued Date</th>
                 <th className="px-2 py-2 font-semibold">Valid Until</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
@@ -193,6 +240,9 @@ export function OffersWorkspace({
                     </td>
                     <td className="px-2 py-3">
                       {offer.programme_name || offer.snapshot_programme_name || "—"}
+                    </td>
+                    <td className="px-2 py-3">
+                      {offerAwardingUniversityLabel(offer, universities)}
                     </td>
                     <td className="px-2 py-3">{formatDateTime(offer.issued_at)}</td>
                     <td className="px-2 py-3">{formatDateTime(offer.valid_until)}</td>

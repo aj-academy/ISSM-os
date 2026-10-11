@@ -1548,6 +1548,13 @@ export const admissionOfferReissueSchema = z
   })
   .strict();
 
+const offerListUniversitySchema = z.preprocess((value) => {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return "";
+  if (raw === "NONE") return "NONE";
+  return z.string().uuid().safeParse(raw).success ? raw : "";
+}, z.union([z.literal(""), z.literal("NONE"), z.string().uuid()]));
+
 export const admissionOfferListFilterSchema = z
   .object({
     status: z.enum(ADMISSION_OFFER_STATUSES).optional(),
@@ -1556,6 +1563,7 @@ export const admissionOfferListFilterSchema = z
       .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
       .optional()
       .transform((value) => value === true || value === "true" || value === "on"),
+    awardingUniversityId: offerListUniversitySchema,
   })
   .strict();
 
