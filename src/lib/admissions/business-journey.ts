@@ -705,6 +705,8 @@ export type AdmissionsPopulationScope = {
   programmeId?: string;
   intakeId?: string;
   offeringId?: string;
+  /** Application awarding university. "NONE" means the column is null. */
+  awardingUniversityId?: string;
 };
 
 export type SeatCapacityHealth = {
@@ -803,6 +805,9 @@ export function appendScopeToHref(
   if (scope.programmeId) url.searchParams.set("programmeId", scope.programmeId);
   if (scope.intakeId) url.searchParams.set("intakeId", scope.intakeId);
   if (scope.offeringId) url.searchParams.set("offeringId", scope.offeringId);
+  if (scope.awardingUniversityId) {
+    url.searchParams.set("awardingUniversityId", scope.awardingUniversityId);
+  }
   return `${url.pathname}${url.search}`;
 }
 

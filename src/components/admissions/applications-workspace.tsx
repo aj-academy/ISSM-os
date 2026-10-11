@@ -377,7 +377,11 @@ export function AdmissionsApplicationsWorkspace({
       );
       chips.push({
         key: "awardingUniversityId",
-        label: `University: ${university?.name ?? "Selected"}`,
+        label: `University: ${
+          filters.awardingUniversityId === "NONE"
+            ? "University Not Set"
+            : (university?.name ?? "Selected")
+        }`,
         clear: { awardingUniversityId: "" },
       });
     }
@@ -619,7 +623,8 @@ export function AdmissionsApplicationsWorkspace({
                 pushScope({ awardingUniversityId: event.target.value });
               }}
             >
-              <option value="">All universities</option>
+              <option value="">All Universities</option>
+              <option value="NONE">University Not Set</option>
               {awardingUniversities.map((university) => (
                 <option key={university.id} value={university.id}>
                   {university.name}
@@ -652,7 +657,11 @@ export function AdmissionsApplicationsWorkspace({
           <AdmissionsStatCard
             label="Capacity"
             value={seatHealth?.seatCapacity ?? "—"}
-            hint={seatHealth?.label}
+            hint={
+              filters.awardingUniversityId
+                ? `${seatHealth?.label ?? "Seat capacity"} · Offering-wide`
+                : seatHealth?.label
+            }
             className="!py-2.5"
           />
           <AdmissionsStatCard
@@ -664,6 +673,7 @@ export function AdmissionsApplicationsWorkspace({
                   ? `Over by ${Math.max(0, seatHealth.confirmed - seatHealth.seatCapacity)}`
                   : (seatHealth.remaining ?? 0)
             }
+            hint={filters.awardingUniversityId ? "Offering-wide" : undefined}
             tone={seatHealth?.overCapacity ? "danger" : "default"}
             className="!py-2.5"
           />
