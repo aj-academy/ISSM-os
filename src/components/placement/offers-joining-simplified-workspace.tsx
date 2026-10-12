@@ -63,6 +63,7 @@ import {
   type PlacementDriveOutcomeRosterRow,
 } from "@/types/placement";
 import type { PlacementContextOption } from "@/components/placement/placement-drive-context-bar";
+import { validatePlacementOfferLetterUpload } from "@/lib/placement/offer-letter";
 import {
   buildPlacementWorkflow,
   type PlacementWorkflowStepId,
@@ -216,6 +217,7 @@ function ManagePlacementModal({
   );
   const [letterAccessBusy, setLetterAccessBusy] = useState(false);
   const [letterAccessError, setLetterAccessError] = useState<string | null>(null);
+  const [letterFileError, setLetterFileError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmDecision, setConfirmDecision] = useState(false);
   const workflow = buildPlacementWorkflow(row, {
@@ -753,7 +755,30 @@ function ManagePlacementModal({
               </p>
             )}
             {!isReadOnly && canPublish ? (
-              <form action={letterUploadAction} className="space-y-2">
+              <form
+                action={letterUploadAction}
+                className="space-y-2"
+                onSubmit={(event) => {
+                  const field = event.currentTarget.elements.namedItem("offerLetterFile");
+                  const file = field instanceof HTMLInputElement ? field.files?.[0] : undefined;
+                  if (!file) {
+                    setLetterFileError("Choose a file to upload.");
+                    event.preventDefault();
+                    return;
+                  }
+                  const validation = validatePlacementOfferLetterUpload({
+                    fileName: file.name,
+                    mimeType: file.type,
+                    byteSize: file.size,
+                  });
+                  if (!validation.ok) {
+                    setLetterFileError(validation.message);
+                    event.preventDefault();
+                    return;
+                  }
+                  setLetterFileError(null);
+                }}
+              >
                 <input type="hidden" name="offerId" value={row.offer_id} />
                 <label className="block text-xs font-medium text-[var(--staff-navy,#102A43)]">
                   {row.offer_letter_file_name || row.offer_letter_storage_path
@@ -783,6 +808,11 @@ function ManagePlacementModal({
                       ? "Replace"
                       : "Upload Letter"}
                 </Button>
+                {letterFileError ? (
+                  <p className="text-xs text-[#DC2626]" role="alert">
+                    {letterFileError}
+                  </p>
+                ) : null}
                 <SectionActionFeedback result={letterUploadState} />
               </form>
             ) : null}

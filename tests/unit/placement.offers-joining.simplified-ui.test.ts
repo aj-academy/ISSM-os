@@ -488,6 +488,7 @@ describe("source file contracts", () => {
   it("offer letter upload control accepts PDF only", () => {
     const src = read(simplifiedWorkspacePath);
     expect(src).toContain('accept=".pdf,application/pdf"');
+    expect(src).toContain("validatePlacementOfferLetterUpload");
     expect(src).toContain("PDF only. Maximum 10 MB.");
     expect(src).not.toContain("image/jpeg");
     expect(src).not.toContain("PDF, JPG");
