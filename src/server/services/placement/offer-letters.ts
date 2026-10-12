@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   assertPlacementOfferLetterStorageTarget,
-  buildPlacementOfferLetterStoragePath,
+  buildPlacementOfferLetterVersionStoragePath,
   normalizePlacementOfferLetterMime,
   sanitizePlacementOfferLetterFileName,
   validatePlacementOfferLetterUpload,
@@ -46,6 +46,34 @@ async function requireAdmin() {
   return session;
 }
 
+const OFFER_LETTER_NOT_SAVED =
+  "Offer letter was not saved. The previous letter is unchanged.";
+
+type LetterService = ReturnType<typeof createServiceRoleClient>;
+
+async function removeUploadedOfferLetter(service: LetterService, storagePath: string) {
+  const { error } = await service.storage.from(PLACEMENT_OFFER_LETTER_BUCKET).remove([storagePath]);
+  if (error) {
+    logger.error("Offer letter cleanup failed", { message: error.message });
+  }
+}
+
+async function restoreCurrentOfferLetters(
+  service: LetterService,
+  institutionId: string,
+  documentIds: string[],
+) {
+  if (documentIds.length === 0) return;
+  const { error } = await service
+    .from("placement_offer_letter_documents")
+    .update({ is_current: true, replaced_at: null } as Record<string, unknown>)
+    .eq("institution_id", institutionId)
+    .in("id", documentIds);
+  if (error) {
+    logger.error("Offer letter history restore failed", { code: error.code });
+  }
+}
+
 function mapLetterDocRow(row: Record<string, unknown>): PlacementOfferLetterDocument {
   return {
     id: String(row.id),
@@ -67,8 +95,8 @@ function mapLetterDocRow(row: Record<string, unknown>): PlacementOfferLetterDocu
 /**
  * Attach (upload) an offer letter file for a placement offer.
  * Admin only (canPublishPlacementOffer).
- * Stores the file and records the upload metadata on placement_offers
- * and placement_offer_letter_documents (if the table exists).
+ * Stores a new private object and records document history before reporting success.
+ * A repeated file name does not overwrite an earlier version.
  */
 export async function attachPlacementOfferLetter(input: {
   offerId: string;
@@ -106,10 +134,11 @@ export async function attachPlacementOfferLetter(input: {
 
   const institutionId = String(session.user.institution_id);
   const sanitizedName = sanitizePlacementOfferLetterFileName(input.fileName);
-  const storagePath = buildPlacementOfferLetterStoragePath({
+  const storagePath = buildPlacementOfferLetterVersionStoragePath({
     institutionId,
     offerId: input.offerId,
     fileName: sanitizedName,
+    versionId: crypto.randomUUID(),
   });
 
   assertPlacementOfferLetterStorageTarget({
@@ -119,13 +148,12 @@ export async function attachPlacementOfferLetter(input: {
     offerId: input.offerId,
   });
 
-  // Upload using service role to bypass RLS on storage
   const serviceSupabase = createServiceRoleClient();
   const { error: uploadError } = await serviceSupabase.storage
     .from(PLACEMENT_OFFER_LETTER_BUCKET)
     .upload(storagePath, input.bytes, {
       contentType: mimeType,
-      upsert: true,
+      upsert: false,
     });
   if (uploadError) {
     logger.error("Offer letter upload failed", { message: uploadError.message });
@@ -133,37 +161,36 @@ export async function attachPlacementOfferLetter(input: {
   }
 
   const now = new Date().toISOString();
-
-  // Update current letter metadata on placement_offers (best-effort — columns may not exist pre-migration)
-  try {
-    await supabase
-      .from("placement_offers")
-      .update({
-        offer_letter_storage_bucket: PLACEMENT_OFFER_LETTER_BUCKET,
-        offer_letter_storage_path: storagePath,
-        offer_letter_file_name: sanitizedName,
-        offer_letter_mime_type: mimeType,
-        offer_letter_size_bytes: input.byteSize,
-        offer_letter_uploaded_at: now,
-        offer_letter_uploaded_by: session.user.id,
-        updated_at: now,
-        updated_by: session.user.id,
-      } as Record<string, unknown>)
-      .eq("id", input.offerId);
-  } catch {
-    logger.warn("Offer letter: could not update offer columns (pre-migration); continuing");
+  const { data: previousCurrent, error: previousError } = await serviceSupabase
+    .from("placement_offer_letter_documents")
+    .select("id")
+    .eq("offer_id", input.offerId)
+    .eq("institution_id", institutionId)
+    .eq("is_current", true);
+  if (previousError) {
+    logger.error("Offer letter history lookup failed", { code: previousError.code });
+    await removeUploadedOfferLetter(serviceSupabase, storagePath);
+    throw new AppError("INTERNAL_ERROR", OFFER_LETTER_NOT_SAVED);
   }
 
-  // Record in history table (best-effort — table may not exist pre-migration)
-  try {
-    // Mark existing current docs as replaced
-    await serviceSupabase
+  const previousIds = ((previousCurrent ?? []) as { id: string }[]).map((row) => String(row.id));
+  if (previousIds.length > 0) {
+    const { error: demoteError } = await serviceSupabase
       .from("placement_offer_letter_documents")
       .update({ replaced_at: now, is_current: false } as Record<string, unknown>)
       .eq("offer_id", input.offerId)
+      .eq("institution_id", institutionId)
       .eq("is_current", true);
-    // Insert new history row
-    await serviceSupabase.from("placement_offer_letter_documents").insert({
+    if (demoteError) {
+      logger.error("Offer letter history replace failed", { code: demoteError.code });
+      await removeUploadedOfferLetter(serviceSupabase, storagePath);
+      throw new AppError("INTERNAL_ERROR", OFFER_LETTER_NOT_SAVED);
+    }
+  }
+
+  const { data: inserted, error: insertError } = await serviceSupabase
+    .from("placement_offer_letter_documents")
+    .insert({
       institution_id: institutionId,
       offer_id: input.offerId,
       storage_bucket: PLACEMENT_OFFER_LETTER_BUCKET,
@@ -174,9 +201,42 @@ export async function attachPlacementOfferLetter(input: {
       uploaded_by: session.user.id,
       uploaded_at: now,
       is_current: true,
-    } as Record<string, unknown>);
-  } catch {
-    logger.warn("Offer letter: could not write to letter documents table (pre-migration)");
+    } as Record<string, unknown>)
+    .select("id")
+    .single();
+  if (insertError || !inserted) {
+    logger.error("Offer letter history insert failed", { code: insertError?.code });
+    await restoreCurrentOfferLetters(serviceSupabase, institutionId, previousIds);
+    await removeUploadedOfferLetter(serviceSupabase, storagePath);
+    throw new AppError("INTERNAL_ERROR", OFFER_LETTER_NOT_SAVED);
+  }
+
+  const { data: updatedOffer, error: offerUpdateError } = await supabase
+    .from("placement_offers")
+    .update({
+      offer_letter_storage_bucket: PLACEMENT_OFFER_LETTER_BUCKET,
+      offer_letter_storage_path: storagePath,
+      offer_letter_file_name: sanitizedName,
+      offer_letter_mime_type: mimeType,
+      offer_letter_size_bytes: input.byteSize,
+      offer_letter_uploaded_at: now,
+      offer_letter_uploaded_by: session.user.id,
+      updated_at: now,
+      updated_by: session.user.id,
+    } as Record<string, unknown>)
+    .eq("id", input.offerId)
+    .eq("institution_id", institutionId)
+    .select("id");
+  if (offerUpdateError || !updatedOffer?.length) {
+    logger.error("Offer letter metadata update failed", { code: offerUpdateError?.code });
+    await serviceSupabase
+      .from("placement_offer_letter_documents")
+      .delete()
+      .eq("id", String((inserted as { id: string }).id))
+      .eq("institution_id", institutionId);
+    await restoreCurrentOfferLetters(serviceSupabase, institutionId, previousIds);
+    await removeUploadedOfferLetter(serviceSupabase, storagePath);
+    throw new AppError("INTERNAL_ERROR", OFFER_LETTER_NOT_SAVED);
   }
 
   return { storagePath };

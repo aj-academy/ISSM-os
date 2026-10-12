@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   PLACEMENT_OFFER_LETTER_MAX_BYTES,
+  assertPlacementOfferLetterStorageTarget,
+  buildPlacementOfferLetterVersionStoragePath,
   normalizePlacementOfferLetterMime,
   sanitizePlacementOfferLetterFileName,
   validatePlacementOfferLetterUpload,
+  PLACEMENT_OFFER_LETTER_BUCKET,
 } from "@/lib/placement/offer-letter";
 
 const pdf = {
@@ -69,5 +72,30 @@ describe("placement offer letter upload validation", () => {
 
   it("stores image names with a pdf extension so they cannot bypass the bucket", () => {
     expect(sanitizePlacementOfferLetterFileName("scan.jpg")).toBe("scan.jpg.pdf");
+  });
+
+  it("keeps each replacement at a distinct private path", () => {
+    const first = buildPlacementOfferLetterVersionStoragePath({
+      institutionId: "11111111-1111-4111-8111-111111111111",
+      offerId: "22222222-2222-4222-8222-222222222222",
+      fileName: "Offer.pdf",
+      versionId: "33333333-3333-4333-8333-333333333333",
+    });
+    const second = buildPlacementOfferLetterVersionStoragePath({
+      institutionId: "11111111-1111-4111-8111-111111111111",
+      offerId: "22222222-2222-4222-8222-222222222222",
+      fileName: "Offer.pdf",
+      versionId: "44444444-4444-4444-8444-444444444444",
+    });
+    expect(first).not.toBe(second);
+    expect(first).toContain("/letters/33333333-3333-4333-8333-333333333333-Offer.pdf");
+    expect(() =>
+      assertPlacementOfferLetterStorageTarget({
+        bucket: PLACEMENT_OFFER_LETTER_BUCKET,
+        path: first,
+        institutionId: "11111111-1111-4111-8111-111111111111",
+        offerId: "22222222-2222-4222-8222-222222222222",
+      }),
+    ).not.toThrow();
   });
 });
