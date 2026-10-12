@@ -425,10 +425,13 @@ describe("source file contracts", () => {
 
   it("simplified workspace has manage/view modal sections A-D", () => {
     const src = read(simplifiedWorkspacePath);
-    expect(src).toContain("A. Offer details");
-    expect(src).toContain("B. Offer Letter Details");
-    expect(src).toContain("C. Offer Acceptance");
-    expect(src).toContain("D. Joining Details");
+    expect(src).toContain("Offer Details");
+    expect(src).toContain("Offer Letter");
+    expect(src).toContain("Student Decision");
+    expect(src).toContain("Joining");
+    expect(src).toContain("Placement progress");
+    expect(src).toContain("Save Draft");
+    expect(src).toContain("Mark ready");
     expect(src).toContain("attachPlacementOfferLetterAction");
     expect(src).toContain("getPlacementOfferLetterSignedUrlAction");
     expect(src).toContain("Upload Offer Letter");

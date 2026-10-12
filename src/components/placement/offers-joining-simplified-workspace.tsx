@@ -3,6 +3,7 @@
 import { useActionState, useDeferredValue, useMemo, useState, useEffect } from "react";
 import {
   BriefcaseBusiness,
+  Check,
   CheckCircle2,
   Clock3,
   FileText,
@@ -62,6 +63,10 @@ import {
   type PlacementDriveOutcomeRosterRow,
 } from "@/types/placement";
 import type { PlacementContextOption } from "@/components/placement/placement-drive-context-bar";
+import {
+  buildPlacementWorkflow,
+  type PlacementWorkflowStepId,
+} from "@/lib/placement/offers-joining-workflow";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -211,6 +216,15 @@ function ManagePlacementModal({
   );
   const [letterAccessBusy, setLetterAccessBusy] = useState(false);
   const [letterAccessError, setLetterAccessError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [confirmDecision, setConfirmDecision] = useState(false);
+  const workflow = buildPlacementWorkflow(row, {
+    canPublish,
+    canRecordDecision,
+    canFinalizeJoining,
+  });
+  const [step, setStep] = useState<PlacementWorkflowStepId>(workflow.recommendedStep);
+  const activeStep = workflow.steps.find((item) => item.id === step) ?? workflow.steps[0];
   const anyPending =
     createOfferPending ||
     updateDraftPending ||
@@ -233,6 +247,26 @@ function ManagePlacementModal({
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [anyPending]);
+
+  function unsavedPrompt() {
+    return window.confirm(
+      "This step has unsaved changes. They stay in the form until you save. Continue?",
+    );
+  }
+
+  function tryStep(next: PlacementWorkflowStepId) {
+    const target = workflow.steps.find((item) => item.id === next);
+    if (!target || target.visual === "blocked" || next === step) return;
+    if (dirty && !unsavedPrompt()) return;
+    setConfirmDecision(false);
+    setStep(next);
+  }
+
+  function requestLeave() {
+    if (anyPending) return false;
+    if (dirty && !unsavedPrompt()) return false;
+    return true;
+  }
 
   async function openOfferLetter(mode: "view" | "download") {
     if (!row.offer_id) return;
@@ -266,13 +300,15 @@ function ManagePlacementModal({
 
   return (
     <PlacementModal
-      title={isReadOnly ? `Student placement — ${row.full_name}` : "Manage Placement"}
-      description={`${row.full_name} | ${row.company_name} | ${row.drive_title}`}
+      title="Manage Placement"
+      description={`Student: ${row.full_name}. Company: ${row.company_name}. Drive: ${row.drive_title}. Result: ${rosterFinalResultLabel(row)}.`}
       onClose={() => {
-        if (anyPending) return;
+        if (!requestLeave()) return;
         onClose();
       }}
-      size="xl"
+      beforeClose={requestLeave}
+      contained
+      size="lg"
     >
       <MutationSuccessWatcher result={createOfferState} onSuccess={onSuccess} />
       <MutationSuccessWatcher result={updateDraftState} onSuccess={onSuccess} />
@@ -285,18 +321,18 @@ function ManagePlacementModal({
       <MutationSuccessWatcher result={letterReceivedState} onSuccess={onSuccess} />
       <MutationSuccessWatcher result={letterUploadState} onSuccess={onSuccess} />
 
-      <div className="space-y-5">
-        {/* Status summary bar */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="shrink-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--staff-surface,#F0F4F8)] px-3 py-2">
           <span className="text-xs font-medium text-[var(--staff-navy,#102A43)]">
-            {row.full_name}
+            Student: {row.full_name}
           </span>
           <span className="text-xs text-[var(--staff-muted,#627D98)]">
-            {row.register_number}
+            Company: {row.company_name}
           </span>
-          {row.department ? (
-            <span className="text-xs text-[var(--staff-muted,#627D98)]">{row.department}</span>
-          ) : null}
+          <span className="text-xs text-[var(--staff-muted,#627D98)]">
+            Drive: {row.drive_title}
+          </span>
           <FinalResultBadge row={row} />
           {isDraftClearedRosterRow(row) ? (
             <span className="rounded-full bg-[#FFF3CD] px-2 py-0.5 text-xs font-medium text-[#7D5700]">
@@ -304,6 +340,41 @@ function ManagePlacementModal({
             </span>
           ) : null}
         </div>
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Placement progress">
+          {workflow.steps.map((item, index) => {
+            const selected = item.id === step;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={item.visual === "blocked"}
+                  aria-current={selected ? "step" : undefined}
+                  title={item.blockedReason ?? item.label}
+                  onClick={() => tryStep(item.id)}
+                  className={cn(
+                    "flex min-h-11 w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-xs font-medium sm:text-sm",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
+                    item.visual === "completed" && "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]",
+                    item.visual === "current" && "border-[#173B67] bg-[#F0F4F8] text-[#102A43]",
+                    item.visual === "upcoming" && "border-[#D9E2EC] bg-white text-[#627D98]",
+                    item.visual === "blocked" && "cursor-not-allowed border-[#E5E7EB] bg-[#F8FAFC] text-[#94A3B8]",
+                    selected && item.visual !== "blocked" && "ring-2 ring-[#173B67]",
+                  )}
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10px]">
+                    {item.visual === "completed" ? <Check className="h-3 w-3" aria-hidden /> : index + 1}
+                  </span>
+                  <span className="min-w-0 leading-tight">{item.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        </div>
+        <div className="max-h-[calc(100dvh-18rem)] space-y-3 overflow-y-auto overscroll-contain pr-1 sm:max-h-[calc(100dvh-16rem)]">
+        <p className="rounded-lg bg-[#F8FAFC] px-3 py-2 text-sm text-[#102A43]" role="status">
+          {workflow.nextAction}
+        </p>
 
         {!isActionable && category === "Not Cleared" ? (
           <PlacementFeedback
@@ -326,15 +397,18 @@ function ManagePlacementModal({
           />
         ) : null}
 
-        {/* A. Offer details */}
-        <section className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3">
-          <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">
-            A. Offer details
-          </h3>
+        <section
+          hidden={step !== "offer"}
+          className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+        >
+          <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Offer Details</h3>
+          {activeStep?.visual === "blocked" && step === "offer" ? (
+            <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
+          ) : null}
 
           {/* Create offer (actionable, no offer yet) */}
           {isActionable && !row.offer_id ? (
-            <form action={createOfferAction} className="space-y-3">
+            <form id="offer-create-form" action={createOfferAction} className="space-y-3" onInput={() => setDirty(true)}>
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input
                 type="hidden"
@@ -391,9 +465,9 @@ function ManagePlacementModal({
                   <Input name="staffRemarks" className="mt-1 h-9" maxLength={4000} />
                 </label>
               </div>
-              <Button type="submit" disabled={createOfferPending} className="h-9">
-                {createOfferPending ? "Creating…" : "Create offer draft"}
-              </Button>
+              <p className="text-xs text-[var(--staff-muted,#627D98)]">
+                Save Draft creates the offer. Mark ready is a separate step after the draft exists.
+              </p>
             </form>
           ) : null}
 
@@ -409,7 +483,13 @@ function ManagePlacementModal({
                   <p>Status: {row.offer_status}</p>
                 </div>
               ) : (
-                <form action={updateDraftAction} className="space-y-3">
+                <form
+                  id="offer-draft-form"
+                  action={updateDraftAction}
+                  className="space-y-3"
+                  onInput={() => setDirty(true)}
+                  onSubmit={() => setDirty(false)}
+                >
                   <input type="hidden" name="driveId" value={row.drive_id} />
                   <input type="hidden" name="offerId" value={row.offer_id} />
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -512,11 +592,16 @@ function ManagePlacementModal({
                       />
                     </label>
                   </div>
-                  {(row.offer_status === "DRAFT" || row.offer_status === "READY_TO_PUBLISH") && (
-                    <Button type="submit" disabled={updateDraftPending} className="h-9">
-                      {updateDraftPending ? "Saving…" : "Save draft"}
-                    </Button>
-                  )}
+                  {row.offer_status === "DRAFT" ? (
+                    <p className="text-xs text-[var(--staff-muted,#627D98)]">
+                      Save Draft keeps these details. Mark ready when the draft is complete. Publishing is a separate issuance action.
+                    </p>
+                  ) : null}
+                  {row.offer_status === "READY_TO_PUBLISH" ? (
+                    <p className="text-xs text-[var(--staff-muted,#627D98)]">
+                      Complete the existing issuance action: Publish offer. This does not rename Mark ready.
+                    </p>
+                  ) : null}
                 </form>
               )}
 
@@ -596,19 +681,17 @@ function ManagePlacementModal({
           ) : null}
         </section>
 
-        {/* B. Offer Letter Details */}
         {row.offer_id && isActionable ? (
-          <section className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3">
-            <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">
-              B. Offer Letter Details
-            </h3>
+          <section
+            hidden={step !== "letter"}
+            className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+          >
+            <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Offer Letter</h3>
             <div className="flex flex-wrap items-center gap-3">
               <FileText className="h-4 w-4 text-[var(--staff-muted,#627D98)]" />
               <span className="text-sm text-[var(--staff-navy,#102A43)]">
                 Offer Letter Status:{" "}
-                <strong>
-                  {rosterOfferLetterLabel(row) === "Received" ? "Received" : "Awaiting"}
-                </strong>
+                <strong>{row.offer_letter_received_at ? "Received" : "Awaiting"}</strong>
               </span>
               {row.offer_letter_received_at ? (
                 <span className="text-xs text-[var(--staff-muted,#627D98)]">
@@ -632,9 +715,7 @@ function ManagePlacementModal({
                 </p>
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
                   Receipt status:{" "}
-                  <strong>
-                    {rosterOfferLetterLabel(row) === "Received" ? "Received" : "Awaiting"}
-                  </strong>
+                  <strong>{row.offer_letter_received_at ? "Received" : "Awaiting"}</strong>
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button
@@ -688,7 +769,7 @@ function ManagePlacementModal({
                   />
                 </label>
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  PDF, JPG, JPEG, or PNG. Maximum 10 MB. Replace preserves document history.
+                  PDF, JPG, JPEG, or PNG. Maximum 10 MB. Replace preserves document history. Uploading does not mark the letter Received.
                 </p>
                 <Button
                   type="submit"
@@ -700,7 +781,7 @@ function ManagePlacementModal({
                     ? "Uploading…"
                     : row.offer_letter_file_name || row.offer_letter_storage_path
                       ? "Replace"
-                      : "Choose File & Upload"}
+                      : "Upload Letter"}
                 </Button>
                 <SectionActionFeedback result={letterUploadState} />
               </form>
@@ -714,7 +795,7 @@ function ManagePlacementModal({
                   size="sm"
                   disabled={letterReceivedPending || anyPending}
                 >
-                  {letterReceivedPending ? "Recording…" : "Mark letter as Received"}
+                  {letterReceivedPending ? "Recording…" : "Mark as Received"}
                 </Button>
                 <SectionActionFeedback result={letterReceivedState} />
               </form>
@@ -727,11 +808,14 @@ function ManagePlacementModal({
           </section>
         ) : null}
 
-        {/* C. Offer Acceptance */}
-        <section className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3">
-          <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">
-            C. Offer Acceptance
-          </h3>
+        <section
+          hidden={step !== "decision"}
+          className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+        >
+          <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Student Decision</h3>
+          {activeStep?.visual === "blocked" && step === "decision" ? (
+            <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
+          ) : null}
           {row.offer_status === "PUBLISHED" && canRecordDecision && !isReadOnly ? (
             <form action={decisionAction} className="space-y-3">
               <input type="hidden" name="driveId" value={row.drive_id} />
@@ -803,9 +887,25 @@ function ManagePlacementModal({
                   <Input name="decisionNotes" className="mt-1 h-9" maxLength={2000} />
                 </label>
               </div>
-              <Button type="submit" disabled={decisionPending}>
-                {decisionPending ? "Recording…" : "Record decision"}
-              </Button>
+              {confirmDecision ? (
+                <div className="space-y-2 rounded-md border border-[#D9E2EC] bg-[#F8FAFC] p-3" role="group" aria-label="Confirm student decision">
+                  <p className="text-sm text-[#102A43]">
+                    Record decision as {decision === "ACCEPTED" ? "Accepted" : "Declined"}? This is not automatic.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={decisionPending}>
+                      {decisionPending ? "Recording…" : `Confirm ${decision === "ACCEPTED" ? "Accepted" : "Declined"}`}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => setConfirmDecision(false)} disabled={decisionPending}>
+                      Back
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button type="button" disabled={decisionPending} onClick={() => setConfirmDecision(true)}>
+                  Review decision
+                </Button>
+              )}
             </form>
           ) : row.offer_status === "ACCEPTED" || row.offer_status === "DECLINED" ? (
             <div className="space-y-1 text-sm text-[var(--staff-navy,#102A43)]">
@@ -839,11 +939,14 @@ function ManagePlacementModal({
           )}
         </section>
 
-          {/* D. Joining Details */}
-          <section className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3">
-            <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">
-              D. Joining Details
-            </h3>
+          <section
+            hidden={step !== "joining"}
+            className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+          >
+            <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Joining</h3>
+            {activeStep?.visual === "blocked" && step === "joining" ? (
+              <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
+            ) : null}
 
           {row.offer_status === "ACCEPTED" && !row.joining_id && !isReadOnly ? (
             <form action={createJoinAction}>
@@ -962,17 +1065,47 @@ function ManagePlacementModal({
             </p>
           ) : null}
         </section>
+        </div>
       </div>
 
-      <PlacementModalFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+      <PlacementModalFooter sticky>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            if (!requestLeave()) return;
+            onClose();
+          }}
+          disabled={anyPending}
+        >
+          Close
         </Button>
-        {!isReadOnly ? (
-          <p className="mr-auto max-w-md text-xs text-[var(--staff-muted,#627D98)] sm:mr-0 sm:text-right">
-            Save each section with its action button. Changes are applied through secure
-            server operations and only succeed for valid status transitions.
-          </p>
+        {step === "offer" && isActionable && !row.offer_id ? (
+          <Button type="submit" form="offer-create-form" disabled={createOfferPending || anyPending}>
+            {createOfferPending ? "Saving…" : "Save Draft"}
+          </Button>
+        ) : null}
+        {step === "offer" &&
+        (row.offer_status === "DRAFT" || row.offer_status === "READY_TO_PUBLISH") &&
+        !isReadOnly ? (
+          <Button type="submit" form="offer-draft-form" disabled={updateDraftPending || anyPending}>
+            {updateDraftPending ? "Saving…" : "Save Draft"}
+          </Button>
+        ) : null}
+        {step === "offer" && workflow.steps.find((item) => item.id === "letter")?.visual !== "blocked" ? (
+          <Button type="button" onClick={() => tryStep("letter")}>
+            Continue
+          </Button>
+        ) : null}
+        {step === "letter" ? (
+          <Button type="button" variant="outline" onClick={() => tryStep("offer")}>
+            Offer Details
+          </Button>
+        ) : null}
+        {step === "decision" && workflow.steps.find((item) => item.id === "joining")?.visual !== "blocked" ? (
+          <Button type="button" onClick={() => tryStep("joining")}>
+            Continue
+          </Button>
         ) : null}
       </PlacementModalFooter>
     </PlacementModal>
@@ -1217,6 +1350,10 @@ export function OffersJoiningSimplifiedWorkspace({
                     <th className={PLACEMENT_TH}>Offer Letter</th>
                     <th className={PLACEMENT_TH}>Acceptance</th>
                     <th className={PLACEMENT_TH}>Joining</th>
+                    <th className={PLACEMENT_TH}>
+                      <span className="block">Current Stage</span>
+                      <span className="block text-[10px] font-normal">Next Action</span>
+                    </th>
                     <th className={PLACEMENT_TH}>Action</th>
                   </tr>
                 </thead>
@@ -1224,6 +1361,11 @@ export function OffersJoiningSimplifiedWorkspace({
                   {filtered.map((row) => {
                     const cat = rosterRowCategory(row);
                     const isManageable = row.is_actionable && cat === "Cleared";
+                    const guide = buildPlacementWorkflow(row, {
+                      canPublish,
+                      canRecordDecision,
+                      canFinalizeJoining,
+                    });
                     return (
                       <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
                         <td className={PLACEMENT_TD}>
@@ -1243,6 +1385,12 @@ export function OffersJoiningSimplifiedWorkspace({
                         <td className={PLACEMENT_TD}>{rosterOfferLetterLabel(row)}</td>
                         <td className={PLACEMENT_TD}>{rosterAcceptanceLabel(row)}</td>
                         <td className={PLACEMENT_TD}>{rosterJoiningLabel(row)}</td>
+                        <td className={PLACEMENT_TD}>
+                          <div className="max-w-[12rem]">
+                            <div className="text-sm text-[#102A43]">{guide.stage}</div>
+                            <div className="text-xs text-[#627D98]">{guide.nextAction}</div>
+                          </div>
+                        </td>
                         <td className={PLACEMENT_TD}>
                           <Button
                             type="button"

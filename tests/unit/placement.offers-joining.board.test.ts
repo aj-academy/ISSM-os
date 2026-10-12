@@ -215,10 +215,11 @@ describe("placement Offers & Joining unified board", () => {
 
     // Simplified workspace: new sections A-D, tabs, drive-scoped roster
     const simplifiedWorkspace = read("src/components/placement/offers-joining-simplified-workspace.tsx");
-    expect(simplifiedWorkspace).toContain("A. Offer details");
-    expect(simplifiedWorkspace).toContain("C. Offer Acceptance");
-    expect(simplifiedWorkspace).toContain("D. Joining Details");
-    expect(simplifiedWorkspace).toContain("B. Offer Letter Details");
+    expect(simplifiedWorkspace).toContain("Offer Details");
+    expect(simplifiedWorkspace).toContain("Student Decision");
+    expect(simplifiedWorkspace).toContain("Joining");
+    expect(simplifiedWorkspace).toContain("Offer Letter");
+    expect(simplifiedWorkspace).toContain("Placement progress");
     expect(simplifiedWorkspace).toContain("Record decision");
     expect(simplifiedWorkspace).toContain("Create joining");
     expect(simplifiedWorkspace).toContain("Confirm Joined");
