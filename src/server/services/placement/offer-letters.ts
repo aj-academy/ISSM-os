@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   assertPlacementOfferLetterStorageTarget,
   buildPlacementOfferLetterStoragePath,
+  normalizePlacementOfferLetterMime,
   sanitizePlacementOfferLetterFileName,
   validatePlacementOfferLetterUpload,
   PLACEMENT_OFFER_LETTER_BUCKET,
@@ -79,9 +80,10 @@ export async function attachPlacementOfferLetter(input: {
   const session = await requireAdmin();
   assertUuid(input.offerId, "Offer was not found.");
 
+  const mimeType = normalizePlacementOfferLetterMime(input.fileName, input.mimeType);
   const validation = validatePlacementOfferLetterUpload({
     fileName: input.fileName,
-    mimeType: input.mimeType,
+    mimeType,
     byteSize: input.byteSize,
   });
   if (!validation.ok) {
@@ -122,7 +124,7 @@ export async function attachPlacementOfferLetter(input: {
   const { error: uploadError } = await serviceSupabase.storage
     .from(PLACEMENT_OFFER_LETTER_BUCKET)
     .upload(storagePath, input.bytes, {
-      contentType: input.mimeType,
+      contentType: mimeType,
       upsert: true,
     });
   if (uploadError) {
@@ -140,7 +142,7 @@ export async function attachPlacementOfferLetter(input: {
         offer_letter_storage_bucket: PLACEMENT_OFFER_LETTER_BUCKET,
         offer_letter_storage_path: storagePath,
         offer_letter_file_name: sanitizedName,
-        offer_letter_mime_type: input.mimeType,
+        offer_letter_mime_type: mimeType,
         offer_letter_size_bytes: input.byteSize,
         offer_letter_uploaded_at: now,
         offer_letter_uploaded_by: session.user.id,
@@ -167,7 +169,7 @@ export async function attachPlacementOfferLetter(input: {
       storage_bucket: PLACEMENT_OFFER_LETTER_BUCKET,
       storage_path: storagePath,
       file_name: sanitizedName,
-      mime_type: input.mimeType,
+      mime_type: mimeType,
       size_bytes: input.byteSize,
       uploaded_by: session.user.id,
       uploaded_at: now,

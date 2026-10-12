@@ -762,14 +762,14 @@ function ManagePlacementModal({
                   <Input
                     name="offerLetterFile"
                     type="file"
-                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    accept=".pdf,application/pdf"
                     className="mt-1 h-10 cursor-pointer text-sm"
                     required
                     disabled={letterUploadPending}
                   />
                 </label>
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  PDF, JPG, JPEG, or PNG. Maximum 10 MB. Replace preserves document history. Uploading does not mark the letter Received.
+                  PDF only. Maximum 10 MB. Replace preserves document history. Uploading does not mark the letter Received.
                 </p>
                 <Button
                   type="submit"

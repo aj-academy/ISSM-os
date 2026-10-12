@@ -480,13 +480,23 @@ describe("source file contracts", () => {
     expect(src).toContain("validatePlacementOfferLetterUpload");
     expect(src).toContain("10 * 1024 * 1024");
     expect(src).toContain("application/pdf");
-    expect(src).toContain("image/jpeg");
-    expect(src).toContain("image/png");
+    expect(src).toContain("Upload a PDF file only.");
+    expect(src).not.toContain("image/jpeg");
+    expect(src).not.toContain("image/png");
+  });
+
+  it("offer letter upload control accepts PDF only", () => {
+    const src = read(simplifiedWorkspacePath);
+    expect(src).toContain('accept=".pdf,application/pdf"');
+    expect(src).toContain("PDF only. Maximum 10 MB.");
+    expect(src).not.toContain("image/jpeg");
+    expect(src).not.toContain("PDF, JPG");
   });
 
   it("offer-letters service has attach, mark received, signed URL functions", () => {
     const src = read(offerLetterServicePath);
     expect(src).toContain("attachPlacementOfferLetter");
+    expect(src).toContain("normalizePlacementOfferLetterMime");
     expect(src).toContain("markPlacementOfferLetterReceived");
     expect(src).toContain("getPlacementOfferLetterSignedUrl");
     expect(src).toContain("listPlacementOfferLetterDocuments");
