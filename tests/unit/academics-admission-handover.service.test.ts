@@ -197,8 +197,8 @@ describe("academics admissions handover service", () => {
             section_name: "A",
             specialization_name: null,
             student_profile_id: null,
-            linked_user_id: null,
-            resolved_user_id: null,
+            linked_user_id: "u1",
+            resolved_user_id: "u1",
             register_number_preview: "ISSM-REG-2026-1",
             can_activate: true,
             failure_code: null,
@@ -275,6 +275,53 @@ describe("academics admissions handover service", () => {
     const second = await activateAdmissionsStudentForAcademics({ confirmationId: "c1" });
     expect(second.alreadyCompleted).toBe(true);
     expect(second.studentProfileId).toBe("sp1");
+  });
+
+  it("does not provision or activate when Admissions has not resolved an identity", async () => {
+    rpc.mockResolvedValue({
+      data: [
+        {
+          confirmation_id: "c1",
+          handover_id: null,
+          student_name: "Ada",
+          admission_number: "ISSM-ADMNO-2026-1",
+          application_number: "APP-1",
+          email: "ada@example.com",
+          mobile: null,
+          programme_id: "p1",
+          programme_name: "MBA",
+          admission_date: "2026-10-01",
+          admission_status: "CONFIRMED",
+          handover_status: null,
+          workspace_status: "EXCEPTIONS",
+          mapping_present: true,
+          academic_year_label: "AY",
+          semester_name: "S1",
+          section_name: "A",
+          specialization_name: null,
+          student_profile_id: null,
+          linked_user_id: null,
+          resolved_user_id: null,
+          register_number_preview: "ISSM-REG-2026-1",
+          can_activate: false,
+          failure_code: null,
+          failure_reason: null,
+          last_attempt_at: null,
+          readiness_summary: "Admissions identity resolution is required before activation",
+          mapping_note: "intake",
+        },
+      ],
+      error: null,
+    });
+
+    await expect(
+      activateAdmissionsStudentForAcademics({ confirmationId: "c1" }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      safeMessage: "Admissions identity resolution is required before activation.",
+    });
+    expect(provisionAuthUser).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it("maps forbidden RPC errors for unauthorized roles", async () => {

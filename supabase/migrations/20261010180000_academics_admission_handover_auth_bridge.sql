@@ -326,8 +326,10 @@ as $$
 declare
   v_inst uuid := public.current_app_user_institution_id();
   v_conf public.admission_confirmations%rowtype;
+  v_applicant public.admission_applicants%rowtype;
   v_map_id uuid;
   v_handover public.admission_student_handovers%rowtype;
+  v_expected_user_id uuid;
   v_result public.admission_student_handovers%rowtype;
 begin
   if auth.uid() is null
@@ -362,27 +364,47 @@ begin
     raise exception 'ACADEMICS_VALIDATION: Admissions academic mapping is required before activation';
   end if;
 
+  select * into v_applicant
+  from public.admission_applicants
+  where id = v_conf.applicant_id
+    and institution_id = v_inst;
+  if not found then
+    raise exception 'ACADEMICS_NOT_FOUND: applicant was not found';
+  end if;
+
   select * into v_handover
   from public.admission_student_handovers
   where admission_confirmation_id = p_confirmation_id
     and institution_id = v_inst;
 
   if found then
-    if v_handover.status = 'COMPLETED' then
-      return v_handover;
-    end if;
     if v_handover.status in ('NEEDS_REVIEW', 'FAILED')
        or coalesce(v_handover.failure_code, '') like 'IDENTITY_%' then
       raise exception 'ACADEMICS_VALIDATION: Student identity or handover requires Admissions review';
     end if;
-    if v_handover.status not in ('PENDING', 'NEEDS_RETRY') then
+    if v_handover.status not in ('COMPLETED', 'PENDING', 'NEEDS_RETRY') then
       raise exception 'ACADEMICS_VALIDATION: Handover is not ready for academic activation';
     end if;
+    -- Admissions-owned identity. resolved_user_id wins over handover.user_id, then applicant.user_id.
+    v_expected_user_id := coalesce(v_handover.resolved_user_id, v_handover.user_id, v_applicant.user_id);
+  else
+    v_expected_user_id := v_applicant.user_id;
+  end if;
+
+  if v_expected_user_id is null then
+    raise exception 'ACADEMICS_VALIDATION: Admissions identity resolution is required before activation';
+  end if;
+  if p_user_id is not null and p_user_id is distinct from v_expected_user_id then
+    raise exception 'ACADEMICS_VALIDATION: resolved student identity does not match Admissions';
+  end if;
+
+  if found and v_handover.status = 'COMPLETED' then
+    return v_handover;
   end if;
 
   v_result := public._finalize_admission_student_handover_core(
     p_confirmation_id,
-    p_user_id,
+    v_expected_user_id,
     p_register_number
   );
 
@@ -530,12 +552,23 @@ begin
       h.failure_code,
       h.failure_reason,
       h.last_attempt_at,
-      public.academics_admission_handover_workspace_status(
-        c.status,
-        m.id is not null,
-        h.status,
-        h.failure_code
-      ) as workspace_status
+      coalesce(h.resolved_user_id, h.user_id, a.user_id) as trusted_user_id,
+      case
+        when public.academics_admission_handover_workspace_status(
+          c.status,
+          m.id is not null,
+          h.status,
+          h.failure_code
+        ) = 'READY'
+         and coalesce(h.resolved_user_id, h.user_id, a.user_id) is null
+          then 'EXCEPTIONS'
+        else public.academics_admission_handover_workspace_status(
+          c.status,
+          m.id is not null,
+          h.status,
+          h.failure_code
+        )
+      end as workspace_status
     from public.admission_confirmations c
     join public.admission_applicants a
       on a.id = c.applicant_id
@@ -611,11 +644,14 @@ begin
     f.failure_code,
     f.failure_reason,
     f.last_attempt_at,
-    case f.workspace_status
-      when 'ACTIVATED' then 'Activated in Academics'
-      when 'READY' then 'Ready for academic activation'
-      when 'AWAITING_SETUP' then 'Admissions academic mapping required'
-      when 'EXCEPTIONS' then coalesce(nullif(btrim(f.failure_reason), ''), 'Handover requires review')
+    case
+      when f.workspace_status = 'ACTIVATED' then 'Activated in Academics'
+      when f.workspace_status = 'READY' then 'Ready for academic activation'
+      when f.workspace_status = 'AWAITING_SETUP' then 'Admissions academic mapping required'
+      when f.workspace_status = 'EXCEPTIONS' and f.trusted_user_id is null
+        then 'Admissions identity resolution is required before activation'
+      when f.workspace_status = 'EXCEPTIONS'
+        then coalesce(nullif(btrim(f.failure_reason), ''), 'Handover requires review')
       else 'Review required'
     end as readiness_summary,
     c.total_count
@@ -714,12 +750,22 @@ begin
     (c.confirmed_at at time zone 'UTC')::date as admission_date,
     c.status as admission_status,
     h.status as handover_status,
-    public.academics_admission_handover_workspace_status(
-      c.status,
-      m.id is not null,
-      h.status,
-      h.failure_code
-    ) as workspace_status,
+    case
+      when public.academics_admission_handover_workspace_status(
+        c.status,
+        m.id is not null,
+        h.status,
+        h.failure_code
+      ) = 'READY'
+       and coalesce(h.resolved_user_id, h.user_id, a.user_id) is null
+        then 'EXCEPTIONS'
+      else public.academics_admission_handover_workspace_status(
+        c.status,
+        m.id is not null,
+        h.status,
+        h.failure_code
+      )
+    end as workspace_status,
     (m.id is not null) as mapping_present,
     coalesce(ay.name, ay.code, b.code) as academic_year_label,
     sem.name as semester_name,
@@ -732,6 +778,7 @@ begin
     (
       c.status = 'CONFIRMED'
       and m.id is not null
+      and coalesce(h.resolved_user_id, h.user_id, a.user_id) is not null
       and (
         h.id is null
         or (
@@ -743,14 +790,46 @@ begin
     h.failure_code,
     h.failure_reason,
     h.last_attempt_at,
-    case public.academics_admission_handover_workspace_status(
-      c.status, m.id is not null, h.status, h.failure_code
-    )
-      when 'ACTIVATED' then 'Activated in Academics'
-      when 'READY' then 'Ready for academic activation'
-      when 'AWAITING_SETUP' then 'Admissions academic mapping required'
-      when 'EXCEPTIONS' then coalesce(nullif(btrim(h.failure_reason), ''), 'Handover requires Admissions review')
-      else 'Review required'
+    case
+      when (
+        case
+          when public.academics_admission_handover_workspace_status(
+            c.status, m.id is not null, h.status, h.failure_code
+          ) = 'READY'
+           and coalesce(h.resolved_user_id, h.user_id, a.user_id) is null
+            then 'EXCEPTIONS'
+          else public.academics_admission_handover_workspace_status(
+            c.status, m.id is not null, h.status, h.failure_code
+          )
+        end
+      ) = 'ACTIVATED' then 'Activated in Academics'
+      when (
+        case
+          when public.academics_admission_handover_workspace_status(
+            c.status, m.id is not null, h.status, h.failure_code
+          ) = 'READY'
+           and coalesce(h.resolved_user_id, h.user_id, a.user_id) is null
+            then 'EXCEPTIONS'
+          else public.academics_admission_handover_workspace_status(
+            c.status, m.id is not null, h.status, h.failure_code
+          )
+        end
+      ) = 'READY' then 'Ready for academic activation'
+      when (
+        case
+          when public.academics_admission_handover_workspace_status(
+            c.status, m.id is not null, h.status, h.failure_code
+          ) = 'READY'
+           and coalesce(h.resolved_user_id, h.user_id, a.user_id) is null
+            then 'EXCEPTIONS'
+          else public.academics_admission_handover_workspace_status(
+            c.status, m.id is not null, h.status, h.failure_code
+          )
+        end
+      ) = 'AWAITING_SETUP' then 'Admissions academic mapping required'
+      when coalesce(h.resolved_user_id, h.user_id, a.user_id) is null
+        then 'Admissions identity resolution is required before activation'
+      else coalesce(nullif(btrim(h.failure_reason), ''), 'Handover requires Admissions review')
     end as readiness_summary,
     case
       when m.id is not null then

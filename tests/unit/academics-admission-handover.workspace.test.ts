@@ -59,6 +59,25 @@ describe("academics admissions handover workspace status", () => {
     ).toBe("EXCEPTIONS");
   });
 
+  it("does not show Ready when Admissions has not linked a user", () => {
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: null,
+        trustedIdentityPresent: false,
+      }),
+    ).toBe("EXCEPTIONS");
+    expect(
+      deriveAcademicsHandoverWorkspaceStatus({
+        confirmationStatus: "CONFIRMED",
+        mappingPresent: true,
+        handoverStatus: "PENDING",
+        trustedIdentityPresent: false,
+      }),
+    ).toBe("EXCEPTIONS");
+  });
+
   it("does not treat cancelled/unconfirmed as Ready", () => {
     expect(
       deriveAcademicsHandoverWorkspaceStatus({
