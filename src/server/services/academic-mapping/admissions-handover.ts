@@ -173,6 +173,13 @@ export async function activateAdmissionsStudentForAcademics(input: {
       "Admissions academic mapping is required before activation.",
     );
   }
+  const trustedUserId = detail.resolvedUserId ?? detail.linkedUserId;
+  if (!trustedUserId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Admissions identity resolution is required before activation.",
+    );
+  }
   if (detail.workspaceStatus === "EXCEPTIONS" || !detail.canActivate) {
     throw new AppError(
       "VALIDATION_ERROR",
@@ -186,14 +193,13 @@ export async function activateAdmissionsStudentForAcademics(input: {
     detail.registerNumberPreview ||
     admissionNumberToRegisterNumber(detail.admissionNumber);
 
-  const existingUserId = detail.linkedUserId ?? detail.resolvedUserId;
   const provisioned = await provisionAuthUser({
     email: detail.email,
     fullName: detail.studentName,
     institutionId: session.user.institution_id,
     role: "STUDENT",
     actorUserId: session.user.id,
-    existingUserId,
+    existingUserId: trustedUserId,
   });
 
   const supabase = await createAuthenticatedServerClient();
