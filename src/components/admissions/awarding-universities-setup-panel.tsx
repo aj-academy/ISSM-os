@@ -88,18 +88,50 @@ export function AwardingUniversitiesSetupPanel({
         ) : (
           <ul className="divide-y divide-[var(--issm-border)] rounded border border-[var(--issm-border)]">
             {universities.map((row) => (
-              <li
-                key={row.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
-              >
-                <div>
-                  <p className="m-0 font-medium">{row.name}</p>
-                  <p className="m-0 text-xs text-[var(--issm-muted)]">
-                    {row.code}
-                    {row.country ? ` · ${row.country}` : ""} · {row.status}
-                  </p>
-                </div>
-                <form action={action} className="flex items-center gap-2">
+              <li key={row.id} className="space-y-3 px-3 py-3 text-sm">
+                <p className="m-0 text-xs font-semibold uppercase text-[var(--issm-muted)]">
+                  {row.status}
+                </p>
+                <form action={action} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <input type="hidden" name="institutionId" value={institutionId} />
+                  <input type="hidden" name="id" value={row.id} />
+                  <input type="hidden" name="status" value={row.status} />
+                  <label className="text-xs font-semibold uppercase">
+                    Code
+                    <input
+                      name="code"
+                      required
+                      maxLength={64}
+                      defaultValue={row.code}
+                      className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm normal-case"
+                    />
+                  </label>
+                  <label className="text-xs font-semibold uppercase">
+                    Name
+                    <input
+                      name="name"
+                      required
+                      maxLength={200}
+                      defaultValue={row.name}
+                      className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm normal-case"
+                    />
+                  </label>
+                  <label className="text-xs font-semibold uppercase">
+                    Country
+                    <input
+                      name="country"
+                      maxLength={100}
+                      defaultValue={row.country ?? ""}
+                      className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm normal-case"
+                    />
+                  </label>
+                  <div className="flex items-end">
+                    <Button type="submit" size="sm" disabled={pending}>
+                      {pending ? "Saving…" : "Save changes"}
+                    </Button>
+                  </div>
+                </form>
+                <form action={action}>
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={row.id} />
                   <input type="hidden" name="code" value={row.code} />
