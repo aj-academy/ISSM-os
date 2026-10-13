@@ -40,6 +40,30 @@ export function buildPlacementOfferLetterStoragePath(input: {
 }
 
 /**
+ * Each upload gets its own object name so a later file with the same
+ * original name cannot overwrite an earlier version.
+ * Shape: {institutionId}/offers/{offerId}/letters/{versionId}-{filename}
+ */
+export function buildPlacementOfferLetterVersionStoragePath(input: {
+  institutionId: string;
+  offerId: string;
+  fileName: string;
+  versionId: string;
+}): string {
+  const versionId = input.versionId.trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(versionId)) {
+    throw new Error("PLACEMENT_OFFER_LETTER_VERSION_REJECTED");
+  }
+  return [
+    input.institutionId,
+    "offers",
+    input.offerId,
+    "letters",
+    `${versionId}-${sanitizePlacementOfferLetterFileName(input.fileName)}`,
+  ].join("/");
+}
+
+/**
  * Browsers sometimes omit a PDF MIME type. The storage bucket accepts application/pdf only.
  */
 export function normalizePlacementOfferLetterMime(fileName: string, mimeType: string): string {
