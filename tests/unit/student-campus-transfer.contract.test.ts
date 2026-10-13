@@ -98,6 +98,8 @@ describe("student campus transfer contract", () => {
     expect(transfer).not.toContain("admission_confirmations");
     expect(transfer).not.toContain("admission_applications");
     expect(transfer).toContain("placement_student_qualifications");
+    expect(transfer).toContain("campus_id = p_to_campus_id");
+    expect(transfer).not.toContain("in ('ALU', 'MUST')");
     expect(transfer).toContain("section_name = null");
     expect(transfer).toContain("house = null");
     expect(transfer).toContain("mentor_id = null");

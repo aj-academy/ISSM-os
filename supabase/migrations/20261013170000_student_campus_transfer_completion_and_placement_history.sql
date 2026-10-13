@@ -40,12 +40,12 @@ alter table public.placement_registrations
 
 alter table public.placement_registrations
   add constraint placement_registrations_campus_code_check
-  check (campus_code is null or campus_code in ('ALU', 'MUST'));
+  check (campus_code is null or length(btrim(campus_code)) > 0);
 
 comment on column public.placement_registrations.campus_id is
   'Campus frozen at insert from the student current campus. Immutable after insert.';
 comment on column public.placement_registrations.campus_code is
-  'ALU/MUST copy of campuses.code at insert. Placement contracts use this text.';
+  'Frozen copy of campuses.code at insert. Not limited to the original campus list.';
 
 create index placement_registrations_institution_campus_idx
   on public.placement_registrations (institution_id, campus_id);
@@ -56,12 +56,12 @@ alter table public.placement_offers
 
 alter table public.placement_offers
   add constraint placement_offers_campus_code_check
-  check (campus_code is null or campus_code in ('ALU', 'MUST'));
+  check (campus_code is null or length(btrim(campus_code)) > 0);
 
 comment on column public.placement_offers.campus_id is
   'Campus at insert. Immutable. An offer does not require a registration.';
 comment on column public.placement_offers.campus_code is
-  'ALU/MUST copy of campuses.code at insert. Placement contracts use this text.';
+  'Frozen copy of campuses.code at insert. Not limited to the original campus list.';
 
 create index placement_offers_institution_campus_idx
   on public.placement_offers (institution_id, campus_id);
@@ -151,8 +151,8 @@ begin
   where profile.id = new.student_id
     and profile.institution_id = new.institution_id;
 
-  if v_code is not null and v_code not in ('ALU', 'MUST') then
-    v_code := null;
+  if v_campus is null or v_code is null or length(btrim(v_code)) = 0 then
+    raise exception 'PLACEMENT_CURRENT_CAMPUS_REQUIRED';
   end if;
 
   if new.campus_id is not null and new.campus_id is distinct from v_campus then
@@ -228,7 +228,7 @@ grant execute on function public.placement_participation_campus_code(uuid, uuid,
   to authenticated;
 
 comment on function public.placement_participation_campus_code(uuid, uuid, uuid) is
-  'Historical ALU/MUST for one drive participation in the caller institution. A different institution returns null. Never reads placement_student_qualifications.campus.';
+  'Historical campus code for one drive participation in the caller institution. A different institution returns null. Never reads placement_student_qualifications.campus.';
 
 create or replace function public.placement_offer_historical_campus_code(p_offer_id uuid)
 returns text
@@ -336,22 +336,16 @@ begin
   end if;
 
   insert into public.placement_student_qualifications (
-    institution_id, student_id, campus, provenance, created_by, updated_by
+    institution_id, student_id, campus_id, provenance, created_by, updated_by
   )
   select
     v_inst,
     profile.id,
-    case
-      when campus.code in ('ALU', 'MUST') then campus.code
-      else null
-    end,
+    profile.current_campus_id,
     'ACADEMICS_FETCH',
     auth.uid(),
     auth.uid()
   from public.student_profiles profile
-  left join public.campuses campus
-    on campus.id = profile.current_campus_id
-   and campus.institution_id = profile.institution_id
   where profile.institution_id = v_inst
     and profile.status = 'ACTIVE'
   on conflict (institution_id, student_id) do nothing;
@@ -366,7 +360,7 @@ end;
 $$;
 
 comment on function public.fetch_placement_students_from_academics() is
-  'Links active academic students. Campus on a new qualification row is student_profiles.current_campus_id via campuses.code, not institutions.short_name.';
+  'Links active academic students. A new qualification row copies student_profiles.current_campus_id for any active campus. It does not use institutions.short_name.';
 
 -- ---------------------------------------------------------------------------
 -- Target allocation. Caller supplies the open transfer and the target

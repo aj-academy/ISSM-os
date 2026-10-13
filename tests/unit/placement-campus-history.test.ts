@@ -14,12 +14,11 @@ function bodyOf(sql: string, signature: string) {
 }
 
 /**
- * A historical row keeps its snapshot. The live qualification campus is ignored
- * even when that live value is a valid ALU/MUST code.
+ * A historical row keeps its snapshot. The live qualification campus is ignored.
  */
 function displayedHistoricalCampus(
   snapshot: string | null,
-  liveQualificationCampus: "ALU" | "MUST",
+  liveQualificationCampus: string | null,
 ) {
   void liveQualificationCampus;
   return historicalPlacementCampus(snapshot);
@@ -28,7 +27,9 @@ function displayedHistoricalCampus(
 describe("placement campus history", () => {
   it("keeps an ALU snapshot when the live qualification is MUST", () => {
     expect(historicalPlacementCampus("ALU")).toBe("ALU");
+    expect(historicalPlacementCampus("TEST3")).toBe("TEST3");
     expect(historicalPlacementCampus(null)).toBeNull();
+    expect(historicalPlacementCampus("  ")).toBeNull();
     expect(displayedHistoricalCampus("ALU", "MUST")).toBe("ALU");
     expect(displayedHistoricalCampus(null, "MUST")).toBeNull();
     expect(displayedHistoricalCampus("ALU", "MUST")).not.toBe("MUST");
@@ -81,7 +82,9 @@ describe("placement campus history", () => {
     expect(snapshot).toContain("new.campus_code := v_code");
     expect(snapshot).toContain("new.campus_id is distinct from v_campus");
     expect(snapshot).toContain("new.campus_code is distinct from v_code");
+    expect(snapshot).toContain("raise exception 'PLACEMENT_CURRENT_CAMPUS_REQUIRED'");
     expect(snapshot).toContain("raise exception 'PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH'");
+    expect(snapshot).not.toContain("in ('ALU', 'MUST')");
     expect(snapshot).toContain("raise exception 'PLACEMENT_CAMPUS_SNAPSHOT_IMMUTABLE'");
     expect(snapshot).toContain("profile.institution_id = new.institution_id");
     const updateAt = snapshot.indexOf("if tg_op = 'UPDATE' then");
@@ -89,6 +92,10 @@ describe("placement campus history", () => {
     expect(updateAt).toBeGreaterThan(-1);
     expect(insertResolve).toBeGreaterThan(updateAt);
 
+    expect(stampNewSnapshot({ suppliedId: null, suppliedCode: null, currentId: "test3", currentCode: "TEST3" })).toEqual({
+      campusId: "test3",
+      campusCode: "TEST3",
+    });
     expect(stampNewSnapshot({ suppliedId: null, suppliedCode: null, currentId: "alu", currentCode: "ALU" })).toEqual({
       campusId: "alu",
       campusCode: "ALU",
@@ -104,8 +111,8 @@ describe("placement campus history", () => {
       stampNewSnapshot({ suppliedId: "alu", suppliedCode: "MUST", currentId: "alu", currentCode: "ALU" }),
     ).toThrow("PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH");
     expect(() =>
-      stampNewSnapshot({ suppliedId: "other-tenant", suppliedCode: null, currentId: null, currentCode: null }),
-    ).toThrow("PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH");
+      stampNewSnapshot({ suppliedId: null, suppliedCode: null, currentId: null, currentCode: null }),
+    ).toThrow("PLACEMENT_CURRENT_CAMPUS_REQUIRED");
     expect(() => changedSnapshot("alu", "must")).toThrow("PLACEMENT_CAMPUS_SNAPSHOT_IMMUTABLE");
   });
 
@@ -147,8 +154,11 @@ function stampNewSnapshot(input: {
   suppliedId: string | null;
   suppliedCode: string | null;
   currentId: string | null;
-  currentCode: "ALU" | "MUST" | null;
+  currentCode: string | null;
 }) {
+  if (input.currentId == null || input.currentCode == null || input.currentCode.trim() === "") {
+    throw new Error("PLACEMENT_CURRENT_CAMPUS_REQUIRED");
+  }
   if (input.suppliedId !== null && input.suppliedId !== input.currentId) {
     throw new Error("PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH");
   }

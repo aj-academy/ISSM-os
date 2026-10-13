@@ -83,7 +83,8 @@ describe("student campus transfer completion contract", () => {
     expect(sql).toContain("alter table public.placement_registrations");
     expect(sql).toContain("alter table public.placement_offers");
     expect(sql).toContain("campus_id uuid references public.campuses");
-    expect(sql).toContain("campus_code is null or campus_code in ('ALU', 'MUST')");
+    expect(sql).toContain("campus_code is null or length(btrim(campus_code)) > 0");
+    expect(sql).not.toContain("campus_code in ('ALU', 'MUST')");
     expect(sql).toContain("PLACEMENT_CAMPUS_SNAPSHOT_IMMUTABLE");
     expect(sql).not.toContain("alter table public.placement_drive_attendance");
     expect(sql).not.toContain("alter table public.placement_eligibility_snapshots");
