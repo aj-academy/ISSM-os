@@ -119,6 +119,12 @@ describe("admissions awarding university contracts", () => {
     expect(settings).toContain("AwardingUniversitiesSetupPanel");
     expect(settings).toContain("OfferingUniversitiesSetupPanel");
     expect(masters).toContain("Add awarding university");
+    expect(masters).toContain("Save changes");
+    expect(masters).toContain("universities.map");
+    expect(masters).not.toMatch(/universities\.slice\s*\(/);
+    expect(read("src/server/services/admissions/awarding-universities.ts")).not.toMatch(
+      /from\("admission_awarding_universities"\)[\s\S]{0,180}\.limit\(/,
+    );
     expect(offeringMap).toContain("Seat capacity");
     expect(academicMap).toContain("awardingUniversityId");
     expect(academics).toContain("Awarding University");
