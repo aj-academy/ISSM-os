@@ -1,15 +1,27 @@
-import { AcademicWorkspace } from "@/components/academic/academic-workspace";
+import { AcademicWorkspace, type AcademicSetupView } from "@/components/academic/academic-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { listAcademicMasters, listMasterOptions } from "@/server/services/academic-masters/list";
+import {
+  listAcademicHouses,
+  listCampusAcademicsFaculty,
+  listCampusSections,
+  resolveSetupCampus,
+  scopeSetupMasterOptions,
+} from "@/server/services/academic-mapping/campus-setup";
 import { ACADEMIC_TABS, type AcademicTab } from "@/types/academic-masters";
+import type { AcademicHouseRecord, CampusFacultyOption, SetupCampus } from "@/types/academic-campus-setup";
 
 export const dynamic = "force-dynamic";
 
 function isAcademicTab(value: string | undefined): value is AcademicTab {
   return ACADEMIC_TABS.includes(value as AcademicTab);
+}
+
+function safeLoadMessage(error: unknown, fallback: string) {
+  return isAppError(error) ? error.safeMessage : fallback;
 }
 
 export default async function AcademicMastersPage({
@@ -20,13 +32,17 @@ export default async function AcademicMastersPage({
   await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const rawTab = String(params.tab ?? "");
+  const campusQuery = params.campus;
+  const campusQueryId = typeof campusQuery === "string" ? campusQuery : null;
   // Batch is preserved in the data model but removed as a client-facing Setup subsection.
-  const tab: AcademicTab =
-    rawTab === "batches"
-      ? "academic-years"
-      : isAcademicTab(rawTab)
-        ? (rawTab as AcademicTab)
-        : "programmes";
+  const tab: AcademicSetupView =
+    rawTab === "houses" || rawTab === "mentors"
+      ? rawTab
+      : rawTab === "batches"
+        ? "academic-years"
+        : isAcademicTab(rawTab)
+          ? rawTab
+          : "programmes";
   const query = parseListQuery({
     page: params.page,
     pageSize: params.pageSize,
@@ -47,35 +63,60 @@ export default async function AcademicMastersPage({
     specializations: [],
     syllabusSubjectIds: [],
   };
+  let setupCampus: SetupCampus | null = null;
+  let houses: AcademicHouseRecord[] = [];
+  let faculty: CampusFacultyOption[] = [];
+  let sectionTeachers: Record<string, { facultyName: string; effectiveFrom: string }> = {};
 
   if (configured) {
     try {
-      const [list, loadedOptions] = await Promise.all([
-        listAcademicMasters(tab, query),
-        listMasterOptions(),
-      ]);
-      rows = list.items as Record<string, string | number | null>[];
-      total = list.total;
-      options = loadedOptions;
+      options = await listMasterOptions();
+      try {
+        setupCampus = await resolveSetupCampus();
+        options = await scopeSetupMasterOptions(options);
+      } catch (error) {
+        options = { ...options, batches: [], sections: [] };
+        if (tab === "houses" || tab === "mentors" || tab === "sections") {
+          loadError = safeLoadMessage(error, "Select a campus before campus-sensitive changes.");
+        }
+      }
+
+      if (!loadError && (tab === "houses" || tab === "mentors")) {
+        houses = await listAcademicHouses();
+        faculty = await listCampusAcademicsFaculty();
+      } else if (!loadError && tab === "sections") {
+        const list = await listCampusSections(query);
+        rows = list.items;
+        total = list.total;
+        sectionTeachers = list.teachers;
+        faculty = await listCampusAcademicsFaculty();
+      } else if (tab !== "houses" && tab !== "mentors" && tab !== "sections") {
+        const list = await listAcademicMasters(tab, query);
+        rows = list.items as Record<string, string | number | null>[];
+        total = list.total;
+      }
     } catch (error) {
-      loadError = isAppError(error)
-        ? error.safeMessage
-        : "Academic masters could not be loaded.";
+      loadError = safeLoadMessage(error, "Academic masters could not be loaded.");
     }
   }
 
   return (
-      <AcademicWorkspace
-        tab={tab}
-        rows={rows}
-        total={total}
-        page={query.page}
-        pageSize={query.pageSize}
-        search={query.search}
-        status={query.status}
-        configured={configured}
-        loadError={loadError}
-        options={options}
-      />
+    <AcademicWorkspace
+      tab={tab}
+      rows={rows}
+      total={total}
+      page={query.page}
+      pageSize={query.pageSize}
+      search={query.search}
+      status={query.status}
+      configured={configured}
+      loadError={loadError}
+      options={options}
+      campusName={setupCampus?.name ?? null}
+      campusQueryId={campusQueryId}
+      houses={houses}
+      faculty={faculty}
+      sectionTeachers={sectionTeachers}
+    />
   );
 }

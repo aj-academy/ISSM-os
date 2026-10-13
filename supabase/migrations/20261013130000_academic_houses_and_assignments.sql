@@ -876,7 +876,9 @@ comment on function public.assign_section_class_teacher(uuid, uuid, uuid, text) 
   'Close the current ACTIVE class teacher row and insert a new one. Faculty campus must equal section campus and p_campus_id. Errors: FORBIDDEN, CAMPUS_REQUIRED, CAMPUS_NOT_FOUND, CAMPUS_INACTIVE, CAMPUS_FORBIDDEN, CAMPUS_MISMATCH, SECTION_NOT_FOUND, FACULTY_NOT_ACADEMICS.';
 
 -- Finalize gains an optional house argument. A supplied house must be on p_campus_id.
--- An existing ACTIVE house on another campus is refused. This does not assign the house.
+-- The house row is inserted in this function, after activation, so both writes
+-- share one transaction. assign_student_academic_house closes any other ACTIVE
+-- row and inserts the new one. A house failure rolls the handover back.
 drop function if exists public.academics_finalize_admission_student_handover(uuid, uuid, text, uuid);
 
 create or replace function public.academics_finalize_admission_student_handover(
@@ -939,6 +941,18 @@ begin
     raise exception 'CAMPUS_MISMATCH';
   end if;
 
+  if p_house_id is not null then
+    if v_result.student_profile_id is null then
+      raise exception 'STUDENT_NOT_FOUND';
+    end if;
+    perform public.assign_student_academic_house(
+      v_result.student_profile_id,
+      p_house_id,
+      p_campus_id,
+      'Assigned during admissions handover activation'
+    );
+  end if;
+
   return v_result;
 end;
 $$;
@@ -949,7 +963,7 @@ grant execute on function public.academics_finalize_admission_student_handover(u
   to authenticated;
 
 comment on function public.academics_finalize_admission_student_handover(uuid, uuid, text, uuid, uuid) is
-  'Academics activation. Args: confirmation id, user id, register number, campus id, optional house id. p_campus_id must equal the confirmation campus and, for non-GSA, current_app_user_campus_id(). A supplied house on another campus is CAMPUS_MISMATCH. Errors: ACADEMICS_FORBIDDEN, ACADEMICS_NOT_FOUND, ACADEMICS_VALIDATION, CAMPUS_REQUIRED, CAMPUS_NOT_FOUND, CAMPUS_INACTIVE, CAMPUS_FORBIDDEN, CAMPUS_MISMATCH, HOUSE_NOT_FOUND, HOUSE_INACTIVE.';
+  'Academics activation. Args: confirmation id, user id, register number, campus id, optional house id. p_campus_id must equal the confirmation campus and, for non-GSA, current_app_user_campus_id(). A supplied house is assigned in this transaction via assign_student_academic_house. Errors: ACADEMICS_FORBIDDEN, ACADEMICS_NOT_FOUND, ACADEMICS_VALIDATION, CAMPUS_REQUIRED, CAMPUS_NOT_FOUND, CAMPUS_INACTIVE, CAMPUS_FORBIDDEN, CAMPUS_MISMATCH, HOUSE_NOT_FOUND, HOUSE_INACTIVE, STUDENT_NOT_FOUND, FORBIDDEN.';
 
 -- ---------------------------------------------------------------------------
 -- RLS. Houses use campus_id directly. Mentor campus comes from the house.

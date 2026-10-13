@@ -4,6 +4,31 @@ import { AppError } from "@/lib/errors/app-error";
 const requireAcademicAdmin = vi.hoisted(() => vi.fn());
 const rpc = vi.hoisted(() => vi.fn());
 const provisionAuthUser = vi.hoisted(() => vi.fn());
+const resolveActorCampusId = vi.hoisted(() => vi.fn());
+
+function queryChain(data: unknown[] = []) {
+  const builder = {
+    select() {
+      return builder;
+    },
+    eq() {
+      return builder;
+    },
+    in() {
+      return builder;
+    },
+    order() {
+      return builder;
+    },
+    limit() {
+      return builder;
+    },
+    then(onFulfilled: (value: unknown) => unknown) {
+      return Promise.resolve({ data, error: null }).then(onFulfilled);
+    },
+  };
+  return builder;
+}
 
 vi.mock("server-only", () => ({}));
 
@@ -15,8 +40,15 @@ vi.mock("@/server/authz/require-user", () => ({
   requireAcademicAdmin,
 }));
 
+vi.mock("@/server/services/campuses/access", () => ({
+  resolveActorCampusId,
+}));
+
 vi.mock("@/server/db/authenticated-client", () => ({
-  createAuthenticatedServerClient: async () => ({ rpc }),
+  createAuthenticatedServerClient: async () => ({
+    rpc,
+    from: () => queryChain([]),
+  }),
 }));
 
 vi.mock("@/server/services/user-provisioning/provision", () => ({
@@ -37,6 +69,7 @@ describe("academics admissions handover service", () => {
       roles: ["MODULE_ADMIN"],
       moduleRoles: [{ module: "ACADEMICS", role: "MODULE_ADMIN" }],
     });
+    resolveActorCampusId.mockResolvedValue("campus-actor");
   });
 
   it("lists handovers through paginated RPC for Academics Admin", async () => {
@@ -44,6 +77,7 @@ describe("academics admissions handover service", () => {
       data: [
         {
           confirmation_id: "c1",
+          campus_id: "campus-actor",
           handover_id: null,
           student_name: "Ada Lovelace",
           admission_number: "ISSM-ADMNO-2026-1",
@@ -77,7 +111,13 @@ describe("academics admissions handover service", () => {
       page: 1,
       pageSize: 20,
     });
-    expect(rpc).toHaveBeenCalledWith("academics_list_admission_handovers", expect.any(Object));
+    expect(rpc).toHaveBeenCalledWith(
+      "academics_list_admission_handovers",
+      expect.objectContaining({
+        p_campus_id: "campus-actor",
+        p_workspace_status: "READY",
+      }),
+    );
     expect(result.total).toBe(1);
     expect(result.items[0]?.workspaceStatus).toBe("READY");
   });
@@ -87,6 +127,7 @@ describe("academics admissions handover service", () => {
       data: [
         {
           confirmation_id: "c1",
+          campus_id: "campus-actor",
           handover_id: null,
           student_name: "Ada",
           admission_number: "ISSM-ADMNO-2026-1",
@@ -133,6 +174,7 @@ describe("academics admissions handover service", () => {
       data: [
         {
           confirmation_id: "c1",
+          campus_id: "campus-actor",
           handover_id: "h1",
           student_name: "Ada",
           admission_number: "ISSM-ADMNO-2026-1",
@@ -179,6 +221,7 @@ describe("academics admissions handover service", () => {
         data: [
           {
             confirmation_id: "c1",
+          campus_id: "campus-actor",
             handover_id: null,
             student_name: "Ada",
             admission_number: "ISSM-ADMNO-2026-1",
@@ -222,6 +265,7 @@ describe("academics admissions handover service", () => {
         data: [
           {
             confirmation_id: "c1",
+          campus_id: "campus-actor",
             handover_id: "h1",
             student_name: "Ada",
             admission_number: "ISSM-ADMNO-2026-1",
@@ -261,7 +305,10 @@ describe("academics admissions handover service", () => {
       provisioned: true,
     });
 
-    const first = await activateAdmissionsStudentForAcademics({ confirmationId: "c1" });
+    const first = await activateAdmissionsStudentForAcademics({
+      confirmationId: "c1",
+      houseId: "house-1",
+    });
     expect(first.studentProfileId).toBe("sp1");
     expect(first.alreadyCompleted).toBe(false);
     expect(rpc).toHaveBeenCalledWith(
@@ -269,6 +316,8 @@ describe("academics admissions handover service", () => {
       expect.objectContaining({
         p_confirmation_id: "c1",
         p_user_id: "u1",
+        p_campus_id: "campus-actor",
+        p_house_id: "house-1",
       }),
     );
 
@@ -282,6 +331,7 @@ describe("academics admissions handover service", () => {
       data: [
         {
           confirmation_id: "c1",
+          campus_id: "campus-actor",
           handover_id: null,
           student_name: "Ada",
           admission_number: "ISSM-ADMNO-2026-1",

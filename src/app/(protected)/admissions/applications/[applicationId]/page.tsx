@@ -9,6 +9,7 @@ import { getApplicationAssessmentPanel } from "@/server/services/admissions/asse
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import {
   getApplication,
+  getOperationalCampus,
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
 import { listOfferingUniversities } from "@/server/services/admissions/awarding-universities";
@@ -204,6 +205,13 @@ export default async function AdmissionsApplicationDetailPage({
     throw error;
   }
 
+  let campusLabel = "";
+  try {
+    campusLabel = (await getOperationalCampus()).name;
+  } catch {
+    campusLabel = "";
+  }
+
   try {
     const linkedLead = await getLeadByConvertedApplicationId(applicationId);
     if (linkedLead) {
@@ -341,6 +349,7 @@ export default async function AdmissionsApplicationDetailPage({
         application={application}
         openOfferings={openOfferings}
         institutionId={ctx.session.user.institution_id}
+        campusLabel={campusLabel}
         canManageApplications={ctx.canManageApplications}
         canUploadDocuments={ctx.canUploadDocuments}
         canVerifyDocuments={ctx.canVerifyDocuments}

@@ -9,6 +9,7 @@ import { searchApplicants } from "@/server/services/admissions/applicants";
 import {
   listApplications,
   listOpenOfferingsForApplications,
+  getOperationalCampus,
 } from "@/server/services/admissions/applications";
 import {
   listActiveOfferingUniversityOptions,
@@ -94,6 +95,7 @@ export default async function AdmissionsApplicationsPage({
   let analytics: Awaited<ReturnType<typeof getApplicationsOperationsAnalytics>> | null = null;
   let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
   let awardingUniversities: Array<{ id: string; name: string; code: string }> = [];
+  let campusLabel = "";
 
   if (configured) {
     try {
@@ -158,6 +160,13 @@ export default async function AdmissionsApplicationsPage({
         name: row.name,
         code: row.code,
       }));
+      try {
+        campusLabel = (await getOperationalCampus()).name;
+      } catch (error) {
+        loadError = isAppError(error)
+          ? error.safeMessage
+          : "Select a campus before continuing.";
+      }
       if (cycleRows.error || intakeRows.error || programmeRows.error) {
         loadError = "Some filter options could not be loaded.";
       }
@@ -218,6 +227,7 @@ export default async function AdmissionsApplicationsPage({
         awardingUniversities={awardingUniversities}
         searchedApplicants={searchedApplicants}
         institutionId={ctx.session.user.institution_id}
+        campusLabel={campusLabel}
         canManageApplications={ctx.canManageApplications}
         configured={configured}
         loadError={loadError}

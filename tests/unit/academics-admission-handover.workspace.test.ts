@@ -111,7 +111,7 @@ describe("academics admissions handover UI contracts", () => {
 
   it("exposes Students IA tabs All / Handover / Bulk Import", () => {
     expect(nav).toContain("All Students");
-    expect(nav).toContain("Admissions Handover");
+    expect(nav).toContain("Fetch from Admissions");
     expect(nav).toContain("Bulk Import");
   });
 

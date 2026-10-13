@@ -27,6 +27,13 @@ import {
   assertSubjectSemester,
   resolveInstitutionId,
 } from "@/server/services/academic-masters/hierarchy";
+import {
+  inheritSectionCampus,
+  mapCampusSetupError,
+  readClientCampusId,
+  resolveSetupCampus,
+  visibleInNormalSetupList,
+} from "@/server/services/academic-mapping/campus-setup";
 
 type Client = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 
@@ -104,7 +111,10 @@ export async function createProgramme(input: unknown, requestedInstitutionId?: s
     })
     .select("id, code, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_CREATED", "PROGRAMME", row!.id, null, row ?? undefined);
   return row;
 }
@@ -132,7 +142,10 @@ export async function updateProgramme(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, code, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "PROGRAMME", id, before, row ?? undefined);
   return row;
 }
@@ -161,6 +174,9 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
   const session = await requireManager();
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const data = parseOrThrow(academicYearInputSchema, input);
+  const setupCampus = data.programmeId
+    ? await resolveSetupCampus(readClientCampusId(input))
+    : null;
   const supabase = await createAuthenticatedServerClient();
   const { data: row, error } = await supabase
     .from("academic_years")
@@ -175,7 +191,10 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
     })
     .select("id, code, name, starts_on, ends_on, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
 
   // Link Programme via hidden cohort when Programme is provided on create.
   if (data.programmeId && row) {
@@ -190,14 +209,16 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
         fieldErrors: { programmeId: "Select an active programme." },
       });
     }
-    const cohortName = `${programme.code} ${data.name}`.slice(0, 120);
-    const cohortCode = `${programme.code}-${data.code}`.slice(0, 32);
+    const campusCode = setupCampus?.code || "CAMPUS";
+    const cohortName = `${campusCode} ${programme.code} ${data.name}`.slice(0, 120);
+    const cohortCode = `${campusCode}-${programme.code}-${data.code}`.slice(0, 32);
     const { data: existingCohort } = await supabase
       .from("batches")
       .select("id")
       .eq("institution_id", institutionId)
       .eq("programme_id", programme.id)
       .eq("academic_year_id", row.id)
+      .eq("campus_id", setupCampus!.id)
       .eq("status", "ACTIVE")
       .maybeSingle();
     if (!existingCohort) {
@@ -207,6 +228,7 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
           institution_id: institutionId,
           programme_id: programme.id,
           academic_year_id: row.id,
+          campus_id: setupCampus!.id,
           name: cohortName,
           code: cohortCode,
           created_by: session.user.id,
@@ -214,7 +236,10 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
         })
         .select("id, name, programme_id, status")
         .single();
-      if (cohortError) mapMasterWriteError(cohortError);
+      if (cohortError) {
+        mapCampusSetupError(cohortError);
+        mapMasterWriteError(cohortError);
+      }
       await audit(session, "MASTER_CREATED", "BATCH", cohort!.id, null, cohort ?? undefined);
     }
   }
@@ -247,7 +272,10 @@ export async function updateAcademicYear(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, code, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "ACADEMIC_YEAR", id, before, row ?? undefined);
   return row;
 }
@@ -269,6 +297,7 @@ export async function createBatch(input: unknown, requestedInstitutionId?: strin
   const session = await requireManager();
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const data = parseOrThrow(batchInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const [{ data: programme }, yearResult] = await Promise.all([
     supabase.from("programmes").select("id, institution_id, status").eq("id", data.programmeId).maybeSingle(),
@@ -287,6 +316,7 @@ export async function createBatch(input: unknown, requestedInstitutionId?: strin
       institution_id: institutionId,
       programme_id: data.programmeId,
       academic_year_id: data.academicYearId,
+      campus_id: setupCampus.id,
       name: data.name,
       code: data.code,
       created_by: session.user.id,
@@ -294,7 +324,10 @@ export async function createBatch(input: unknown, requestedInstitutionId?: strin
     })
     .select("id, name, programme_id, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_CREATED", "BATCH", row!.id, null, row ?? undefined);
   return row;
 }
@@ -302,14 +335,18 @@ export async function createBatch(input: unknown, requestedInstitutionId?: strin
 export async function updateBatch(id: string, input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(batchInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const { data: before } = await supabase
     .from("batches")
-    .select("id, name, code, programme_id, academic_year_id, status")
+    .select("id, name, code, programme_id, academic_year_id, campus_id, status")
     .eq("id", id)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
-  if (!before) throw new AppError("NOT_FOUND");
+  if (!before) throw new AppError("NOT_FOUND", "That cohort was not found.");
+  if (!visibleInNormalSetupList(before.campus_id, setupCampus.id)) {
+    throw new AppError("FORBIDDEN", "That cohort belongs to another campus.");
+  }
   const [{ data: programme }, yearResult] = await Promise.all([
     supabase.from("programmes").select("id, institution_id, status").eq("id", data.programmeId).maybeSingle(),
     data.academicYearId
@@ -334,7 +371,10 @@ export async function updateBatch(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "BATCH", id, before, row ?? undefined);
   return row;
 }
@@ -375,7 +415,10 @@ export async function createSemester(input: unknown, requestedInstitutionId?: st
     })
     .select("id, name, sequence_no, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_CREATED", "SEMESTER", row!.id, null, row ?? undefined);
   return row;
 }
@@ -409,7 +452,10 @@ export async function updateSemester(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "SEMESTER", id, before, row ?? undefined);
   return row;
 }
@@ -433,18 +479,29 @@ export async function createSection(input: unknown, requestedInstitutionId?: str
   const session = await requireManager();
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const data = parseOrThrow(sectionInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const [{ data: batch }, { data: semester }] = await Promise.all([
-    supabase.from("batches").select("id, institution_id, programme_id, status").eq("id", data.batchId).maybeSingle(),
+    supabase
+      .from("batches")
+      .select("id, institution_id, programme_id, status, campus_id")
+      .eq("id", data.batchId)
+      .maybeSingle(),
     supabase.from("semesters").select("id, institution_id, programme_id, status").eq("id", data.semesterId).maybeSingle(),
   ]);
   assertSectionCompatibility(institutionId, batch, semester);
+  const campusId = inheritSectionCampus({
+    actorCampusId: setupCampus.id,
+    batchCampusId: batch?.campus_id ?? null,
+    clientCampusId: readClientCampusId(input),
+  });
   const { data: row, error } = await supabase
     .from("sections")
     .insert({
       institution_id: institutionId,
       batch_id: data.batchId,
       semester_id: data.semesterId,
+      campus_id: campusId,
       name: data.name,
       code: data.code,
       created_by: session.user.id,
@@ -452,7 +509,10 @@ export async function createSection(input: unknown, requestedInstitutionId?: str
     })
     .select("id, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_CREATED", "SECTION", row!.id, null, row ?? undefined);
   return row;
 }
@@ -460,24 +520,38 @@ export async function createSection(input: unknown, requestedInstitutionId?: str
 export async function updateSection(id: string, input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(sectionInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const { data: before } = await supabase
     .from("sections")
-    .select("id, name, code, batch_id, semester_id, status")
+    .select("id, name, code, batch_id, semester_id, campus_id, status")
     .eq("id", id)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
-  if (!before) throw new AppError("NOT_FOUND");
+  if (!before) throw new AppError("NOT_FOUND", "That section was not found.");
+  if (!visibleInNormalSetupList(before.campus_id, setupCampus.id)) {
+    throw new AppError("FORBIDDEN", "That section belongs to another campus.");
+  }
   const [{ data: batch }, { data: semester }] = await Promise.all([
-    supabase.from("batches").select("id, institution_id, programme_id, status").eq("id", data.batchId).maybeSingle(),
+    supabase
+      .from("batches")
+      .select("id, institution_id, programme_id, status, campus_id")
+      .eq("id", data.batchId)
+      .maybeSingle(),
     supabase.from("semesters").select("id, institution_id, programme_id, status").eq("id", data.semesterId).maybeSingle(),
   ]);
   assertSectionCompatibility(session.user.institution_id, batch, semester);
+  const campusId = inheritSectionCampus({
+    actorCampusId: setupCampus.id,
+    batchCampusId: batch?.campus_id ?? null,
+    clientCampusId: readClientCampusId(input),
+  });
   const { data: row, error } = await supabase
     .from("sections")
     .update({
       batch_id: data.batchId,
       semester_id: data.semesterId,
+      campus_id: campusId,
       name: data.name,
       code: data.code,
       updated_by: session.user.id,
@@ -486,7 +560,10 @@ export async function updateSection(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "SECTION", id, before, row ?? undefined);
   return row;
 }
@@ -527,7 +604,10 @@ export async function createSubject(input: unknown, requestedInstitutionId?: str
     })
     .select("id, code, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_CREATED", "SUBJECT", row!.id, null, row ?? undefined);
   return row;
 }
@@ -567,7 +647,10 @@ export async function updateSubject(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, code, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "SUBJECT", id, before, row ?? undefined);
   return row;
 }
@@ -602,7 +685,10 @@ export async function createSpecialization(input: unknown, requestedInstitutionI
     })
     .select("id, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_CREATED", "SPECIALIZATION", row!.id, null, row ?? undefined);
   return row;
 }
@@ -636,7 +722,10 @@ export async function updateSpecialization(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, name, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(session, "MASTER_UPDATED", "SPECIALIZATION", id, before, row ?? undefined);
   return row;
 }
@@ -670,7 +759,10 @@ async function setStatus(
     .eq("institution_id", session.user.institution_id)
     .select("id, status")
     .single();
-  if (error) mapMasterWriteError(error);
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
   await audit(
     session,
     masterStatusAuditAction(nextStatus),

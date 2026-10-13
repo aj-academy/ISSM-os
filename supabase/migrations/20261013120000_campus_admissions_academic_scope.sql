@@ -1179,7 +1179,9 @@ returns table (
   last_attempt_at timestamptz,
   readiness_summary text,
   total_count bigint,
-  campus_id uuid
+  campus_id uuid,
+  awarding_university_name text,
+  section_id uuid
 )
 language plpgsql
 security definer
@@ -1239,6 +1241,11 @@ begin
       h.last_attempt_at,
       coalesce(h.resolved_user_id, h.user_id, a.user_id) as trusted_user_id,
       c.campus_id,
+      coalesce(
+        nullif(btrim(c.snapshot_awarding_university_name), ''),
+        univ.name
+      ) as awarding_university_name,
+      coalesce(h.academic_section_id, m.section_id) as section_id,
       case
         when public.academics_admission_handover_workspace_status(
           c.status,
@@ -1284,6 +1291,9 @@ begin
       on sem.id = coalesce(h.academic_semester_id, m.semester_id)
     left join public.sections sec
       on sec.id = coalesce(h.academic_section_id, m.section_id)
+    left join public.admission_awarding_universities univ
+      on univ.id = c.awarding_university_id
+     and univ.institution_id = c.institution_id
     where c.institution_id = v_inst
       and c.status = 'CONFIRMED'
       and c.campus_id = p_campus_id
@@ -1344,7 +1354,9 @@ begin
       else 'Review required'
     end as readiness_summary,
     c.total_count,
-    f.campus_id
+    f.campus_id,
+    f.awarding_university_name,
+    f.section_id
   from filtered f
   cross join counted c
   order by
@@ -1451,7 +1463,10 @@ returns table (
   last_attempt_at timestamptz,
   readiness_summary text,
   mapping_note text,
-  campus_id uuid
+  campus_id uuid,
+  awarding_university_name text,
+  section_id uuid,
+  handover_user_id uuid
 )
 language plpgsql
 security definer
@@ -1577,7 +1592,13 @@ begin
       else
         'Academic mapping for this admissions intake has not been completed. Contact Admissions Admin to configure this intake.'
     end as mapping_note,
-    c.campus_id
+    c.campus_id,
+    coalesce(
+      nullif(btrim(c.snapshot_awarding_university_name), ''),
+      univ.name
+    ) as awarding_university_name,
+    coalesce(h.academic_section_id, m.section_id) as section_id,
+    h.user_id as handover_user_id
   from public.admission_confirmations c
   join public.admission_applicants a
     on a.id = c.applicant_id
@@ -1607,6 +1628,9 @@ begin
     on sem.id = coalesce(h.academic_semester_id, m.semester_id)
   left join public.sections sec
     on sec.id = coalesce(h.academic_section_id, m.section_id)
+  left join public.admission_awarding_universities univ
+    on univ.id = c.awarding_university_id
+   and univ.institution_id = c.institution_id
   where c.id = p_confirmation_id
     and c.institution_id = v_inst
     and c.campus_id = p_campus_id
@@ -1929,6 +1953,174 @@ using (
     and public.operational_row_campus_visible(campus_id)
   )
 );
+
+-- Staff and lead-convert application create must store campus on insert.
+-- A later update cannot stamp campus_id: campus staff cannot see a NULL campus row.
+-- The previous 3-argument call derives the actor campus. A missing campus fails closed.
+-- The 4-argument call is what the application service uses, including Global Super Admin.
+create or replace function public.create_admission_application(
+  p_applicant_id uuid,
+  p_admission_program_offering_id uuid,
+  p_awarding_university_id uuid,
+  p_campus_id uuid
+)
+returns public.admission_applications
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_inst uuid := public.current_app_user_institution_id();
+  v_row public.admission_applications%rowtype;
+  v_number text;
+  v_univ_id uuid := p_awarding_university_id;
+  v_mapped_count integer;
+  v_only_univ uuid;
+  v_campus_status text;
+begin
+  if not public.is_admissions_applications_writer() then
+    raise exception 'ADMISSIONS_FORBIDDEN: you do not have access';
+  end if;
+  if v_inst is null or p_applicant_id is null or p_admission_program_offering_id is null then
+    raise exception 'ADMISSIONS_VALIDATION: applicant and programme offering are required';
+  end if;
+  if p_campus_id is null then
+    raise exception 'CAMPUS_REQUIRED';
+  end if;
+
+  select campus.status
+    into v_campus_status
+  from public.campuses campus
+  where campus.id = p_campus_id
+    and campus.institution_id = v_inst;
+  if v_campus_status is null then
+    raise exception 'CAMPUS_NOT_FOUND';
+  end if;
+  if v_campus_status <> 'ACTIVE' then
+    raise exception 'CAMPUS_INACTIVE';
+  end if;
+  if not public.is_global_super_admin()
+     and public.current_app_user_campus_id() is distinct from p_campus_id then
+    raise exception 'CAMPUS_FORBIDDEN';
+  end if;
+
+  select count(*)::int
+  into v_mapped_count
+  from public.admission_program_offering_universities m
+  join public.admission_awarding_universities u
+    on u.id = m.awarding_university_id
+   and u.institution_id = m.institution_id
+  where m.institution_id = v_inst
+    and m.admission_program_offering_id = p_admission_program_offering_id
+    and m.status = 'ACTIVE'
+    and u.status = 'ACTIVE';
+
+  if v_mapped_count = 0 then
+    v_univ_id := null;
+  elsif v_mapped_count = 1 then
+    select m.awarding_university_id
+    into v_only_univ
+    from public.admission_program_offering_universities m
+    join public.admission_awarding_universities u
+      on u.id = m.awarding_university_id
+     and u.institution_id = m.institution_id
+    where m.institution_id = v_inst
+      and m.admission_program_offering_id = p_admission_program_offering_id
+      and m.status = 'ACTIVE'
+      and u.status = 'ACTIVE'
+    limit 1;
+    v_univ_id := coalesce(v_univ_id, v_only_univ);
+  elsif v_univ_id is null then
+    raise exception 'ADMISSIONS_VALIDATION: select an awarding university for this programme offering';
+  end if;
+
+  if v_univ_id is not null
+     and not public.admission_awarding_university_allowed_for_offering(
+       v_inst, p_admission_program_offering_id, v_univ_id
+     ) then
+    raise exception 'ADMISSIONS_VALIDATION: awarding university is not allowed for this programme offering';
+  end if;
+
+  v_number := public.admissions_next_application_number(v_inst);
+
+  insert into public.admission_applications (
+    institution_id,
+    applicant_id,
+    admission_program_offering_id,
+    awarding_university_id,
+    application_number,
+    status,
+    submitted_at,
+    created_by,
+    updated_by,
+    campus_id
+  ) values (
+    v_inst,
+    p_applicant_id,
+    p_admission_program_offering_id,
+    v_univ_id,
+    v_number,
+    'DRAFT',
+    null,
+    auth.uid(),
+    auth.uid(),
+    p_campus_id
+  )
+  returning * into v_row;
+
+  perform public.admissions_crm_write_required_audit(
+    'APPLICATION_CREATED',
+    'ADMISSION_APPLICATION',
+    v_row.id,
+    null,
+    jsonb_build_object(
+      'id', v_row.id,
+      'application_number', v_row.application_number,
+      'applicant_id', v_row.applicant_id,
+      'admission_program_offering_id', v_row.admission_program_offering_id,
+      'awarding_university_id', v_row.awarding_university_id,
+      'campus_id', v_row.campus_id,
+      'status', v_row.status
+    )
+  );
+
+  return v_row;
+exception
+  when unique_violation then
+    raise exception 'ADMISSIONS_CONFLICT: an active application already exists for this programme offering';
+end;
+$$;
+
+revoke all on function public.create_admission_application(uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function public.create_admission_application(uuid, uuid, uuid, uuid) to authenticated;
+
+create or replace function public.create_admission_application(
+  p_applicant_id uuid,
+  p_admission_program_offering_id uuid,
+  p_awarding_university_id uuid default null
+)
+returns public.admission_applications
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_campus uuid := public.current_app_user_campus_id();
+begin
+  if v_campus is null then
+    raise exception 'CAMPUS_REQUIRED';
+  end if;
+  return public.create_admission_application(
+    p_applicant_id,
+    p_admission_program_offering_id,
+    p_awarding_university_id,
+    v_campus
+  );
+end;
+$$;
+
+revoke all on function public.create_admission_application(uuid, uuid, uuid) from public, anon;
+grant execute on function public.create_admission_application(uuid, uuid, uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Read-only reconciliation. Counts and one sample id. No updates.

@@ -15,7 +15,16 @@ import {
   inviteAcademicsStaff,
   setAcademicsStaffStatus,
 } from "@/server/services/academic-mapping/staff-invite";
+import {
+  assignAcademicHouseMentor,
+  assignSectionClassTeacher,
+  createAcademicHouse,
+  getSectionClassTeacherDetail,
+  setAcademicHouseStatus,
+  updateAcademicHouse,
+} from "@/server/services/academic-mapping/campus-setup";
 import type { AcademicsStaffScopeInput } from "@/types/academics-staff";
+import type { SectionClassTeacherDetail } from "@/types/academic-campus-setup";
 
 export type MappingActionResult =
   | { ok: true; message: string; outcome?: "INVITATION_CREATED" | "ACCESS_ASSIGNED" }
@@ -141,4 +150,91 @@ export async function setAcademicsStaffStatusAction(input: {
     ["/academics/admin/scopes"],
     () => setAcademicsStaffStatus(input),
   );
+}
+
+const SETUP_PATHS = ["/academics/admin/academic"];
+
+function fieldText(formData: FormData, key: string) {
+  const value = formData.get(key);
+  return typeof value === "string" ? value : "";
+}
+
+export async function createAcademicHouseAction(formData: FormData): Promise<MappingActionResult> {
+  return run("House created.", SETUP_PATHS, () =>
+    createAcademicHouse({
+      code: fieldText(formData, "code"),
+      name: fieldText(formData, "name"),
+      displayOrder: fieldText(formData, "displayOrder"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function updateAcademicHouseAction(formData: FormData): Promise<MappingActionResult> {
+  const status = fieldText(formData, "status");
+  if (status !== "ACTIVE" && status !== "INACTIVE") {
+    return { ok: false, message: "House status must be active or inactive." };
+  }
+  return run("House updated.", SETUP_PATHS, () =>
+    updateAcademicHouse({
+      houseId: fieldText(formData, "houseId"),
+      name: fieldText(formData, "name"),
+      displayOrder: fieldText(formData, "displayOrder"),
+      status,
+      reason: fieldText(formData, "reason"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function setAcademicHouseStatusAction(formData: FormData): Promise<MappingActionResult> {
+  const status = fieldText(formData, "status");
+  if (status !== "ACTIVE" && status !== "INACTIVE") {
+    return { ok: false, message: "House status must be active or inactive." };
+  }
+  return run(status === "INACTIVE" ? "House deactivated." : "House activated.", SETUP_PATHS, () =>
+    setAcademicHouseStatus({
+      houseId: fieldText(formData, "houseId"),
+      status,
+      reason: fieldText(formData, "reason"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function assignAcademicHouseMentorAction(formData: FormData): Promise<MappingActionResult> {
+  return run("House mentor updated.", SETUP_PATHS, () =>
+    assignAcademicHouseMentor({
+      houseId: fieldText(formData, "houseId"),
+      facultyUserId: fieldText(formData, "facultyUserId"),
+      reason: fieldText(formData, "reason"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function assignSectionClassTeacherAction(formData: FormData): Promise<MappingActionResult> {
+  return run("Class teacher updated.", SETUP_PATHS, () =>
+    assignSectionClassTeacher({
+      sectionId: fieldText(formData, "sectionId"),
+      facultyUserId: fieldText(formData, "facultyUserId"),
+      reason: fieldText(formData, "reason"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function loadSectionClassTeacherAction(
+  sectionId: string,
+): Promise<{ ok: true; detail: SectionClassTeacherDetail } | { ok: false; message: string }> {
+  try {
+    const detail = await getSectionClassTeacherDetail(sectionId);
+    return { ok: true, detail };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Class teacher detail failed");
+    }
+    return { ok: false, message: safe.message };
+  }
 }

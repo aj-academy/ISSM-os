@@ -99,6 +99,7 @@ export function AdmissionsApplicationDetail({
   application,
   openOfferings,
   institutionId,
+  campusLabel = "",
   canManageApplications,
   canUploadDocuments,
   canVerifyDocuments,
@@ -139,6 +140,8 @@ export function AdmissionsApplicationDetail({
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
   institutionId: string;
+  /** Read-only operational campus. Not an awarding university and not a switcher. */
+  campusLabel?: string;
   canManageApplications: boolean;
   offeringUniversities?: UniversityOption[];
   canChangeAwardingUniversity?: boolean;
@@ -302,6 +305,14 @@ export function AdmissionsApplicationDetail({
         <dl className="grid gap-2 text-sm">
           <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Campus
+            </dt>
+            <dd className="m-0 font-semibold" data-campus-readonly="true">
+              {campusLabel || "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
               Programme
             </dt>
             <dd className="m-0 font-semibold">
@@ -358,6 +369,10 @@ export function AdmissionsApplicationDetail({
                   <form action={updateAction} className="space-y-3">
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="id" value={application.id} />
+                    <p className="text-xs font-semibold uppercase">Campus</p>
+                    <p className="text-sm font-semibold" data-campus-readonly="true">
+                      {campusLabel || "—"}
+                    </p>
                     <label
                       htmlFor="admissionProgramOfferingId"
                       className="text-xs font-semibold uppercase"

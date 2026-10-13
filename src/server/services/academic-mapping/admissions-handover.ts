@@ -5,14 +5,26 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { provisionAuthUser } from "@/server/services/user-provisioning/provision";
 import type {
+  AcademicsAdmissionHandoverActivateInput,
   AcademicsAdmissionHandoverDetail,
   AcademicsAdmissionHandoverListItem,
   AcademicsAdmissionHandoverListResult,
+  AcademicsHandoverHouseOption,
   AcademicsHandoverWorkspaceStatus,
 } from "@/types/academics-admission-handover";
+
+/**
+ * House assignment runs inside academics_finalize_admission_student_handover.
+ * Do not call assign_student_academic_house after finalize.
+ */
+export const ADMISSION_HANDOVER_HOUSE_ASSIGN_ON_ACTIVATE = true;
+
+type ServerClient = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+type Row = Record<string, unknown>;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -22,11 +34,18 @@ function requireConfigured() {
 
 function mapRpcError(error: { message?: string; code?: string } | null): never {
   const message = error?.message ?? "";
+  if (
+    message.includes("CAMPUS_MISMATCH") ||
+    message.includes("CAMPUS_FORBIDDEN") ||
+    message.includes("CAMPUS_REQUIRED") ||
+    message.includes("CAMPUS_NOT_FOUND") ||
+    message.includes("ACADEMICS_NOT_FOUND") ||
+    message.includes("ADMISSIONS_NOT_FOUND")
+  ) {
+    throw new AppError("NOT_FOUND", "Handover record was not found.");
+  }
   if (message.includes("ACADEMICS_FORBIDDEN") || message.includes("ADMISSIONS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "You do not have access.");
-  }
-  if (message.includes("ACADEMICS_NOT_FOUND") || message.includes("ADMISSIONS_NOT_FOUND")) {
-    throw new AppError("NOT_FOUND", "Handover record was not found.");
   }
   if (message.includes("ACADEMICS_VALIDATION") || message.includes("ADMISSIONS_VALIDATION")) {
     const cleaned = message
@@ -57,32 +76,226 @@ function asWorkspaceStatus(value: unknown): AcademicsHandoverWorkspaceStatus {
   return "EXCEPTIONS";
 }
 
-function mapListRow(row: Record<string, unknown>): AcademicsAdmissionHandoverListItem {
+function textOrNull(value: unknown): string | null {
+  if (value == null) return null;
+  const text = String(value).trim();
+  return text ? text : null;
+}
+
+function awardingUniversityName(row: Row): string | null {
+  return textOrNull(row.awarding_university_name ?? row.snapshot_awarding_university_name);
+}
+
+function mapListRow(row: Row, campusName: string | null): AcademicsAdmissionHandoverListItem {
+  const campusId = textOrNull(row.campus_id);
   return {
     confirmationId: String(row.confirmation_id),
-    handoverId: row.handover_id ? String(row.handover_id) : null,
+    handoverId: textOrNull(row.handover_id),
     studentName: String(row.student_name ?? ""),
     admissionNumber: String(row.admission_number ?? ""),
     applicationNumber: String(row.application_number ?? ""),
     email: String(row.email ?? ""),
-    mobile: row.mobile ? String(row.mobile) : null,
-    programmeId: row.programme_id ? String(row.programme_id) : null,
+    mobile: textOrNull(row.mobile),
+    programmeId: textOrNull(row.programme_id),
     programmeName: String(row.programme_name ?? ""),
-    admissionDate: row.admission_date ? String(row.admission_date) : null,
+    admissionDate: textOrNull(row.admission_date),
     admissionStatus: String(row.admission_status ?? ""),
-    handoverStatus: row.handover_status ? String(row.handover_status) : null,
+    handoverStatus: textOrNull(row.handover_status),
     workspaceStatus: asWorkspaceStatus(row.workspace_status),
     mappingPresent: Boolean(row.mapping_present),
-    academicYearLabel: row.academic_year_label ? String(row.academic_year_label) : null,
-    semesterName: row.semester_name ? String(row.semester_name) : null,
-    sectionName: row.section_name ? String(row.section_name) : null,
-    specializationName: row.specialization_name ? String(row.specialization_name) : null,
-    studentProfileId: row.student_profile_id ? String(row.student_profile_id) : null,
-    failureCode: row.failure_code ? String(row.failure_code) : null,
-    failureReason: row.failure_reason ? String(row.failure_reason) : null,
-    lastAttemptAt: row.last_attempt_at ? String(row.last_attempt_at) : null,
+    academicYearLabel: textOrNull(row.academic_year_label),
+    semesterName: textOrNull(row.semester_name),
+    sectionName: textOrNull(row.section_name),
+    specializationName: textOrNull(row.specialization_name),
+    studentProfileId: textOrNull(row.student_profile_id),
+    failureCode: textOrNull(row.failure_code),
+    failureReason: textOrNull(row.failure_reason),
+    lastAttemptAt: textOrNull(row.last_attempt_at),
     readinessSummary: String(row.readiness_summary ?? ""),
+    campusId,
+    campusName: textOrNull(row.campus_name) ?? campusName,
+    awardingUniversityName: awardingUniversityName(row),
   };
+}
+
+/** Trusted Admissions identity. Caller-supplied ids are never the source. */
+export function trustedAdmissionUserId(detail: {
+  resolvedUserId: string | null;
+  handoverUserId: string | null;
+  linkedUserId: string | null;
+}): string | null {
+  return detail.resolvedUserId ?? detail.handoverUserId ?? detail.linkedUserId;
+}
+
+function rowsOf(data: unknown): Row[] {
+  if (!Array.isArray(data)) return [];
+  return data as Row[];
+}
+
+async function loadCampusName(supabase: ServerClient, campusId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("campuses")
+    .select("id, name")
+    .eq("id", campusId)
+    .limit(1);
+  if (error) {
+    logger.error("Campus name lookup failed", { code: error.code });
+    return null;
+  }
+  const row = rowsOf(data)[0];
+  return row ? textOrNull(row.name) : null;
+}
+
+async function facultyNames(
+  supabase: ServerClient,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .select("user_id, full_name")
+    .in("user_id", ids);
+  if (error) {
+    logger.error("Faculty preview lookup failed", { code: error.code });
+    return new Map();
+  }
+  const names = new Map<string, string>();
+  for (const row of rowsOf(data)) {
+    const userId = textOrNull(row.user_id);
+    const name = textOrNull(row.full_name);
+    if (userId && name) names.set(userId, name);
+  }
+  return names;
+}
+
+async function loadHouseOptions(
+  supabase: ServerClient,
+  campusId: string,
+): Promise<AcademicsHandoverHouseOption[]> {
+  const { data, error } = await supabase
+    .from("academic_houses")
+    .select("id, code, name, campus_id, status, display_order")
+    .eq("campus_id", campusId)
+    .eq("status", "ACTIVE")
+    .order("display_order", { ascending: true });
+  if (error) {
+    logger.error("House option lookup failed", { code: error.code });
+    return [];
+  }
+  const houses = rowsOf(data).filter((row) => textOrNull(row.campus_id) === campusId);
+  const houseIds = houses
+    .map((row) => textOrNull(row.id))
+    .filter((id): id is string => Boolean(id));
+  if (houseIds.length === 0) return [];
+
+  const { data: mentorRows, error: mentorError } = await supabase
+    .from("academic_house_mentor_assignments")
+    .select("house_id, faculty_user_id, status")
+    .in("house_id", houseIds)
+    .eq("status", "ACTIVE");
+  if (mentorError) {
+    logger.error("House mentor preview lookup failed", { code: mentorError.code });
+  }
+  const mentorUserByHouse = new Map<string, string>();
+  for (const row of rowsOf(mentorRows)) {
+    const houseId = textOrNull(row.house_id);
+    const facultyUserId = textOrNull(row.faculty_user_id);
+    if (houseId && facultyUserId && houseIds.includes(houseId)) {
+      mentorUserByHouse.set(houseId, facultyUserId);
+    }
+  }
+  const names = await facultyNames(supabase, [...mentorUserByHouse.values()]);
+  return houses.flatMap((row) => {
+    const id = textOrNull(row.id);
+    if (!id) return [];
+    const mentorUserId = mentorUserByHouse.get(id) ?? null;
+    return [
+      {
+        id,
+        code: String(row.code ?? ""),
+        name: String(row.name ?? ""),
+        mentorName: mentorUserId ? (names.get(mentorUserId) ?? null) : null,
+      },
+    ];
+  });
+}
+
+async function resolveMappingSectionId(
+  supabase: ServerClient,
+  campusId: string,
+  row: Row,
+): Promise<string | null> {
+  const rpcSectionId = textOrNull(row.section_id ?? row.academic_section_id);
+  if (rpcSectionId) {
+    const { data, error } = await supabase
+      .from("sections")
+      .select("id, campus_id, name")
+      .eq("id", rpcSectionId)
+      .eq("campus_id", campusId)
+      .limit(1);
+    if (error) {
+      logger.error("Section campus check failed", { code: error.code });
+      return null;
+    }
+    const match = rowsOf(data).find((section) => textOrNull(section.campus_id) === campusId);
+    return match ? textOrNull(match.id) : null;
+  }
+
+  const sectionName = textOrNull(row.section_name);
+  if (!sectionName) return null;
+  const { data, error } = await supabase
+    .from("sections")
+    .select("id, campus_id, name")
+    .eq("campus_id", campusId)
+    .eq("name", sectionName)
+    .limit(2);
+  if (error) {
+    logger.error("Section lookup failed", { code: error.code });
+    return null;
+  }
+  const matches = rowsOf(data).filter((section) => textOrNull(section.campus_id) === campusId);
+  if (matches.length !== 1) return null;
+  return textOrNull(matches[0]?.id);
+}
+
+async function loadClassTeacherName(
+  supabase: ServerClient,
+  sectionId: string | null,
+): Promise<string | null> {
+  if (!sectionId) return null;
+  const { data, error } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("faculty_user_id, section_id, status")
+    .eq("section_id", sectionId)
+    .eq("status", "ACTIVE")
+    .limit(1);
+  if (error) {
+    logger.error("Class teacher preview lookup failed", { code: error.code });
+    return null;
+  }
+  const facultyUserId = textOrNull(rowsOf(data)[0]?.faculty_user_id);
+  if (!facultyUserId) return null;
+  const names = await facultyNames(supabase, [facultyUserId]);
+  return names.get(facultyUserId) ?? null;
+}
+
+async function sectionOnCampus(
+  supabase: ServerClient,
+  sectionId: string,
+  campusId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("sections")
+    .select("id, campus_id")
+    .eq("id", sectionId)
+    .eq("campus_id", campusId)
+    .limit(1);
+  if (error) {
+    logger.error("Section campus verification failed", { code: error.code });
+    return false;
+  }
+  return rowsOf(data).some((row) => textOrNull(row.campus_id) === campusId);
 }
 
 export async function listAcademicsAdmissionsHandovers(input: {
@@ -93,13 +306,17 @@ export async function listAcademicsAdmissionsHandovers(input: {
   confirmedTo?: string | null;
   page?: number;
   pageSize?: number;
+  campusId?: string | null;
 }): Promise<AcademicsAdmissionHandoverListResult> {
   requireConfigured();
   await requireAcademicAdmin();
+  const actorCampusId = await resolveActorCampusId();
+  void input.campusId;
   const page = Math.max(1, input.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, input.pageSize ?? 20));
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("academics_list_admission_handovers", {
+    p_campus_id: actorCampusId,
     p_workspace_status: input.workspaceStatus ?? null,
     p_search: input.search?.trim() || null,
     p_programme_id: input.programmeId || null,
@@ -109,10 +326,17 @@ export async function listAcademicsAdmissionsHandovers(input: {
     p_offset: (page - 1) * pageSize,
   });
   if (error) mapRpcError(error);
-  const rows = (data ?? []) as Record<string, unknown>[];
-  const total = rows.length > 0 ? Number(rows[0].total_count ?? 0) : 0;
+  const rows = rowsOf(data);
+  const visible = rows.filter((row) => textOrNull(row.campus_id) === actorCampusId);
+  const campusName = await loadCampusName(supabase, actorCampusId);
+  const leaked = visible.length !== rows.length;
+  const total = leaked
+    ? visible.length
+    : rows.length > 0
+      ? Number(rows[0]?.total_count ?? 0)
+      : 0;
   return {
-    items: rows.map(mapListRow),
+    items: visible.map((row) => mapListRow(row, campusName)),
     total,
     page,
     pageSize,
@@ -121,43 +345,78 @@ export async function listAcademicsAdmissionsHandovers(input: {
 
 export async function getAcademicsAdmissionsHandover(
   confirmationId: string,
+  input?: { campusId?: string | null },
 ): Promise<AcademicsAdmissionHandoverDetail> {
   requireConfigured();
   await requireAcademicAdmin();
   if (!confirmationId) {
     throw new AppError("VALIDATION_ERROR", "Confirmation is required.");
   }
+  const actorCampusId = await resolveActorCampusId();
+  void input?.campusId;
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("academics_get_admission_handover", {
     p_confirmation_id: confirmationId,
+    p_campus_id: actorCampusId,
   });
   if (error) mapRpcError(error);
-  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-  if (!row) {
+  const row = (Array.isArray(data) ? data[0] : data) as Row | null;
+  if (!row || textOrNull(row.campus_id) !== actorCampusId) {
     throw new AppError("NOT_FOUND", "Handover record was not found.");
   }
+  const campusName = await loadCampusName(supabase, actorCampusId);
+  const sectionId = await resolveMappingSectionId(supabase, actorCampusId, row);
+  const [houses, classTeacherName] = await Promise.all([
+    loadHouseOptions(supabase, actorCampusId),
+    loadClassTeacherName(supabase, sectionId),
+  ]);
   return {
-    ...mapListRow(row),
-    linkedUserId: row.linked_user_id ? String(row.linked_user_id) : null,
-    resolvedUserId: row.resolved_user_id ? String(row.resolved_user_id) : null,
-    registerNumberPreview: row.register_number_preview
-      ? String(row.register_number_preview)
-      : null,
+    ...mapListRow(row, campusName),
+    linkedUserId: textOrNull(row.linked_user_id),
+    resolvedUserId: textOrNull(row.resolved_user_id),
+    handoverUserId: textOrNull(row.handover_user_id),
+    registerNumberPreview: textOrNull(row.register_number_preview),
     canActivate: Boolean(row.can_activate),
     mappingNote: String(row.mapping_note ?? ""),
+    sectionId,
+    houses,
+    classTeacherName,
   };
 }
 
-export async function activateAdmissionsStudentForAcademics(input: {
-  confirmationId: string;
-}): Promise<{
+export async function activateAdmissionsStudentForAcademics(
+  input: AcademicsAdmissionHandoverActivateInput,
+): Promise<{
   studentProfileId: string;
   handoverId: string;
   alreadyCompleted: boolean;
 }> {
   requireConfigured();
   const session = await requireAcademicAdmin();
+  const actorCampusId = await resolveActorCampusId();
+  void input.campusId;
   const detail = await getAcademicsAdmissionsHandover(input.confirmationId);
+
+  if (detail.campusId && detail.campusId !== actorCampusId) {
+    throw new AppError("NOT_FOUND", "Handover record was not found.");
+  }
+
+  const trustedUserId = trustedAdmissionUserId(detail);
+  const callerUserId = textOrNull(input.userId);
+  if (callerUserId && callerUserId !== trustedUserId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Resolved student identity does not match Admissions.",
+    );
+  }
+
+  const callerSectionId = textOrNull(input.sectionId);
+  if (callerSectionId && callerSectionId !== detail.sectionId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Section must be the academic mapping section for this campus.",
+    );
+  }
 
   if (detail.workspaceStatus === "ACTIVATED" && detail.studentProfileId) {
     return {
@@ -167,13 +426,23 @@ export async function activateAdmissionsStudentForAcademics(input: {
     };
   }
 
+  if (detail.sectionId) {
+    const supabase = await createAuthenticatedServerClient();
+    const onCampus = await sectionOnCampus(supabase, detail.sectionId, actorCampusId);
+    if (!onCampus || (detail.campusId != null && detail.campusId !== actorCampusId)) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Section must belong to the confirmation campus.",
+      );
+    }
+  }
+
   if (detail.workspaceStatus === "AWAITING_SETUP") {
     throw new AppError(
       "VALIDATION_ERROR",
       "Admissions academic mapping is required before activation.",
     );
   }
-  const trustedUserId = detail.resolvedUserId ?? detail.linkedUserId;
   if (!trustedUserId) {
     throw new AppError(
       "VALIDATION_ERROR",
@@ -189,6 +458,14 @@ export async function activateAdmissionsStudentForAcademics(input: {
     );
   }
 
+  const houseId = textOrNull(input.houseId);
+  if (!houseId) {
+    throw new AppError("VALIDATION_ERROR", "Select a house on this campus before activation.");
+  }
+  if (detail.houses.length > 0 && !detail.houses.some((house) => house.id === houseId)) {
+    throw new AppError("VALIDATION_ERROR", "House must belong to the confirmation campus.");
+  }
+
   const registerNumber =
     detail.registerNumberPreview ||
     admissionNumberToRegisterNumber(detail.admissionNumber);
@@ -201,14 +478,22 @@ export async function activateAdmissionsStudentForAcademics(input: {
     actorUserId: session.user.id,
     existingUserId: trustedUserId,
   });
+  if (provisioned.id !== trustedUserId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Resolved student identity does not match Admissions.",
+    );
+  }
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc(
     "academics_finalize_admission_student_handover",
     {
       p_confirmation_id: input.confirmationId,
-      p_user_id: provisioned.id,
+      p_user_id: trustedUserId,
       p_register_number: registerNumber,
+      p_campus_id: actorCampusId,
+      p_house_id: houseId,
     },
   );
   if (error) mapRpcError(error);

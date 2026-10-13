@@ -1,0 +1,719 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { listOffset, type ListQuery } from "@/lib/pagination";
+import type {
+  AcademicHouseRecord,
+  CampusFacultyOption,
+  ClassTeacherSnapshot,
+  HouseMentorSnapshot,
+  SectionClassTeacherDetail,
+  SetupCampus,
+} from "@/types/academic-campus-setup";
+import {
+  assertCanManageAcademicMasters,
+  canReadAcademicMasters,
+} from "@/server/authz/academic-masters";
+import { hasAnyRole, type RoleCode } from "@/types/roles";
+import { requireActiveUser } from "@/server/authz/require-user";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type { MasterOptionsPayload } from "@/server/services/academic-masters/list";
+
+type DbError = { code?: string; message?: string };
+
+function configuredOrThrow() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+/** Reads a campus id from a form payload. Empty means the server must derive it. */
+export function readClientCampusId(input: unknown): string | null {
+  if (!input || typeof input !== "object") return null;
+  const record = input as Record<string, unknown>;
+  const raw = record.campusId ?? record.campus_id;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/** A client campus may be omitted. A different campus is denied. */
+export function assertClientCampusMatches(actorCampusId: string, clientCampusId?: string | null) {
+  if (!actorCampusId) {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before this change.");
+  }
+  const client = clientCampusId?.trim() ?? "";
+  if (client && client !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot use a campus that differs from the selected campus.");
+  }
+}
+
+/**
+ * Normal setup lists hide legacy null-campus rows and every other campus.
+ * Null is not access.
+ */
+export function visibleInNormalSetupList(
+  rowCampusId: string | null | undefined,
+  actorCampusId: string,
+): boolean {
+  return rowCampusId != null && rowCampusId === actorCampusId;
+}
+
+/** Section campus is the batch campus. There is no independent section campus. */
+export function inheritSectionCampus(input: {
+  actorCampusId: string;
+  batchCampusId: string | null | undefined;
+  clientCampusId?: string | null;
+}): string {
+  assertClientCampusMatches(input.actorCampusId, input.clientCampusId);
+  if (!input.batchCampusId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "The programme cohort has no campus, so a section cannot be added.",
+    );
+  }
+  if (input.batchCampusId !== input.actorCampusId) {
+    throw new AppError("FORBIDDEN", "That programme cohort belongs to another campus.");
+  }
+  return input.batchCampusId;
+}
+
+/** Maps database campus and house errors. Returns false when the error is unrelated. */
+export function mapCampusSetupError(error: DbError | null | undefined): boolean {
+  if (!error) return false;
+  const message = error.message ?? "";
+  if (message.includes("CAMPUS_IMMUTABLE")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Campus cannot change after dependent records exist.",
+    );
+  }
+  if (message.includes("HOUSE_DELETE_FORBIDDEN")) {
+    throw new AppError("VALIDATION_ERROR", "Houses are deactivated instead of deleted.");
+  }
+  if (message.includes("HOUSE_CODE_IMMUTABLE")) {
+    throw new AppError("VALIDATION_ERROR", "House code cannot change.");
+  }
+  if (message.includes("HOUSE_CODE_INVALID")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "House code must use letters, numbers, and underscores.",
+    );
+  }
+  if (message.includes("HOUSE_NAME_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "House name is required.");
+  }
+  if (message.includes("HOUSE_STATUS_INVALID")) {
+    throw new AppError("VALIDATION_ERROR", "House status must be active or inactive.");
+  }
+  if (message.includes("HOUSE_INACTIVE")) {
+    throw new AppError("VALIDATION_ERROR", "Activate the house before assigning a mentor.");
+  }
+  if (message.includes("HOUSE_NOT_FOUND")) {
+    throw new AppError("FORBIDDEN", "That house is not available on your campus.");
+  }
+  if (message.includes("SECTION_NOT_FOUND")) {
+    throw new AppError("FORBIDDEN", "That section is not available on your campus.");
+  }
+  if (message.includes("FACULTY_NOT_ACADEMICS")) {
+    throw new AppError("VALIDATION_ERROR", "Choose an Academics faculty member on this campus.");
+  }
+  if (message.includes("CAMPUS_MISMATCH")) {
+    throw new AppError("FORBIDDEN", "That record belongs to another campus.");
+  }
+  if (message.includes("CAMPUS_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You cannot use another campus.");
+  }
+  if (message.includes("CAMPUS_REQUIRED") || message.includes("CAMPUS_CONTEXT_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before this change.");
+  }
+  if (message.includes("CAMPUS_INACTIVE")) {
+    throw new AppError("VALIDATION_ERROR", "That campus is inactive.");
+  }
+  if (message.includes("CAMPUS_NOT_FOUND")) {
+    throw new AppError("FORBIDDEN", "That campus is not available.");
+  }
+  if (message.includes("CAMPUS_INSTITUTION_MISMATCH")) {
+    throw new AppError("VALIDATION_ERROR", "That campus is not part of this institution.");
+  }
+  if (error.code === "23505") {
+    throw new AppError("CONFLICT", "A record with this code or name already exists.");
+  }
+  return false;
+}
+
+function throwDb(error: DbError, label: string): never {
+  logger.error(label, { code: error.code });
+  if (!mapCampusSetupError(error)) {
+    throw new AppError("INTERNAL_ERROR", "Academic setup could not be saved.");
+  }
+  throw new AppError("INTERNAL_ERROR", "Academic setup could not be saved.");
+}
+
+/**
+ * Campus for Academic Setup writes and lists.
+ * Non-GSA campus comes from the single ACTIVE assignment.
+ * GSA campus is the validated selected campus. A differing client id is denied.
+ */
+export async function resolveSetupCampus(clientCampusId?: string | null): Promise<SetupCampus> {
+  configuredOrThrow();
+  const campusId = await resolveActorCampusId();
+  assertClientCampusMatches(campusId, clientCampusId);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("campuses")
+    .select("id, code, name, status")
+    .eq("id", campusId)
+    .maybeSingle();
+  if (error) {
+    logger.error("Setup campus lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Campus could not be loaded.");
+  }
+  if (!data || data.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before this change.");
+  }
+  return {
+    id: data.id as string,
+    code: String(data.code ?? ""),
+    name: String(data.name ?? "Campus"),
+  };
+}
+
+function assertCanReadCampusSetup(roles: RoleCode[]) {
+  if (canReadAcademicMasters(roles) || hasAnyRole(roles, ["FACULTY"])) return;
+  throw new AppError("FORBIDDEN", "You do not have access to academic setup.");
+}
+
+async function requireReader() {
+  configuredOrThrow();
+  const session = await requireActiveUser();
+  assertCanReadCampusSetup(session.roles);
+  const campus = await resolveSetupCampus();
+  return { session, campus };
+}
+
+async function requireManager(clientCampusId?: string | null) {
+  configuredOrThrow();
+  const session = await requireActiveUser();
+  assertCanManageAcademicMasters(session.roles);
+  const campus = await resolveSetupCampus(clientCampusId);
+  return { session, campus };
+}
+
+function denyCrossCampus(kind: "house" | "section"): never {
+  throw new AppError(
+    "FORBIDDEN",
+    kind === "house"
+      ? "That house is not available on your campus."
+      : "That section is not available on your campus.",
+  );
+}
+
+async function loadHouseRow(houseId: string, campusId: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_houses")
+    .select("id, campus_id, code, name, status, display_order")
+    .eq("id", houseId)
+    .maybeSingle();
+  if (error) {
+    logger.error("House lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "House could not be loaded.");
+  }
+  if (!data || !visibleInNormalSetupList(data.campus_id as string | null, campusId)) {
+    denyCrossCampus("house");
+  }
+  return data;
+}
+
+async function loadSectionRow(sectionId: string, campusId: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("sections")
+    .select("id, name, campus_id, batch_id, status")
+    .eq("id", sectionId)
+    .maybeSingle();
+  if (error) {
+    logger.error("Section lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Section could not be loaded.");
+  }
+  if (!data || !visibleInNormalSetupList(data.campus_id as string | null, campusId)) {
+    denyCrossCampus("section");
+  }
+  return data;
+}
+
+function asMentor(
+  row: {
+    id: string;
+    faculty_user_id: string;
+    effective_from: string;
+    effective_to: string | null;
+    status: string;
+  },
+  names: Map<string, string>,
+): HouseMentorSnapshot {
+  return {
+    assignmentId: row.id,
+    facultyUserId: row.faculty_user_id,
+    facultyName: names.get(row.faculty_user_id) ?? "Faculty",
+    effectiveFrom: row.effective_from,
+    effectiveTo: row.effective_to,
+    status: row.status === "CLOSED" ? "CLOSED" : "ACTIVE",
+  };
+}
+
+export async function listAcademicHouses(): Promise<AcademicHouseRecord[]> {
+  const { campus } = await requireReader();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("academic_houses")
+    .select("id, campus_id, code, name, status, display_order")
+    .eq("campus_id", campus.id)
+    .order("display_order", { ascending: true })
+    .order("name", { ascending: true })
+    .limit(200);
+  if (error) {
+    logger.error("House list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Houses could not be loaded.");
+  }
+
+  const houses = (data ?? []).filter((row) =>
+    visibleInNormalSetupList(row.campus_id as string | null, campus.id),
+  );
+  const houseIds = houses.map((row) => row.id as string);
+  const studentCount = new Map<string, number>();
+  const mentorsByHouse = new Map<string, HouseMentorSnapshot[]>();
+
+  if (houseIds.length > 0) {
+    const [students, mentors] = await Promise.all([
+      supabase
+        .from("student_house_assignments")
+        .select("house_id")
+        .eq("status", "ACTIVE")
+        .in("house_id", houseIds)
+        .limit(5000),
+      supabase
+        .from("academic_house_mentor_assignments")
+        .select("id, house_id, faculty_user_id, effective_from, effective_to, status")
+        .in("house_id", houseIds)
+        .order("effective_from", { ascending: false })
+        .limit(500),
+    ]);
+    if (students.error) {
+      logger.error("House student count failed", { code: students.error.code });
+      throw new AppError("INTERNAL_ERROR", "Houses could not be loaded.");
+    }
+    if (mentors.error) {
+      logger.error("House mentor list failed", { code: mentors.error.code });
+      throw new AppError("INTERNAL_ERROR", "Houses could not be loaded.");
+    }
+    for (const row of students.data ?? []) {
+      const houseId = row.house_id as string;
+      studentCount.set(houseId, (studentCount.get(houseId) ?? 0) + 1);
+    }
+    const facultyIds = [
+      ...new Set((mentors.data ?? []).map((row) => row.faculty_user_id as string)),
+    ];
+    const names = await loadUserNames(facultyIds);
+    for (const row of mentors.data ?? []) {
+      const houseId = row.house_id as string;
+      const list = mentorsByHouse.get(houseId) ?? [];
+      list.push(
+        asMentor(
+          {
+            id: row.id as string,
+            faculty_user_id: row.faculty_user_id as string,
+            effective_from: row.effective_from as string,
+            effective_to: (row.effective_to as string | null) ?? null,
+            status: row.status as string,
+          },
+          names,
+        ),
+      );
+      mentorsByHouse.set(houseId, list);
+    }
+  }
+
+  return houses.map((row) => {
+    const history = mentorsByHouse.get(row.id as string) ?? [];
+    const current = history.find((item) => item.status === "ACTIVE") ?? null;
+    return {
+      id: row.id as string,
+      campusId: campus.id,
+      campusName: campus.name,
+      code: row.code as string,
+      name: row.name as string,
+      status: row.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+      displayOrder: Number(row.display_order ?? 0),
+      studentCount: studentCount.get(row.id as string) ?? 0,
+      mentor: current,
+      mentorHistory: history.filter((item) => item.status === "CLOSED"),
+    };
+  });
+}
+
+async function loadUserNames(userIds: string[]) {
+  const names = new Map<string, string>();
+  if (userIds.length === 0) return names;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.from("users").select("id, full_name").in("id", userIds);
+  if (error) {
+    logger.error("Faculty name lookup failed", { code: error.code });
+    return names;
+  }
+  for (const row of data ?? []) {
+    names.set(row.id as string, String(row.full_name ?? "Faculty"));
+  }
+  return names;
+}
+
+export async function getAcademicHouse(houseId: string): Promise<AcademicHouseRecord> {
+  const houses = await listAcademicHouses();
+  const house = houses.find((item) => item.id === houseId);
+  if (!house) denyCrossCampus("house");
+  return house;
+}
+
+function parseHouseWrite(input: { name?: string; displayOrder?: number | string | null; code?: string }) {
+  const name = input.name?.trim() ?? "";
+  if (!name) {
+    throw new AppError("VALIDATION_ERROR", "House name is required.", {
+      fieldErrors: { name: "House name is required." },
+    });
+  }
+  const orderRaw = input.displayOrder;
+  const displayOrder =
+    orderRaw == null || orderRaw === ""
+      ? 0
+      : Number(orderRaw);
+  if (!Number.isInteger(displayOrder)) {
+    throw new AppError("VALIDATION_ERROR", "Display order must be a whole number.", {
+      fieldErrors: { displayOrder: "Display order must be a whole number." },
+    });
+  }
+  return { name, displayOrder };
+}
+
+export async function createAcademicHouse(input: {
+  code: string;
+  name: string;
+  displayOrder?: number | string | null;
+  clientCampusId?: string | null;
+}) {
+  const code = input.code.trim().toUpperCase();
+  if (!/^[A-Z0-9_]+$/.test(code)) {
+    throw new AppError("VALIDATION_ERROR", "House code must use letters, numbers, and underscores.", {
+      fieldErrors: { code: "Use letters, numbers, and underscores." },
+    });
+  }
+  const parsed = parseHouseWrite(input);
+  const { campus } = await requireManager(input.clientCampusId);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("create_academic_house", {
+    p_campus_id: campus.id,
+    p_code: code,
+    p_name: parsed.name,
+    p_display_order: parsed.displayOrder,
+  });
+  if (error) throwDb(error, "create_academic_house failed");
+  return { id: data as string };
+}
+
+export async function updateAcademicHouse(input: {
+  houseId: string;
+  name: string;
+  displayOrder?: number | string | null;
+  status: "ACTIVE" | "INACTIVE";
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  const parsed = parseHouseWrite(input);
+  const { campus } = await requireManager(input.clientCampusId);
+  await loadHouseRow(input.houseId, campus.id);
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.rpc("update_academic_house", {
+    p_house_id: input.houseId,
+    p_campus_id: campus.id,
+    p_name: parsed.name,
+    p_display_order: parsed.displayOrder,
+    p_status: input.status,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "update_academic_house failed");
+}
+
+/** Deactivate or activate. Houses are never deleted. */
+export async function setAcademicHouseStatus(input: {
+  houseId: string;
+  status: "ACTIVE" | "INACTIVE";
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  const { campus } = await requireManager(input.clientCampusId);
+  const house = await loadHouseRow(input.houseId, campus.id);
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.rpc("update_academic_house", {
+    p_house_id: input.houseId,
+    p_campus_id: campus.id,
+    p_name: house.name as string,
+    p_display_order: Number(house.display_order ?? 0),
+    p_status: input.status,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "update_academic_house status failed");
+}
+
+export async function assignAcademicHouseMentor(input: {
+  houseId: string;
+  facultyUserId: string;
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  if (!input.facultyUserId) {
+    throw new AppError("VALIDATION_ERROR", "Choose an Academics faculty member on this campus.", {
+      fieldErrors: { facultyUserId: "Choose a faculty member." },
+    });
+  }
+  const { campus } = await requireManager(input.clientCampusId);
+  const house = await loadHouseRow(input.houseId, campus.id);
+  if (house.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Activate the house before assigning a mentor.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("assign_academic_house_mentor", {
+    p_house_id: input.houseId,
+    p_faculty_user_id: input.facultyUserId,
+    p_campus_id: campus.id,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "assign_academic_house_mentor failed");
+  return { id: data as string };
+}
+
+export async function listCampusAcademicsFaculty(): Promise<CampusFacultyOption[]> {
+  const { session, campus } = await requireReader();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: accessRows, error } = await supabase
+    .from("user_campus_access")
+    .select("user_id")
+    .eq("campus_id", campus.id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .limit(500);
+  if (error) {
+    logger.error("Campus faculty access lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Faculty could not be loaded.");
+  }
+  const userIds = [...new Set((accessRows ?? []).map((row) => row.user_id as string))];
+  if (userIds.length === 0) return [];
+
+  const [profiles, roles, modules, users] = await Promise.all([
+    supabase
+      .from("faculty_profiles")
+      .select("user_id, full_name, employee_id, status")
+      .eq("institution_id", session.user.institution_id)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase.from("user_roles").select("user_id, roles!inner(code)").eq("status", "ACTIVE").in("user_id", userIds),
+    supabase
+      .from("user_module_access")
+      .select("user_id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("module", "ACADEMICS")
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase.from("users").select("id, full_name, status").eq("status", "ACTIVE").in("id", userIds),
+  ]);
+  if (profiles.error || roles.error || modules.error || users.error) {
+    logger.error("Campus faculty lookup failed");
+    throw new AppError("INTERNAL_ERROR", "Faculty could not be loaded.");
+  }
+
+  const profileByUser = new Map(
+    (profiles.data ?? []).map((row) => [row.user_id as string, row]),
+  );
+  const roleUsers = new Set<string>();
+  for (const row of roles.data ?? []) {
+    const code = (row.roles as { code?: string } | { code?: string }[] | null);
+    const codes = Array.isArray(code) ? code : code ? [code] : [];
+    if (codes.some((item) => item.code === "FACULTY" || item.code === "FACULTY_COORDINATOR")) {
+      roleUsers.add(row.user_id as string);
+    }
+  }
+  const moduleUsers = new Set((modules.data ?? []).map((row) => row.user_id as string));
+  const userById = new Map((users.data ?? []).map((row) => [row.id as string, row]));
+
+  return userIds
+    .filter((userId) => {
+      const user = userById.get(userId);
+      if (!user) return false;
+      const hasProfile = profileByUser.has(userId);
+      const hasRole = roleUsers.has(userId);
+      const hasModule = moduleUsers.has(userId);
+      return (hasProfile || hasRole) && (hasRole || hasModule);
+    })
+    .map((userId) => {
+      const profile = profileByUser.get(userId);
+      const user = userById.get(userId);
+      return {
+        userId,
+        fullName: String(profile?.full_name ?? user?.full_name ?? "Faculty"),
+        employeeId: profile?.employee_id ? String(profile.employee_id) : null,
+      };
+    })
+    .sort((left, right) => left.fullName.localeCompare(right.fullName));
+}
+
+export async function getSectionClassTeacherDetail(
+  sectionId: string,
+): Promise<SectionClassTeacherDetail> {
+  const { campus } = await requireReader();
+  const section = await loadSectionRow(sectionId, campus.id);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("id, faculty_user_id, effective_from, effective_to, status")
+    .eq("section_id", sectionId)
+    .order("effective_from", { ascending: false })
+    .limit(100);
+  if (error) {
+    logger.error("Class teacher history failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Class teacher could not be loaded.");
+  }
+  const names = await loadUserNames([
+    ...new Set((data ?? []).map((row) => row.faculty_user_id as string)),
+  ]);
+  const rows: ClassTeacherSnapshot[] = (data ?? []).map((row) => ({
+    assignmentId: row.id as string,
+    facultyUserId: row.faculty_user_id as string,
+    facultyName: names.get(row.faculty_user_id as string) ?? "Faculty",
+    effectiveFrom: row.effective_from as string,
+    effectiveTo: (row.effective_to as string | null) ?? null,
+    status: row.status === "CLOSED" ? "CLOSED" : "ACTIVE",
+  }));
+  return {
+    sectionId,
+    sectionName: String(section.name ?? "Section"),
+    campusId: campus.id,
+    current: rows.find((row) => row.status === "ACTIVE") ?? null,
+    history: rows.filter((row) => row.status === "CLOSED"),
+  };
+}
+
+export async function assignSectionClassTeacher(input: {
+  sectionId: string;
+  facultyUserId: string;
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  if (!input.facultyUserId) {
+    throw new AppError("VALIDATION_ERROR", "Choose an Academics faculty member on this campus.", {
+      fieldErrors: { facultyUserId: "Choose a faculty member." },
+    });
+  }
+  const { campus } = await requireManager(input.clientCampusId);
+  await loadSectionRow(input.sectionId, campus.id);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("assign_section_class_teacher", {
+    p_section_id: input.sectionId,
+    p_faculty_user_id: input.facultyUserId,
+    p_campus_id: campus.id,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "assign_section_class_teacher failed");
+  return { id: data as string };
+}
+
+export async function scopeSetupMasterOptions(
+  options: MasterOptionsPayload,
+): Promise<MasterOptionsPayload> {
+  const { session, campus } = await requireReader();
+  const supabase = await createAuthenticatedServerClient();
+  const [batches, sections] = await Promise.all([
+    supabase
+      .from("batches")
+      .select("id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("campus_id", campus.id)
+      .limit(500),
+    supabase
+      .from("sections")
+      .select("id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("campus_id", campus.id)
+      .limit(500),
+  ]);
+  if (batches.error || sections.error) {
+    logger.error("Campus master option scope failed");
+    throw new AppError("INTERNAL_ERROR", "Campus academic setup could not be loaded.");
+  }
+  const batchIds = new Set((batches.data ?? []).map((row) => row.id as string));
+  const sectionIds = new Set((sections.data ?? []).map((row) => row.id as string));
+  return {
+    ...options,
+    batches: options.batches.filter((batch) => batchIds.has(batch.id)),
+    sections: options.sections.filter((section) => sectionIds.has(section.id)),
+  };
+}
+
+export async function listCampusSections(query: ListQuery): Promise<{
+  items: Record<string, string | number | null>[];
+  total: number;
+  teachers: Record<string, { facultyName: string; effectiveFrom: string }>;
+}> {
+  const { session, campus } = await requireReader();
+  const supabase = await createAuthenticatedServerClient();
+  const from = listOffset(query);
+  const to = from + query.pageSize - 1;
+  let request = supabase
+    .from("sections")
+    .select("*", { count: "exact" })
+    .eq("institution_id", session.user.institution_id)
+    .eq("campus_id", campus.id)
+    .order("updated_at", { ascending: false })
+    .range(from, to);
+  if (query.status !== "ALL") {
+    request = request.eq("status", query.status);
+  }
+  if (query.search) {
+    const filters = ["name", "code"]
+      .map((column) => `${column}.ilike.%${query.search.replaceAll("%", "\\%")}%`)
+      .join(",");
+    request = request.or(filters);
+  }
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Campus section list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Sections could not be loaded.");
+  }
+  const items = ((data ?? []) as Record<string, string | number | null>[]).filter((row) =>
+    visibleInNormalSetupList(row.campus_id == null ? null : String(row.campus_id), campus.id),
+  );
+  const sectionIds = items.map((row) => String(row.id));
+  const teachers: Record<string, { facultyName: string; effectiveFrom: string }> = {};
+  if (sectionIds.length > 0) {
+    const { data: assignments, error: teacherError } = await supabase
+      .from("section_class_teacher_assignments")
+      .select("section_id, faculty_user_id, effective_from, status")
+      .eq("status", "ACTIVE")
+      .in("section_id", sectionIds);
+    if (teacherError) {
+      logger.error("Section class teacher list failed", { code: teacherError.code });
+      throw new AppError("INTERNAL_ERROR", "Class teachers could not be loaded.");
+    }
+    const names = await loadUserNames([
+      ...new Set((assignments ?? []).map((row) => row.faculty_user_id as string)),
+    ]);
+    for (const row of assignments ?? []) {
+      teachers[row.section_id as string] = {
+        facultyName: names.get(row.faculty_user_id as string) ?? "Faculty",
+        effectiveFrom: row.effective_from as string,
+      };
+    }
+  }
+  return { items, total: count ?? items.length, teachers };
+}
