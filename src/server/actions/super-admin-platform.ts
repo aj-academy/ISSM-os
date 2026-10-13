@@ -10,6 +10,7 @@ import {
   listModuleAdmins,
   listPlatformUsers,
   revokeModuleAccess,
+  reassignUserCampus,
   revokeModuleAdmin,
   setPlatformUserStatus,
   type ModuleAdminRow,
@@ -99,15 +100,31 @@ export async function listModuleAdminsAction(
 export async function assignModuleAdminAction(input: {
   userId: string;
   module: string;
+  campusId: string;
   reason?: string;
 }): Promise<SuperAdminActionResult> {
   try {
     if (!isOsModule(input.module)) return { ok: false, message: "Unknown module." };
+    if (!input.campusId) return { ok: false, message: "Campus is required for a module admin." };
     await assignModuleAdmin({
       userId: input.userId,
       module: input.module,
+      campusId: input.campusId,
       reason: input.reason ?? null,
     });
+    revalidateSuperAdmin();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function reassignUserCampusAction(input: {
+  userId: string;
+  campusId: string;
+}): Promise<SuperAdminActionResult> {
+  try {
+    await reassignUserCampus(input);
     revalidateSuperAdmin();
     return { ok: true, data: undefined };
   } catch (error) {

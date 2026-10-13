@@ -232,7 +232,7 @@ export function PlacementTeamWorkspace({
       {addOpen ? (
         <AcademicsLargeModal
           title="Add Placement Coordinator"
-          subtitle="Role is fixed to Placement Coordinator. Scope is Institution — Placements."
+          subtitle="Role is fixed to Placement Coordinator. Campus is assigned automatically from your campus."
           onClose={closeAdd}
           error={error}
           footer={

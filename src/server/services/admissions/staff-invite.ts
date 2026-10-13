@@ -15,6 +15,7 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { assignAdmissionsStaffRole } from "@/server/services/admissions/memberships";
+import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/services/campuses/access";
 import {
   authInviteRedirectTo,
   ensureAuthAppUser,
@@ -51,11 +52,20 @@ function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, r
 export async function inviteAdmissionsStaff(input: unknown, requestedInstitutionId?: string) {
   requireConfigured();
   const ctx = await requireAdmissionsSuperAdmin();
+  await resolveActorCampusId();
   const institutionId = resolveInstitutionId(
     ctx.session.user.institution_id,
     requestedInstitutionId,
   );
-  const parsed = admissionsStaffInviteSchema.safeParse(input);
+  const rawInput =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? Object.fromEntries(
+          Object.entries(input as Record<string, unknown>).filter(
+            ([key]) => key !== "campusId" && key !== "campus_id" && key !== "campus",
+          ),
+        )
+      : input;
+  const parsed = admissionsStaffInviteSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
       fieldErrors: zodFieldErrors(parsed.error),
@@ -124,6 +134,7 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     );
   }
 
+  await grantInheritedCampusAccess(identity.id, "ADMISSIONS");
   await assignAdmissionsStaffRole({ userId: identity.id, roleCode }, institutionId);
 
   await writeAuditLog({

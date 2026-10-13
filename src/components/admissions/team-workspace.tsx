@@ -429,7 +429,7 @@ export function AdmissionsTeamWorkspace({
           >
             <AdmissionsDialogHeader
               title="Add Staff"
-              description="Send an invite. The user sets their own password. Administrators never set or see staff passwords."
+              description="Send an invite. The user sets their own password. Administrators never set or see staff passwords. Campus is assigned automatically from your campus."
             />
             <form action={inviteAction} className="mt-4 space-y-3">
               <AdmissionsField id="fullName" label="Full name" required>

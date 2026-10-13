@@ -25,6 +25,7 @@ import {
   setPlatformUserStatusAction,
 } from "@/server/actions/super-admin-platform";
 import type { PlatformUserDetail, PlatformUserDirectoryRow } from "@/server/services/global-admin/platform-access";
+import type { CampusOption } from "@/lib/campus/view-context";
 
 type Panel = "view" | "access" | "status" | null;
 
@@ -53,11 +54,20 @@ function moduleRolesSummary(row: PlatformUserDirectoryRow) {
   return parts.length ? parts.join(" · ") : "—";
 }
 
+function campusSummary(row: PlatformUserDirectoryRow) {
+  if (row.platform_roles.includes("GLOBAL_SUPER_ADMIN") || row.platform_roles.includes("SUPER_ADMIN")) {
+    return "All campuses";
+  }
+  return row.campus_name ?? "Campus Not Assigned";
+}
+
 export function SuperAdminUsersWorkspace({
   initialUsers,
+  campuses,
   loadError,
 }: {
   initialUsers: PlatformUserDirectoryRow[];
+  campuses: CampusOption[];
   loadError?: string;
 }) {
   const router = useRouter();
@@ -258,6 +268,7 @@ export function SuperAdminUsersWorkspace({
                 <th className="py-2 pr-3 font-medium">Platform Role</th>
                 <th className="py-2 pr-3 font-medium">Module Access</th>
                 <th className="py-2 pr-3 font-medium">Module Roles</th>
+                <th className="py-2 pr-3 font-medium">Campus</th>
                 <th className="py-2 font-medium">Actions</th>
               </tr>
             </thead>
@@ -270,6 +281,7 @@ export function SuperAdminUsersWorkspace({
                   <td className="py-2 pr-3">{platformRolesSummary(row.platform_roles)}</td>
                   <td className="py-2 pr-3">{moduleAccessSummary(row.module_access)}</td>
                   <td className="py-2 pr-3">{moduleRolesSummary(row)}</td>
+                  <td className="py-2 pr-3">{campusSummary(row)}</td>
                   <td className="py-2">
                     <SuperAdminIconActions>
                       <SuperAdminIconAction
@@ -490,7 +502,7 @@ export function SuperAdminUsersWorkspace({
         </AcademicsLargeModal>
       ) : null}
 
-      <InviteUserWizard open={inviteOpen} onClose={() => setInviteOpen(false)} />
+      <InviteUserWizard open={inviteOpen} campuses={campuses} onClose={() => setInviteOpen(false)} />
 
       {confirmRevoke && selected ? (
         <AcademicConfirmDialog

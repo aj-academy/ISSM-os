@@ -31,16 +31,23 @@ import type {
   ModuleAdminRow,
   PlatformUserDirectoryRow,
 } from "@/server/services/global-admin/platform-access";
+import type { CampusOption } from "@/lib/campus/view-context";
+import { reassignUserCampusAction } from "@/server/actions/super-admin-platform";
+
+const CAMPUS_REASSIGN_NOTE =
+  "This changes the USER'S ACCESS. It does NOT transfer students or historical records.";
 
 type AssignStep = 1 | 2 | 3;
 
 export function SuperAdminModuleAdminsWorkspace({
   admins,
   users,
+  campuses,
   loadError,
 }: {
   admins: ModuleAdminRow[];
   users: PlatformUserDirectoryRow[];
+  campuses: CampusOption[];
   loadError?: string;
 }) {
   const router = useRouter();
@@ -51,11 +58,14 @@ export function SuperAdminModuleAdminsWorkspace({
   const [assignStep, setAssignStep] = useState<AssignStep>(1);
   const [assignModule, setAssignModule] = useState<OsModule>("ACADEMICS");
   const [assignUserId, setAssignUserId] = useState("");
+  const [assignCampusId, setAssignCampusId] = useState("");
   const [assignQuery, setAssignQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ModuleAdminRow | null>(null);
   const [successModule, setSuccessModule] = useState<OsModule | null>(null);
   const [viewTarget, setViewTarget] = useState<ModuleAdminRow | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<ModuleAdminRow | null>(null);
+  const [reassignCampusId, setReassignCampusId] = useState("");
 
   const byModule = useMemo(() => {
     const map: Record<OsModule, ModuleAdminRow[]> = {
@@ -97,6 +107,7 @@ export function SuperAdminModuleAdminsWorkspace({
   function openAssign(module: OsModule) {
     setAssignModule(module);
     setAssignUserId("");
+    setAssignCampusId("");
     setAssignQuery("");
     setAssignStep(1);
     setSuccessModule(null);
@@ -116,11 +127,16 @@ export function SuperAdminModuleAdminsWorkspace({
       setError("Select a user.");
       return;
     }
+    if (!assignCampusId) {
+      setError("Campus is required for a module admin.");
+      return;
+    }
     startTransition(async () => {
       setError(null);
       const result = await assignModuleAdminAction({
         userId: assignUserId,
         module: assignModule,
+        campusId: assignCampusId,
       });
       if (!result.ok) {
         setError(result.message);
@@ -264,6 +280,9 @@ export function SuperAdminModuleAdminsWorkspace({
                           <span className="ml-2 text-xs text-muted-foreground">
                             {userStatusLabel(row.status)}
                           </span>
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {row.campus_name ?? "Campus Not Assigned"}
+                          </span>
                         </p>
                       </div>
                       <SuperAdminIconActions>
@@ -271,6 +290,14 @@ export function SuperAdminModuleAdminsWorkspace({
                           label="View module admin"
                           icon="view"
                           onClick={() => setViewTarget(row)}
+                        />
+                        <SuperAdminIconAction
+                          label="Change campus"
+                          icon="manage"
+                          onClick={() => {
+                            setReassignTarget(row);
+                            setReassignCampusId("");
+                          }}
                         />
                         <SuperAdminIconAction
                           label="Revoke module admin"
@@ -344,7 +371,7 @@ export function SuperAdminModuleAdminsWorkspace({
                   <Button
                     type="button"
                     size="compact"
-                    disabled={pending || !assignUserId}
+                    disabled={pending || !assignUserId || !assignCampusId}
                     onClick={() => setAssignStep(2)}
                   >
                     Continue
@@ -413,6 +440,25 @@ export function SuperAdminModuleAdminsWorkspace({
                       ))}
                     </select>
                   </label>
+                  <label className="block">
+                    <span className="mb-1 block text-muted-foreground">
+                      Campus <span className="text-[var(--issm-danger)]" aria-hidden>*</span>
+                    </span>
+                    <select
+                      aria-label="Campus"
+                      value={assignCampusId}
+                      onChange={(event) => setAssignCampusId(event.target.value)}
+                      className="h-9 w-full cursor-pointer rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                      required
+                    >
+                      <option value="">Select a campus</option>
+                      {campuses.map((campus) => (
+                        <option key={campus.id} value={campus.id}>
+                          {campus.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <p className="text-muted-foreground">
                     To invite a new identity first, use Users → Invite user, then assign Module Admin
                     here.
@@ -437,6 +483,10 @@ export function SuperAdminModuleAdminsWorkspace({
                   <p>
                     <span className="text-muted-foreground">Admin Role:</span>{" "}
                     {moduleAdminDisplayLabel(assignModule)}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Campus:</span>{" "}
+                    {campuses.find((campus) => campus.id === assignCampusId)?.name ?? "Select a campus"}
                   </p>
                   <p>
                     <span className="text-muted-foreground">Status:</span> Active assignment
@@ -480,6 +530,10 @@ export function SuperAdminModuleAdminsWorkspace({
                 {moduleAdminDisplayLabel(viewTarget.module)}
               </span>
             </p>
+            <p>
+              <span className="text-muted-foreground">Campus:</span>{" "}
+              {viewTarget.campus_name ?? "Campus Not Assigned"}
+            </p>
             <p className="text-muted-foreground">{moduleAdminHandoffNote(viewTarget.module)}</p>
           </div>
         </AcademicsLargeModal>
@@ -495,6 +549,71 @@ export function SuperAdminModuleAdminsWorkspace({
           onClose={() => setRevokeTarget(null)}
           onConfirm={revoke}
         />
+      ) : null}
+
+      {reassignTarget ? (
+        <AcademicsLargeModal
+          title="Change campus access"
+          subtitle={reassignTarget.full_name}
+          onClose={() => setReassignTarget(null)}
+          error={error}
+          footer={
+            <>
+              <Button type="button" size="compact" variant="outline" onClick={() => setReassignTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                disabled={pending || !reassignCampusId}
+                onClick={() => {
+                  startTransition(async () => {
+                    const result = await reassignUserCampusAction({
+                      userId: reassignTarget.user_id,
+                      campusId: reassignCampusId,
+                    });
+                    if (!result.ok) {
+                      setError(result.message);
+                      return;
+                    }
+                    setReassignTarget(null);
+                    toast.success("Campus access updated.");
+                    refresh();
+                  });
+                }}
+              >
+                Change campus
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-sm">
+            <p>
+              <span className="text-muted-foreground">Old:</span>{" "}
+              {reassignTarget.campus_name ?? "Campus Not Assigned"}
+            </p>
+            <label className="block">
+              <span className="mb-1 block text-muted-foreground">New</span>
+              <select
+                aria-label="New campus"
+                value={reassignCampusId}
+                onChange={(event) => setReassignCampusId(event.target.value)}
+                className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+              >
+                <option value="">Select a campus</option>
+                {campuses.map((campus) => (
+                  <option key={campus.id} value={campus.id}>
+                    {campus.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              New: {campuses.find((campus) => campus.id === reassignCampusId)?.name ?? "—"}
+            </p>
+            <p>{CAMPUS_REASSIGN_NOTE}</p>
+          </div>
+        </AcademicsLargeModal>
       ) : null}
     </div>
   );

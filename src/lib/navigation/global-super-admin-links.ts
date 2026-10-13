@@ -24,6 +24,13 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "Platform",
   },
   {
+    href: "/super-admin/campuses",
+    label: "Campuses",
+    key: "campuses",
+    icon: "Building2",
+    group: "Platform",
+  },
+  {
     href: "/super-admin/data",
     label: "Overview",
     key: "data",

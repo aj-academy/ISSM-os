@@ -16,6 +16,7 @@ import {
   type ModuleRoleSelection,
 } from "@/lib/super-admin/onboarding-roles";
 import { moduleAccessLabel, moduleRoleLabel } from "@/lib/super-admin/role-labels";
+import type { CampusOption } from "@/lib/campus/view-context";
 import { invitePlatformUserAction } from "@/server/actions/super-admin-governance";
 
 type Step = 1 | 2 | 3 | 4;
@@ -29,9 +30,11 @@ type SuccessState = {
 
 export function InviteUserWizard({
   open,
+  campuses,
   onClose,
 }: {
   open: boolean;
+  campuses: CampusOption[];
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -42,6 +45,7 @@ export function InviteUserWizard({
   const [phone, setPhone] = useState("");
   const [modules, setModules] = useState<OsModule[]>([]);
   const [moduleRoles, setModuleRoles] = useState<ModuleRoleSelection>({});
+  const [campusId, setCampusId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessState | null>(null);
 
@@ -52,6 +56,7 @@ export function InviteUserWizard({
     setPhone("");
     setModules([]);
     setModuleRoles({});
+    setCampusId("");
     setError(null);
     setSuccess(null);
   }
@@ -98,6 +103,9 @@ export function InviteUserWizard({
     return payload;
   }, [moduleRoles, modules]);
 
+  const needsCampus = modules.some((osModule) => moduleRoles[osModule] === "MODULE_ADMIN");
+  const selectedCampus = campuses.find((campus) => campus.id === campusId) ?? null;
+
   function submit() {
     setError(null);
     startTransition(async () => {
@@ -107,6 +115,7 @@ export function InviteUserWizard({
         phone: phone.trim() || undefined,
         modules,
         moduleRoles: rolePayload,
+        campusId: needsCampus ? campusId : undefined,
       });
       if (!result.ok) {
         setError(result.message);
@@ -165,13 +174,17 @@ export function InviteUserWizard({
               <Button
                 type="button"
                 size="compact"
-                disabled={pending || (step === 1 && (!fullName.trim() || !email.trim()))}
+                disabled={
+                  pending ||
+                  (step === 1 && (!fullName.trim() || !email.trim())) ||
+                  (step === 3 && needsCampus && !campusId)
+                }
                 onClick={() => setStep((step + 1) as Step)}
               >
                 Continue
               </Button>
             ) : (
-              <Button type="button" size="compact" disabled={pending} onClick={submit}>
+              <Button type="button" size="compact" disabled={pending || (needsCampus && !campusId)} onClick={submit}>
                 {pending ? "Sending invite..." : "Create / Invite"}
               </Button>
             )}
@@ -328,6 +341,26 @@ export function InviteUserWizard({
                   </div>
                 ))
               )}
+              {needsCampus ? (
+                <label className="block">
+                  <span className="mb-1 block text-muted-foreground">
+                    Campus <span className="text-[var(--issm-danger)]">*</span>
+                  </span>
+                  <select
+                    aria-label="Campus"
+                    value={campusId}
+                    onChange={(event) => setCampusId(event.target.value)}
+                    className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                  >
+                    <option value="">Select a campus</option>
+                    {campuses.map((campus) => (
+                      <option key={campus.id} value={campus.id}>
+                        {campus.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
             </div>
           ) : null}
 
@@ -362,6 +395,12 @@ export function InviteUserWizard({
                   </p>
                 ))}
               </section>
+              {needsCampus ? (
+                <section className="space-y-1">
+                  <h3 className="font-semibold">Campus</h3>
+                  <p>{selectedCampus?.name ?? "Select a campus"}</p>
+                </section>
+              ) : null}
             </div>
           ) : null}
         </div>
