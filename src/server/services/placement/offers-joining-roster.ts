@@ -3,10 +3,15 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { historicalPlacementCampus } from "@/lib/placement/historical-campus";
 import { assertCanManagePlacementOffer } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 export { summarizeDriveOutcomeRoster } from "@/lib/placement/drive-outcome-display";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  loadOfferSnapshotCampusById,
+  loadRegistrationSnapshotCampusById,
+} from "@/server/services/placement/historical-campus-snapshots";
 import { loadPlacementJourneyStudentDisplays } from "@/server/services/placement/journey-student-display";
 import type {
   PlacementDriveOutcomeRosterRow,
@@ -90,7 +95,7 @@ function mapRosterRow(row: Record<string, unknown>): PlacementDriveOutcomeRoster
     full_name: displayOrDash(row.full_name as string | null | undefined),
     register_number: displayOrDash(row.register_number as string | null | undefined),
     department: row.department != null ? String(row.department) : null,
-    campus: row.campus != null ? String(row.campus) : null,
+    campus: null,
     specialization: row.specialization != null ? String(row.specialization) : null,
     // Final selection
     final_selection_result_id:
@@ -188,7 +193,7 @@ async function listRosterComposed(
   // Load REGISTERED registrations
   const { data: registrations, error: regError } = await supabase
     .from("placement_registrations")
-    .select("id, student_id")
+    .select("id, student_id, campus_code")
     .eq("drive_id", driveId)
     .eq("institution_id", institutionId)
     .eq("status", "REGISTERED");
@@ -261,7 +266,7 @@ async function listRosterComposed(
     const { data: offers, error: offersError } = await supabase
       .from("placement_offers")
       .select(
-        "id, final_selection_result_id, status, offered_role, offered_location, employment_type, annual_ctc, fixed_compensation, variable_compensation, stipend, offer_date, acceptance_deadline, expected_joining_date, offer_letter_reference, staff_remarks, student_decision_at, decline_reason_code, decline_reason_text, decision_confirmation_source, decision_confirmation_reference, decision_notes, published_at",
+        "id, final_selection_result_id, status, offered_role, offered_location, employment_type, annual_ctc, fixed_compensation, variable_compensation, stipend, offer_date, acceptance_deadline, expected_joining_date, offer_letter_reference, staff_remarks, student_decision_at, decline_reason_code, decline_reason_text, decision_confirmation_source, decision_confirmation_reference, decision_notes, published_at, campus_code",
       )
       .in("final_selection_result_id", resultIds)
       .eq("institution_id", institutionId);
@@ -343,7 +348,13 @@ async function listRosterComposed(
       full_name: displayOrDash(display?.name),
       register_number: displayOrDash(display?.registerNumber),
       department,
-      campus: display?.campus ?? qual?.campus ?? null,
+      campus: offer
+        ? historicalPlacementCampus(
+            offer.campus_code == null ? null : String(offer.campus_code),
+          )
+        : historicalPlacementCampus(
+            reg.campus_code == null ? null : String(reg.campus_code),
+          ),
       specialization: display?.specialization ?? qual?.specialization ?? null,
       final_selection_result_id: result ? String(result.id) : null,
       final_result_status: finalResultStatus,
@@ -428,7 +439,43 @@ export async function listPlacementDriveOutcomeRoster(
   }
 
   const rows = Array.isArray(data) ? data : [];
-  return (rows as Record<string, unknown>[]).map(mapRosterRow);
+  return applyRosterSnapshotCampus(
+    supabase,
+    session.user.institution_id,
+    (rows as Record<string, unknown>[]).map(mapRosterRow),
+  );
+}
+
+/**
+ * The outcome RPC still returns the live qualification campus. Replace it
+ * with the registration snapshot, or the offer snapshot when an offer exists.
+ */
+async function applyRosterSnapshotCampus(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  rows: PlacementDriveOutcomeRosterRow[],
+) {
+  const [registrations, offers] = await Promise.all([
+    loadRegistrationSnapshotCampusById(
+      supabase,
+      institutionId,
+      rows.map((row) => row.registration_id),
+    ),
+    loadOfferSnapshotCampusById(
+      supabase,
+      institutionId,
+      rows.reduce<string[]>((ids, row) => {
+        if (row.offer_id) ids.push(row.offer_id);
+        return ids;
+      }, []),
+    ),
+  ]);
+  return rows.map((row) => ({
+    ...row,
+    campus: row.offer_id
+      ? (offers.get(row.offer_id) ?? null)
+      : (registrations.get(row.registration_id) ?? null),
+  }));
 }
 
 // summarizeDriveOutcomeRoster is re-exported above from @/lib/placement/drive-outcome-display

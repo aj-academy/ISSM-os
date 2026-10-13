@@ -1,7 +1,8 @@
 -- Phase 3A: canonical student campus transfer.
 -- One auth user, one public.users row, one student_profile.
 -- Historical enrolment, house, attendance, marks, and admission snapshots stay.
--- Placement rows are not written here. Phase 3B owns placement campus snapshots.
+-- The start RPC also syncs the current placement qualification campus in the
+-- same transaction. Historical placement snapshots are not rewritten here.
 -- Does not edit applied migrations. Does not backfill. Does not infer campus
 -- from awarding university.
 
@@ -112,6 +113,9 @@ declare
   v_transfer public.student_campus_transfers%rowtype;
   v_closed_enrolment uuid;
   v_closed_house uuid;
+  v_target_code text;
+  v_qual_campus text;
+  v_qual_synced boolean := false;
 begin
   if p_effective_on is null then
     raise exception 'EFFECTIVE_DATE_REQUIRED';
@@ -257,6 +261,29 @@ begin
     raise exception 'CAMPUS_MISMATCH';
   end if;
 
+  -- Current placement campus follows the student. Marks and the placement
+  -- identity stay. Section, house, and mentor on the qualification row are
+  -- current copies and are cleared. Historical drive snapshots are untouched.
+  select campus.code
+    into v_target_code
+  from public.campuses campus
+  where campus.id = p_to_campus_id
+    and campus.institution_id = v_inst;
+  v_qual_campus := case
+    when v_target_code in ('ALU', 'MUST') then v_target_code
+    else null
+  end;
+  update public.placement_student_qualifications
+  set campus = v_qual_campus,
+      section_name = null,
+      house = null,
+      mentor_id = null,
+      updated_by = v_actor,
+      updated_at = now()
+  where student_id = v_student.id
+    and institution_id = v_inst;
+  v_qual_synced := found;
+
   insert into public.audit_logs (
     institution_id, actor_user_id, actor_role, action, entity_type, entity_id,
     before_json, after_json, reason
@@ -264,7 +291,7 @@ begin
     v_inst,
     v_actor,
     v_role,
-    'STUDENT_CAMPUS_TRANSFERRED',
+    'STUDENT_CAMPUS_TRANSFER_STARTED',
     'student_campus_transfers',
     v_transfer.id,
     jsonb_build_object(
@@ -279,7 +306,9 @@ begin
       'user_id', v_student.user_id,
       'current_campus_id', p_to_campus_id,
       'transfer_id', v_transfer.id,
-      'status', 'READY_FOR_ALLOCATION'
+      'status', 'READY_FOR_ALLOCATION',
+      'placement_qualification_synced', v_qual_synced,
+      'placement_campus_code', v_qual_campus
     ),
     'CAMPUS_TRANSFER'
   );
@@ -292,7 +321,7 @@ end;
 $$;
 
 comment on function public.transfer_student_campus(uuid, uuid, date, text, text) is
-  'Move one student_profile from the locked current campus to p_to_campus_id. Closes the ACTIVE enrolment and ACTIVE house assignment. Does not insert a user or student_profile and does not rewrite admission, attendance, marks, timetable, or placement history. Errors: FORBIDDEN, STUDENT_NOT_FOUND, CAMPUS_REQUIRED, CAMPUS_NOT_FOUND, CAMPUS_INACTIVE, CAMPUS_FORBIDDEN, SAME_CAMPUS, TRANSFER_ALREADY_OPEN, EFFECTIVE_DATE_REQUIRED, EFFECTIVE_DATE_INVALID, TRANSFER_REASON_REQUIRED, CAMPUS_MISMATCH.';
+  'Move one student_profile from the locked current campus to p_to_campus_id. Closes the ACTIVE enrolment and ACTIVE house assignment. Syncs placement_student_qualifications.campus to the target campus code and clears current section, house, and mentor copies. Does not insert a user, student_profile, or placement identity, and does not rewrite admission, attendance, marks, timetable, or historical placement snapshots. Errors: FORBIDDEN, STUDENT_NOT_FOUND, CAMPUS_REQUIRED, CAMPUS_NOT_FOUND, CAMPUS_INACTIVE, CAMPUS_FORBIDDEN, SAME_CAMPUS, TRANSFER_ALREADY_OPEN, EFFECTIVE_DATE_REQUIRED, EFFECTIVE_DATE_INVALID, TRANSFER_REASON_REQUIRED, CAMPUS_MISMATCH.';
 
 revoke all on function public.transfer_student_campus(uuid, uuid, date, text, text)
   from public, anon;

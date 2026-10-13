@@ -35,6 +35,8 @@ vi.mock("@/server/db/authenticated-client", () => ({
 }));
 
 import {
+  sessionMayInitiateAcademicCampusTransfer,
+  sessionMayInitiateAdmissionsCampusTransfer,
   sessionMayInitiateCampusTransfer,
   transferStudentCampus,
 } from "@/server/services/campuses/transfer";
@@ -77,6 +79,17 @@ describe("student campus transfer service", () => {
     ).toBe(true);
   });
 
+  it("keeps each module's transfer button on that module's admin", () => {
+    const academics = session(["MODULE_ADMIN"], [{ module: "ACADEMICS", role: "MODULE_ADMIN" }]);
+    const admissions = session(["MODULE_ADMIN"], [{ module: "ADMISSIONS", role: "MODULE_ADMIN" }]);
+    expect(sessionMayInitiateAcademicCampusTransfer(academics)).toBe(true);
+    expect(sessionMayInitiateAcademicCampusTransfer(admissions)).toBe(false);
+    expect(sessionMayInitiateAdmissionsCampusTransfer(admissions)).toBe(true);
+    expect(sessionMayInitiateAdmissionsCampusTransfer(academics)).toBe(false);
+    expect(sessionMayInitiateAcademicCampusTransfer(session(["FACULTY"]))).toBe(false);
+    expect(sessionMayInitiateAdmissionsCampusTransfer(session(["STUDENT"]))).toBe(false);
+    expect(sessionMayInitiateAdmissionsCampusTransfer(session(["PLACEMENT_COORDINATOR"]))).toBe(false);
+  });
   it("denies faculty, student, and placement coordinator", () => {
     expect(sessionMayInitiateCampusTransfer(session(["FACULTY"]))).toBe(false);
     expect(sessionMayInitiateCampusTransfer(session(["STUDENT"]))).toBe(false);

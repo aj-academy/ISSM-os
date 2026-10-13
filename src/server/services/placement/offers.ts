@@ -22,6 +22,11 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  driveStudentCampusKey,
+  loadOfferSnapshotCampusById,
+  loadRegistrationSnapshotCampusByDriveStudent,
+} from "@/server/services/placement/historical-campus-snapshots";
 import type {
   PlacementJoiningStatus,
   PlacementNotJoinedReason,
@@ -473,7 +478,7 @@ function mapBoardRow(row: Record<string, unknown>): PlacementOffersJoiningBoardR
     hiring_role: String(row.hiring_role ?? "—"),
     register_number: String(row.register_number ?? "—"),
     full_name: String(row.full_name ?? "—"),
-    campus: row.campus != null ? String(row.campus) : null,
+    campus: null,
     specialization: row.specialization != null ? String(row.specialization) : null,
     offer_id: row.offer_id != null ? String(row.offer_id) : null,
     offer_status: (row.offer_status as PlacementOfferStatus | null) ?? null,
@@ -510,14 +515,32 @@ function mapBoardRow(row: Record<string, unknown>): PlacementOffersJoiningBoardR
 }
 
 export async function listPlacementOffersJoiningBoard(includeDraftCleared = true) {
-  await requireOfferManager();
+  const session = await requireOfferManager();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_placement_offers_joining_board", {
     p_include_draft_cleared: includeDraftCleared,
   });
   if (error) mapOfferRpcError(error);
   const rows = Array.isArray(data) ? data : [];
-  return (rows as Record<string, unknown>[]).map(mapBoardRow);
+  const mapped = (rows as Record<string, unknown>[]).map(mapBoardRow);
+  const [offers, registrations] = await Promise.all([
+    loadOfferSnapshotCampusById(
+      supabase,
+      session.user.institution_id,
+      mapped.flatMap((row) => (row.offer_id ? [row.offer_id] : [])),
+    ),
+    loadRegistrationSnapshotCampusByDriveStudent(
+      supabase,
+      session.user.institution_id,
+      mapped.map((row) => row.student_id),
+    ),
+  ]);
+  return mapped.map((row) => ({
+    ...row,
+    campus: row.offer_id
+      ? (offers.get(row.offer_id) ?? null)
+      : (registrations.get(driveStudentCampusKey(row.drive_id, row.student_id)) ?? null),
+  }));
 }
 
 export { summarizeOffersJoiningBoard } from "@/lib/placement/offers-joining-display";

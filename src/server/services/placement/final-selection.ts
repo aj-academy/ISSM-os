@@ -19,6 +19,11 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  driveStudentCampusKey,
+  loadOfferSnapshotCampusByResultId,
+  loadRegistrationSnapshotCampusByDriveStudent,
+} from "@/server/services/placement/historical-campus-snapshots";
 import type {
   PlacementFinalSelection,
   PlacementFinalSelectionPoolItem,
@@ -339,14 +344,14 @@ export async function correctPlacementFinalSelectionResult(input: unknown) {
 }
 
 export async function listPlacementFinalSelectionPool(finalSelectionId: string) {
-  await requireFinalSelectionManager();
+  const session = await requireFinalSelectionManager();
   assertUuid(finalSelectionId, "Final selection was not found.");
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_placement_final_selection_pool", {
     p_final_selection_id: finalSelectionId,
   });
   if (error) mapFinalSelectionRpcError(error);
-  return ((data ?? []) as PlacementFinalSelectionPoolItem[]).map((row) => ({
+  const mapped = ((data ?? []) as PlacementFinalSelectionPoolItem[]).map((row) => ({
     candidate_id: row.candidate_id ? String(row.candidate_id) : String(row.student_id),
     student_id: String(row.student_id),
     stage_id: row.stage_id ? String(row.stage_id) : null,
@@ -359,8 +364,27 @@ export async function listPlacementFinalSelectionPool(finalSelectionId: string) 
     attendance_status: row.attendance_status ? String(row.attendance_status) : null,
     latest_round_name: row.latest_round_name ? String(row.latest_round_name) : null,
     latest_round_decision: row.latest_round_decision ? String(row.latest_round_decision) : null,
-    campus: row.campus ? String(row.campus) : null,
+    campus: null as string | null,
     specialization: row.specialization ? String(row.specialization) : null,
+  }));
+  const [offers, registrations] = await Promise.all([
+    loadOfferSnapshotCampusByResultId(
+      supabase,
+      session.user.institution_id,
+      mapped.flatMap((row) => (row.result_id ? [row.result_id] : [])),
+    ),
+    loadRegistrationSnapshotCampusByDriveStudent(
+      supabase,
+      session.user.institution_id,
+      mapped.map((row) => row.student_id),
+    ),
+  ]);
+  return mapped.map((row) => ({
+    ...row,
+    campus:
+      row.result_id && offers.has(row.result_id)
+        ? (offers.get(row.result_id) ?? null)
+        : (registrations.get(driveStudentCampusKey(row.drive_id, row.student_id)) ?? null),
   }));
 }
 

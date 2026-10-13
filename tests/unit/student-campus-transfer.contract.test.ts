@@ -97,8 +97,17 @@ describe("student campus transfer contract", () => {
     expect(transfer).not.toContain("academic_assessments");
     expect(transfer).not.toContain("admission_confirmations");
     expect(transfer).not.toContain("admission_applications");
-    expect(transfer).not.toContain("placement_");
+    expect(transfer).toContain("placement_student_qualifications");
+    expect(transfer).toContain("section_name = null");
+    expect(transfer).toContain("house = null");
+    expect(transfer).toContain("mentor_id = null");
+    expect(transfer).not.toContain("tenth_percentage");
+    expect(transfer).not.toContain("placement_registrations");
+    expect(transfer).not.toContain("placement_offers");
+    expect(transfer).not.toContain("placement_student_identities");
     expect(transfer).not.toContain("timetable");
+    expect(transfer).toContain("'STUDENT_CAMPUS_TRANSFER_STARTED'");
+    expect(transfer).not.toContain("STUDENT_CAMPUS_TRANSFERRED");
     const closeAt = transfer.indexOf("change_reason = 'CAMPUS_TRANSFER'");
     const campusWriteAt = transfer.indexOf("current_campus_id = p_to_campus_id");
     expect(closeAt).toBeGreaterThan(-1);

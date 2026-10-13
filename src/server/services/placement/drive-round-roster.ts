@@ -3,6 +3,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  driveStudentCampusKey,
+  loadParticipationSnapshotCampus,
+} from "@/server/services/placement/historical-campus-snapshots";
+import {
   journeyProfileLabel,
   loadPlacementJourneyStudentDisplays,
 } from "@/server/services/placement/journey-student-display";
@@ -127,6 +131,14 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
     ...(candidatesResult.data ?? []).map((row) => String(row.student_id)),
     ...(decisionsResult.data ?? []).map((row) => String(row.student_id)),
   ]);
+  const snapshots = await loadParticipationSnapshotCampus(
+    supabase,
+    institutionId,
+    (candidatesResult.data ?? []).map((row) => ({
+      driveId: String(row.drive_id),
+      studentId: String(row.student_id),
+    })),
+  );
 
   const candidatesByStage = new Map<string, PlacementSelectionCandidate[]>();
   for (const row of candidatesResult.data ?? []) {
@@ -134,6 +146,14 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
       ...(row as Record<string, unknown>),
       student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
     });
+    if (mapped.student_profiles) {
+      mapped.student_profiles = {
+        ...mapped.student_profiles,
+        campus:
+          snapshots.get(driveStudentCampusKey(String(row.drive_id), String(row.student_id))) ??
+          null,
+      };
+    }
     const list = candidatesByStage.get(mapped.stage_id) ?? [];
     list.push(mapped);
     candidatesByStage.set(mapped.stage_id, list);
