@@ -9,9 +9,6 @@ function read(file: string) {
 const migration = read(
   "supabase/migrations/20261013180000_academics_confirmed_intake_allocation.sql",
 );
-const listMigration = read(
-  "supabase/migrations/20261013120000_campus_admissions_academic_scope.sql",
-);
 const admissions = read("src/server/services/admissions/student-handover.ts");
 const academics = read("src/server/services/academic-mapping/admissions-handover.ts");
 const workspace = read(
@@ -50,16 +47,26 @@ describe("confirmed admissions intake", () => {
     expect(academics).toContain("p_batch_id: batchId");
     expect(academics).toContain("p_semester_id: semesterId");
     expect(academics).toContain("p_section_id: callerSectionId");
+    expect(academics).toContain("resolveUnlinkedStudentIdentity");
+    expect(academics).toContain("academics_flag_admission_identity_conflict");
+    expect(academics).not.toContain("deleteUser");
   });
 
   it("keeps fetch as a read of confirmed admissions", () => {
-    const normalized = listMigration.replace(/\r\n/g, "\n");
-    const marker = "function public.academics_list_admission_handovers(\n  p_campus_id uuid";
-    const start = normalized.indexOf(marker);
+    const fix = read(
+      "supabase/migrations/20261013190000_academics_intake_list_detail_fix.sql",
+    ).replace(/\r\n/g, "\n");
+    const marker = "function public.academics_list_admission_handovers(";
+    const start = fix.indexOf(marker);
     expect(start).toBeGreaterThan(-1);
-    const list = normalized.slice(start, normalized.indexOf("\ncreate or replace function ", start + 20));
+    const list = fix.slice(start, fix.indexOf("\ncreate or replace function ", start + 20));
     expect(list).toContain("c.status = 'CONFIRMED'");
+    expect(list).toContain("p.name");
+    expect(list).toContain("o.code");
+    expect(list).not.toContain("o.name");
     expect(list).not.toMatch(/\binsert\b|\bupdate\b|\bdelete\b/i);
+    expect(fix).not.toContain("o.name");
+    expect(fix).not.toContain("Admissions identity resolution is required");
     expect(workspace).toContain("Fetch Confirmed Students");
     expect(workspace).toContain("router.refresh()");
     expect(workspace).toContain("Enrol & Activate");

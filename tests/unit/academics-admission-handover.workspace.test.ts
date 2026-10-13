@@ -59,15 +59,15 @@ describe("academics admissions handover workspace status", () => {
     ).toBe("EXCEPTIONS");
   });
 
-  it("does not show Ready when Admissions has not linked a user", () => {
+  it("keeps a confirmed student Ready when no auth user is linked yet", () => {
     expect(
       deriveAcademicsHandoverWorkspaceStatus({
         confirmationStatus: "CONFIRMED",
-        mappingPresent: true,
+        mappingPresent: false,
         handoverStatus: null,
         trustedIdentityPresent: false,
       }),
-    ).toBe("EXCEPTIONS");
+    ).toBe("READY");
     expect(
       deriveAcademicsHandoverWorkspaceStatus({
         confirmationStatus: "CONFIRMED",
@@ -75,7 +75,7 @@ describe("academics admissions handover workspace status", () => {
         handoverStatus: "PENDING",
         trustedIdentityPresent: false,
       }),
-    ).toBe("EXCEPTIONS");
+    ).toBe("READY");
   });
 
   it("does not treat cancelled/unconfirmed as Ready", () => {
@@ -120,6 +120,7 @@ describe("academics admissions handover UI contracts", () => {
     expect(workspace).toContain("Admission Details");
     expect(workspace).toContain("Academic allocation");
     expect(workspace).toContain("University is not set");
+    expect(workspace).toContain("No student account is linked yet");
     expect(workspace).toContain("detail.mappingNote");
     expect(workspace).toContain('id="intake-semester"');
     expect(workspace).toContain('id="intake-batch"');

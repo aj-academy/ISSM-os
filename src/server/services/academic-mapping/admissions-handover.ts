@@ -1,13 +1,23 @@
 import "server-only";
 
-import { admissionNumberToRegisterNumber } from "@/lib/admissions/student-identity-match";
+import {
+  admissionNumberToRegisterNumber,
+  decideIdentityResolution,
+  normalizeIdentityEmail,
+  phonesMatch,
+  type IdentityCandidate,
+} from "@/lib/admissions/student-identity-match";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isServiceRoleConfigured } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { provisionAuthUser } from "@/server/services/user-provisioning/provision";
+import type { RoleCode } from "@/types/roles";
 import type {
   AcademicsAdmissionHandoverActivateInput,
   AcademicsAdmissionHandoverDetail,
@@ -123,13 +133,172 @@ function mapListRow(row: Row, campusName: string | null): AcademicsAdmissionHand
   };
 }
 
-/** Trusted Admissions identity. Caller-supplied ids are never the source. */
+/** Trusted Admissions identity already stored on the confirmation. Caller-supplied ids are never the source. */
 export function trustedAdmissionUserId(detail: {
   resolvedUserId: string | null;
   handoverUserId: string | null;
   linkedUserId: string | null;
 }): string | null {
   return detail.resolvedUserId ?? detail.handoverUserId ?? detail.linkedUserId;
+}
+
+function identityReviewCode(status: string): string {
+  if (status === "AMBIGUOUS") return "IDENTITY_AMBIGUOUS";
+  if (status === "CROSS_INSTITUTION") return "IDENTITY_CROSS_INSTITUTION";
+  return "IDENTITY_CONFLICT";
+}
+
+function identityReviewMessage(status: string): string {
+  if (status === "AMBIGUOUS") {
+    return "Multiple users match this applicant. Admissions review is required.";
+  }
+  if (status === "CROSS_INSTITUTION") {
+    return "Matched user belongs to another institution.";
+  }
+  return "Applicant identity conflicts with an existing user.";
+}
+
+async function resolveUnlinkedStudentIdentity(input: {
+  institutionId: string;
+  email: string;
+  mobile: string | null;
+  linkedUserId: string | null;
+}): Promise<string | null> {
+  if (!isServiceRoleConfigured()) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "User provisioning requires a configured development Supabase project.",
+    );
+  }
+  const supabase = createServiceRoleClient();
+  const email = normalizeIdentityEmail(input.email);
+  const mobile = input.mobile?.trim() ?? "";
+  let linkedUser: {
+    id: string;
+    institutionId: string;
+    email: string;
+    status: string;
+  } | null = null;
+
+  if (input.linkedUserId) {
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, institution_id, email, status")
+      .eq("id", input.linkedUserId)
+      .maybeSingle();
+    if (error) throw new AppError("INTERNAL_ERROR");
+    if (data) {
+      linkedUser = {
+        id: String(data.id),
+        institutionId: String(data.institution_id),
+        email: String(data.email ?? ""),
+        status: String(data.status ?? ""),
+      };
+    }
+  }
+
+  const candidates: IdentityCandidate[] = [];
+  if (email) {
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, institution_id, email, phone, status")
+      .eq("institution_id", input.institutionId)
+      .ilike("email", email);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    for (const row of data ?? []) {
+      if (normalizeIdentityEmail(String(row.email ?? "")) !== email) continue;
+      candidates.push({
+        userId: String(row.id),
+        email: String(row.email ?? ""),
+        phone: (row.phone as string | null) ?? null,
+        institutionId: String(row.institution_id),
+        status: String(row.status ?? ""),
+        matchedByEmail: true,
+        matchedByPhone: phonesMatch(row.phone as string | null, mobile),
+      });
+    }
+  }
+  if (mobile) {
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, institution_id, email, phone, status")
+      .eq("institution_id", input.institutionId)
+      .not("phone", "is", null);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    for (const row of data ?? []) {
+      if (!phonesMatch(row.phone as string | null, mobile)) continue;
+      const existing = candidates.find((candidate) => candidate.userId === row.id);
+      if (existing) {
+        existing.matchedByPhone = true;
+        continue;
+      }
+      candidates.push({
+        userId: String(row.id),
+        email: String(row.email ?? ""),
+        phone: (row.phone as string | null) ?? null,
+        institutionId: String(row.institution_id),
+        status: String(row.status ?? ""),
+        matchedByEmail: false,
+        matchedByPhone: true,
+      });
+    }
+  }
+
+  const resolution = decideIdentityResolution({
+    linkedUserId: input.linkedUserId,
+    linkedUser,
+    applicantInstitutionId: input.institutionId,
+    applicantEmail: email,
+    candidates,
+  });
+  if (resolution.status === "NEW_USER_REQUIRED") return null;
+  if (resolution.status === "LINKED" || resolution.status === "UNIQUE_MATCH") {
+    if (!resolution.userId) {
+      throw new AppError("VALIDATION_ERROR", identityReviewMessage("CONFLICT"), {
+        fieldErrors: { failureCode: "IDENTITY_CONFLICT" },
+      });
+    }
+    const matched = candidates.find((candidate) => candidate.userId === resolution.userId);
+    const status = matched?.status ?? linkedUser?.status;
+    if (status && status !== "ACTIVE") {
+      throw new AppError("VALIDATION_ERROR", "The matched student account is not active.", {
+        fieldErrors: { failureCode: "IDENTITY_CONFLICT" },
+      });
+    }
+    return resolution.userId;
+  }
+  throw new AppError("VALIDATION_ERROR", identityReviewMessage(resolution.status), {
+    fieldErrors: { failureCode: identityReviewCode(resolution.status) },
+  });
+}
+
+async function flagIdentityConflict(input: {
+  confirmationId: string;
+  campusId: string;
+  failureCode: string;
+  institutionId: string;
+  actorUserId: string;
+  actorRole: RoleCode | null;
+}) {
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.rpc("academics_flag_admission_identity_conflict", {
+    p_confirmation_id: input.confirmationId,
+    p_campus_id: input.campusId,
+    p_failure_code: input.failureCode,
+  });
+  if (error) {
+    logger.error("Identity review flag failed", { code: error.code ?? "UNKNOWN" });
+  }
+  await writeAuditLog({
+    institutionId: input.institutionId,
+    actorUserId: input.actorUserId,
+    actorRole: input.actorRole,
+    action: "STUDENT_INTAKE_IDENTITY_CONFLICT",
+    entityType: "ADMISSION_CONFIRMATION",
+    entityId: input.confirmationId,
+    after: { failure_code: input.failureCode },
+    reason: input.failureCode,
+  });
 }
 
 function rowsOf(data: unknown): Row[] {
@@ -505,14 +674,19 @@ export async function activateAdmissionsStudentForAcademics(
   if (detail.workspaceStatus === "EXCEPTIONS") {
     throw new AppError(
       "VALIDATION_ERROR",
-      detail.failureCode?.startsWith("IDENTITY_")
-        ? "Student identity requires Admissions review."
-        : !trustedUserId
-          ? "Admissions identity resolution is required before activation."
-          : detail.readinessSummary || "Handover requires Admissions review before activation.",
+      detail.admissionStatus !== "CONFIRMED"
+        ? "Only a confirmed admission can be enrolled."
+        : !detail.email?.trim()
+          ? "Applicant email is required before activation."
+          : detail.failureCode?.startsWith("IDENTITY_")
+            ? "Student identity requires Admissions review."
+            : detail.readinessSummary || "Handover requires Admissions review before activation.",
     );
   }
 
+  if (!detail.email?.trim()) {
+    throw new AppError("VALIDATION_ERROR", "Applicant email is required before activation.");
+  }
   if (!detail.awardingUniversityName) {
     throw new AppError("VALIDATION_ERROR", "University is not set.");
   }
@@ -532,19 +706,37 @@ export async function activateAdmissionsStudentForAcademics(
     );
   }
 
-  if (!trustedUserId) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Admissions identity resolution is required before activation.",
-    );
-  }
-
   const houseId = textOrNull(input.houseId);
   if (!houseId) {
     throw new AppError("VALIDATION_ERROR", "Select a house on this campus before activation.");
   }
   if (detail.houses.length > 0 && !detail.houses.some((house) => house.id === houseId)) {
     throw new AppError("VALIDATION_ERROR", "House must belong to the confirmation campus.");
+  }
+
+  const actorRole = (session.roles[0] ?? "MODULE_ADMIN") as RoleCode;
+  let existingUserId = trustedUserId;
+  if (!existingUserId) {
+    try {
+      existingUserId = await resolveUnlinkedStudentIdentity({
+        institutionId: session.user.institution_id,
+        email: detail.email,
+        mobile: detail.mobile,
+        linkedUserId: null,
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.fieldErrors?.failureCode) {
+        await flagIdentityConflict({
+          confirmationId: input.confirmationId,
+          campusId: actorCampusId,
+          failureCode: error.fieldErrors.failureCode,
+          institutionId: session.user.institution_id,
+          actorUserId: session.user.id,
+          actorRole,
+        });
+      }
+      throw error;
+    }
   }
 
   const registerNumber =
@@ -557,9 +749,9 @@ export async function activateAdmissionsStudentForAcademics(
     institutionId: session.user.institution_id,
     role: "STUDENT",
     actorUserId: session.user.id,
-    existingUserId: trustedUserId,
+    existingUserId,
   });
-  if (provisioned.id !== trustedUserId) {
+  if (existingUserId && provisioned.id !== existingUserId) {
     throw new AppError(
       "VALIDATION_ERROR",
       "Resolved student identity does not match Admissions.",
@@ -571,7 +763,7 @@ export async function activateAdmissionsStudentForAcademics(
     "academics_finalize_admission_student_handover",
     {
       p_confirmation_id: input.confirmationId,
-      p_user_id: trustedUserId,
+      p_user_id: provisioned.id,
       p_register_number: registerNumber,
       p_campus_id: actorCampusId,
       p_batch_id: batchId,
@@ -580,7 +772,25 @@ export async function activateAdmissionsStudentForAcademics(
       p_house_id: houseId,
     },
   );
-  if (error) mapRpcError(error);
+  if (error) {
+    try {
+      await writeAuditLog({
+        institutionId: session.user.institution_id,
+        actorUserId: session.user.id,
+        actorRole,
+        action: "STUDENT_INTAKE_ENROLMENT_FAILED",
+        entityType: "ADMISSION_CONFIRMATION",
+        entityId: input.confirmationId,
+        after: { user_id: provisioned.id, reused: provisioned.reused },
+        reason: "Enrolment failed after identity provisioning. The auth user was kept for retry.",
+      });
+    } catch (auditError) {
+      logger.error("Student intake audit failed", {
+        code: auditError instanceof Error ? auditError.name : "AUDIT",
+      });
+    }
+    mapRpcError(error);
+  }
   const row = (Array.isArray(data) ? data[0] : data) as {
     id?: string;
     student_profile_id?: string;
@@ -588,6 +798,28 @@ export async function activateAdmissionsStudentForAcademics(
   } | null;
   if (!row?.student_profile_id || !row.id) {
     throw new AppError("INTERNAL_ERROR", "Activation did not complete.");
+  }
+  try {
+    await writeAuditLog({
+      institutionId: session.user.institution_id,
+      actorUserId: session.user.id,
+      actorRole,
+      action: "STUDENT_INTAKE_ENROLLED",
+      entityType: "ADMISSION_STUDENT_HANDOVER",
+      entityId: String(row.id),
+      after: {
+        confirmation_id: input.confirmationId,
+        user_id: provisioned.id,
+        student_profile_id: String(row.student_profile_id),
+        reused: provisioned.reused,
+        provisioned: provisioned.provisioned,
+      },
+      reason: "Academics enrolled a confirmed admission.",
+    });
+  } catch (auditError) {
+    logger.error("Student intake audit failed", {
+      code: auditError instanceof Error ? auditError.name : "AUDIT",
+    });
   }
   return {
     studentProfileId: String(row.student_profile_id),

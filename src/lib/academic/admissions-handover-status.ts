@@ -32,7 +32,7 @@ export function deriveAcademicsHandoverWorkspaceStatus(input: {
   mappingPresent: boolean;
   handoverStatus: string | null | undefined;
   failureCode?: string | null;
-  /** False when Admissions has not linked a user. Omitted keeps the mapping-only status. */
+  /** Retained for callers. A missing linked user stays Ready; identity conflicts do not. */
   trustedIdentityPresent?: boolean;
 }): AcademicsHandoverWorkspaceStatus {
   if (input.confirmationStatus !== "CONFIRMED") return "EXCEPTIONS";
@@ -45,12 +45,12 @@ export function deriveAcademicsHandoverWorkspaceStatus(input: {
     return "EXCEPTIONS";
   }
   void input.mappingPresent;
+  void input.trustedIdentityPresent;
   if (
     input.handoverStatus == null ||
     input.handoverStatus === "PENDING" ||
     input.handoverStatus === "NEEDS_RETRY"
   ) {
-    if (input.trustedIdentityPresent === false) return "EXCEPTIONS";
     return "READY";
   }
   return "EXCEPTIONS";

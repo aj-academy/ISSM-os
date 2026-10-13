@@ -466,7 +466,8 @@ describe("fetch from admissions source contracts", () => {
     expect(service).toContain(
       "detail.resolvedUserId ?? detail.handoverUserId ?? detail.linkedUserId",
     );
-    expect(service).toContain("existingUserId: trustedUserId");
+    expect(service).toContain("let existingUserId = trustedUserId");
+    expect(service).toContain("existingUserId,");
     expect(service).not.toContain('from("student_profiles")');
     expect(service).not.toContain('from("student_house_assignments")');
     expect(service).not.toContain('from("admission_confirmations")');

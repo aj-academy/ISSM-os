@@ -495,7 +495,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   {detail.failureCode?.startsWith("IDENTITY_")
                     ? "Student identity requires review."
                     : detail.readinessSummary}
-                  <p className="mt-1 text-[12px]">Admissions review required.</p>
+                  {detail.failureCode?.startsWith("IDENTITY_") ? (
+                    <p className="mt-1 text-[12px]">Admissions review required.</p>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -505,6 +507,12 @@ export function AcademicsAdmissionsHandoverWorkspace({
                     <CheckCircle2 className="h-4 w-4" />
                     Ready for enrolment
                   </p>
+                  {!detail.linkedUserId && !detail.resolvedUserId && !detail.handoverUserId ? (
+                    <p className="text-[12px] text-emerald-900">
+                      No student account is linked yet. Enrolment links an existing account or
+                      creates one from the confirmed email.
+                    </p>
+                  ) : null}
                   {!confirmActivate ? (
                     <Button
                       type="button"
