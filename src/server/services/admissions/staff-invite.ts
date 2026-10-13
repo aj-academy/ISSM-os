@@ -134,7 +134,7 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     );
   }
 
-  await grantInheritedCampusAccess(identity.id);
+  await grantInheritedCampusAccess(identity.id, "ADMISSIONS");
   await assignAdmissionsStaffRole({ userId: identity.id, roleCode }, institutionId);
 
   await writeAuditLog({

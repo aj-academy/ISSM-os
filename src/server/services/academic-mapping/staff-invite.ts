@@ -228,7 +228,7 @@ export async function inviteAcademicsStaff(input: {
   if (existing) {
     const existingRoleId = await getActiveUserRoleId(existing.id, input.role);
     if (existingRoleId && input.role === "FACULTY_COORDINATOR") {
-      await grantInheritedCampusAccess(existing.id);
+      await grantInheritedCampusAccess(existing.id, "ACADEMICS");
       // Grant additional scopes to existing coordinator — no duplicate identity.
       for (const scope of resolvedScopes) {
         await assignCoordinatorScope({
@@ -306,7 +306,7 @@ export async function inviteAcademicsStaff(input: {
     phone,
   });
 
-  await grantInheritedCampusAccess(userId);
+  await grantInheritedCampusAccess(userId, "ACADEMICS");
 
   if (input.role === "FACULTY") {
     await ensureFacultyProfile({

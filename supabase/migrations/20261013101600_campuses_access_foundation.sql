@@ -2,9 +2,10 @@
 -- Institution stays the tenant boundary. Campus is the operational access
 -- boundary inside an institution. Awarding university is not campus.
 --
--- Seed strategy: for every ACTIVE institution, insert ALU/Alagappa and
--- MUST/Malaysian when that code is not already present. No institution UUID
--- is hardcoded, and awarding-university tables are not read or changed.
+-- Seed strategy: ALU/Alagappa and MUST/Malaysian are ISSM campuses.
+-- institutions.short_name is unique. Seed only the ACTIVE institution whose
+-- short_name is ISSM. No institution UUID is hardcoded, other tenants are
+-- not seeded, and awarding-university tables are not read or changed.
 --
 -- Legacy staff with no user_campus_access row stay unassigned. This migration
 -- does not add campus predicates to admissions, academic, or placement
@@ -142,7 +143,7 @@ before update or delete on public.campuses
 for each row execute function public.protect_campus_master();
 
 -- ---------------------------------------------------------------------------
--- Portable seed. ALU = Alagappa. MUST = Malaysian.
+-- ISSM-only seed. ALU = Alagappa. MUST = Malaysian.
 -- ---------------------------------------------------------------------------
 insert into public.campuses (institution_id, code, name, status, display_order)
 select institution.id, seed.code, seed.name, 'ACTIVE', seed.display_order
@@ -153,6 +154,7 @@ cross join (
     ('MUST'::text, 'Malaysian'::text, 2)
 ) as seed(code, name, display_order)
 where institution.status = 'ACTIVE'
+  and institution.short_name = 'ISSM'
   and not exists (
     select 1
     from public.campuses campus
@@ -184,8 +186,8 @@ begin
     return null;
   end if;
 
-  select count(*), min(access_row.campus_id)
-    into v_count, v_campus_id
+  select count(*)
+    into v_count
   from public.user_campus_access access_row
   where access_row.user_id = auth.uid()
     and access_row.status = 'ACTIVE'
@@ -197,6 +199,15 @@ begin
     raise exception 'CAMPUS_ACCESS_AMBIGUOUS';
   end if;
   if v_count = 1 then
+    select access_row.campus_id
+      into v_campus_id
+    from public.user_campus_access access_row
+    where access_row.user_id = auth.uid()
+      and access_row.status = 'ACTIVE'
+      and access_row.institution_id = v_institution_id
+      and access_row.effective_from <= now()
+      and (access_row.effective_to is null or access_row.effective_to > now())
+    limit 1;
     return v_campus_id;
   end if;
   return null;
@@ -241,8 +252,8 @@ begin
     return true;
   end if;
 
-  select count(*), min(access_row.campus_id)
-    into v_count, v_campus_id
+  select count(*)
+    into v_count
   from public.user_campus_access access_row
   where access_row.user_id = auth.uid()
     and access_row.status = 'ACTIVE'
@@ -253,6 +264,16 @@ begin
   if v_count <> 1 then
     return false;
   end if;
+
+  select access_row.campus_id
+    into v_campus_id
+  from public.user_campus_access access_row
+  where access_row.user_id = auth.uid()
+    and access_row.status = 'ACTIVE'
+    and access_row.institution_id = v_institution_id
+    and access_row.effective_from <= now()
+    and (access_row.effective_to is null or access_row.effective_to > now())
+  limit 1;
   return v_campus_id = p_campus_id;
 end;
 $$;
@@ -301,7 +322,8 @@ $$;
 create or replace function public.grant_user_campus_access(
   p_user_id uuid,
   p_campus_id uuid,
-  p_reason text default null
+  p_reason text default null,
+  p_module text default null
 )
 returns void
 language plpgsql
@@ -317,6 +339,7 @@ declare
   v_old_id uuid;
   v_old_campus uuid;
   v_actor_campus uuid;
+  v_module text := upper(btrim(coalesce(p_module, '')));
   v_is_gsa boolean;
 begin
   if v_actor is null or not public.current_app_user_is_active() then
@@ -382,6 +405,76 @@ begin
     end if;
     if v_actor_campus is distinct from p_campus_id then
       raise exception 'CAMPUS_FORBIDDEN';
+    end if;
+    if v_module not in ('ACADEMICS', 'ADMISSIONS', 'PLACEMENTS') then
+      raise exception 'CAMPUS_MODULE_REQUIRED';
+    end if;
+    if v_module = 'ACADEMICS' and not public.is_academic_admin() then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
+    end if;
+    if v_module = 'ADMISSIONS' and not public.is_admissions_module_admin() then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
+    end if;
+    if v_module = 'PLACEMENTS' and not public.is_placements_admin() then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
+    end if;
+    if exists (
+      select 1
+      from public.user_module_roles module_role
+      join public.roles role on role.id = module_role.role_id
+      where module_role.user_id = p_user_id
+        and module_role.status = 'ACTIVE'
+        and role.code = 'MODULE_ADMIN'
+    ) then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
+    end if;
+    if v_module <> 'ACADEMICS' and (
+      exists (
+        select 1
+        from public.user_roles user_role
+        join public.roles role on role.id = user_role.role_id
+        where user_role.user_id = p_user_id
+          and user_role.status = 'ACTIVE'
+          and role.code in ('FACULTY', 'FACULTY_COORDINATOR')
+      )
+      or exists (
+        select 1
+        from public.user_module_roles module_role
+        join public.modules module on module.id = module_role.module_id
+        where module_role.user_id = p_user_id
+          and module_role.status = 'ACTIVE'
+          and module.code = 'ACADEMICS'
+      )
+    ) then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
+    end if;
+    if v_module <> 'ADMISSIONS' and exists (
+      select 1
+      from public.admissions_staff_memberships membership
+      where membership.user_id = p_user_id
+        and membership.status = 'ACTIVE'
+    ) then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
+    end if;
+    if v_module <> 'PLACEMENTS' and (
+      exists (
+        select 1
+        from public.user_roles user_role
+        join public.roles role on role.id = user_role.role_id
+        where user_role.user_id = p_user_id
+          and user_role.status = 'ACTIVE'
+          and role.code = 'PLACEMENT_COORDINATOR'
+      )
+      or exists (
+        select 1
+        from public.user_module_roles module_role
+        join public.modules module on module.id = module_role.module_id
+        where module_role.user_id = p_user_id
+          and module_role.status = 'ACTIVE'
+          and module.code = 'PLACEMENTS'
+      )
+    ) then
+      raise exception 'CAMPUS_MODULE_FORBIDDEN';
     end if;
   end if;
 
@@ -551,7 +644,21 @@ end;
 $$;
 
 -- Module admin assignment for ACADEMICS, ADMISSIONS, and PLACEMENTS requires a campus.
-drop function if exists public.assign_module_admin(uuid, text, text);
+-- The previous 3-argument signature stays callable and fails closed.
+create or replace function public.assign_module_admin(
+  p_user_id uuid,
+  p_module text,
+  p_reason text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  raise exception 'CAMPUS_REQUIRED';
+end;
+$$;
 
 create or replace function public.assign_module_admin(
   p_user_id uuid,
@@ -633,15 +740,17 @@ $$;
 revoke all on function public.current_app_user_campus_id() from public, anon;
 revoke all on function public.current_app_user_has_campus_access(uuid) from public, anon;
 revoke all on function public.assert_current_app_user_campus_access(uuid) from public, anon;
-revoke all on function public.grant_user_campus_access(uuid, uuid, text) from public, anon;
+revoke all on function public.grant_user_campus_access(uuid, uuid, text, text) from public, anon;
 revoke all on function public.update_campus(uuid, text, integer, text, text) from public, anon;
+revoke all on function public.assign_module_admin(uuid, text, text) from public, anon;
 revoke all on function public.assign_module_admin(uuid, text, uuid, text) from public, anon;
 
 grant execute on function public.current_app_user_campus_id() to authenticated;
 grant execute on function public.current_app_user_has_campus_access(uuid) to authenticated;
 grant execute on function public.assert_current_app_user_campus_access(uuid) to authenticated;
-grant execute on function public.grant_user_campus_access(uuid, uuid, text) to authenticated;
+grant execute on function public.grant_user_campus_access(uuid, uuid, text, text) to authenticated;
 grant execute on function public.update_campus(uuid, text, integer, text, text) to authenticated;
+grant execute on function public.assign_module_admin(uuid, text, text) to authenticated;
 grant execute on function public.assign_module_admin(uuid, text, uuid, text) to authenticated;
 
 alter table public.campuses enable row level security;

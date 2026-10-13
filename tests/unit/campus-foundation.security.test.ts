@@ -68,7 +68,9 @@ describe("campus foundation security", () => {
     expect(migration).toContain("'Alagappa'");
     expect(migration).toContain("'MUST'");
     expect(migration).toContain("'Malaysian'");
+    expect(migration).toContain("institution.short_name = 'ISSM'");
     expect(migration).toContain("institution.status = 'ACTIVE'");
+    expect(migration).not.toMatch(/\bmin\s*\(/);
     expect(migration).not.toMatch(/campus_id is null or/i);
   });
 
@@ -185,13 +187,13 @@ describe("campus foundation security", () => {
 
   it("derives lower-role campus on the server and requires it for module admins", () => {
     expect(access).toContain("const campusId = await resolveActorCampusId()");
-    expect(access).toContain("export async function grantInheritedCampusAccess(userId: string)");
-    expect(academics).toContain("resolveActorCampusId()");
-    expect(academics).toContain("grantInheritedCampusAccess");
-    expect(admissions).toContain("resolveActorCampusId()");
+    expect(access).toContain("export async function grantInheritedCampusAccess(");
+    expect(access).toContain('p_module: module');
+    expect(academics).toContain('grantInheritedCampusAccess(existing.id, "ACADEMICS")');
+    expect(academics).toContain('grantInheritedCampusAccess(userId, "ACADEMICS")');
+    expect(admissions).toContain('grantInheritedCampusAccess(identity.id, "ADMISSIONS")');
     expect(admissions).toContain('key !== "campusId"');
-    expect(placement).toContain("resolveActorCampusId()");
-    expect(placement).toContain("grantInheritedCampusAccess");
+    expect(placement).toContain('grantInheritedCampusAccess(userId, "PLACEMENTS")');
     expect(academicsAction).not.toContain("campusId");
     expect(placementAction).not.toContain("campusId");
     expect(invite).toContain("Campus is required for a module admin.");
@@ -216,5 +218,25 @@ describe("campus foundation security", () => {
     expect(inviteUi).toContain("Campus");
     expect(adminsUi).toContain("This changes the USER'S ACCESS. It does NOT transfer students or historical records.");
     expect(adminsUi).toContain("Campus Not Assigned");
+  });
+
+  it("keeps UUID helpers, ISSM-only seed, module grants, and the legacy admin signature fail-closed", () => {
+    expect(migration).not.toMatch(/\bmin\s*\(/);
+    expect(migration).toContain("limit 1");
+    expect(migration).toContain("CAMPUS_ACCESS_AMBIGUOUS");
+    expect(migration).toContain("institution.short_name = 'ISSM'");
+    expect(migration).not.toContain("drop function if exists public.assign_module_admin");
+    expect(migration).toContain("assign_module_admin(uuid, text, text)");
+    expect(migration).toContain("assign_module_admin(uuid, text, uuid, text)");
+    expect(migration).toContain("raise exception 'CAMPUS_REQUIRED'");
+    expect(migration).toContain("CAMPUS_MODULE_FORBIDDEN");
+    expect(migration).toContain("CAMPUS_MODULE_REQUIRED");
+    expect(migration).toContain("'FACULTY', 'FACULTY_COORDINATOR'");
+    expect(migration).toContain("admissions_staff_memberships");
+    expect(migration).toContain("role.code = 'PLACEMENT_COORDINATOR'");
+    expect(access).toContain('p_module: module');
+    expect(academics).toContain('"ACADEMICS"');
+    expect(admissions).toContain('"ADMISSIONS"');
+    expect(placement).toContain('"PLACEMENTS"');
   });
 });

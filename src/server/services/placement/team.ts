@@ -228,7 +228,7 @@ export async function assignPlacementCoordinator(input: {
     });
   }
 
-  await grantInheritedCampusAccess(userId);
+  await grantInheritedCampusAccess(userId, "PLACEMENTS");
   await upsertPlacementCoordinator({
     userId,
     institutionId,

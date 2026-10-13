@@ -138,19 +138,26 @@ function mapCampusGrantError(message: string | undefined) {
       "Global Super Admin access covers every campus and is not stored as a campus assignment.",
     );
   }
+  if (message?.includes("CAMPUS_MODULE_FORBIDDEN") || message?.includes("CAMPUS_MODULE_REQUIRED")) {
+    throw new AppError("FORBIDDEN", "You cannot assign campus access outside your module.");
+  }
   if (message?.includes("FORBIDDEN_SELF_ASSIGN")) {
     throw new AppError("VALIDATION_ERROR", "You cannot change your own campus assignment.");
   }
   throw new AppError("VALIDATION_ERROR", "Campus could not be assigned to this user.");
 }
 
-/** Assigns the actor's server-derived campus. Does not read a client campus id. */
-export async function grantInheritedCampusAccess(userId: string) {
+/** Assigns the actor's server-derived campus for one module's lower-role provisioning. */
+export async function grantInheritedCampusAccess(
+  userId: string,
+  module: "ACADEMICS" | "ADMISSIONS" | "PLACEMENTS",
+) {
   const campusId = await resolveActorCampusId();
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.rpc("grant_user_campus_access", {
     p_user_id: userId,
     p_campus_id: campusId,
+    p_module: module,
     p_reason: "Inherited from the creating administrator",
   });
   if (error) {
