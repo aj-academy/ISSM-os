@@ -194,7 +194,19 @@ describe("campus foundation security", () => {
     expect(admissions).toContain('grantInheritedCampusAccess(identity.id, "ADMISSIONS")');
     expect(admissions).toContain('key !== "campusId"');
     expect(placement).toContain('grantInheritedCampusAccess(userId, "PLACEMENTS")');
-    expect(academicsAction).not.toContain("campusId");
+    const inviteAction = academicsAction.slice(
+      academicsAction.indexOf("export async function inviteAcademicsStaffAction"),
+      academicsAction.indexOf("export async function setAcademicsStaffStatusAction"),
+    );
+    expect(inviteAction).not.toContain("campusId");
+    expect(academicsAction).toContain('fieldText(formData, "campusId")');
+    expect(academicsAction).toContain("clientCampusId:");
+    expect(read("src/server/services/academic-mapping/campus-setup.ts")).toContain(
+      "const campusId = await resolveActorCampusId()",
+    );
+    expect(read("src/server/services/academic-mapping/campus-setup.ts")).toContain(
+      "assertClientCampusMatches(campusId, clientCampusId)",
+    );
     expect(placementAction).not.toContain("campusId");
     expect(invite).toContain("Campus is required for a module admin.");
     expect(platform).toContain("p_campus_id: input.campusId");
