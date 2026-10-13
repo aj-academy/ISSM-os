@@ -377,6 +377,8 @@ export async function listReadyCampusTransfers(): Promise<ReadyCampusTransferRow
     const fromCampus = row.from_campus as { name?: string } | { name?: string }[] | null;
     const toCampus = row.to_campus as { name?: string } | { name?: string }[] | null;
     const studentId = String(row.student_profile_id);
+    const status: CampusTransferQueueStatus =
+      row.status === "COMPLETED" ? "COMPLETED" : "READY_FOR_ALLOCATION";
     return {
       id: String(row.id),
       studentProfileId: studentId,
@@ -387,7 +389,7 @@ export async function listReadyCampusTransfers(): Promise<ReadyCampusTransferRow
       toCampusName: String((Array.isArray(toCampus) ? toCampus[0]?.name : toCampus?.name) ?? ""),
       effectiveOn: String(row.effective_on),
       reason: String(row.reason ?? ""),
-      status: row.status === "COMPLETED" ? "COMPLETED" : "READY_FOR_ALLOCATION",
+      status,
     };
   }).sort((left, right) => {
     if (left.status === right.status) return 0;
