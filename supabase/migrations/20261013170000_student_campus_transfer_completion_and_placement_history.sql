@@ -395,7 +395,8 @@ begin
     into v_student
   from public.student_profiles profile
   where profile.id = v_transfer.student_profile_id
-    and profile.institution_id = v_inst;
+    and profile.institution_id = v_inst
+  for update;
   if not found then
     raise exception 'STUDENT_NOT_FOUND';
   end if;

@@ -49,6 +49,7 @@ describe("student campus transfer completion contract", () => {
     expect(complete).not.toContain("is_admissions_module_admin()");
     expect(complete).not.toContain("is_placements_admin()");
     expect(complete).toContain("for update");
+    expect(complete).toMatch(/from public\.student_profiles profile[\s\S]*for update/);
     expect(complete).toContain("if v_transfer.status = 'COMPLETED' then");
     expect(complete).toContain("return v_transfer");
   });
