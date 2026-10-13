@@ -14,8 +14,9 @@ import {
   useShellPageChrome,
 } from "@/components/layout/shell-page-chrome";
 import { SignOutButton } from "@/components/layout/sign-out-button";
-import type { OsModule } from "@/lib/modules/catalog";
-import { MODULE_LABEL } from "@/lib/modules/catalog";
+import { CampusSelector, CampusViewingBadge } from "@/components/layout/campus-selector";
+import type { CampusView } from "@/lib/campus/view-context";
+import { MODULE_LABEL, type OsModule } from "@/lib/modules/catalog";
 import type { NavLink } from "@/lib/navigation/types";
 
 export type IssmBreadcrumb = {
@@ -258,6 +259,7 @@ export function IssmAppShell({
   institutionLabel,
   institutionShortName,
   breadcrumbs,
+  campusView,
   children,
 }: {
   module: OsModule;
@@ -275,6 +277,7 @@ export function IssmAppShell({
   institutionLabel?: string;
   institutionShortName?: string | null;
   breadcrumbs?: IssmBreadcrumb[];
+  campusView?: CampusView | null;
   children: ReactNode;
 }) {
   return (
@@ -295,6 +298,7 @@ export function IssmAppShell({
         institutionLabel={institutionLabel}
         institutionShortName={institutionShortName}
         breadcrumbs={breadcrumbs}
+        campusView={campusView}
       >
         {children}
       </IssmAppShellInner>
@@ -318,6 +322,7 @@ function IssmAppShellInner({
   institutionLabel,
   institutionShortName,
   breadcrumbs,
+  campusView,
   children,
 }: {
   module: OsModule;
@@ -335,6 +340,7 @@ function IssmAppShellInner({
   institutionLabel?: string;
   institutionShortName?: string | null;
   breadcrumbs?: IssmBreadcrumb[];
+  campusView?: CampusView | null;
   children: ReactNode;
 }) {
   const pageChrome = useShellPageChrome()?.chrome;
@@ -469,6 +475,11 @@ function IssmAppShellInner({
             </span>
           </button>
         ) : null}
+        {campusView ? (
+          <Suspense fallback={null}>
+            <CampusSelector view={campusView} />
+          </Suspense>
+        ) : null}
         {placementsShell ? (
           <div className="issm-placements-sidebar-toggle-row">
             <button
@@ -596,6 +607,7 @@ function IssmAppShellInner({
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {campusView?.selected ? <CampusViewingBadge name={campusView.selected.name} /> : null}
               {admissionsShell ? (
                 <Suspense fallback={null}>
                   <AdmissionsTopbarSearch />

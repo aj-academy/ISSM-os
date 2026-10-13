@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { writeAuditLog } from "@/server/audit/write-audit";
+import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/services/campuses/access";
 import { requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -181,6 +182,7 @@ export async function assignPlacementCoordinator(input: {
 }) {
   requireConfigured();
   const session = await requireModuleAdmin("PLACEMENTS");
+  await resolveActorCampusId();
   const institutionId = session.user.institution_id;
 
   let userId = input.userId?.trim() ?? "";
@@ -226,6 +228,7 @@ export async function assignPlacementCoordinator(input: {
     });
   }
 
+  await grantInheritedCampusAccess(userId);
   await upsertPlacementCoordinator({
     userId,
     institutionId,

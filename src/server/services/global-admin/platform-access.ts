@@ -23,6 +23,8 @@ export type PlatformUserDirectoryRow = {
   module_access: OsModule[];
   module_roles: Array<{ module: OsModule; role: string }>;
   admissions_roles: AdmissionsStaffRole[];
+  campus_id: string | null;
+  campus_name: string | null;
 };
 
 export type PlatformUserDetail = PlatformUserDirectoryRow & {
@@ -47,6 +49,8 @@ export type ModuleAdminRow = {
   status: string;
   module: OsModule;
   role: string;
+  campus_id: string | null;
+  campus_name: string | null;
 };
 
 function asRoleCodes(rows: Array<{ status: string; roles: { code: string } | { code: string }[] | null }> | null) {
@@ -205,18 +209,44 @@ export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirect
     admissionsByUser.set(row.user_id, list);
   }
 
-  return (users ?? []).map((user) => ({
-    id: user.id,
-    email: user.email,
-    full_name: user.full_name,
-    status: user.status,
-    institution_id: user.institution_id,
-    institution_name: institution?.name ?? null,
-    platform_roles: platformByUser.get(user.id) ?? [],
-    module_access: accessByUser.get(user.id) ?? [],
-    module_roles: moduleRolesByUser.get(user.id) ?? [],
-    admissions_roles: admissionsByUser.get(user.id) ?? [],
-  }));
+  const campusByUser = new Map<string, { id: string; name: string } | null>();
+  const { data: campusRows, error: campusError } = await supabase
+    .from("user_campus_access")
+    .select("user_id, campus_id, campuses!inner(id, name)")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .in("user_id", userIds);
+  if (!campusError) {
+    for (const row of campusRows ?? []) {
+      if (campusByUser.has(row.user_id)) {
+        campusByUser.set(row.user_id, null);
+        continue;
+      }
+      const campus = Array.isArray(row.campuses) ? row.campuses[0] : row.campuses;
+      campusByUser.set(
+        row.user_id,
+        campus ? { id: campus.id as string, name: campus.name as string } : null,
+      );
+    }
+  }
+
+  return (users ?? []).map((user) => {
+    const campus = campusByUser.get(user.id);
+    return {
+      id: user.id,
+      email: user.email,
+      full_name: user.full_name,
+      status: user.status,
+      institution_id: user.institution_id,
+      institution_name: institution?.name ?? null,
+      platform_roles: platformByUser.get(user.id) ?? [],
+      module_access: accessByUser.get(user.id) ?? [],
+      module_roles: moduleRolesByUser.get(user.id) ?? [],
+      admissions_roles: admissionsByUser.get(user.id) ?? [],
+      campus_id: campus?.id ?? null,
+      campus_name: campus?.name ?? null,
+    };
+  });
 }
 
 export async function getPlatformUserDetail(userId: string): Promise<PlatformUserDetail> {
@@ -245,6 +275,9 @@ export async function getPlatformUserDetail(userId: string): Promise<PlatformUse
       "MODULE_ADMIN_REVOKED",
       "USER_STATUS_CHANGED",
       "PLATFORM_USER_INVITED",
+      "USER_CAMPUS_ASSIGNED",
+      "USER_CAMPUS_REASSIGNED",
+      "USER_CAMPUS_ACCESS_CLOSED",
     ])
     .order("created_at", { ascending: false })
     .limit(5);
@@ -356,18 +389,54 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
       status: user.status,
       module: moduleRow.code,
       role: role.code,
+      campus_id: null,
+      campus_name: null,
     });
   }
+
+  const adminIds = rows.map((row) => row.user_id);
+  if (adminIds.length > 0) {
+    const { data: campusRows, error: campusError } = await supabase
+      .from("user_campus_access")
+      .select("user_id, campuses!inner(id, name)")
+      .eq("institution_id", session.user.institution_id)
+      .eq("status", "ACTIVE")
+      .in("user_id", adminIds);
+    if (!campusError) {
+      const campusByUser = new Map<string, { id: string; name: string } | null>();
+      for (const campusRow of campusRows ?? []) {
+        if (campusByUser.has(campusRow.user_id)) {
+          campusByUser.set(campusRow.user_id, null);
+          continue;
+        }
+        const campus = Array.isArray(campusRow.campuses) ? campusRow.campuses[0] : campusRow.campuses;
+        campusByUser.set(
+          campusRow.user_id,
+          campus ? { id: campus.id as string, name: campus.name as string } : null,
+        );
+      }
+      for (const row of rows) {
+        const campus = campusByUser.get(row.user_id);
+        row.campus_id = campus?.id ?? null;
+        row.campus_name = campus?.name ?? null;
+      }
+    }
+  }
+
   return rows.sort((a, b) => a.full_name.localeCompare(b.full_name) || a.module.localeCompare(b.module));
 }
 
 export async function assignModuleAdmin(input: {
   userId: string;
   module: OsModule;
+  campusId: string;
   reason?: string | null;
 }) {
   const session = await requireGlobalSuperAdmin();
   await assertSameInstitution(session.user.institution_id, input.userId);
+  if (!input.campusId) {
+    throw new AppError("VALIDATION_ERROR", "Campus is required for a module admin.");
+  }
   if (input.userId === session.user.id) {
     throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
   }
@@ -375,12 +444,28 @@ export async function assignModuleAdmin(input: {
   const { error } = await supabase.rpc("assign_module_admin", {
     p_user_id: input.userId,
     p_module: input.module,
+    p_campus_id: input.campusId,
     p_reason: input.reason ?? null,
   });
   if (error) {
     logger.error("assign_module_admin failed", { code: error.code, message: error.message });
     if (error.message?.includes("FORBIDDEN_SELF_ASSIGN")) {
       throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
+    }
+    if (error.message?.includes("CAMPUS_REQUIRED")) {
+      throw new AppError("VALIDATION_ERROR", "Campus is required for a module admin.");
+    }
+    if (error.message?.includes("CAMPUS_INACTIVE")) {
+      throw new AppError("VALIDATION_ERROR", "Choose an active campus.");
+    }
+    if (error.message?.includes("CAMPUS_NOT_FOUND") || error.message?.includes("CAMPUS_FORBIDDEN")) {
+      throw new AppError("FORBIDDEN", "That campus is not available in your institution.");
+    }
+    if (error.message?.includes("GSA_CAMPUS_NOT_STORED")) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Global Super Admin access covers every campus and is not stored as a campus assignment.",
+      );
     }
     if (error.message?.includes("USER_NOT_FOUND")) {
       throw new AppError("NOT_FOUND", "User not found.");
@@ -389,6 +474,36 @@ export async function assignModuleAdmin(input: {
       throw new AppError("VALIDATION_ERROR", "Unknown module.");
     }
     throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+export async function reassignUserCampus(input: { userId: string; campusId: string }) {
+  const session = await requireGlobalSuperAdmin();
+  await assertSameInstitution(session.user.institution_id, input.userId);
+  if (!input.campusId) {
+    throw new AppError("VALIDATION_ERROR", "Campus is required.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.rpc("grant_user_campus_access", {
+    p_user_id: input.userId,
+    p_campus_id: input.campusId,
+    p_reason: "Super Admin campus reassignment",
+  });
+  if (error) {
+    logger.error("grant_user_campus_access failed", { code: error.code });
+    if (error.message?.includes("GSA_CAMPUS_NOT_STORED")) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Global Super Admin access covers every campus and is not stored as a campus assignment.",
+      );
+    }
+    if (error.message?.includes("CAMPUS_INACTIVE")) {
+      throw new AppError("VALIDATION_ERROR", "Choose an active campus.");
+    }
+    if (error.message?.includes("CAMPUS_NOT_FOUND") || error.message?.includes("FORBIDDEN")) {
+      throw new AppError("FORBIDDEN", "That campus is not available in your institution.");
+    }
+    throw new AppError("VALIDATION_ERROR", "Campus access could not be changed.");
   }
 }
 

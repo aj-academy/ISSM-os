@@ -33,6 +33,8 @@ export type PlatformInviteInput = {
   moduleRoles?: ModuleRoleSelection;
   /** @deprecated Prefer moduleRoles.MODULE_ADMIN selections. */
   moduleAdminFor?: OsModule[];
+  /** Required when any selected role is Module Admin. */
+  campusId?: string | null;
 };
 
 export type PlatformInviteResult = {
@@ -119,6 +121,7 @@ async function assignOnboardingRole(input: {
   actorUserId: string;
   module: OsModule;
   role: OnboardingModuleRole;
+  campusId: string;
 }) {
   if (input.role !== "MODULE_ADMIN") {
     throw new AppError(
@@ -129,7 +132,11 @@ async function assignOnboardingRole(input: {
   if (input.userId === input.actorUserId) {
     throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
   }
-  await assignModuleAdmin({ userId: input.userId, module: input.module });
+  await assignModuleAdmin({
+    userId: input.userId,
+    module: input.module,
+    campusId: input.campusId,
+  });
 }
 
 /**
@@ -150,6 +157,11 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
 
   const modules = [...new Set(input.modules.filter(isOsModule))];
   const moduleRoles = normalizeModuleRoles(modules, input.moduleRoles, input.moduleAdminFor);
+  const campusId = input.campusId?.trim() ?? "";
+  const needsCampus = Object.values(moduleRoles).includes("MODULE_ADMIN");
+  if (needsCampus && !campusId) {
+    throw new AppError("VALIDATION_ERROR", "Campus is required for a module admin.");
+  }
 
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -201,6 +213,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
       actorUserId: session.user.id,
       module: osModule,
       role,
+      campusId,
     });
   }
 

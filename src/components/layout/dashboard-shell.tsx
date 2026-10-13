@@ -10,6 +10,8 @@ import type { OsModule } from "@/lib/modules/catalog";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 import { listAuthorizedModules } from "@/server/authz/modules";
 import { requireActiveUser } from "@/server/authz/require-user";
+import type { CampusView } from "@/lib/campus/view-context";
+import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 
 export async function DashboardShell({
   title,
@@ -89,6 +91,14 @@ export async function DashboardShell({
       roleLabel === "Student");
   const opsChrome = academicAdminChrome || placementsOpsChrome;
   const hidePageTitle = suppressPageTitle ?? opsChrome;
+  let campusView: CampusView | null = null;
+  if (roleLabel === "Global Super Admin") {
+    try {
+      campusView = await loadSuperAdminCampusView();
+    } catch {
+      campusView = null;
+    }
+  }
 
   return (
     <IssmAppShell
@@ -106,6 +116,7 @@ export async function DashboardShell({
       institutionLabel={institutionLabel}
       institutionShortName={institutionShortName}
       breadcrumbs={breadcrumbs}
+      campusView={campusView}
       headerExtras={
         showNotifications ? (
           <Suspense

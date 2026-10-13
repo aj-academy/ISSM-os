@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
+import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { assignCoordinatorScope } from "@/server/services/academic-mapping/scopes";
@@ -210,6 +211,7 @@ export async function inviteAcademicsStaff(input: {
   if (!input.scopes.length) {
     throw new AppError("VALIDATION_ERROR", "Add at least one academic access scope.");
   }
+  await resolveActorCampusId();
 
   const institutionId = session.user.institution_id;
   const resolvedScopes = [];
@@ -226,6 +228,7 @@ export async function inviteAcademicsStaff(input: {
   if (existing) {
     const existingRoleId = await getActiveUserRoleId(existing.id, input.role);
     if (existingRoleId && input.role === "FACULTY_COORDINATOR") {
+      await grantInheritedCampusAccess(existing.id);
       // Grant additional scopes to existing coordinator — no duplicate identity.
       for (const scope of resolvedScopes) {
         await assignCoordinatorScope({
@@ -302,6 +305,8 @@ export async function inviteAcademicsStaff(input: {
     fullName,
     phone,
   });
+
+  await grantInheritedCampusAccess(userId);
 
   if (input.role === "FACULTY") {
     await ensureFacultyProfile({

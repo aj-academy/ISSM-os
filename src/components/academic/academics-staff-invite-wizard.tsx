@@ -489,6 +489,7 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                     <span className="text-muted-foreground">Email:</span>{" "}
                     {email.trim().toLowerCase()}
                   </p>
+                  <p>Campus is assigned automatically from your campus.</p>
                   <p>
                     <span className="text-muted-foreground">Role:</span>{" "}
                     {role ? ACADEMICS_STAFF_ROLE_LABELS[role] : "—"}

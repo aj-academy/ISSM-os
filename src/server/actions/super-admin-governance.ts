@@ -68,6 +68,7 @@ export async function invitePlatformUserAction(input: {
   moduleRoles?: Record<string, string>;
   /** @deprecated Prefer moduleRoles. */
   moduleAdminFor?: string[];
+  campusId?: string;
 }): Promise<SuperAdminActionResult<PlatformInviteResult>> {
   try {
     const modules = input.modules.filter(isOsModule) as OsModule[];
@@ -88,6 +89,7 @@ export async function invitePlatformUserAction(input: {
       modules,
       moduleRoles,
       moduleAdminFor,
+      campusId: input.campusId ?? null,
     });
     revalidatePath("/super-admin/users");
     revalidatePath("/super-admin/module-access");
