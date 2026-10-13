@@ -25,15 +25,15 @@ describe("admissions student handover service contracts", () => {
     expect(mapping).toContain("listSectionsForBatchSemester");
   });
 
-  it("provisions auth users and calls finalize RPC without placement inserts", () => {
-    expect(service).toContain('from "@/server/services/user-provisioning/provision"');
-    expect(service).toContain("provisionAuthUser");
-    expect(service).toContain('role: "STUDENT"');
-    expect(service).toContain("finalize_admission_student_handover");
+  it("refuses academic activation from Admissions", () => {
+    expect(service).toContain(
+      "Academic batch, semester, section, and student activation are completed by Academics.",
+    );
+    expect(service).not.toContain("finalize_admission_student_handover");
+    expect(service).not.toContain("provisionAuthUser");
     expect(service).toContain("retryStudentHandover");
     expect(service).toContain("getHandoverReconciliation");
     expect(service).toContain("resolved_user_id");
-    expect(service).toContain('rpc(');
     expect(service).not.toMatch(/\.from\(["']placement_/);
     expect(service).not.toMatch(/insertInto.*placement/i);
     expect(actions).toContain("handoverConfirmedAdmissionAction");

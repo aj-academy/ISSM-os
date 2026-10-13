@@ -6,9 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
-  handoverConfirmedAdmissionAction,
   resolveHandoverReviewAction,
-  retryStudentHandoverAction,
   type AdmissionsStudentHandoverActionResult,
 } from "@/server/actions/admissions-student-handover";
 import {
@@ -56,17 +54,10 @@ export function ApplicationStudentHandoverPanel({
   canManage: boolean;
 }) {
   const router = useRouter();
+  void institutionId;
   const { readiness, handover, events } = panel;
   const confirmationId = readiness.confirmationId;
   const reconciliation = readiness.reconciliation;
-  const needsRetry =
-    handover?.status === "NEEDS_RETRY" ||
-    handover?.status === "FAILED" ||
-    handover?.status === "PENDING";
-  const showRetry =
-    canManage && confirmationId && readiness.canExecute && needsRetry && !!handover;
-  const showFirstRun =
-    canManage && confirmationId && readiness.canExecute && !handover;
   const showReview = canManage && confirmationId && handover?.status === "NEEDS_REVIEW";
 
   const [reviewResult, reviewAction, reviewPending] = useActionState(
@@ -78,24 +69,10 @@ export function ApplicationStudentHandoverPanel({
     null,
   );
 
-  const [result, action, pending] = useActionState(
-    async (_prev: AdmissionsStudentHandoverActionResult | null, formData: FormData) => {
-      const isRetry = formData.get("retry") === "true";
-      const next = isRetry
-        ? await retryStudentHandoverAction(formData)
-        : await handoverConfirmedAdmissionAction(formData);
-      if (next.ok) router.refresh();
-      return next;
-    },
-    null,
-  );
-
   return (
     <AdmissionsSectionCard
       title="Student handover"
-      description="Create or link the canonical user and student profile, then enrol into Academics.
-          Placement records are not created here. Incomplete handovers can be safely retried —
-          do not delete the User to recover."
+      description="Admissions confirms the student. Academics selects the batch, semester, and section, then enrols and activates the student."
     >
       <div className="space-y-4">
         {handover?.status === "COMPLETED" ? (
@@ -236,39 +213,15 @@ export function ApplicationStudentHandoverPanel({
           </ul>
         ) : null}
 
-        {showFirstRun ? (
-          <form action={action} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
-            <input type="hidden" name="institutionId" value={institutionId} />
-            <input type="hidden" name="applicationId" value={applicationId} />
-            <input type="hidden" name="confirmationId" value={confirmationId} />
-            <p className="text-sm font-semibold">Execute student handover</p>
-            <p className="text-xs text-[var(--issm-muted)]">
-              Provisions a STUDENT user when needed, creates/reuses{" "}
-              <span className="font-mono">student_profiles</span>, and creates an ACTIVE{" "}
-              <span className="font-mono">student_academic_enrolments</span> row via the finalize
-              RPC. Does not insert Placement records.
+        {confirmationId && handover?.status !== "COMPLETED" ? (
+          <div className="rounded border border-[var(--issm-border)] p-3 text-sm">
+            <p className="font-semibold">Academics enrols this student</p>
+            <p className="mt-1 text-xs text-[var(--issm-muted)]">
+              Admissions does not assign a batch, semester, or section and does not activate
+              the student. Academics fetches this confirmed admission, selects the academic
+              allocation, then enrols and activates the student.
             </p>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Handing over…" : "Hand over to Academics"}
-            </Button>
-          </form>
-        ) : null}
-
-        {showRetry ? (
-          <form action={action} className="space-y-3 rounded border border-amber-700/40 bg-amber-50 p-3">
-            <input type="hidden" name="institutionId" value={institutionId} />
-            <input type="hidden" name="applicationId" value={applicationId} />
-            <input type="hidden" name="confirmationId" value={confirmationId!} />
-            <input type="hidden" name="retry" value="true" />
-            <p className="text-sm font-semibold text-amber-950">Retry handover</p>
-            <p className="text-xs text-amber-950/80">
-              Resume from the existing User when present. This will not invite a second Auth
-              account for the same email. Do not delete the User manually.
-            </p>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Retrying…" : "Retry Handover"}
-            </Button>
-          </form>
+          </div>
         ) : null}
 
         {showReview ? (
@@ -301,17 +254,6 @@ export function ApplicationStudentHandoverPanel({
               </p>
             ) : null}
           </form>
-        ) : null}
-
-        {result && !result.ok ? (
-          <p className="text-sm text-red-700" role="alert">
-            {result.message}
-          </p>
-        ) : null}
-        {result?.ok ? (
-          <p className="text-sm text-emerald-700" role="status">
-            {result.message}
-          </p>
         ) : null}
 
         {events.length > 0 ? (

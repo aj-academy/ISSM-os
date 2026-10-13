@@ -41,15 +41,13 @@ describe("admissions auth provisioning hardening", () => {
     expect(provision).not.toContain("SUPABASE_SECRET_KEY");
   });
 
-  it("creates PENDING handover before Auth invite and resumes without duplicate invite", () => {
-    expect(handover).toContain("HANDOVER_PENDING_CREATED");
-    expect(handover).toContain("AUTH_PROVISIONING_RETRY");
-    expect(handover).toContain("HANDOVER_RESUMED");
-    expect(handover).toContain("AUTH_USER_REUSED");
-    expect(handover).toContain("AUTH_USER_PROVISIONED");
-    expect(handover).toContain("HANDOVER_FAILED");
+  it("leaves student activation to Academics instead of provisioning from Admissions", () => {
+    expect(handover).toContain(
+      "Academic batch, semester, section, and student activation are completed by Academics.",
+    );
+    expect(handover).not.toContain("HANDOVER_PENDING_CREATED");
+    expect(handover).not.toContain("AUTH_USER_PROVISIONED");
     expect(finalize).toContain("HANDOVER_COMPLETED");
-    expect(handover).toContain("existingUserId");
     expect(handover).toContain("resolved_user_id");
     expect(handover).toContain("NEEDS_RETRY");
     expect(handover).toContain("export async function retryStudentHandover");
@@ -64,12 +62,12 @@ describe("admissions auth provisioning hardening", () => {
     expect(finalize).toContain("return v_handover");
   });
 
-  it("UI shows provisioning state and Retry without suggesting User deletion", () => {
-    expect(panel).toContain("Retry Handover");
-    expect(panel).toContain("Student Profile");
-    expect(panel).toContain("Academic Enrollment");
-    expect(panel).toMatch(/do not delete the User/i);
-    expect(panel).toContain("retryStudentHandoverAction");
+  it("does not offer Admissions activation or user deletion", () => {
+    expect(panel).toContain("Academics enrols this student");
+    expect(panel).toContain("Student profile");
+    expect(panel).toContain("Academic enrollment");
+    expect(panel).not.toContain("Retry Handover");
+    expect(panel).not.toContain("retryStudentHandoverAction");
     expect(panel).not.toMatch(/delete the user to fix/i);
   });
 

@@ -38,7 +38,7 @@ export async function activateAdmissionsStudentForAcademicsAction(
       ok: true,
       message: result.alreadyCompleted
         ? "Student is already active in Academics."
-        : "Student activated in Academics successfully.",
+        : "Student enrolled and activated in Academics.",
       studentProfileId: result.studentProfileId,
       alreadyCompleted: result.alreadyCompleted,
     };

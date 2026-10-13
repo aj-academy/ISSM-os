@@ -33,19 +33,19 @@ import type {
 
 const TABS: { key: AcademicsHandoverWorkspaceStatus; label: string; empty: string }[] = [
   {
-    key: "AWAITING_SETUP",
-    label: "Awaiting Setup",
-    empty: "No admitted students are waiting for academic setup.",
+    key: "READY",
+    label: "Pending intake",
+    empty: "No confirmed students are waiting for academic enrolment.",
   },
   {
-    key: "READY",
-    label: "Ready",
-    empty: "No students are currently ready for activation.",
+    key: "AWAITING_SETUP",
+    label: "Awaiting allocation",
+    empty: "No admitted students are waiting for academic allocation.",
   },
   {
     key: "ACTIVATED",
-    label: "Activated",
-    empty: "No students have been activated from Admissions yet.",
+    label: "Enrolled",
+    empty: "No students have been enrolled from Admissions yet.",
   },
   {
     key: "EXCEPTIONS",
@@ -101,12 +101,21 @@ export function AcademicsAdmissionsHandoverWorkspace({
   const [confirmActivate, setConfirmActivate] = useState(false);
   const [searchDraft, setSearchDraft] = useState(search);
   const [selectedHouseId, setSelectedHouseId] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [semesterId, setSemesterId] = useState("");
+  const [sectionId, setSectionId] = useState("");
 
   const emptyCopy = useMemo(
     () => TABS.find((tab) => tab.key === workspaceStatus)?.empty ?? "No records found.",
     [workspaceStatus],
   );
   const selectedHouse = detail?.houses.find((house) => house.id === selectedHouseId) ?? null;
+  const semesterOptions = detail?.allocation.semesters ?? [];
+  const sectionOptions =
+    detail?.allocation.sections.filter(
+      (section) => section.batchId === batchId && section.semesterId === semesterId,
+    ) ?? [];
+  const universityLabel = detail?.awardingUniversityName || "University Not Set";
 
   function hrefFor(next: {
     page?: number;
@@ -125,6 +134,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
     setDetail(null);
     setConfirmActivate(false);
     setSelectedHouseId("");
+    setBatchId("");
+    setSemesterId("");
+    setSectionId("");
     setDetailLoading(true);
     startTransition(async () => {
       const result = await getAcademicsAdmissionsHandoverAction({ confirmationId });
@@ -143,7 +155,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
       const result = await activateAdmissionsStudentForAcademicsAction({
         confirmationId: detail.confirmationId,
         houseId: selectedHouseId,
-        sectionId: detail.sectionId,
+        batchId,
+        semesterId,
+        sectionId,
       });
       if (!result.ok) {
         toast.error(result.message);
@@ -160,15 +174,26 @@ export function AcademicsAdmissionsHandoverWorkspace({
     <div className="space-y-4">
       <StudentsSectionNav active="handover" />
 
-      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">
-          Fetch from Admissions
-        </h1>
-        <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-          Review confirmed Admissions students for this campus, check academic readiness, and
-          activate them into Academics. Academic intake mapping is configured by Admissions.
-          Campus is not the awarding university.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
+        <div>
+          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">
+            Confirmed Admissions Intake
+          </h1>
+          <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+            Fetch confirmed Admissions students, then select a batch, semester, and section
+            before enrolment. Fetch does not activate a student. Campus is not the awarding
+            university.
+          </p>
+        </div>
+        <Button
+          type="button"
+          className="cursor-pointer"
+          disabled={pending}
+          onClick={() => startTransition(() => router.refresh())}
+        >
+          {pending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+          Fetch Confirmed Students
+        </Button>
       </div>
 
       <div className="flex flex-wrap gap-1">
@@ -249,7 +274,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   <td className="px-3 py-2">{row.applicationNumber || "—"}</td>
                   <td className="px-3 py-2">{row.campusName || "—"}</td>
                   <td className="px-3 py-2">{row.programmeName || "—"}</td>
-                  <td className="px-3 py-2">{row.awardingUniversityName || "—"}</td>
+                  <td className="px-3 py-2">
+                    {row.awardingUniversityName || "University Not Set"}
+                  </td>
                   <td className="px-3 py-2">{row.admissionDate || "—"}</td>
                   <td className="px-3 py-2">
                     {academicsHandoverStatusLabel(row.handoverStatus)}
@@ -313,6 +340,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
             setDetail(null);
             setConfirmActivate(false);
             setSelectedHouseId("");
+            setBatchId("");
+            setSemesterId("");
+            setSectionId("");
           }}
           loading={detailLoading && !detail}
         >
@@ -331,40 +361,94 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   />
                   <ReadOnlyField label="Campus" value={detail.campusName || "—"} />
                   <ReadOnlyField label="Programme" value={detail.programmeName || "—"} />
-                  <ReadOnlyField
-                    label="Awarding university"
-                    value={detail.awardingUniversityName || "—"}
-                  />
+                  <ReadOnlyField label="Awarding university" value={universityLabel} />
+                  <ReadOnlyField label="Confirmation" value={detail.confirmationId} />
                   <ReadOnlyField label="Admission date" value={detail.admissionDate || "—"} />
                   <ReadOnlyField label="Email" value={detail.email || "—"} />
+                  <ReadOnlyField label="Mobile" value={detail.mobile || "—"} />
                 </div>
               </section>
 
               <section className="space-y-2">
                 <h2 className="text-[14px] font-semibold text-[var(--issm-ink)]">
-                  Academic Mapping
+                  Academic allocation
                 </h2>
                 <p className="text-[12px] text-[var(--issm-muted)]">{detail.mappingNote}</p>
-                {!detail.mappingPresent ? (
+                {!detail.awardingUniversityName ? (
                   <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-[13px] text-amber-900">
-                    Admissions setup required. Academic mapping for this admissions intake has not
-                    been completed. Contact Admissions Admin to configure this intake.
+                    University is not set. Enrolment stays blocked until an authorized correction
+                    records the awarding university. This record is not assigned to another university.
                   </div>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <ReadOnlyField label="Academic year" value={detail.academicYearLabel || "—"} />
-                    <ReadOnlyField label="Semester" value={detail.semesterName || "—"} />
-                    <ReadOnlyField label="Section" value={detail.sectionName || "—"} />
+                    <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
+                      <label htmlFor="intake-batch" className="text-[11px] text-[var(--issm-muted)]">
+                        Academic batch
+                      </label>
+                      <select
+                        id="intake-batch"
+                        className="mt-1 w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px]"
+                        value={batchId}
+                        onChange={(event) => {
+                          setBatchId(event.target.value);
+                          setSemesterId("");
+                          setSectionId("");
+                        }}
+                      >
+                        <option value="">Select a batch</option>
+                        {detail.allocation.batches.map((batch) => (
+                          <option key={batch.id} value={batch.id}>
+                            {batch.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
+                      <label htmlFor="intake-semester" className="text-[11px] text-[var(--issm-muted)]">
+                        Semester
+                      </label>
+                      <select
+                        id="intake-semester"
+                        className="mt-1 w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px]"
+                        value={semesterId}
+                        onChange={(event) => {
+                          setSemesterId(event.target.value);
+                          setSectionId("");
+                        }}
+                      >
+                        <option value="">Select a semester</option>
+                        {semesterOptions.map((semester) => (
+                          <option key={semester.id} value={semester.id}>
+                            {semester.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
+                      <label htmlFor="intake-section" className="text-[11px] text-[var(--issm-muted)]">
+                        Section
+                      </label>
+                      <select
+                        id="intake-section"
+                        className="mt-1 w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px]"
+                        value={sectionId}
+                        onChange={(event) => setSectionId(event.target.value)}
+                      >
+                        <option value="">Select a section</option>
+                        {sectionOptions.map((section) => (
+                          <option key={section.id} value={section.id}>
+                            {section.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <ReadOnlyField
                       label="Handover status"
                       value={academicsHandoverStatusLabel(detail.handoverStatus)}
                     />
                     <ReadOnlyField label="Readiness" value={detail.readinessSummary} />
                     <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
-                      <label
-                        htmlFor="setup-house"
-                        className="text-[11px] text-[var(--issm-muted)]"
-                      >
+                      <label htmlFor="setup-house" className="text-[11px] text-[var(--issm-muted)]">
                         House
                       </label>
                       <select
@@ -395,11 +479,14 @@ export function AcademicsAdmissionsHandoverWorkspace({
                     />
                   </div>
                 )}
+                {detail.awardingUniversityName && detail.allocation.batches.length === 0 ? (
+                  <p className="text-[13px] text-amber-900">
+                    No academic batch is available for this programme on this campus.
+                  </p>
+                ) : null}
                 <p className="text-[12px] text-[var(--issm-muted)]">
-                  House mentor and class teacher are previews. The selected house is stored
-                  with activation. The mentor stays on the house, and the class teacher stays
-                  on the section.
-                  The section is the admissions mapping section for this campus.
+                  Academics selects the batch, semester, and section. Nothing is assigned
+                  automatically. House mentor and class teacher are previews.
                 </p>
               </section>
 
@@ -408,36 +495,55 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   {detail.failureCode?.startsWith("IDENTITY_")
                     ? "Student identity requires review."
                     : detail.readinessSummary}
-                  <p className="mt-1 text-[12px]">Admissions review required.</p>
+                  {detail.failureCode?.startsWith("IDENTITY_") ? (
+                    <p className="mt-1 text-[12px]">Admissions review required.</p>
+                  ) : null}
                 </div>
               ) : null}
 
-              {detail.workspaceStatus === "READY" ? (
+              {detail.workspaceStatus === "READY" && detail.awardingUniversityName ? (
                 <div className="space-y-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-3">
                   <p className="inline-flex items-center gap-1 text-[13px] font-medium text-emerald-900">
                     <CheckCircle2 className="h-4 w-4" />
-                    Ready for Academic Activation
+                    Ready for enrolment
                   </p>
+                  {!detail.linkedUserId && !detail.resolvedUserId && !detail.handoverUserId ? (
+                    <p className="text-[12px] text-emerald-900">
+                      No student account is linked yet. Enrolment links an existing account or
+                      creates one from the confirmed email.
+                    </p>
+                  ) : null}
                   {!confirmActivate ? (
                     <Button
                       type="button"
                       className="cursor-pointer"
-                      disabled={pending || !selectedHouseId}
+                      disabled={pending || !selectedHouseId || !batchId || !semesterId || !sectionId}
                       onClick={() => setConfirmActivate(true)}
                     >
-                      Activate in Academics
+                      Enrol & Activate
                     </Button>
                   ) : (
                     <div className="space-y-2 rounded-md bg-white px-3 py-3 text-[13px]">
-                      <p className="font-medium">Confirm activation</p>
+                      <p className="font-medium">Confirm enrolment</p>
                       <ul className="space-y-1 text-[var(--issm-muted)]">
                         <li>Student: {detail.studentName}</li>
                         <li>Campus: {detail.campusName || "—"}</li>
                         <li>Programme: {detail.programmeName || "—"}</li>
-                        <li>Awarding university: {detail.awardingUniversityName || "—"}</li>
-                        <li>Academic Year: {detail.academicYearLabel || "—"}</li>
-                        <li>Semester: {detail.semesterName || "—"}</li>
-                        <li>Section: {detail.sectionName || "—"}</li>
+                        <li>Awarding university: {universityLabel}</li>
+                        <li>
+                          Batch:{" "}
+                          {detail.allocation.batches.find((batch) => batch.id === batchId)?.label ||
+                            "—"}
+                        </li>
+                        <li>
+                          Semester:{" "}
+                          {semesterOptions.find((semester) => semester.id === semesterId)?.label ||
+                            "—"}
+                        </li>
+                        <li>
+                          Section:{" "}
+                          {sectionOptions.find((section) => section.id === sectionId)?.label || "—"}
+                        </li>
                       </ul>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <Button
@@ -446,10 +552,8 @@ export function AcademicsAdmissionsHandoverWorkspace({
                           disabled={pending}
                           onClick={activate}
                         >
-                          {pending ? (
-                            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                          ) : null}
-                          Confirm Activate
+                          {pending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+                          Confirm Enrol & Activate
                         </Button>
                         <Button
                           type="button"

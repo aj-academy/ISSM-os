@@ -6,6 +6,9 @@ const rpc = vi.hoisted(() => vi.fn());
 const provisionAuthUser = vi.hoisted(() => vi.fn());
 const resolveActorCampusId = vi.hoisted(() => vi.fn());
 
+const writeAuditLog = vi.hoisted(() => vi.fn());
+const serviceFrom = vi.hoisted(() => vi.fn());
+
 function queryChain(data: unknown[] = []) {
   const builder = {
     select() {
@@ -45,14 +48,34 @@ vi.mock("@/server/services/campuses/access", () => ({
 }));
 
 vi.mock("@/server/db/authenticated-client", () => ({
-  createAuthenticatedServerClient: async () => ({
-    rpc,
-    from: () => queryChain([]),
-  }),
+    createAuthenticatedServerClient: async () => ({
+      rpc,
+      from: (table: string) => {
+        if (table === "sections") {
+          return queryChain([{ id: "sec-1", campus_id: "campus-actor", name: "A" }]);
+        }
+        if (table === "campuses") {
+          return queryChain([{ id: "campus-actor", name: "Main campus" }]);
+        }
+        return queryChain([]);
+      },
+    }),
 }));
 
 vi.mock("@/server/services/user-provisioning/provision", () => ({
   provisionAuthUser,
+}));
+
+vi.mock("@/server/audit/write-audit", () => ({
+  writeAuditLog,
+}));
+
+vi.mock("@/lib/env/server", () => ({
+  isServiceRoleConfigured: () => true,
+}));
+
+vi.mock("@/server/db/service-role-client", () => ({
+  createServiceRoleClient: () => ({ from: serviceFrom }),
 }));
 
 import {
@@ -164,7 +187,7 @@ describe("academics admissions handover service", () => {
       activateAdmissionsStudentForAcademics({ confirmationId: "c1" }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      safeMessage: expect.stringMatching(/mapping/i),
+      safeMessage: "University is not set.",
     });
     expect(provisionAuthUser).not.toHaveBeenCalled();
   });
@@ -249,6 +272,7 @@ describe("academics admissions handover service", () => {
             last_attempt_at: null,
             readiness_summary: "Ready",
             mapping_note: "intake",
+            awarding_university_name: "Alagappa",
           },
         ],
         error: null,
@@ -308,6 +332,9 @@ describe("academics admissions handover service", () => {
     const first = await activateAdmissionsStudentForAcademics({
       confirmationId: "c1",
       houseId: "house-1",
+      batchId: "batch-1",
+      semesterId: "sem-1",
+      sectionId: "sec-1",
     });
     expect(first.studentProfileId).toBe("sp1");
     expect(first.alreadyCompleted).toBe(false);
@@ -321,12 +348,106 @@ describe("academics admissions handover service", () => {
       }),
     );
 
+    expect(provisionAuthUser).toHaveBeenCalledWith(
+      expect.objectContaining({ existingUserId: "u1", role: "STUDENT" }),
+    );
+
     const second = await activateAdmissionsStudentForAcademics({ confirmationId: "c1" });
     expect(second.alreadyCompleted).toBe(true);
     expect(second.studentProfileId).toBe("sp1");
   });
 
-  it("does not provision or activate when Admissions has not resolved an identity", async () => {
+  it("provisions a confirmed student who has no linked auth user", async () => {
+    serviceFrom.mockImplementation(() => {
+      const builder = {
+        select() {
+          return builder;
+        },
+        eq() {
+          return builder;
+        },
+        ilike() {
+          return Promise.resolve({ data: [], error: null });
+        },
+        not() {
+          return Promise.resolve({ data: [], error: null });
+        },
+      };
+      return builder;
+    });
+    rpc
+      .mockResolvedValueOnce({
+        data: [
+          {
+            confirmation_id: "c1",
+            campus_id: "campus-actor",
+            handover_id: null,
+            student_name: "Ada",
+            admission_number: "ISSM-ADMNO-2026-1",
+            application_number: "APP-1",
+            email: "ada@example.com",
+            mobile: "9000000000",
+            programme_id: "p1",
+            programme_name: "MBA",
+            admission_date: "2026-10-01",
+            admission_status: "CONFIRMED",
+            handover_status: null,
+            workspace_status: "READY",
+            mapping_present: false,
+            academic_year_label: null,
+            semester_name: null,
+            section_name: null,
+            specialization_name: null,
+            student_profile_id: null,
+            linked_user_id: null,
+            resolved_user_id: null,
+            handover_user_id: null,
+            register_number_preview: "ISSM-REG-2026-1",
+            can_activate: true,
+            failure_code: null,
+            failure_reason: null,
+            last_attempt_at: null,
+            readiness_summary: "Ready for academic activation",
+            mapping_note: "intake",
+            awarding_university_name: "Fixture University A",
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { id: "h-new", student_profile_id: "sp-new", status: "COMPLETED" },
+        error: null,
+      });
+    provisionAuthUser.mockResolvedValue({
+      id: "new-user",
+      email: "ada@example.com",
+      reused: false,
+      provisioned: true,
+    });
+
+    const result = await activateAdmissionsStudentForAcademics({
+      confirmationId: "c1",
+      houseId: "house-1",
+      batchId: "batch-1",
+      semesterId: "sem-1",
+      sectionId: "sec-1",
+    });
+
+    expect(result.studentProfileId).toBe("sp-new");
+    expect(provisionAuthUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: "ada@example.com",
+        existingUserId: null,
+        role: "STUDENT",
+      }),
+    );
+    expect(rpc).toHaveBeenCalledWith(
+      "academics_finalize_admission_student_handover",
+      expect.objectContaining({ p_user_id: "new-user" }),
+    );
+  });
+
+  it("rejects a browser-supplied user id for an unlinked confirmation", async () => {
     rpc.mockResolvedValue({
       data: [
         {
@@ -342,6 +463,269 @@ describe("academics admissions handover service", () => {
           programme_name: "MBA",
           admission_date: "2026-10-01",
           admission_status: "CONFIRMED",
+          handover_status: null,
+          workspace_status: "READY",
+          mapping_present: false,
+          academic_year_label: null,
+          semester_name: null,
+          section_name: null,
+          specialization_name: null,
+          student_profile_id: null,
+          linked_user_id: null,
+          resolved_user_id: null,
+          handover_user_id: null,
+          register_number_preview: "ISSM-REG-2026-1",
+          can_activate: true,
+          failure_code: null,
+          failure_reason: null,
+          last_attempt_at: null,
+          readiness_summary: "Ready for academic activation",
+          mapping_note: "intake",
+          awarding_university_name: "Fixture University A",
+        },
+      ],
+      error: null,
+    });
+
+    await expect(
+      activateAdmissionsStudentForAcademics({
+        confirmationId: "c1",
+        houseId: "house-1",
+        batchId: "batch-1",
+        semesterId: "sem-1",
+        sectionId: "sec-1",
+        userId: "browser-chosen-user",
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      safeMessage: "Resolved student identity does not match Admissions.",
+    });
+    expect(provisionAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("flags an identity conflict and does not provision a second account", async () => {
+    serviceFrom.mockImplementation(() => {
+      const builder = {
+        select() {
+          return builder;
+        },
+        eq() {
+          return builder;
+        },
+        ilike() {
+          return Promise.resolve({
+            data: [
+              {
+                id: "user-a",
+                institution_id: "inst-1",
+                email: "ada@example.com",
+                phone: "9000000000",
+                status: "ACTIVE",
+              },
+              {
+                id: "user-b",
+                institution_id: "inst-1",
+                email: "ada@example.com",
+                phone: null,
+                status: "ACTIVE",
+              },
+            ],
+            error: null,
+          });
+        },
+        not() {
+          return Promise.resolve({ data: [], error: null });
+        },
+      };
+      return builder;
+    });
+    rpc
+      .mockResolvedValueOnce({
+        data: [
+          {
+            confirmation_id: "c1",
+            campus_id: "campus-actor",
+            handover_id: null,
+            student_name: "Ada",
+            admission_number: "ISSM-ADMNO-2026-1",
+            application_number: "APP-1",
+            email: "ada@example.com",
+            mobile: "9000000000",
+            programme_id: "p1",
+            programme_name: "MBA",
+            admission_date: "2026-10-01",
+            admission_status: "CONFIRMED",
+            handover_status: null,
+            workspace_status: "READY",
+            mapping_present: false,
+            academic_year_label: null,
+            semester_name: null,
+            section_name: null,
+            specialization_name: null,
+            student_profile_id: null,
+            linked_user_id: null,
+            resolved_user_id: null,
+            handover_user_id: null,
+            register_number_preview: "ISSM-REG-2026-1",
+            can_activate: true,
+            failure_code: null,
+            failure_reason: null,
+            last_attempt_at: null,
+            readiness_summary: "Ready for academic activation",
+            mapping_note: "intake",
+            awarding_university_name: "Fixture University A",
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: "review-id", error: null });
+
+    await expect(
+      activateAdmissionsStudentForAcademics({
+        confirmationId: "c1",
+        houseId: "house-1",
+        batchId: "batch-1",
+        semesterId: "sem-1",
+        sectionId: "sec-1",
+      }),
+    ).rejects.toMatchObject({
+      safeMessage: "Multiple users match this applicant. Admissions review is required.",
+    });
+    expect(provisionAuthUser).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith(
+      "academics_flag_admission_identity_conflict",
+      expect.objectContaining({ p_failure_code: "IDENTITY_AMBIGUOUS" }),
+    );
+  });
+
+  it("keeps the provisioned user when enrolment fails and retries the same account", async () => {
+    serviceFrom.mockImplementation(() => {
+      const builder = {
+        select() {
+          return builder;
+        },
+        eq() {
+          return builder;
+        },
+        ilike() {
+          return Promise.resolve({ data: [], error: null });
+        },
+        not() {
+          return Promise.resolve({ data: [], error: null });
+        },
+      };
+      return builder;
+    });
+    const detail = {
+      data: [
+        {
+          confirmation_id: "c1",
+          campus_id: "campus-actor",
+          handover_id: null,
+          student_name: "Ada",
+          admission_number: "ISSM-ADMNO-2026-1",
+          application_number: "APP-1",
+          email: "ada@example.com",
+          mobile: null,
+          programme_id: "p1",
+          programme_name: "MBA",
+          admission_date: "2026-10-01",
+          admission_status: "CONFIRMED",
+          handover_status: null,
+          workspace_status: "READY",
+          mapping_present: false,
+          academic_year_label: null,
+          semester_name: null,
+          section_name: null,
+          specialization_name: null,
+          student_profile_id: null,
+          linked_user_id: null,
+          resolved_user_id: null,
+          handover_user_id: null,
+          register_number_preview: "ISSM-REG-2026-1",
+          can_activate: true,
+          failure_code: null,
+          failure_reason: null,
+          last_attempt_at: null,
+          readiness_summary: "Ready for academic activation",
+          mapping_note: "intake",
+          awarding_university_name: "Fixture University A",
+        },
+      ],
+      error: null,
+    };
+    rpc
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: "ADMISSIONS_VALIDATION: register number is required" },
+      })
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({
+        data: { id: "h-retry", student_profile_id: "sp-retry", status: "COMPLETED" },
+        error: null,
+      });
+    provisionAuthUser
+      .mockResolvedValueOnce({
+        id: "kept-user",
+        email: "ada@example.com",
+        reused: false,
+        provisioned: true,
+      })
+      .mockResolvedValueOnce({
+        id: "kept-user",
+        email: "ada@example.com",
+        reused: true,
+        provisioned: false,
+      });
+
+    await expect(
+      activateAdmissionsStudentForAcademics({
+        confirmationId: "c1",
+        houseId: "house-1",
+        batchId: "batch-1",
+        semesterId: "sem-1",
+        sectionId: "sec-1",
+      }),
+    ).rejects.toBeInstanceOf(AppError);
+
+    const retried = await activateAdmissionsStudentForAcademics({
+      confirmationId: "c1",
+      houseId: "house-1",
+      batchId: "batch-1",
+      semesterId: "sem-1",
+      sectionId: "sec-1",
+    });
+    expect(retried.studentProfileId).toBe("sp-retry");
+    expect(provisionAuthUser).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ email: "ada@example.com", existingUserId: null }),
+    );
+    expect(rpc).toHaveBeenLastCalledWith(
+      "academics_finalize_admission_student_handover",
+      expect.objectContaining({ p_user_id: "kept-user" }),
+    );
+    expect(writeAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "STUDENT_INTAKE_ENROLMENT_FAILED" }),
+    );
+  });
+
+  it("does not provision a cancelled confirmation", async () => {
+    rpc.mockResolvedValue({
+      data: [
+        {
+          confirmation_id: "c1",
+          campus_id: "campus-actor",
+          handover_id: null,
+          student_name: "Ada",
+          admission_number: "ISSM-ADMNO-2026-1",
+          application_number: "APP-1",
+          email: "ada@example.com",
+          mobile: null,
+          programme_id: "p1",
+          programme_name: "MBA",
+          admission_date: "2026-10-01",
+          admission_status: "CANCELLED",
           handover_status: null,
           workspace_status: "EXCEPTIONS",
           mapping_present: true,
@@ -368,7 +752,7 @@ describe("academics admissions handover service", () => {
       activateAdmissionsStudentForAcademics({ confirmationId: "c1" }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      safeMessage: "Admissions identity resolution is required before activation.",
+      safeMessage: "Only a confirmed admission can be enrolled.",
     });
     expect(provisionAuthUser).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledTimes(1);

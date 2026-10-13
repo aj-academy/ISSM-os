@@ -54,6 +54,11 @@ export type AcademicsAdmissionHandoverDetail = AcademicsAdmissionHandoverListIte
   houses: AcademicsHandoverHouseOption[];
   /** Section class teacher. Preview only — the student is not assigned to a teacher row. */
   classTeacherName: string | null;
+  allocation: {
+    batches: { id: string; label: string }[];
+    semesters: { id: string; label: string }[];
+    sections: { id: string; label: string; batchId: string; semesterId: string }[];
+  };
 };
 
 export type AcademicsAdmissionHandoverListResult = {
@@ -71,6 +76,10 @@ export type AcademicsAdmissionHandoverActivateInput = {
   campusId?: string | null;
   /** Refused. Finalize does not assign a house in the same transaction. */
   houseId?: string | null;
-  /** Accepted only when it is the mapping section already resolved for this campus. */
+  /** Accepted when it belongs to the confirmation campus. */
   sectionId?: string | null;
+  /** Academic batch selected by Academics. */
+  batchId?: string | null;
+  /** Semester selected by Academics. Not defaulted. */
+  semesterId?: string | null;
 };
