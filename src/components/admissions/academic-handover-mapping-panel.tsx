@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import {
+  loadMappingCampusAction,
   upsertOfferingAcademicMappingAction,
   type AdmissionsStudentHandoverActionResult,
 } from "@/server/actions/admissions-student-handover";
@@ -184,14 +185,35 @@ export function AcademicHandoverMappingPanel({
   institutionId: string;
 }) {
   const router = useRouter();
+  const [campusName, setCampusName] = useState("");
   const selectedOffering =
     offerings.find((row) => row.id === selectedOfferingId) ?? offerings[0] ?? null;
   const programmeId = selectedOffering?.programme_id ?? "";
   const formKey = `${selectedOfferingId}:${selectedAwardingUniversityId}:${mapping?.id ?? "new"}:${mapping?.updated_at ?? "0"}`;
 
+  useEffect(() => {
+    let cancelled = false;
+    void loadMappingCampusAction().then((result) => {
+      if (!cancelled && result.ok) setCampusName(result.name);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
-    <AdmissionsSectionCard title="Academic handover mapping" description="Map each admission programme offering and awarding university to an Academics batch, semester, and section. Intake is not an academic batch — this mapping is required before student handover.">
+    <AdmissionsSectionCard title="Academic handover mapping" description="Map each admission programme offering and awarding university to an Academics batch, semester, and section on this campus. Intake is not an academic batch — this mapping is required before student handover.">
           <div className="space-y-4">
+        <label className="block text-xs font-semibold uppercase">
+          Campus
+          <input
+            readOnly
+            aria-readonly="true"
+            data-campus-readonly="true"
+            className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-[var(--issm-bg)] px-3 text-sm font-semibold"
+            value={campusName}
+          />
+        </label>
         <label className="block text-xs font-semibold uppercase">
           Programme offering
           <select

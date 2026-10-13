@@ -52,7 +52,7 @@ export default async function AcademicsAdmissionsHandoverPage({
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
-        : "Admissions handover could not be loaded.";
+        : "Fetch from Admissions could not be loaded.";
     }
   } else {
     loadError = "Database is not configured.";

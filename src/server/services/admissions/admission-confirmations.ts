@@ -20,6 +20,7 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import { getApplicationInterviewReadiness } from "@/server/services/admissions/interviews";
 import {
@@ -68,6 +69,12 @@ function parseOrThrow<T>(
 
 function mapWriteError(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
+  if (message.includes("CAMPUS_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "CAMPUS_REQUIRED");
+  }
+  if (message.includes("CAMPUS_MISMATCH") || message.includes("CAMPUS_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You cannot confirm an application for another campus.");
+  }
   if (message.includes("ADMISSIONS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
@@ -93,6 +100,30 @@ function mapWriteError(error: { message?: string; code?: string } | null) {
 function one<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+async function requireOperationalCampusId(): Promise<string> {
+  try {
+    return await resolveActorCampusId();
+  } catch (error) {
+    if (error instanceof AppError && error.code === "VALIDATION_ERROR") {
+      throw new AppError("VALIDATION_ERROR", "Select a campus before continuing.");
+    }
+    if (error instanceof AppError && error.code === "FORBIDDEN") {
+      throw new AppError("FORBIDDEN", "Your campus assignment is required.");
+    }
+    throw error;
+  }
+}
+
+export function confirmationCampusSnapshotLabel(item: {
+  snapshot_campus_name?: string | null;
+  snapshot_campus_code?: string | null;
+}): string {
+  const name = item.snapshot_campus_name?.trim() ?? "";
+  if (name) return name;
+  const code = item.snapshot_campus_code?.trim() ?? "";
+  return code || "—";
 }
 
 function applicantDisplayName(applicant: {
@@ -166,6 +197,9 @@ type ConfirmationHandoverEmbed = {
 };
 
 type ConfirmationJoinRow = AdmissionConfirmation & {
+  campus_id?: string | null;
+  snapshot_campus_code?: string | null;
+  snapshot_campus_name?: string | null;
   admission_applications?:
     | {
         application_number: string;
@@ -265,16 +299,19 @@ export async function getDetailedAdmissionConfirmationReadiness(
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
+  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
 
   const { data: application, error: appError } = await supabase
     .from("admission_applications")
-    .select("id, status, admission_program_offering_id")
+    .select("id, status, admission_program_offering_id, campus_id")
     .eq("id", applicationId)
     .eq("institution_id", institutionId)
     .maybeSingle();
   if (appError) throw new AppError("INTERNAL_ERROR");
-  if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
+  if (!application || application.campus_id !== campusId) {
+    throw new AppError("NOT_FOUND", "Application was not found.");
+  }
 
   const [
     documentChecklist,
@@ -413,7 +450,22 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
     applicationId: raw.applicationId,
     remarks: raw.remarks,
   });
+  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
+  const { data: application, error: applicationError } = await supabase
+    .from("admission_applications")
+    .select("id, campus_id")
+    .eq("id", data.applicationId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (applicationError) throw new AppError("INTERNAL_ERROR");
+  if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
+  if (application.campus_id == null) {
+    throw new AppError("VALIDATION_ERROR", "CAMPUS_REQUIRED");
+  }
+  if (application.campus_id !== campusId) {
+    throw new AppError("NOT_FOUND", "Application was not found.");
+  }
   const { data: row, error } = await supabase.rpc("confirm_admission", {
     p_application_id: data.applicationId,
     p_remarks: data.remarks ?? null,
@@ -502,6 +554,7 @@ export async function getAdmissionConfirmation(
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
+  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
   parseOrThrow(admissionConfirmationIdSchema, { id: confirmationId });
 
@@ -510,6 +563,7 @@ export async function getAdmissionConfirmation(
     .select(CONFIRMATION_LIST_SELECT)
     .eq("id", confirmationId)
     .eq("institution_id", institutionId)
+    .eq("campus_id", campusId)
     .maybeSingle();
   if (error) {
     logger.error("Admissions confirmation detail failed", {
@@ -520,7 +574,9 @@ export async function getAdmissionConfirmation(
     });
     throw new AppError("INTERNAL_ERROR");
   }
-  if (!row) throw new AppError("NOT_FOUND", "Confirmation was not found.");
+  if (!row || (row as { campus_id?: string | null }).campus_id !== campusId) {
+    throw new AppError("NOT_FOUND", "Confirmation was not found.");
+  }
 
   const confirmation = mapConfirmationRow(row as ConfirmationJoinRow);
 
@@ -552,6 +608,7 @@ type ReadyOfferJoinRow = {
         status: string;
         admission_program_offering_id: string;
         awarding_university_id: string | null;
+        campus_id?: string | null;
         admission_applicants?:
           | { first_name: string; middle_name: string | null; last_name: string }
           | { first_name: string; middle_name: string | null; last_name: string }[]
@@ -565,6 +622,7 @@ type ReadyOfferJoinRow = {
         status: string;
         admission_program_offering_id: string;
         awarding_university_id: string | null;
+        campus_id?: string | null;
         admission_applicants?:
           | { first_name: string; middle_name: string | null; last_name: string }
           | { first_name: string; middle_name: string | null; last_name: string }[]
@@ -650,6 +708,7 @@ async function fetchAllInstitutionApplicationIds(
 async function listReadyApplications(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
+  campusId: string,
   search?: string,
   awardingUniversityId?: string,
 ): Promise<AdmissionConfirmationListItem[]> {
@@ -665,6 +724,7 @@ async function listReadyApplications(
         status,
         admission_program_offering_id,
         awarding_university_id,
+        campus_id,
         admission_applicants!admission_applications_applicant_id_fkey!inner (first_name, middle_name, last_name),
         admission_program_offerings!admission_applications_admission_program_offering_id_fkey (
           ${OFFERING_PROGRAMME_SELECT}
@@ -684,7 +744,8 @@ async function listReadyApplications(
         { count: "exact", head: true },
       )
       .eq("institution_id", institutionId)
-      .eq("status", "ACCEPTED");
+      .eq("status", "ACCEPTED")
+      .eq("admission_applications.campus_id", campusId);
     if (awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
       countQuery = countQuery.is("admission_applications.awarding_university_id", null);
     } else if (awardingUniversityId) {
@@ -715,6 +776,7 @@ async function listReadyApplications(
           .select(readyOfferSelect)
           .eq("institution_id", institutionId)
           .eq("status", "ACCEPTED")
+          .eq("admission_applications.campus_id", campusId)
           .order("accepted_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to);
@@ -784,6 +846,7 @@ async function listReadyApplications(
 
     const application = one(offer.admission_applications);
     if (!application || application.status !== "SUBMITTED") continue;
+    if (application.campus_id !== campusId) continue;
 
     const applicationUniversityId = application.awarding_university_id ?? null;
     const applicant = one(application.admission_applicants);
@@ -861,12 +924,14 @@ export async function listAdmissionConfirmations(
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const data = parseOrThrow(admissionConfirmationListFilterSchema, filters ?? {});
+  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
 
   if (data.status === "READY") {
     return listReadyApplications(
       supabase,
       institutionId,
+      campusId,
       data.search ?? undefined,
       data.awardingUniversityId || undefined,
     );
@@ -877,7 +942,8 @@ export async function listAdmissionConfirmations(
     let countQuery = supabase
       .from("admission_confirmations")
       .select(CONFIRMATION_LIST_SELECT, { count: "exact", head: true })
-      .eq("institution_id", institutionId);
+      .eq("institution_id", institutionId)
+      .eq("campus_id", campusId);
     if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
       countQuery = countQuery.eq("status", data.status);
     }
@@ -907,6 +973,7 @@ export async function listAdmissionConfirmations(
           .from("admission_confirmations")
           .select(CONFIRMATION_LIST_SELECT)
           .eq("institution_id", institutionId)
+          .eq("campus_id", campusId)
           .order("confirmed_at", { ascending: false })
           .order("id", { ascending: false });
         if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
@@ -948,7 +1015,9 @@ export async function listAdmissionConfirmations(
     mapBoundedFetchFailure(error);
   }
 
-  let items = rows.map((row) => mapConfirmationRow(row));
+  let items = rows
+    .filter((row) => row.campus_id === campusId)
+    .map((row) => mapConfirmationRow(row));
 
   if (data.handoverStatus === "NONE") {
     items = items.filter((item) => !item.handover_status);
@@ -988,6 +1057,7 @@ export async function listApplicationConfirmations(
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
+  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
 
   const { data, error } = await supabase
@@ -995,9 +1065,12 @@ export async function listApplicationConfirmations(
     .select("*")
     .eq("institution_id", institutionId)
     .eq("application_id", applicationId)
+    .eq("campus_id", campusId)
     .order("confirmed_at", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []) as AdmissionConfirmation[];
+  return ((data ?? []) as Array<AdmissionConfirmation & { campus_id?: string | null }>).filter(
+    (row) => row.campus_id === campusId,
+  );
 }
 
 export async function getApplicationConfirmationPanel(

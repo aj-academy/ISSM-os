@@ -7,6 +7,7 @@ import {
   activateAdmissionsStudentForAcademics,
   getAcademicsAdmissionsHandover,
 } from "@/server/services/academic-mapping/admissions-handover";
+import type { AcademicsAdmissionHandoverActivateInput } from "@/types/academics-admission-handover";
 
 export type AcademicsAdmissionHandoverActionResult =
   | {
@@ -17,12 +18,16 @@ export type AcademicsAdmissionHandoverActionResult =
     }
   | { ok: false; message: string };
 
-export async function activateAdmissionsStudentForAcademicsAction(input: {
-  confirmationId: string;
-}): Promise<AcademicsAdmissionHandoverActionResult> {
+export async function activateAdmissionsStudentForAcademicsAction(
+  input: AcademicsAdmissionHandoverActivateInput,
+): Promise<AcademicsAdmissionHandoverActionResult> {
   try {
     const result = await activateAdmissionsStudentForAcademics({
       confirmationId: input.confirmationId,
+      userId: input.userId,
+      campusId: input.campusId,
+      houseId: input.houseId,
+      sectionId: input.sectionId,
     });
     revalidatePath("/academics/admin/students");
     revalidatePath("/academics/admin/students/handover");
@@ -48,12 +53,15 @@ export async function activateAdmissionsStudentForAcademicsAction(input: {
 
 export async function getAcademicsAdmissionsHandoverAction(input: {
   confirmationId: string;
+  campusId?: string | null;
 }): Promise<
   | { ok: true; detail: Awaited<ReturnType<typeof getAcademicsAdmissionsHandover>> }
   | { ok: false; message: string }
 > {
   try {
-    const detail = await getAcademicsAdmissionsHandover(input.confirmationId);
+    const detail = await getAcademicsAdmissionsHandover(input.confirmationId, {
+      campusId: input.campusId,
+    });
     return { ok: true, detail };
   } catch (error) {
     const safe = toSafeClientError(error);

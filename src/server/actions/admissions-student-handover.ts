@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { admissionsFormPayload } from "@/lib/admissions/form-payload";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { upsertOfferingAcademicMapping } from "@/server/services/admissions/academic-handover-mapping";
+import { upsertOfferingAcademicMapping, loadMappingCampus } from "@/server/services/admissions/academic-handover-mapping";
 import {
   handoverConfirmedAdmission,
   resolveHandoverReview,
@@ -100,6 +100,19 @@ export async function resolveHandoverReviewAction(
       logger.error("Admissions student handover action failed", { label: "review" });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function loadMappingCampusAction(): Promise<
+  | { ok: true; id: string; name: string; code: string }
+  | { ok: false; message: string }
+> {
+  try {
+    const campus = await loadMappingCampus();
+    return { ok: true, id: campus.id, name: campus.name, code: campus.code };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
   }
 }
 

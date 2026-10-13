@@ -18,6 +18,10 @@ import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  academicsHandoverStatusLabel,
+  academicsSetupStatusLabel,
+} from "@/lib/academic/admissions-handover-status";
+import {
   activateAdmissionsStudentForAcademicsAction,
   getAcademicsAdmissionsHandoverAction,
 } from "@/server/actions/academics-admission-handover";
@@ -45,7 +49,7 @@ const TABS: { key: AcademicsHandoverWorkspaceStatus; label: string; empty: strin
   },
   {
     key: "EXCEPTIONS",
-    label: "Exceptions",
+    label: "Exception",
     empty: "No handover issues require attention.",
   },
 ];
@@ -61,6 +65,15 @@ function statusBadge(status: AcademicsHandoverWorkspaceStatus) {
     default:
       return "bg-rose-50 text-rose-800";
   }
+}
+
+function ReadOnlyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+      <p className="text-[11px] text-[var(--issm-muted)]">{label}</p>
+      <p className="text-[13px] text-[var(--issm-ink)]">{value}</p>
+    </div>
+  );
 }
 
 export function AcademicsAdmissionsHandoverWorkspace({
@@ -87,11 +100,13 @@ export function AcademicsAdmissionsHandoverWorkspace({
   const [detail, setDetail] = useState<AcademicsAdmissionHandoverDetail | null>(null);
   const [confirmActivate, setConfirmActivate] = useState(false);
   const [searchDraft, setSearchDraft] = useState(search);
+  const [selectedHouseId, setSelectedHouseId] = useState("");
 
   const emptyCopy = useMemo(
     () => TABS.find((tab) => tab.key === workspaceStatus)?.empty ?? "No records found.",
     [workspaceStatus],
   );
+  const selectedHouse = detail?.houses.find((house) => house.id === selectedHouseId) ?? null;
 
   function hrefFor(next: {
     page?: number;
@@ -106,9 +121,10 @@ export function AcademicsAdmissionsHandoverWorkspace({
     return `/academics/admin/students/handover?${params.toString()}`;
   }
 
-  function openReview(confirmationId: string) {
+  function openSetup(confirmationId: string) {
     setDetail(null);
     setConfirmActivate(false);
+    setSelectedHouseId("");
     setDetailLoading(true);
     startTransition(async () => {
       const result = await getAcademicsAdmissionsHandoverAction({ confirmationId });
@@ -126,6 +142,8 @@ export function AcademicsAdmissionsHandoverWorkspace({
     startTransition(async () => {
       const result = await activateAdmissionsStudentForAcademicsAction({
         confirmationId: detail.confirmationId,
+        houseId: selectedHouseId,
+        sectionId: detail.sectionId,
       });
       if (!result.ok) {
         toast.error(result.message);
@@ -144,11 +162,12 @@ export function AcademicsAdmissionsHandoverWorkspace({
 
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
         <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">
-          Admissions Handover
+          Fetch from Admissions
         </h1>
         <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-          Review confirmed Admissions students, check academic readiness, and activate them into
-          Academics. Academic intake mapping is configured by Admissions.
+          Review confirmed Admissions students for this campus, check academic readiness, and
+          activate them into Academics. Academic intake mapping is configured by Admissions.
+          Campus is not the awarding university.
         </p>
       </div>
 
@@ -186,7 +205,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
               className="pl-8"
-              placeholder="Name, admission ref, email"
+              placeholder="Name, admission number, application number"
             />
           </div>
         </div>
@@ -202,19 +221,21 @@ export function AcademicsAdmissionsHandoverWorkspace({
           <thead className="bg-[#f7f8fb] text-[12px] text-[var(--issm-muted)]">
             <tr>
               <th className="px-3 py-2 font-medium">Student</th>
-              <th className="px-3 py-2 font-medium">Admission Ref</th>
+              <th className="px-3 py-2 font-medium">Admission number</th>
+              <th className="px-3 py-2 font-medium">Application number</th>
+              <th className="px-3 py-2 font-medium">Campus</th>
               <th className="px-3 py-2 font-medium">Programme</th>
-              <th className="px-3 py-2 font-medium">Admission Date</th>
-              <th className="px-3 py-2 font-medium">Academic Readiness</th>
-              <th className="px-3 py-2 font-medium">Section</th>
-              <th className="px-3 py-2 font-medium">Status</th>
+              <th className="px-3 py-2 font-medium">Awarding university</th>
+              <th className="px-3 py-2 font-medium">Admission date</th>
+              <th className="px-3 py-2 font-medium">Handover status</th>
+              <th className="px-3 py-2 font-medium">Academic setup</th>
               <th className="px-3 py-2 font-medium">Action</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-[var(--issm-muted)]">
+                <td colSpan={10} className="px-3 py-8 text-center text-[var(--issm-muted)]">
                   {emptyCopy}
                 </td>
               </tr>
@@ -225,15 +246,19 @@ export function AcademicsAdmissionsHandoverWorkspace({
                     {row.studentName}
                   </td>
                   <td className="px-3 py-2">{row.admissionNumber}</td>
+                  <td className="px-3 py-2">{row.applicationNumber || "—"}</td>
+                  <td className="px-3 py-2">{row.campusName || "—"}</td>
                   <td className="px-3 py-2">{row.programmeName || "—"}</td>
+                  <td className="px-3 py-2">{row.awardingUniversityName || "—"}</td>
                   <td className="px-3 py-2">{row.admissionDate || "—"}</td>
-                  <td className="px-3 py-2">{row.readinessSummary}</td>
-                  <td className="px-3 py-2">{row.sectionName || "—"}</td>
+                  <td className="px-3 py-2">
+                    {academicsHandoverStatusLabel(row.handoverStatus)}
+                  </td>
                   <td className="px-3 py-2">
                     <span
                       className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${statusBadge(row.workspaceStatus)}`}
                     >
-                      {row.workspaceStatus.replaceAll("_", " ")}
+                      {academicsSetupStatusLabel(row.workspaceStatus)}
                     </span>
                   </td>
                   <td className="px-3 py-2">
@@ -250,8 +275,8 @@ export function AcademicsAdmissionsHandoverWorkspace({
                       <button
                         type="button"
                         className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-[var(--issm-ink)] underline-offset-2 hover:underline"
-                        onClick={() => openReview(row.confirmationId)}
-                        title="Review"
+                        onClick={() => openSetup(row.confirmationId)}
+                        title="Set Up Student"
                       >
                         {row.workspaceStatus === "READY" ? (
                           <Play className="h-3.5 w-3.5" />
@@ -260,7 +285,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
                         ) : (
                           <Eye className="h-3.5 w-3.5" />
                         )}
-                        Review
+                        Set Up Student
                       </button>
                     )}
                   </td>
@@ -281,12 +306,13 @@ export function AcademicsAdmissionsHandoverWorkspace({
 
       {(detailLoading || detail) && (
         <AcademicsLargeModal
-          title={detail ? detail.studentName : "Handover review"}
+          title={detail ? `Set Up Student — ${detail.studentName}` : "Set Up Student"}
           description="Confirmed admission details and academic readiness"
           onClose={() => {
             if (pending) return;
             setDetail(null);
             setConfirmActivate(false);
+            setSelectedHouseId("");
           }}
           loading={detailLoading && !detail}
         >
@@ -297,24 +323,20 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   Admission Details
                 </h2>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {[
-                    ["Student Name", detail.studentName],
-                    ["Admission Reference", detail.admissionNumber],
-                    ["Application Reference", detail.applicationNumber],
-                    ["Email", detail.email],
-                    ["Mobile", detail.mobile || "—"],
-                    ["Programme", detail.programmeName || "—"],
-                    ["Admission Date", detail.admissionDate || "—"],
-                    ["Admission Status", detail.admissionStatus],
-                  ].map(([label, value]) => (
-                    <div
-                      key={label}
-                      className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2"
-                    >
-                      <p className="text-[11px] text-[var(--issm-muted)]">{label}</p>
-                      <p className="text-[13px] text-[var(--issm-ink)]">{value}</p>
-                    </div>
-                  ))}
+                  <ReadOnlyField label="Name" value={detail.studentName} />
+                  <ReadOnlyField label="Admission number" value={detail.admissionNumber} />
+                  <ReadOnlyField
+                    label="Application number"
+                    value={detail.applicationNumber || "—"}
+                  />
+                  <ReadOnlyField label="Campus" value={detail.campusName || "—"} />
+                  <ReadOnlyField label="Programme" value={detail.programmeName || "—"} />
+                  <ReadOnlyField
+                    label="Awarding university"
+                    value={detail.awardingUniversityName || "—"}
+                  />
+                  <ReadOnlyField label="Admission date" value={detail.admissionDate || "—"} />
+                  <ReadOnlyField label="Email" value={detail.email || "—"} />
                 </div>
               </section>
 
@@ -330,24 +352,55 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   </div>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {[
-                      ["Programme", detail.programmeName || "—"],
-                      ["Academic Year", detail.academicYearLabel || "—"],
-                      ["Semester", detail.semesterName || "—"],
-                      ["Section", detail.sectionName || "—"],
-                      ["Handover Status", detail.handoverStatus || "Not started"],
-                      ["Readiness", detail.readinessSummary],
-                    ].map(([label, value]) => (
-                      <div
-                        key={label}
-                        className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2"
+                    <ReadOnlyField label="Academic year" value={detail.academicYearLabel || "—"} />
+                    <ReadOnlyField label="Semester" value={detail.semesterName || "—"} />
+                    <ReadOnlyField label="Section" value={detail.sectionName || "—"} />
+                    <ReadOnlyField
+                      label="Handover status"
+                      value={academicsHandoverStatusLabel(detail.handoverStatus)}
+                    />
+                    <ReadOnlyField label="Readiness" value={detail.readinessSummary} />
+                    <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
+                      <label
+                        htmlFor="setup-house"
+                        className="text-[11px] text-[var(--issm-muted)]"
                       >
-                        <p className="text-[11px] text-[var(--issm-muted)]">{label}</p>
-                        <p className="text-[13px] text-[var(--issm-ink)]">{value}</p>
-                      </div>
-                    ))}
+                        House
+                      </label>
+                      <select
+                        id="setup-house"
+                        className="mt-1 w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px]"
+                        value={selectedHouseId}
+                        onChange={(event) => setSelectedHouseId(event.target.value)}
+                      >
+                        <option value="">Select a house</option>
+                        {detail.houses.map((house) => (
+                          <option key={house.id} value={house.id}>
+                            {house.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <ReadOnlyField
+                      label="House mentor"
+                      value={
+                        selectedHouse
+                          ? (selectedHouse.mentorName ?? "No mentor assigned")
+                          : "Select a house to preview the mentor"
+                      }
+                    />
+                    <ReadOnlyField
+                      label="Class teacher"
+                      value={detail.classTeacherName ?? "No class teacher assigned"}
+                    />
                   </div>
                 )}
+                <p className="text-[12px] text-[var(--issm-muted)]">
+                  House mentor and class teacher are previews. The selected house is stored
+                  with activation. The mentor stays on the house, and the class teacher stays
+                  on the section.
+                  The section is the admissions mapping section for this campus.
+                </p>
               </section>
 
               {detail.workspaceStatus === "EXCEPTIONS" ? (
@@ -369,7 +422,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
                     <Button
                       type="button"
                       className="cursor-pointer"
-                      disabled={pending}
+                      disabled={pending || !selectedHouseId}
                       onClick={() => setConfirmActivate(true)}
                     >
                       Activate in Academics
@@ -379,7 +432,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
                       <p className="font-medium">Confirm activation</p>
                       <ul className="space-y-1 text-[var(--issm-muted)]">
                         <li>Student: {detail.studentName}</li>
+                        <li>Campus: {detail.campusName || "—"}</li>
                         <li>Programme: {detail.programmeName || "—"}</li>
+                        <li>Awarding university: {detail.awardingUniversityName || "—"}</li>
                         <li>Academic Year: {detail.academicYearLabel || "—"}</li>
                         <li>Semester: {detail.semesterName || "—"}</li>
                         <li>Section: {detail.sectionName || "—"}</li>

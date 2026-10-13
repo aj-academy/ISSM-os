@@ -50,6 +50,18 @@ function universityLabel(item: AdmissionConfirmationListItem) {
   );
 }
 
+export function confirmationCampusSnapshotLabel(item: {
+  snapshot_campus_name?: string | null;
+  snapshot_campus_code?: string | null;
+  ready_application?: boolean;
+}) {
+  if (item.ready_application) return "—";
+  const name = item.snapshot_campus_name?.trim() ?? "";
+  if (name) return name;
+  const code = item.snapshot_campus_code?.trim() ?? "";
+  return code || "—";
+}
+
 function handoverStatusLabel(status: AdmissionStudentHandoverStatus | null | undefined) {
   if (!status) return "Not handed over";
   if (status === "COMPLETED") return "Handed over";
@@ -270,7 +282,8 @@ export function ConfirmedAdmissionsWorkspace({
               <tr>
                 <th className="px-2 py-2 font-semibold">Admission No.</th>
                 <th className="px-2 py-2 font-semibold">Student</th>
-                <th className="px-2 py-2 font-semibold">University</th>
+                <th className="px-2 py-2 font-semibold">Campus</th>
+                <th className="px-2 py-2 font-semibold">Awarding University</th>
                 <th className="px-2 py-2 font-semibold">Programme</th>
                 <th className="px-2 py-2 font-semibold">Intake</th>
                 <th className="px-2 py-2 font-semibold">Confirmed Date</th>
@@ -295,6 +308,9 @@ export function ConfirmedAdmissionsWorkspace({
                     </td>
                     <td className="px-2 py-3 font-semibold">
                       {item.applicant_name || item.snapshot_applicant_name || "Applicant"}
+                    </td>
+                    <td className="px-2 py-3" data-campus-snapshot="true">
+                      {confirmationCampusSnapshotLabel(item)}
                     </td>
                     <td className="px-2 py-3">{universityLabel(item)}</td>
                     <td className="px-2 py-3">

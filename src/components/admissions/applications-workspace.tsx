@@ -178,6 +178,7 @@ export function AdmissionsApplicationsWorkspace({
   awardingUniversities = [],
   searchedApplicants,
   institutionId,
+  campusLabel = "",
   canManageApplications,
   configured,
   loadError,
@@ -199,6 +200,8 @@ export function AdmissionsApplicationsWorkspace({
   awardingUniversities?: Array<{ id: string; name: string; code: string }>;
   searchedApplicants: AdmissionApplicant[];
   institutionId: string;
+  /** Read-only operational campus. Staff cannot switch it on this form. */
+  campusLabel?: string;
   canManageApplications: boolean;
   configured: boolean;
   loadError?: string;
@@ -904,6 +907,15 @@ export function AdmissionsApplicationsWorkspace({
                 <p className="m-0 text-sm text-[var(--issm-muted)]">
                   {selectedApplicant.email} · {selectedApplicant.mobile}
                 </p>
+                <AdmissionsField id="applicationCampus" label="Campus">
+                  <p
+                    id="applicationCampus"
+                    className="m-0 text-sm font-semibold"
+                    data-campus-readonly="true"
+                  >
+                    {campusLabel || "—"}
+                  </p>
+                </AdmissionsField>
                 <AdmissionsField id="admissionProgramOfferingId" label="Programme offering" required>
                   <select
                     id="admissionProgramOfferingId"

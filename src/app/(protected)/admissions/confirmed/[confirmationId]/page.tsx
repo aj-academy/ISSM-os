@@ -39,6 +39,20 @@ function formatDateTime(value: string | null) {
   });
 }
 
+function confirmationCampusSnapshotLabel(confirmation: {
+  snapshot_campus_name?: string | null;
+  snapshot_campus_code?: string | null;
+}) {
+  const row = confirmation as {
+    snapshot_campus_name?: string | null;
+    snapshot_campus_code?: string | null;
+  };
+  const name = row.snapshot_campus_name?.trim() ?? "";
+  if (name) return name;
+  const code = row.snapshot_campus_code?.trim() ?? "";
+  return code || "—";
+}
+
 export default async function AdmissionsConfirmationDetailPage({
   params,
 }: {
@@ -128,6 +142,16 @@ export default async function AdmissionsConfirmationDetailPage({
               <span className="font-semibold">Application:</span>{" "}
               {confirmation.application_number ||
                 confirmation.snapshot_application_number ||
+                "—"}
+            </p>
+            <p>
+              <span className="font-semibold">Campus:</span>{" "}
+              {confirmationCampusSnapshotLabel(confirmation)}
+            </p>
+            <p>
+              <span className="font-semibold">Awarding University:</span>{" "}
+              {confirmation.snapshot_awarding_university_name ||
+                confirmation.snapshot_awarding_university_code ||
                 "—"}
             </p>
             <p>

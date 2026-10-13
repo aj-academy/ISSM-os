@@ -1,5 +1,31 @@
 import type { AcademicsHandoverWorkspaceStatus } from "@/types/academics-admission-handover";
 
+const HANDOVER_STATUS_LABELS: Record<string, string> = {
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  NEEDS_REVIEW: "Needs review",
+  FAILED: "Failed",
+  NEEDS_RETRY: "Needs retry",
+};
+
+export function academicsHandoverStatusLabel(status: string | null | undefined): string {
+  if (!status) return "Not started";
+  return HANDOVER_STATUS_LABELS[status] ?? status;
+}
+
+export function academicsSetupStatusLabel(status: AcademicsHandoverWorkspaceStatus): string {
+  switch (status) {
+    case "AWAITING_SETUP":
+      return "Awaiting Setup";
+    case "READY":
+      return "Ready";
+    case "ACTIVATED":
+      return "Activated";
+    case "EXCEPTIONS":
+      return "Exception";
+  }
+}
+
 /** Mirrors SQL academics_admission_handover_workspace_status for unit tests / UI helpers. */
 export function deriveAcademicsHandoverWorkspaceStatus(input: {
   confirmationStatus: string | null | undefined;

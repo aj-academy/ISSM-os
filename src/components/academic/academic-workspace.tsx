@@ -17,6 +17,9 @@ import {
 import { MasterForm } from "@/components/academic/master-forms";
 import { SubjectCreateWizard } from "@/components/academic/subject-create-wizard";
 import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
+import { HousesPanel } from "@/components/academic/houses-panel";
+import { MentorsPanel } from "@/components/academic/mentors-panel";
+import { SectionClassTeacherPanel } from "@/components/academic/section-class-teacher-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -45,6 +48,14 @@ import {
 } from "@/server/actions/academic-masters";
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
 import { SETUP_NAV_TABS } from "@/types/academic-masters";
+import type { AcademicHouseRecord, CampusFacultyOption } from "@/types/academic-campus-setup";
+
+export type AcademicSetupView = AcademicTab | "houses" | "mentors";
+
+const SETUP_EXTRA_TABS = [
+  { id: "houses" as const, label: "Houses" },
+  { id: "mentors" as const, label: "Mentors" },
+];
 
 const TAB_LABELS: Record<AcademicTab, string> = {
   programmes: "Academic Programmes",
@@ -169,8 +180,13 @@ export function AcademicWorkspace({
   configured,
   loadError,
   options,
+  campusName = null,
+  campusQueryId = null,
+  houses = [],
+  faculty = [],
+  sectionTeachers = {},
 }: {
-  tab: AcademicTab;
+  tab: AcademicSetupView;
   rows: Row[];
   total: number;
   page: number;
@@ -179,6 +195,11 @@ export function AcademicWorkspace({
   status: string;
   configured: boolean;
   loadError?: string;
+  campusName?: string | null;
+  campusQueryId?: string | null;
+  houses?: AcademicHouseRecord[];
+  faculty?: CampusFacultyOption[];
+  sectionTeachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
   options: {
     programmes: Array<MasterOption & { code?: string }>;
     academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
@@ -193,17 +214,20 @@ export function AcademicWorkspace({
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
   const [syllabusSubject, setSyllabusSubject] = useState<Row | null>(null);
+  const [teacherSection, setTeacherSection] = useState<Row | null>(null);
+  const masterTab = tab === "houses" || tab === "mentors" ? null : tab;
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activeCount = status === "ACTIVE" ? total : null;
 
-  function hrefFor(next: { page?: number; tab?: AcademicTab; search?: string; status?: string }) {
+  function hrefFor(next: { page?: number; tab?: AcademicSetupView; search?: string; status?: string }) {
     const params = new URLSearchParams();
     params.set("tab", next.tab ?? tab);
     params.set("page", String(next.page ?? page));
     params.set("pageSize", String(pageSize));
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
+    if (campusQueryId) params.set("campus", campusQueryId);
     return `/academics/admin/academic?${params.toString()}`;
   }
 
@@ -217,6 +241,9 @@ export function AcademicWorkspace({
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
         <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Academic Setup</h1>
         <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_BLURB}</p>
+        {campusName ? (
+          <p className="mt-1 text-[12px] font-semibold text-[var(--issm-navy)]">Campus: {campusName}</p>
+        ) : null}
       </div>
       <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2" aria-label="Academic masters">
         {SETUP_NAV_TABS.map((item) => (
@@ -232,9 +259,22 @@ export function AcademicWorkspace({
             {TAB_LABELS[item]}
           </Link>
         ))}
+        {SETUP_EXTRA_TABS.map((item) => (
+          <Link
+            key={item.id}
+            href={hrefFor({ tab: item.id, page: 1 })}
+            className={
+              item.id === tab
+                ? "rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground"
+                : "rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
+            }
+          >
+            {item.label}
+          </Link>
+        ))}
       </nav>
-      {TAB_HELPERS[tab] ? (
-        <p className="text-[13px] text-[var(--issm-muted)]">{TAB_HELPERS[tab]}</p>
+      {masterTab && TAB_HELPERS[masterTab] ? (
+        <p className="text-[13px] text-[var(--issm-muted)]">{TAB_HELPERS[masterTab]}</p>
       ) : null}
 
       {!configured ? (
@@ -253,6 +293,12 @@ export function AcademicWorkspace({
         </div>
       ) : null}
 
+      {tab === "houses" ? <HousesPanel houses={houses} campusName={campusName ?? "this campus"} /> : null}
+      {tab === "mentors" ? (
+        <MentorsPanel houses={houses} faculty={faculty} campusName={campusName ?? "this campus"} />
+      ) : null}
+
+      {masterTab ? (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-muted-foreground">
           Total: {total}
@@ -267,11 +313,13 @@ export function AcademicWorkspace({
               setMode("create");
             }}
           >
-            {ADD_LABELS[tab]}
+            {ADD_LABELS[masterTab]}
           </Button>
         ) : null}
       </div>
+      ) : null}
 
+      {masterTab ? (
       <div className="space-y-3">
         <form
           className="academic-filter-row"
@@ -309,7 +357,7 @@ export function AcademicWorkspace({
 
         {configured && rows.length === 0 && !loadError ? (
           <p className="py-6 text-sm text-muted-foreground">
-            {search || status !== "ACTIVE" ? "No records match this filter." : EMPTY_MESSAGES[tab]}
+            {search || status !== "ACTIVE" ? "No records match this filter." : EMPTY_MESSAGES[masterTab]}
           </p>
         ) : null}
 
@@ -318,7 +366,7 @@ export function AcademicWorkspace({
             <table className="academic-table table-fixed">
               <thead>
                 <tr>
-                  {tabHeaders(tab).map((header) => (
+                  {tabHeaders(masterTab).map((header) => (
                     <th key={header} className={header === "Actions" ? "academic-col-actions w-[200px]" : undefined}>
                       {header}
                     </th>
@@ -328,7 +376,7 @@ export function AcademicWorkspace({
               <tbody>
                 {rows.map((row) => (
                   <tr key={String(row.id)}>
-                    {tabCells(tab, row, options).map((cell, index) => (
+                    {tabCells(masterTab, row, options, sectionTeachers).map((cell, index) => (
                       <td key={`${String(row.id)}-${index}`} className="text-[13px]">
                         {cell}
                       </td>
@@ -343,15 +391,22 @@ export function AcademicWorkspace({
                             setMode("edit");
                           }}
                         />
-                        {tab === "subjects" ? (
+                        {masterTab === "subjects" ? (
                           <AcademicIconAction
                             label={`Syllabus ${String(row.name ?? "subject")}`}
                             icon="academic"
                             onClick={() => setSyllabusSubject(row)}
                           />
                         ) : null}
+                        {masterTab === "sections" ? (
+                          <AcademicIconAction
+                            label={`Class teacher ${String(row.name ?? "section")}`}
+                            icon="academic"
+                            onClick={() => setTeacherSection(row)}
+                          />
+                        ) : null}
                         <StatusButton
-                          tab={tab}
+                          tab={masterTab}
                           id={String(row.id)}
                           nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
                         />
@@ -372,8 +427,9 @@ export function AcademicWorkspace({
           nextHref={hrefFor({ page: page + 1 })}
         />
       </div>
+      ) : null}
 
-      {mode === "create" && tab === "subjects" ? (
+      {masterTab && mode === "create" && masterTab === "subjects" ? (
         <SubjectCreateWizard
           options={options}
           onClose={closeForm}
@@ -384,17 +440,28 @@ export function AcademicWorkspace({
         />
       ) : null}
 
-      {mode !== "list" && !(mode === "create" && tab === "subjects") ? (
+      {masterTab && mode !== "list" && !(mode === "create" && masterTab === "subjects") ? (
         <MasterFormDialog
-          key={`${mode}-${editing?.id ?? "new"}-${tab}`}
-          tab={tab}
+          key={`${mode}-${editing?.id ?? "new"}-${masterTab}`}
+          tab={masterTab}
           editing={editing}
           options={options}
+          campusName={campusName}
           onClose={closeForm}
           onSuccess={() => {
             closeForm();
             router.refresh();
           }}
+        />
+      ) : null}
+
+      {teacherSection ? (
+        <SectionClassTeacherPanel
+          sectionId={String(teacherSection.id)}
+          sectionName={String(teacherSection.name ?? "Section")}
+          campusName={campusName ?? "this campus"}
+          faculty={faculty}
+          onClose={() => setTeacherSection(null)}
         />
       ) : null}
 
@@ -432,7 +499,7 @@ function tabHeaders(tab: AcademicTab): string[] {
     case "semesters":
       return ["Semester", "Programme", "Academic Year", "Status", "Actions"];
     case "sections":
-      return ["Section", "Programme", "Academic Year", "Semester", "Students", "Status", "Actions"];
+      return ["Section", "Programme", "Academic Year", "Semester", "Students", "Class teacher", "Status", "Actions"];
     case "subjects":
       return ["Subject", "Code", "Programme", "Semester", "Syllabus", "Status", "Actions"];
     case "specializations":
@@ -461,6 +528,7 @@ function tabCells(
     sections?: Array<MasterOption & { batchId: string; semesterId: string; studentCount: number }>;
     syllabusSubjectIds?: string[];
   },
+  sectionTeachers: Record<string, { facultyName: string; effectiveFrom: string }> = {},
 ): Array<string | ReactNode> {
   const programmeLabel = (id: string | null | undefined) =>
     options.programmes.find((item) => item.id === String(id ?? ""))?.label ?? "—";
@@ -517,6 +585,7 @@ function tabCells(
       yearLabel(batch?.academicYearId),
       semesterLabel(String(row.semester_id ?? "")),
       String(students),
+      sectionTeachers[String(row.id)]?.facultyName ?? "—",
       String(row.status),
     ];
   }
@@ -549,11 +618,13 @@ function MasterFormDialog({
   tab,
   editing,
   options,
+  campusName,
   onClose,
   onSuccess,
 }: {
   tab: AcademicTab;
   editing: Row | null;
+  campusName?: string | null;
   options: {
     programmes: Array<MasterOption & { code?: string }>;
     academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
@@ -606,6 +677,12 @@ function MasterFormDialog({
     >
       <form id="master-form" action={formAction} className="space-y-4">
         {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
+        {tab === "sections" ? (
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Campus {campusName ?? "follows the programme cohort"}. Section campus matches that cohort.
+            There is no separate campus control.
+          </p>
+        ) : null}
         <MasterForm
           tab={tab}
           options={options}
