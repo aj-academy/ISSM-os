@@ -63,6 +63,7 @@ import {
   type PlacementDriveOutcomeRosterRow,
 } from "@/types/placement";
 import type { PlacementContextOption } from "@/components/placement/placement-drive-context-bar";
+import { validatePlacementOfferLetterUpload } from "@/lib/placement/offer-letter";
 import {
   buildPlacementWorkflow,
   type PlacementWorkflowStepId,
@@ -216,6 +217,7 @@ function ManagePlacementModal({
   );
   const [letterAccessBusy, setLetterAccessBusy] = useState(false);
   const [letterAccessError, setLetterAccessError] = useState<string | null>(null);
+  const [letterFileError, setLetterFileError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmDecision, setConfirmDecision] = useState(false);
   const workflow = buildPlacementWorkflow(row, {
@@ -753,7 +755,30 @@ function ManagePlacementModal({
               </p>
             )}
             {!isReadOnly && canPublish ? (
-              <form action={letterUploadAction} className="space-y-2">
+              <form
+                action={letterUploadAction}
+                className="space-y-2"
+                onSubmit={(event) => {
+                  const field = event.currentTarget.elements.namedItem("offerLetterFile");
+                  const file = field instanceof HTMLInputElement ? field.files?.[0] : undefined;
+                  if (!file) {
+                    setLetterFileError("Choose a file to upload.");
+                    event.preventDefault();
+                    return;
+                  }
+                  const validation = validatePlacementOfferLetterUpload({
+                    fileName: file.name,
+                    mimeType: file.type,
+                    byteSize: file.size,
+                  });
+                  if (!validation.ok) {
+                    setLetterFileError(validation.message);
+                    event.preventDefault();
+                    return;
+                  }
+                  setLetterFileError(null);
+                }}
+              >
                 <input type="hidden" name="offerId" value={row.offer_id} />
                 <label className="block text-xs font-medium text-[var(--staff-navy,#102A43)]">
                   {row.offer_letter_file_name || row.offer_letter_storage_path
@@ -762,14 +787,14 @@ function ManagePlacementModal({
                   <Input
                     name="offerLetterFile"
                     type="file"
-                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    accept=".pdf,application/pdf"
                     className="mt-1 h-10 cursor-pointer text-sm"
                     required
                     disabled={letterUploadPending}
                   />
                 </label>
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  PDF, JPG, JPEG, or PNG. Maximum 10 MB. Replace preserves document history. Uploading does not mark the letter Received.
+                  PDF only. Maximum 10 MB. Replace preserves document history. Uploading does not mark the letter Received.
                 </p>
                 <Button
                   type="submit"
@@ -783,6 +808,11 @@ function ManagePlacementModal({
                       ? "Replace"
                       : "Upload Letter"}
                 </Button>
+                {letterFileError ? (
+                  <p className="text-xs text-[#DC2626]" role="alert">
+                    {letterFileError}
+                  </p>
+                ) : null}
                 <SectionActionFeedback result={letterUploadState} />
               </form>
             ) : null}

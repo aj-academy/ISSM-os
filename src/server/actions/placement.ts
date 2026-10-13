@@ -1323,7 +1323,7 @@ export async function attachPlacementOfferLetterAction(formData: FormData) {
     await attachPlacementOfferLetter({
       offerId,
       fileName: file.name,
-      mimeType: file.type || "application/octet-stream",
+      mimeType: file.type || "",
       byteSize: file.size,
       bytes,
     });
