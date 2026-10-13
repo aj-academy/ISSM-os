@@ -2,6 +2,7 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
+import { AdmissionTransferPanel } from "@/components/admissions/admission-transfer-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -91,7 +92,6 @@ export default async function AdmissionsConfirmationDetailPage({
     events: handoverEvents,
     canExecute: readiness.canExecute,
   };
-
   return (
     <>
       <ShellPageChrome
@@ -197,6 +197,18 @@ export default async function AdmissionsConfirmationDetailPage({
           panel={handoverPanel}
           canManage={ctx.canManageConfirmations}
         />
+
+        {handoverPanel.handover?.student_profile_id ? (
+          <AdmissionTransferPanel
+            studentProfileId={handoverPanel.handover.student_profile_id}
+            studentName={
+              confirmation.applicant_name || confirmation.snapshot_applicant_name || "Student"
+            }
+            snapshotCampusName={confirmation.snapshot_campus_name}
+            snapshotCampusCode={confirmation.snapshot_campus_code}
+            session={ctx.session}
+          />
+        ) : null}
 
         {ctx.canManageConfirmations && confirmation.status === "CONFIRMED" ? (
           <Card>

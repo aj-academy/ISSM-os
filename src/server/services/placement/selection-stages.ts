@@ -30,6 +30,10 @@ import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { syncAutoFinalClear } from "@/server/services/placement/final-selection";
 import {
+  driveStudentCampusKey,
+  loadParticipationSnapshotCampus,
+} from "@/server/services/placement/historical-campus-snapshots";
+import {
   currentPlacementJourneyIdentityId,
   journeyProfileLabel,
   loadPlacementJourneyStudentDisplays,
@@ -418,12 +422,30 @@ export async function listPlacementSelectionCandidates(stageId: string) {
     session.user.institution_id,
     (data ?? []).map((row) => String(row.student_id)),
   );
-  return (data ?? []).map((row) =>
-    mapCandidate({
+  const snapshots = await loadParticipationSnapshotCampus(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => ({
+      driveId: String(row.drive_id),
+      studentId: String(row.student_id),
+    })),
+  );
+  return (data ?? []).map((row) => {
+    const mapped = mapCandidate({
       ...(row as Record<string, unknown>),
       student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
-    }),
-  );
+    });
+    if (!mapped.student_profiles) return mapped;
+    return {
+      ...mapped,
+      student_profiles: {
+        ...mapped.student_profiles,
+        campus:
+          snapshots.get(driveStudentCampusKey(String(row.drive_id), String(row.student_id))) ??
+          null,
+      },
+    };
+  });
 }
 
 export async function listPlacementSelectionDecisions(stageId: string) {

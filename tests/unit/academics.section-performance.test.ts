@@ -29,6 +29,7 @@ const ACADEMICS_ROUTES = [
   "/academics/admin/academic",
   "/academics/admin/students",
   "/academics/admin/students/handover",
+  "/academics/admin/students/transfers",
   "/academics/admin/students/import",
   "/academics/admin/students/:id",
   "/academics/admin/students/:id/academic",
@@ -110,7 +111,7 @@ describe("Academics section performance — coverage gate", () => {
     const discovered = [...new Set([...admin, ...coordinator, ...faculty, ...student])].sort();
     const expected = [...ACADEMICS_ROUTES].sort();
     expect(discovered).toEqual(expected);
-    expect(discovered).toHaveLength(74);
+    expect(discovered).toHaveLength(75);
   });
 
   it("keeps academics role rewrites for coordinator/faculty/student trees", () => {

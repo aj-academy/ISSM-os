@@ -466,7 +466,7 @@ describe("fetch from admissions source contracts", () => {
     expect(nav).toContain("All Students");
     expect(nav).toContain("Fetch from Admissions");
     expect(nav).toContain("Bulk Import");
-    expect(nav).not.toContain("Campus Transfers");
+    expect(nav).toContain("Campus Transfers");
     expect(workspace).toContain("Set Up Student");
     expect(workspace).toContain("Awarding university");
     expect(workspace).toContain("House mentor");

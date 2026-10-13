@@ -9,6 +9,11 @@ const TABS = [
     key: "handover",
   },
   {
+    href: "/academics/admin/students/transfers",
+    label: "Campus Transfers",
+    key: "transfers",
+  },
+  {
     href: "/academics/admin/students/import",
     label: "Bulk Import",
     key: "import",
