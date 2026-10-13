@@ -112,6 +112,9 @@ describe("student campus transfer contract", () => {
     const campusWriteAt = transfer.indexOf("current_campus_id = p_to_campus_id");
     expect(closeAt).toBeGreaterThan(-1);
     expect(campusWriteAt).toBeGreaterThan(closeAt);
+    expect(transfer).toContain("effective_to = greatest(p_effective_on, effective_from)");
+    expect(transfer).toContain("effective_to = greatest(p_effective_on::timestamptz, effective_from)");
+    expect(transfer).not.toContain("effective_to = greatest(now(), effective_from)");
   });
 
   it("shows open target transfers to academics and history to the source campus", () => {

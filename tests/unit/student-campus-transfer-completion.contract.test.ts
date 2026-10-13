@@ -74,6 +74,9 @@ describe("student campus transfer completion contract", () => {
     expect(complete).not.toContain("academic_house_mentor_assignments");
     expect(complete).not.toContain("admission_confirmations");
     expect(complete).not.toContain("academic_attendance");
+    expect(complete).toContain("v_transfer.effective_on");
+    expect(complete).toContain("v_transfer.effective_on::timestamptz");
+    expect(complete).not.toMatch(/now\(\),\s*null,\s*'ACTIVE'/);
   });
 
   it("snapshots registration and offer campus and derives the other ten tables", () => {
@@ -94,8 +97,18 @@ describe("student campus transfer completion contract", () => {
     expect(sql).not.toContain("alter table public.placement_joinings");
     expect(sql).toContain("placement_participation_campus_code");
     expect(sql).toContain("placement_joining_historical_campus_code");
-    expect(sql).not.toMatch(/update public\.placement_registrations/i);
-    expect(sql).not.toMatch(/update public\.placement_offers/i);
+    const registrationStamp = sql.indexOf("update public.placement_registrations registration");
+    const offerStamp = sql.indexOf("update public.placement_offers offer");
+    const triggerAt = sql.indexOf("create trigger placement_registrations_snapshot_campus");
+    expect(registrationStamp).toBeGreaterThan(-1);
+    expect(offerStamp).toBeGreaterThan(registrationStamp);
+    expect(triggerAt).toBeGreaterThan(offerStamp);
+    expect(sql).toContain("institution.short_name = 'ISSM'");
+    expect(sql).toContain("campus.code = 'ALU'");
+    const stamp = sql.slice(registrationStamp, sql.indexOf("function public.placement_snapshot_campus_from_student("));
+    expect(stamp).not.toContain("awarding_university");
+    expect(stamp).not.toContain("current_campus_id");
+    expect(sql).not.toMatch(/\bmin\s*\(/);
   });
 
   it("fetches new qualifications from the student current campus and reconciles read-only", () => {
@@ -104,6 +117,9 @@ describe("student campus transfer completion contract", () => {
     expect(fetchFn).toContain("'campus_source', 'student_current_campus'");
     expect(fetchFn).toContain("on conflict (institution_id, student_id) do nothing");
     expect(reconcile).toContain("is_global_super_admin()");
+    expect(reconcile).toContain("current_app_user_institution_id()");
+    expect(reconcile).toContain("registration.institution_id = v_inst");
+    expect(reconcile).toContain("offer.institution_id = v_inst");
     expect(reconcile).toContain("raise exception 'FORBIDDEN'");
     expect(reconcile).not.toMatch(/\bupdate\b/i);
     expect(reconcile).not.toMatch(/\binsert\b/i);

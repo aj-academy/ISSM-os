@@ -211,7 +211,7 @@ begin
   if v_closed_house is not null then
     update public.student_house_assignments
     set status = 'CLOSED',
-        effective_to = greatest(now(), effective_from),
+        effective_to = greatest(p_effective_on::timestamptz, effective_from),
         updated_at = now()
     where id = v_closed_house
       and status = 'ACTIVE';

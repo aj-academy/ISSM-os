@@ -1,7 +1,10 @@
 -- Phase 3B: complete a campus transfer and keep placement history.
--- Does not edit applied migrations. Does not backfill snapshot columns.
--- Does not change current_campus_id. Cancellation stays in the status check
--- and is not implemented here.
+-- Does not edit applied migrations. Does not change current_campus_id.
+-- Cancellation stays in the status check and is not implemented here.
+-- Legacy ISSM placement registrations and offers are stamped with that
+-- institution's ACTIVE ALU campus before the immutability trigger. Other
+-- tenants are left null. The stamp does not read awarding university or
+-- the student's current campus.
 --
 -- Snapshot design (12 placement activity tables):
 -- DIRECT campus_id + campus_code:
@@ -25,15 +28,11 @@
 --     else registration on (drive_id, student_id)
 --   placement_joinings — offer_id (always present, unique)
 --
--- Existing NULL snapshots are pre-column rows. Do not copy the student's
--- later current campus onto them.
--- Read-only count (do not run as a repair):
---   select
---     (select count(*) from public.placement_registrations where campus_id is null) as registrations_missing_snapshot,
---     (select count(*) from public.placement_offers where campus_id is null) as offers_missing_snapshot;
+-- Existing NULL snapshots on non-ISSM tenants stay null. ISSM legacy rows
+-- are ALU because there were no Malaysian-campus live students before rollout.
 
 -- ---------------------------------------------------------------------------
--- Immutable campus snapshots. Nullable so existing rows are not rewritten.
+-- Snapshot columns, then the ISSM ALU stamp, then the immutability trigger.
 -- ---------------------------------------------------------------------------
 alter table public.placement_registrations
   add column campus_id uuid references public.campuses (id) on delete restrict,
@@ -44,7 +43,7 @@ alter table public.placement_registrations
   check (campus_code is null or campus_code in ('ALU', 'MUST'));
 
 comment on column public.placement_registrations.campus_id is
-  'Campus at insert. Immutable. Not the student current campus.';
+  'Campus frozen at insert from the student current campus. Immutable after insert.';
 comment on column public.placement_registrations.campus_code is
   'ALU/MUST copy of campuses.code at insert. Placement contracts use this text.';
 
@@ -67,6 +66,62 @@ comment on column public.placement_offers.campus_code is
 create index placement_offers_institution_campus_idx
   on public.placement_offers (institution_id, campus_id);
 
+-- One ACTIVE ISSM institution and one ACTIVE ALU campus. Ambiguous rows are skipped.
+-- Runs before the immutability trigger so null legacy rows can be stamped.
+update public.placement_registrations registration
+set campus_id = alu.id,
+    campus_code = 'ALU'
+from public.institutions institution
+join public.campuses alu
+  on alu.institution_id = institution.id
+ and alu.code = 'ALU'
+ and alu.status = 'ACTIVE'
+where registration.institution_id = institution.id
+  and registration.campus_id is null
+  and registration.campus_code is null
+  and institution.status = 'ACTIVE'
+  and institution.short_name = 'ISSM'
+  and (
+    select count(*)
+    from public.institutions candidate
+    where candidate.status = 'ACTIVE'
+      and candidate.short_name = 'ISSM'
+  ) = 1
+  and (
+    select count(*)
+    from public.campuses campus
+    where campus.institution_id = institution.id
+      and campus.status = 'ACTIVE'
+      and campus.code = 'ALU'
+  ) = 1;
+
+update public.placement_offers offer
+set campus_id = alu.id,
+    campus_code = 'ALU'
+from public.institutions institution
+join public.campuses alu
+  on alu.institution_id = institution.id
+ and alu.code = 'ALU'
+ and alu.status = 'ACTIVE'
+where offer.institution_id = institution.id
+  and offer.campus_id is null
+  and offer.campus_code is null
+  and institution.status = 'ACTIVE'
+  and institution.short_name = 'ISSM'
+  and (
+    select count(*)
+    from public.institutions candidate
+    where candidate.status = 'ACTIVE'
+      and candidate.short_name = 'ISSM'
+  ) = 1
+  and (
+    select count(*)
+    from public.campuses campus
+    where campus.institution_id = institution.id
+      and campus.status = 'ACTIVE'
+      and campus.code = 'ALU'
+  ) = 1;
+
 create or replace function public.placement_snapshot_campus_from_student()
 returns trigger
 language plpgsql
@@ -85,45 +140,30 @@ begin
     return new;
   end if;
 
-  if new.campus_id is null then
-    select profile.current_campus_id
-      into v_campus
-    from public.student_profiles profile
-    where profile.id = new.student_id
-      and profile.institution_id = new.institution_id;
-    new.campus_id := v_campus;
+  -- INSERT always copies the student's current campus. A supplied value is
+  -- accepted only when it is that same campus.
+  select profile.current_campus_id, campus.code
+    into v_campus, v_code
+  from public.student_profiles profile
+  left join public.campuses campus
+    on campus.id = profile.current_campus_id
+   and campus.institution_id = profile.institution_id
+  where profile.id = new.student_id
+    and profile.institution_id = new.institution_id;
+
+  if v_code is not null and v_code not in ('ALU', 'MUST') then
+    v_code := null;
   end if;
 
-  if new.campus_id is not null and new.campus_code is null then
-    select campus.code
-      into v_code
-    from public.campuses campus
-    where campus.id = new.campus_id
-      and campus.institution_id = new.institution_id;
-    if v_code in ('ALU', 'MUST') then
-      new.campus_code := v_code;
-    end if;
+  if new.campus_id is not null and new.campus_id is distinct from v_campus then
+    raise exception 'PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH';
   end if;
-
-  if new.campus_id is not null and not exists (
-    select 1
-    from public.campuses campus
-    where campus.id = new.campus_id
-      and campus.institution_id = new.institution_id
-  ) then
+  if new.campus_code is not null and new.campus_code is distinct from v_code then
     raise exception 'PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH';
   end if;
 
-  if new.campus_code is not null and new.campus_id is not null and not exists (
-    select 1
-    from public.campuses campus
-    where campus.id = new.campus_id
-      and campus.institution_id = new.institution_id
-      and campus.code = new.campus_code
-  ) then
-    raise exception 'PLACEMENT_CAMPUS_SNAPSHOT_MISMATCH';
-  end if;
-
+  new.campus_id := v_campus;
+  new.campus_code := v_code;
   return new;
 end;
 $$;
@@ -178,7 +218,8 @@ as $$
       order by offer.created_at
       limit 1
     )
-  );
+  )
+  where p_institution_id is not distinct from public.current_app_user_institution_id();
 $$;
 
 revoke all on function public.placement_participation_campus_code(uuid, uuid, uuid)
@@ -187,7 +228,7 @@ grant execute on function public.placement_participation_campus_code(uuid, uuid,
   to authenticated;
 
 comment on function public.placement_participation_campus_code(uuid, uuid, uuid) is
-  'Historical ALU/MUST for one drive participation. Never reads placement_student_qualifications.campus.';
+  'Historical ALU/MUST for one drive participation in the caller institution. A different institution returns null. Never reads placement_student_qualifications.campus.';
 
 create or replace function public.placement_offer_historical_campus_code(p_offer_id uuid)
 returns text
@@ -236,8 +277,11 @@ stable
 security definer
 set search_path = public
 as $$
+declare
+  v_inst uuid := public.current_app_user_institution_id();
 begin
   if auth.uid() is null
+     or v_inst is null
      or not public.current_app_user_is_active()
      or not public.is_global_super_admin() then
     raise exception 'FORBIDDEN';
@@ -246,12 +290,14 @@ begin
     'registrations_missing_snapshot', (
       select count(*)
       from public.placement_registrations registration
-      where registration.campus_id is null
+      where registration.institution_id = v_inst
+        and registration.campus_id is null
     ),
     'offers_missing_snapshot', (
       select count(*)
       from public.placement_offers offer
-      where offer.campus_id is null
+      where offer.institution_id = v_inst
+        and offer.campus_id is null
     )
   );
 end;
@@ -263,7 +309,7 @@ grant execute on function public.reconcile_placement_campus_snapshots()
   to authenticated;
 
 comment on function public.reconcile_placement_campus_snapshots() is
-  'GSA read-only counts of snapshot columns that are still null. Does not update rows.';
+  'GSA read-only counts of null snapshots in the caller institution only. Does not update rows.';
 
 -- ---------------------------------------------------------------------------
 -- New qualification rows take the student current campus, not institution
@@ -529,7 +575,7 @@ begin
     v_inst,
     v_student.id,
     v_house.id,
-    now(),
+    v_transfer.effective_on::timestamptz,
     null,
     'ACTIVE',
     v_actor
