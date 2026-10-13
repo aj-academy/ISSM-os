@@ -26,10 +26,9 @@ describe("admissions student handover UI contracts", () => {
     const panel = read(panelPath);
     expect(panel).toContain("ApplicationStudentHandoverPanel");
     expect(panel).toMatch(/Student handover/i);
-    expect(panel).toContain("Hand over to Academics");
-    expect(panel).toContain("Retry Handover");
-    expect(panel).toContain("handoverConfirmedAdmissionAction");
-    expect(panel).toContain("retryStudentHandoverAction");
+    expect(panel).toContain("Academics enrols this student");
+    expect(panel).not.toContain("Hand over to Academics");
+    expect(panel).not.toContain("handoverConfirmedAdmissionAction");
     expect(panel).toContain("/academics/admin/students/");
   });
 

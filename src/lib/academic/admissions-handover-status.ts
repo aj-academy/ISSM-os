@@ -44,7 +44,7 @@ export function deriveAcademicsHandoverWorkspaceStatus(input: {
   ) {
     return "EXCEPTIONS";
   }
-  if (!input.mappingPresent) return "AWAITING_SETUP";
+  void input.mappingPresent;
   if (
     input.handoverStatus == null ||
     input.handoverStatus === "PENDING" ||

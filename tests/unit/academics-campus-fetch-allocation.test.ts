@@ -291,6 +291,8 @@ describe("academics campus fetch and allocation", () => {
     const activated = await activateAdmissionsStudentForAcademics({
       confirmationId: "alu-conf",
       campusId: MUST,
+      batchId: "batch-alu",
+      semesterId: "sem-alu",
       sectionId: "sec-alu",
       houseId: "house-phoenix",
     });
@@ -304,13 +306,16 @@ describe("academics campus fetch and allocation", () => {
         p_confirmation_id: "alu-conf",
         p_user_id: "user-trusted",
         p_campus_id: ALU,
+        p_batch_id: "batch-alu",
+        p_semester_id: "sem-alu",
+        p_section_id: "sec-alu",
         p_house_id: "house-phoenix",
       }),
     );
     const finalizeArgs = rpc.mock.calls.find(
       (call) => call[0] === "academics_finalize_admission_student_handover",
     )?.[1] as Record<string, unknown>;
-    expect(finalizeArgs).not.toHaveProperty("p_section_id");
+    expect(finalizeArgs.p_section_id).toBe("sec-alu");
   });
 
   it("uses handover user id before the applicant user id", async () => {
@@ -354,6 +359,9 @@ describe("academics campus fetch and allocation", () => {
     await expect(
       activateAdmissionsStudentForAcademics({
         confirmationId: "alu-conf",
+        batchId: "batch-alu",
+        semesterId: "sem-alu",
+        sectionId: "sec-alu",
         houseId: "house-phoenix",
       }),
     ).rejects.toMatchObject({
@@ -370,12 +378,14 @@ describe("academics campus fetch and allocation", () => {
     await expect(
       activateAdmissionsStudentForAcademics({
         confirmationId: "alu-conf",
+        batchId: "batch-alu",
+        semesterId: "sem-alu",
         sectionId: "sec-must",
         houseId: "house-phoenix",
       }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      safeMessage: "Section must be the academic mapping section for this campus.",
+      safeMessage: "Section must belong to the confirmation campus.",
     });
 
     rpc.mockResolvedValueOnce({ data: [detailRow()], error: null });
@@ -391,6 +401,9 @@ describe("academics campus fetch and allocation", () => {
     });
     await activateAdmissionsStudentForAcademics({
       confirmationId: "alu-conf",
+      batchId: "batch-alu",
+      semesterId: "sem-alu",
+      sectionId: "sec-alu",
       houseId: "house-phoenix",
     });
     expect(ADMISSION_HANDOVER_HOUSE_ASSIGN_ON_ACTIVATE).toBe(true);
@@ -416,7 +429,12 @@ describe("academics campus fetch and allocation", () => {
       return queryChain([]);
     });
     await expect(
-      activateAdmissionsStudentForAcademics({ confirmationId: "alu-conf" }),
+      activateAdmissionsStudentForAcademics({
+        confirmationId: "alu-conf",
+        batchId: "batch-alu",
+        semesterId: "sem-alu",
+        sectionId: "sec-alu",
+      }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
       safeMessage: "Section must belong to the confirmation campus.",
@@ -464,7 +482,8 @@ describe("fetch from admissions source contracts", () => {
 
   it("labels the students tab Fetch from Admissions and previews mentor and class teacher", () => {
     expect(nav).toContain("All Students");
-    expect(nav).toContain("Fetch from Admissions");
+    expect(nav).toContain("Confirmed Admissions Intake");
+    expect(workspace).toContain("Fetch Confirmed Students");
     expect(nav).toContain("Bulk Import");
     expect(nav).toContain("Campus Transfers");
     expect(workspace).toContain("Set Up Student");
@@ -477,6 +496,8 @@ describe("fetch from admissions source contracts", () => {
     expect(activateBlock).not.toContain("userId");
     expect(activateBlock).not.toContain("campusId");
     expect(activateBlock).toContain("houseId: selectedHouseId");
-    expect(activateBlock).toContain("sectionId: detail.sectionId");
+    expect(activateBlock).toContain("sectionId");
+    expect(activateBlock).toContain("batchId");
+    expect(activateBlock).toContain("semesterId");
   });
 });

@@ -5,7 +5,7 @@ const TABS = [
   { href: "/academics/admin/students", label: "All Students", key: "all" },
   {
     href: "/academics/admin/students/handover",
-    label: "Fetch from Admissions",
+    label: "Confirmed Admissions Intake",
     key: "handover",
   },
   {

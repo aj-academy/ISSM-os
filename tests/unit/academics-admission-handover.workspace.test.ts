@@ -14,14 +14,14 @@ describe("academics admissions handover workspace status", () => {
     ).toBe("ACTIVATED");
   });
 
-  it("maps missing mapping to Awaiting Setup", () => {
+  it("maps a confirmed admission without an academic mapping to pending intake", () => {
     expect(
       deriveAcademicsHandoverWorkspaceStatus({
         confirmationStatus: "CONFIRMED",
         mappingPresent: false,
         handoverStatus: null,
       }),
-    ).toBe("AWAITING_SETUP");
+    ).toBe("READY");
   });
 
   it("maps confirmed + mapping + pending to Ready", () => {
@@ -111,17 +111,19 @@ describe("academics admissions handover UI contracts", () => {
 
   it("exposes Students IA tabs All / Handover / Bulk Import", () => {
     expect(nav).toContain("All Students");
-    expect(nav).toContain("Fetch from Admissions");
+    expect(nav).toContain("Confirmed Admissions Intake");
+    expect(workspace).toContain("Fetch Confirmed Students");
     expect(nav).toContain("Bulk Import");
   });
 
   it("keeps Admissions fields read-only and offering mapping non-editable", () => {
     expect(workspace).toContain("Admission Details");
-    expect(workspace).toContain("Academic Mapping");
-    expect(workspace).toContain("Contact Admissions Admin");
+    expect(workspace).toContain("Academic allocation");
+    expect(workspace).toContain("University is not set");
     expect(workspace).toContain("detail.mappingNote");
-    expect(workspace).not.toMatch(/<select[^>]+semester/i);
-    expect(workspace).not.toMatch(/onChange=\{.*section/i);
+    expect(workspace).toContain('id="intake-semester"');
+    expect(workspace).toContain('id="intake-batch"');
+    expect(workspace).toContain('id="intake-section"');
   });
 
   it("uses Academics RPC bridge service rather than direct Admissions table queries", () => {

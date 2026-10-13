@@ -17,7 +17,6 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { getOfferingAcademicMapping } from "@/server/services/admissions/academic-handover-mapping";
 import { resolveApplicantIdentity } from "@/server/services/admissions/student-identity";
-import { provisionAuthUser } from "@/server/services/user-provisioning/provision";
 import { admissionNumberToRegisterNumber } from "@/lib/admissions/student-identity-match";
 import type {
   AdmissionApplicationHandoverPanel,
@@ -29,7 +28,6 @@ import type {
   AdmissionStudentHandoverReadiness,
   AdmissionStudentHandoverStatus,
 } from "@/types/admissions";
-import { admissionApplicantDisplayName } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
 export { admissionNumberToRegisterNumber } from "@/lib/admissions/student-identity-match";
@@ -55,26 +53,6 @@ function parseOrThrow<T>(
     });
   }
   return parsed.data;
-}
-
-function mapWriteError(error: { message?: string; code?: string } | null) {
-  const message = error?.message ?? "";
-  if (message.includes("ADMISSIONS_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "You do not have access.");
-  }
-  if (message.includes("ADMISSIONS_NOT_FOUND")) {
-    throw new AppError("NOT_FOUND", "Confirmation was not found.");
-  }
-  if (message.includes("ADMISSIONS_VALIDATION")) {
-    const cleaned =
-      message.replace(/^ADMISSIONS_VALIDATION:\s*/i, "") ||
-      "Please check the submitted information.";
-    throw new AppError("VALIDATION_ERROR", cleaned);
-  }
-  logger.error("Admissions student handover mutation failed", {
-    code: error?.code ?? "UNKNOWN",
-  });
-  throw new AppError("INTERNAL_ERROR");
 }
 
 function emptyReadiness(
@@ -187,68 +165,6 @@ async function writeHandoverEvent(
   });
   if (error) {
     logger.error("Failed to write handover event", { code: error.code });
-  }
-}
-
-async function markHandoverNeedsRetry(
-  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
-  input: {
-    institutionId: string;
-    handoverId: string;
-    failureCode: string;
-    failureReason: string;
-    actorUserId: string;
-    resolvedUserId?: string | null;
-    userId?: string | null;
-    status?: "NEEDS_RETRY" | "FAILED" | "NEEDS_REVIEW";
-  },
-) {
-  const patch: Record<string, unknown> = {
-    status: input.status ?? "NEEDS_RETRY",
-    failure_code: input.failureCode,
-    failure_reason: input.failureReason,
-    failed_at: new Date().toISOString(),
-    last_attempt_at: new Date().toISOString(),
-    updated_by: input.actorUserId,
-  };
-  if (input.resolvedUserId) {
-    patch.resolved_user_id = input.resolvedUserId;
-  }
-  if (input.userId) {
-    patch.user_id = input.userId;
-    patch.resolved_user_id = input.resolvedUserId ?? input.userId;
-  }
-
-  await supabase
-    .from("admission_student_handovers")
-    .update(patch)
-    .eq("id", input.handoverId)
-    .eq("institution_id", input.institutionId);
-
-  await writeHandoverEvent(supabase, {
-    institutionId: input.institutionId,
-    handoverId: input.handoverId,
-    eventType: "HANDOVER_FAILED",
-    reason: input.failureCode,
-    remarks: input.failureReason,
-    performedBy: input.actorUserId,
-  });
-
-  const alertStatus = (input.status ?? "NEEDS_RETRY") as "FAILED" | "NEEDS_REVIEW" | "NEEDS_RETRY";
-  if (alertStatus === "FAILED" || alertStatus === "NEEDS_REVIEW") {
-    try {
-      const { notifyStaffHandoverNeedsAttention } = await import(
-        "@/server/services/admissions/communications/staff-operational-alerts"
-      );
-      await notifyStaffHandoverNeedsAttention({
-        institutionId: input.institutionId,
-        handoverId: input.handoverId,
-        status: alertStatus,
-        failureCode: input.failureCode,
-      });
-    } catch {
-      // Alert is best-effort; never block handover status write.
-    }
   }
 }
 
@@ -410,13 +326,6 @@ export async function getStudentHandoverReadiness(
         (confirmation.awarding_university_id as string | null) ?? null,
       )
     : null;
-  if (confirmationConfirmed && !mapping) {
-    blockers.push({
-      code: "ACADEMIC_BATCH_MAPPING_MISSING",
-      message:
-        "Academic mapping is not configured for the confirmed awarding university.",
-    });
-  }
 
   const { handover } = await getStudentHandover(confirmationId);
   if (handover?.status === "NEEDS_REVIEW") {
@@ -493,19 +402,12 @@ export async function getStudentHandoverReadiness(
     !!identity &&
     (identity.status === "LINKED" ||
       identity.status === "UNIQUE_MATCH" ||
-      identity.status === "NEW_USER_REQUIRED") &&
-    !!mapping;
+      identity.status === "NEW_USER_REQUIRED");
 
   const reconciliation = buildReconciliation(handover, {
     canManage: ctx.canManageConfirmations,
     blocked: identityBlocked || handover?.status === "NEEDS_REVIEW",
   });
-
-  const canRetry =
-    !!reconciliation?.canRetry &&
-    confirmationConfirmed &&
-    !!mapping &&
-    !identityBlocked;
 
   let summary: string;
   if (alreadyCompleted) {
@@ -521,12 +423,11 @@ export async function getStudentHandoverReadiness(
     summary = "Admission must be CONFIRMED before student handover.";
   } else if (blockers.length > 0) {
     summary = blockers.map((b) => b.message).join(" ");
-  } else if (identity?.status === "NEW_USER_REQUIRED") {
-    summary = "Ready: will provision a new STUDENT user, then finalize handover.";
-  } else if (existingStudentLikely) {
-    summary = "Ready: will reuse the existing student profile and finalize handover.";
+  } else if (confirmationConfirmed) {
+    summary =
+      "Academics selects the batch, semester, and section, then enrols and activates the student.";
   } else {
-    summary = "Ready for student handover.";
+    summary = "Admission must be CONFIRMED before Academics can enrol the student.";
   }
 
   return {
@@ -556,7 +457,7 @@ export async function getStudentHandoverReadiness(
     handover,
     handoverStatus: (handover?.status as AdmissionStudentHandoverStatus | undefined) ?? null,
     registerNumberPreview,
-    canExecute: (ready || canRetry) && ctx.canManageConfirmations,
+    canExecute: false,
     reconciliation,
   };
 }
@@ -673,24 +574,11 @@ export async function handoverConfirmedAdmission(
         }).confirmationId;
 
   const institutionId = ctx.session.user.institution_id;
-  const actorUserId = ctx.session.user.id;
   const supabase = await createAuthenticatedServerClient();
 
   const { data: confirmation, error: confError } = await supabase
     .from("admission_confirmations")
-    .select(
-      `
-      id,
-      status,
-      admission_number,
-      application_id,
-      applicant_id,
-      admission_program_offering_id,
-      admission_applicants!admission_confirmations_applicant_id_fkey!inner (
-        id, email, mobile, user_id, first_name, middle_name, last_name
-      )
-    `,
-    )
+    .select("id, status")
     .eq("id", confirmationId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -707,251 +595,10 @@ export async function handoverConfirmedAdmission(
   if (existingHandover?.status === "COMPLETED") {
     return existingHandover;
   }
-  if (existingHandover?.status === "NEEDS_REVIEW") {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Handover needs review before it can continue.",
-    );
-  }
-
-  const applicantRaw = confirmation.admission_applicants as
-    | {
-        id: string;
-        email: string;
-        mobile: string;
-        user_id: string | null;
-        first_name: string;
-        middle_name: string | null;
-        last_name: string;
-      }
-    | {
-        id: string;
-        email: string;
-        mobile: string;
-        user_id: string | null;
-        first_name: string;
-        middle_name: string | null;
-        last_name: string;
-      }[]
-    | null;
-  const applicant = Array.isArray(applicantRaw) ? applicantRaw[0] : applicantRaw;
-  if (!applicant) {
-    throw new AppError("VALIDATION_ERROR", "Applicant was not found for confirmation.");
-  }
-
-  const identity = await resolveApplicantIdentity(applicant.id);
-  if (
-    identity.status === "AMBIGUOUS" ||
-    identity.status === "CONFLICT" ||
-    identity.status === "CROSS_INSTITUTION"
-  ) {
-    if (existingHandover?.id) {
-      await markHandoverNeedsRetry(supabase, {
-        institutionId,
-        handoverId: existingHandover.id,
-        failureCode: `IDENTITY_${identity.status}`,
-        failureReason:
-          identity.notes[0] ?? `Identity resolution blocked: ${identity.status}.`,
-        actorUserId,
-        status: "NEEDS_REVIEW",
-      });
-    }
-    throw new AppError(
-      "VALIDATION_ERROR",
-      identity.notes[0] ?? `Identity resolution blocked: ${identity.status}.`,
-    );
-  }
-
-  const registerNumber = admissionNumberToRegisterNumber(
-    confirmation.admission_number as string,
+  throw new AppError(
+    "VALIDATION_ERROR",
+    "Academic batch, semester, section, and student activation are completed by Academics.",
   );
-  const isRetry =
-    !!existingHandover &&
-    (existingHandover.status === "FAILED" ||
-      existingHandover.status === "NEEDS_RETRY" ||
-      existingHandover.status === "PENDING");
-  const nextAttempt = (existingHandover?.attempt_count ?? 0) + 1;
-  const nowIso = new Date().toISOString();
-
-  // Create / lock PENDING handover BEFORE Auth invite so retries are durable.
-  let handoverRow: AdmissionStudentHandover;
-  if (!existingHandover) {
-    const { data: pending, error: insertError } = await supabase
-      .from("admission_student_handovers")
-      .insert({
-        institution_id: institutionId,
-        admission_confirmation_id: confirmationId,
-        application_id: confirmation.application_id,
-        applicant_id: confirmation.applicant_id,
-        admission_program_offering_id: confirmation.admission_program_offering_id,
-        status: "PENDING",
-        attempt_count: 1,
-        last_attempt_at: nowIso,
-        started_at: nowIso,
-        created_by: actorUserId,
-        updated_by: actorUserId,
-      })
-      .select("*")
-      .single();
-    if (insertError) mapWriteError(insertError);
-    handoverRow = pending as AdmissionStudentHandover;
-    await writeHandoverEvent(supabase, {
-      institutionId,
-      handoverId: handoverRow.id,
-      eventType: "HANDOVER_PENDING_CREATED",
-      remarks: `register=${registerNumber}`,
-      performedBy: actorUserId,
-    });
-  } else {
-    const { data: updated, error: updateError } = await supabase
-      .from("admission_student_handovers")
-      .update({
-        status: "PENDING",
-        failure_code: null,
-        failure_reason: null,
-        failed_at: null,
-        attempt_count: nextAttempt,
-        last_attempt_at: nowIso,
-        started_at: existingHandover.started_at ?? nowIso,
-        updated_by: actorUserId,
-      })
-      .eq("id", existingHandover.id)
-      .eq("institution_id", institutionId)
-      .select("*")
-      .single();
-    if (updateError) mapWriteError(updateError);
-    handoverRow = updated as AdmissionStudentHandover;
-    if (isRetry) {
-      await writeHandoverEvent(supabase, {
-        institutionId,
-        handoverId: handoverRow.id,
-        eventType: "AUTH_PROVISIONING_RETRY",
-        remarks: `attempt=${nextAttempt}`,
-        performedBy: actorUserId,
-      });
-      await writeHandoverEvent(supabase, {
-        institutionId,
-        handoverId: handoverRow.id,
-        eventType: "HANDOVER_RESUMED",
-        remarks: `attempt=${nextAttempt}`,
-        performedBy: actorUserId,
-      });
-    }
-  }
-
-  // Prefer previously resolved ids, then linked applicant, then identity match.
-  let userId: string | null =
-    handoverRow.user_id ??
-    handoverRow.resolved_user_id ??
-    applicant.user_id ??
-    identity.userId ??
-    null;
-  let authProvisioned = false;
-
-  try {
-    const needsAuthSync =
-      !!handoverRow.resolved_user_id && !handoverRow.user_id;
-    const needsNewProvision =
-      !userId && identity.status === "NEW_USER_REQUIRED";
-
-    if (needsNewProvision || needsAuthSync) {
-      const fullName = admissionApplicantDisplayName(applicant);
-      const provisioned = await provisionAuthUser({
-        email: applicant.email,
-        fullName,
-        institutionId,
-        role: "STUDENT",
-        actorUserId,
-        existingUserId: handoverRow.resolved_user_id ?? handoverRow.user_id,
-      });
-      userId = provisioned.id;
-      authProvisioned = provisioned.provisioned;
-    } else if (
-      !userId &&
-      (identity.status === "LINKED" || identity.status === "UNIQUE_MATCH")
-    ) {
-      userId = identity.userId;
-    }
-
-    if (!userId) {
-      throw new AppError("VALIDATION_ERROR", "Could not resolve a user for handover.");
-    }
-
-    // Persist resolved id immediately (and user_id once public.users exists).
-    await supabase
-      .from("admission_student_handovers")
-      .update({
-        resolved_user_id: userId,
-        user_id: userId,
-        updated_by: actorUserId,
-      })
-      .eq("id", handoverRow.id)
-      .eq("institution_id", institutionId);
-
-    await writeHandoverEvent(supabase, {
-      institutionId,
-      handoverId: handoverRow.id,
-      eventType: authProvisioned
-        ? "AUTH_USER_PROVISIONED"
-        : "AUTH_USER_REUSED",
-      remarks: `user_id=${userId}`,
-      performedBy: actorUserId,
-    });
-
-    const { data: row, error: rpcError } = await supabase.rpc(
-      "finalize_admission_student_handover",
-      {
-        p_confirmation_id: confirmationId,
-        p_user_id: userId,
-        p_register_number: registerNumber,
-      },
-    );
-    if (rpcError) mapWriteError(rpcError);
-    return (Array.isArray(row) ? row[0] : row) as AdmissionStudentHandover;
-  } catch (error) {
-    const fieldResolved =
-      error instanceof AppError ? error.fieldErrors?.resolvedUserId : undefined;
-    const resolvedUserId = fieldResolved ?? userId ?? handoverRow.resolved_user_id;
-    const failureCode =
-      error instanceof AppError
-        ? error.fieldErrors?.failureCode ||
-          (error.safeMessage.includes("AUTH_USER_SYNC_PENDING")
-            ? "AUTH_USER_SYNC_PENDING"
-            : error.code === "VALIDATION_ERROR"
-              ? String(error.safeMessage).split(":")[0]?.trim() || "HANDOVER_FAILED"
-              : "HANDOVER_FAILED")
-        : "HANDOVER_FAILED";
-    const failureReason =
-      error instanceof AppError
-        ? error.safeMessage
-        : "Student handover could not be completed.";
-
-    // If invite created Auth but public.users sync failed, keep resolved_user_id for retry.
-    let linkedUserId: string | null = null;
-    if (resolvedUserId) {
-      const { data: appUser } = await supabase
-        .from("users")
-        .select("id")
-        .eq("id", resolvedUserId)
-        .eq("institution_id", institutionId)
-        .maybeSingle();
-      if (appUser?.id) linkedUserId = String(appUser.id);
-    }
-
-    await markHandoverNeedsRetry(supabase, {
-      institutionId,
-      handoverId: handoverRow.id,
-      failureCode,
-      failureReason,
-      actorUserId,
-      resolvedUserId,
-      userId: linkedUserId,
-      status: "NEEDS_RETRY",
-    });
-
-    if (error instanceof AppError) throw error;
-    throw new AppError("INTERNAL_ERROR", "Student handover could not be completed.");
-  }
 }
 
 /** Explicit alias for managers retrying incomplete handovers. */
@@ -1014,6 +661,19 @@ export async function resolveHandoverReview(input: {
       remarks: `${reason} — ${message}`.slice(0, 1000),
       performedBy: actorUserId,
     });
+    try {
+      const { notifyStaffHandoverNeedsAttention } = await import(
+        "@/server/services/admissions/communications/staff-operational-alerts"
+      );
+      await notifyStaffHandoverNeedsAttention({
+        institutionId,
+        handoverId: handover.id,
+        status: "NEEDS_REVIEW",
+        failureCode: `IDENTITY_${identity.status}`,
+      });
+    } catch {
+      // Alert is best-effort and must not block the review result.
+    }
     return { outcome: "STILL_BLOCKED", identityStatus: identity.status, message };
   }
 

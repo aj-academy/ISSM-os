@@ -45,10 +45,18 @@ vi.mock("@/server/services/campuses/access", () => ({
 }));
 
 vi.mock("@/server/db/authenticated-client", () => ({
-  createAuthenticatedServerClient: async () => ({
-    rpc,
-    from: () => queryChain([]),
-  }),
+    createAuthenticatedServerClient: async () => ({
+      rpc,
+      from: (table: string) => {
+        if (table === "sections") {
+          return queryChain([{ id: "sec-1", campus_id: "campus-actor", name: "A" }]);
+        }
+        if (table === "campuses") {
+          return queryChain([{ id: "campus-actor", name: "Main campus" }]);
+        }
+        return queryChain([]);
+      },
+    }),
 }));
 
 vi.mock("@/server/services/user-provisioning/provision", () => ({
@@ -164,7 +172,7 @@ describe("academics admissions handover service", () => {
       activateAdmissionsStudentForAcademics({ confirmationId: "c1" }),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      safeMessage: expect.stringMatching(/mapping/i),
+      safeMessage: "University is not set.",
     });
     expect(provisionAuthUser).not.toHaveBeenCalled();
   });
@@ -249,6 +257,7 @@ describe("academics admissions handover service", () => {
             last_attempt_at: null,
             readiness_summary: "Ready",
             mapping_note: "intake",
+            awarding_university_name: "Alagappa",
           },
         ],
         error: null,
@@ -308,6 +317,9 @@ describe("academics admissions handover service", () => {
     const first = await activateAdmissionsStudentForAcademics({
       confirmationId: "c1",
       houseId: "house-1",
+      batchId: "batch-1",
+      semesterId: "sem-1",
+      sectionId: "sec-1",
     });
     expect(first.studentProfileId).toBe("sp1");
     expect(first.alreadyCompleted).toBe(false);

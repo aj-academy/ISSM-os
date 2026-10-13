@@ -88,6 +88,8 @@ function awardingUniversityName(row: Row): string | null {
 
 function mapListRow(row: Row, campusName: string | null): AcademicsAdmissionHandoverListItem {
   const campusId = textOrNull(row.campus_id);
+  const workspaceStatus = asWorkspaceStatus(row.workspace_status);
+  const universityName = awardingUniversityName(row);
   return {
     confirmationId: String(row.confirmation_id),
     handoverId: textOrNull(row.handover_id),
@@ -101,7 +103,7 @@ function mapListRow(row: Row, campusName: string | null): AcademicsAdmissionHand
     admissionDate: textOrNull(row.admission_date),
     admissionStatus: String(row.admission_status ?? ""),
     handoverStatus: textOrNull(row.handover_status),
-    workspaceStatus: asWorkspaceStatus(row.workspace_status),
+    workspaceStatus,
     mappingPresent: Boolean(row.mapping_present),
     academicYearLabel: textOrNull(row.academic_year_label),
     semesterName: textOrNull(row.semester_name),
@@ -111,10 +113,13 @@ function mapListRow(row: Row, campusName: string | null): AcademicsAdmissionHand
     failureCode: textOrNull(row.failure_code),
     failureReason: textOrNull(row.failure_reason),
     lastAttemptAt: textOrNull(row.last_attempt_at),
-    readinessSummary: String(row.readiness_summary ?? ""),
+    readinessSummary:
+      !universityName && workspaceStatus !== "ACTIVATED" && workspaceStatus !== "EXCEPTIONS"
+        ? "University is not set"
+        : String(row.readiness_summary ?? ""),
     campusId,
     campusName: textOrNull(row.campus_name) ?? campusName,
-    awardingUniversityName: awardingUniversityName(row),
+    awardingUniversityName: universityName,
   };
 }
 
@@ -295,7 +300,9 @@ async function sectionOnCampus(
     logger.error("Section campus verification failed", { code: error.code });
     return false;
   }
-  return rowsOf(data).some((row) => textOrNull(row.campus_id) === campusId);
+  return rowsOf(data).some(
+    (row) => textOrNull(row.id) === sectionId && textOrNull(row.campus_id) === campusId,
+  );
 }
 
 export async function listAcademicsAdmissionsHandovers(input: {
@@ -343,6 +350,72 @@ export async function listAcademicsAdmissionsHandovers(input: {
   };
 }
 
+async function loadIntakeAllocation(
+  supabase: ServerClient,
+  input: { programmeId: string | null; campusId: string; universityName: string | null },
+): Promise<AcademicsAdmissionHandoverDetail["allocation"]> {
+  const empty = { batches: [], semesters: [], sections: [] };
+  if (!input.programmeId || !input.universityName) return empty;
+  const [batches, semesters, sections] = await Promise.all([
+    supabase
+      .from("batches")
+      .select("id, name, programme_id, campus_id, status")
+      .eq("programme_id", input.programmeId)
+      .eq("campus_id", input.campusId)
+      .eq("status", "ACTIVE")
+      .order("name"),
+    supabase
+      .from("semesters")
+      .select("id, name, programme_id, status")
+      .eq("programme_id", input.programmeId)
+      .eq("status", "ACTIVE")
+      .order("name"),
+    supabase
+      .from("sections")
+      .select("id, name, batch_id, semester_id, campus_id, status")
+      .eq("campus_id", input.campusId)
+      .eq("status", "ACTIVE")
+      .order("name"),
+  ]);
+  if (batches.error || semesters.error || sections.error) {
+    logger.error("Intake allocation lookup failed", {
+      code: batches.error?.code ?? semesters.error?.code ?? sections.error?.code,
+    });
+    return empty;
+  }
+  const batchIds = new Set(
+    rowsOf(batches.data)
+      .filter((row) => textOrNull(row.programme_id) === input.programmeId)
+      .filter((row) => textOrNull(row.campus_id) === input.campusId)
+      .map((row) => textOrNull(row.id))
+      .filter((id): id is string => Boolean(id)),
+  );
+  const semesterIds = new Set(
+    rowsOf(semesters.data)
+      .filter((row) => textOrNull(row.programme_id) === input.programmeId)
+      .map((row) => textOrNull(row.id))
+      .filter((id): id is string => Boolean(id)),
+  );
+  return {
+    batches: rowsOf(batches.data)
+      .filter((row) => batchIds.has(textOrNull(row.id) ?? ""))
+      .map((row) => ({ id: String(row.id), label: String(row.name ?? "") })),
+    semesters: rowsOf(semesters.data)
+      .filter((row) => semesterIds.has(textOrNull(row.id) ?? ""))
+      .map((row) => ({ id: String(row.id), label: String(row.name ?? "") })),
+    sections: rowsOf(sections.data)
+      .filter((row) => textOrNull(row.campus_id) === input.campusId)
+      .filter((row) => batchIds.has(textOrNull(row.batch_id) ?? ""))
+      .filter((row) => semesterIds.has(textOrNull(row.semester_id) ?? ""))
+      .map((row) => ({
+        id: String(row.id),
+        label: String(row.name ?? ""),
+        batchId: String(row.batch_id),
+        semesterId: String(row.semester_id),
+      })),
+  };
+}
+
 export async function getAcademicsAdmissionsHandover(
   confirmationId: string,
   input?: { campusId?: string | null },
@@ -365,22 +438,29 @@ export async function getAcademicsAdmissionsHandover(
     throw new AppError("NOT_FOUND", "Handover record was not found.");
   }
   const campusName = await loadCampusName(supabase, actorCampusId);
+  const listed = mapListRow(row, campusName);
   const sectionId = await resolveMappingSectionId(supabase, actorCampusId, row);
-  const [houses, classTeacherName] = await Promise.all([
+  const [houses, classTeacherName, allocation] = await Promise.all([
     loadHouseOptions(supabase, actorCampusId),
     loadClassTeacherName(supabase, sectionId),
+    loadIntakeAllocation(supabase, {
+      programmeId: listed.programmeId,
+      campusId: actorCampusId,
+      universityName: listed.awardingUniversityName,
+    }),
   ]);
   return {
-    ...mapListRow(row, campusName),
+    ...listed,
     linkedUserId: textOrNull(row.linked_user_id),
     resolvedUserId: textOrNull(row.resolved_user_id),
     handoverUserId: textOrNull(row.handover_user_id),
     registerNumberPreview: textOrNull(row.register_number_preview),
-    canActivate: Boolean(row.can_activate),
+    canActivate: Boolean(row.can_activate) && Boolean(listed.awardingUniversityName),
     mappingNote: String(row.mapping_note ?? ""),
     sectionId,
     houses,
     classTeacherName,
+    allocation,
   };
 }
 
@@ -411,12 +491,8 @@ export async function activateAdmissionsStudentForAcademics(
   }
 
   const callerSectionId = textOrNull(input.sectionId);
-  if (callerSectionId && callerSectionId !== detail.sectionId) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Section must be the academic mapping section for this campus.",
-    );
-  }
+  const batchId = textOrNull(input.batchId);
+  const semesterId = textOrNull(input.semesterId);
 
   if (detail.workspaceStatus === "ACTIVATED" && detail.studentProfileId) {
     return {
@@ -426,35 +502,40 @@ export async function activateAdmissionsStudentForAcademics(
     };
   }
 
-  if (detail.sectionId) {
-    const supabase = await createAuthenticatedServerClient();
-    const onCampus = await sectionOnCampus(supabase, detail.sectionId, actorCampusId);
-    if (!onCampus || (detail.campusId != null && detail.campusId !== actorCampusId)) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "Section must belong to the confirmation campus.",
-      );
-    }
-  }
-
-  if (detail.workspaceStatus === "AWAITING_SETUP") {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Admissions academic mapping is required before activation.",
-    );
-  }
-  if (!trustedUserId) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Admissions identity resolution is required before activation.",
-    );
-  }
-  if (detail.workspaceStatus === "EXCEPTIONS" || !detail.canActivate) {
+  if (detail.workspaceStatus === "EXCEPTIONS") {
     throw new AppError(
       "VALIDATION_ERROR",
       detail.failureCode?.startsWith("IDENTITY_")
         ? "Student identity requires Admissions review."
-        : "Handover requires Admissions review before activation.",
+        : !trustedUserId
+          ? "Admissions identity resolution is required before activation."
+          : detail.readinessSummary || "Handover requires Admissions review before activation.",
+    );
+  }
+
+  if (!detail.awardingUniversityName) {
+    throw new AppError("VALIDATION_ERROR", "University is not set.");
+  }
+  if (!batchId || !semesterId || !callerSectionId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select an academic batch, semester, and section.",
+    );
+  }
+
+  const supabaseForSection = await createAuthenticatedServerClient();
+  const onCampus = await sectionOnCampus(supabaseForSection, callerSectionId, actorCampusId);
+  if (!onCampus || (detail.campusId != null && detail.campusId !== actorCampusId)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Section must belong to the confirmation campus.",
+    );
+  }
+
+  if (!trustedUserId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Admissions identity resolution is required before activation.",
     );
   }
 
@@ -493,6 +574,9 @@ export async function activateAdmissionsStudentForAcademics(
       p_user_id: trustedUserId,
       p_register_number: registerNumber,
       p_campus_id: actorCampusId,
+      p_batch_id: batchId,
+      p_semester_id: semesterId,
+      p_section_id: callerSectionId,
       p_house_id: houseId,
     },
   );
