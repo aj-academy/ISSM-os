@@ -36,7 +36,13 @@ describe("placement modal/popup UX standard", () => {
     expect(modal).toContain("whitespace-normal");
     expect(modal).toContain("[overflow:visible]");
     expect(modal).toContain("[text-overflow:unset]");
-    expect(modal).toContain("max-h-[calc(100dvh-2rem)]");
+    expect(modal).toContain("lg:h-[94dvh]");
+    expect(modal).toContain("lg:w-[96vw]");
+    expect(modal).toContain("md:h-[96dvh]");
+    expect(modal).toContain("md:w-[98vw]");
+    expect(modal).toContain("h-[100dvh]");
+    expect(modal).toContain("w-[100vw]");
+    expect(modal).toContain("max-w-none");
     // Shared UI primitives were not modified/created for this.
     expect(existsSync(path.resolve(process.cwd(), "src/components/ui/dialog.tsx"))).toBe(false);
   });

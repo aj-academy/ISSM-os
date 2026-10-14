@@ -14,7 +14,7 @@ export function CompanyForm({
   const errors = result && !result.ok ? result.fieldErrors : undefined;
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid max-w-5xl grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
       <TextField
         name="companyName"
         label="Company Name"
@@ -72,7 +72,7 @@ export function CompanyForm({
         defaultValue={defaults?.contactPersonMobile}
         error={errors?.contactPersonMobile}
       />
-      <div className="sm:col-span-2">
+      <div className="md:col-span-2">
         <Field name="internalNotes" label="Notes" error={errors?.internalNotes}>
           <textarea
             id="internalNotes"
@@ -84,7 +84,7 @@ export function CompanyForm({
         </Field>
       </div>
       {result && !result.ok ? (
-        <p role="alert" className="sm:col-span-2 text-sm text-destructive">
+        <p role="alert" className="md:col-span-2 text-sm text-destructive">
           {result.message}
         </p>
       ) : null}

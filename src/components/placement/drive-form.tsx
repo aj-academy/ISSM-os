@@ -107,7 +107,7 @@ export function DriveForm({
   })();
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid max-w-5xl grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
       {variant !== "schedule" ? (
         <>
           {variant === "full" ? (

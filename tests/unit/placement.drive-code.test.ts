@@ -76,6 +76,7 @@ describe("placement drive code allocator", () => {
   it("keeps the modal scrollbar hidden while the dialog can still scroll", () => {
     expect(modal).toContain("overflow-y-auto scrollbar-hidden");
     expect(modal).toContain("overflow-x-hidden");
-    expect(modal).toContain("max-h-[calc(100dvh-2rem)]");
+    expect(modal).toContain("lg:h-[94dvh]");
+    expect(modal).toContain("lg:w-[96vw]");
   });
 });

@@ -26,23 +26,33 @@ import type { PlacementActionResult } from "@/server/actions/placement";
  * failed mutations so entered values and the error remain visible.
  */
 
+const WORKSPACE_FRAME =
+  "h-[100dvh] w-[100vw] max-h-[100dvh] max-w-none rounded-none " +
+  "md:h-[96dvh] md:w-[98vw] md:max-h-[96dvh] md:rounded-[16px] " +
+  "lg:h-[94dvh] lg:w-[96vw] lg:max-h-[94dvh] lg:rounded-[16px]";
+
 const MODAL_SIZE = {
-  /** Confirmations and very small forms (~440px). */
-  sm: "sm:max-w-[440px]",
-  /** Standard focused forms (~600px). */
-  md: "sm:max-w-[600px]",
-  /** Large two-column forms (~760px). */
-  lg: "sm:max-w-[760px]",
-  /** Wide selection workspaces (~1080px). */
-  xl: "sm:max-w-[1080px]",
+  /** Confirmations and very small forms. */
+  sm: "w-[min(calc(100vw-1.5rem),480px)] max-h-[min(90dvh,560px)] rounded-[16px]",
+  /** Standard forms — near-full-screen workspace. */
+  md: WORKSPACE_FRAME,
+  /** Large two-column forms — near-full-screen workspace. */
+  lg: WORKSPACE_FRAME,
+  /** Wide selection workspaces. */
+  xl: WORKSPACE_FRAME,
+  /** Explicit near-full-screen workspace. */
+  workspace: WORKSPACE_FRAME,
 } as const;
 
 export type PlacementModalSize = keyof typeof MODAL_SIZE;
 
+export const PLACEMENT_MODAL_FORM_GRID =
+  "grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2";
+
 export function PlacementModal({
   title,
   description,
-  size = "md",
+  size = "workspace",
   contained = false,
   onClose,
   beforeClose,
@@ -59,6 +69,7 @@ export function PlacementModal({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  const compact = size === "sm";
 
   function requestClose() {
     if (beforeClose && !beforeClose()) return;
@@ -86,14 +97,19 @@ export function PlacementModal({
         if (beforeClose && !beforeClose()) event.preventDefault();
       }}
       className={cn(
-        "m-auto w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] whitespace-normal rounded-[20px] border border-[#E5E7EB] bg-white p-0 text-[var(--issm-navy)] shadow-[0_16px_40px_rgba(16,42,67,0.12)]",
-        contained ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto scrollbar-hidden",
+        "m-auto overflow-hidden whitespace-normal border border-[#E5E7EB] bg-white p-0 text-[var(--issm-navy)] shadow-[0_16px_40px_rgba(16,42,67,0.12)]",
         "backdrop:bg-[rgba(16,42,67,0.35)]",
+        "pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
         MODAL_SIZE[size],
       )}
     >
-      <div className={contained ? "flex max-h-[calc(100dvh-2rem)] flex-col" : "flex flex-col"}>
-        <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-1 pt-5">
+      <div className="flex h-full max-h-full min-h-0 flex-col">
+        <div
+          className={cn(
+            "flex shrink-0 items-start justify-between gap-3 border-b border-[#E5E7EB]",
+            compact ? "px-5 pb-3 pt-4" : "px-6 pb-3 pt-5",
+          )}
+        >
           <div className="min-w-0 flex-1 space-y-1">
             <h2 id={titleId} className="whitespace-normal text-lg font-semibold leading-snug">
               {title}
@@ -116,7 +132,16 @@ export function PlacementModal({
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className={contained ? "flex min-h-0 flex-1 flex-col px-5 pb-5 pt-3" : "px-5 pb-5 pt-3"}>{children}</div>
+        <div
+          className={cn(
+            compact ? "px-5 pb-5 pt-3" : "px-6 pb-5 pt-4",
+            contained
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "min-h-0 flex-1 overflow-x-hidden overflow-y-auto scrollbar-hidden overscroll-contain",
+          )}
+        >
+          {children}
+        </div>
       </div>
     </dialog>
   );
@@ -126,7 +151,7 @@ export function PlacementModal({
 export function PlacementModalFooter({
   children,
   className,
-  sticky = false,
+  sticky = true,
 }: {
   children: ReactNode;
   className?: string;
@@ -135,9 +160,10 @@ export function PlacementModalFooter({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-end gap-2 pt-4",
-        sticky &&
-          "sticky bottom-0 z-10 -mx-5 mt-2 border-t border-[#E5E7EB] bg-white px-5 pb-1 pt-3",
+        "flex flex-wrap items-center justify-end gap-2",
+        sticky
+          ? "sticky bottom-0 z-10 -mx-6 mt-4 border-t border-[#E5E7EB] bg-white px-6 pb-1 pt-3"
+          : "pt-4",
         className,
       )}
     >
@@ -202,7 +228,7 @@ export function PlacementActionDialog({
             {result.message}
           </p>
         ) : null}
-        <PlacementModalFooter>
+        <PlacementModalFooter sticky={size !== "sm"}>
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
