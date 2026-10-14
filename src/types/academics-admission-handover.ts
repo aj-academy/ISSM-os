@@ -74,7 +74,7 @@ export type AcademicsAdmissionHandoverActivateInput = {
   userId?: string | null;
   /** Ignored. Campus always comes from resolveActorCampusId(). */
   campusId?: string | null;
-  /** Refused. Finalize does not assign a house in the same transaction. */
+  /** Required on activate. Finalize writes this house with batch, semester, and section. */
   houseId?: string | null;
   /** Accepted when it belongs to the confirmation campus. */
   sectionId?: string | null;

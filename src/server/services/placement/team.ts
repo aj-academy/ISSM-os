@@ -20,7 +20,7 @@ export type PlacementTeamMember = {
   /** Account status from users.status (ACTIVE / INACTIVE / …). */
   status: string;
   role: "PLACEMENT_COORDINATOR";
-  /** Institution-wide Placements access until finer scopes exist. */
+  /** Campus copied from the Placement Head. Not an awarding university. */
   assigned_scope: string;
   /** Derived from account status for Team UI. */
   invitation_status: "Active" | "Inactive" | "Pending";
@@ -30,6 +30,58 @@ function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
+}
+
+function rejectForeignClientCampus(actorCampusId: string, input: unknown) {
+  if (!input || typeof input !== "object") return;
+  const record = input as Record<string, unknown>;
+  const raw = record.campusId ?? record.campus_id ?? record.campus;
+  if (typeof raw !== "string") return;
+  const clientCampusId = raw.trim();
+  if (clientCampusId && clientCampusId !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot use a campus that differs from the selected campus.");
+  }
+}
+
+async function assertCanInheritCampus(userId: string, actorCampusId: string) {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("user_campus_access")
+    .select("campus_id")
+    .eq("user_id", userId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const rows = data ?? [];
+  if (rows.length > 1) {
+    throw new AppError("FORBIDDEN", "Campus access is ambiguous and cannot be used.");
+  }
+  const campusId = rows[0]?.campus_id as string | undefined;
+  if (campusId && campusId !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot assign a user to another campus.");
+  }
+}
+
+async function findUserIdByEmail(institutionId: string, email: string) {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("users")
+    .select("id, email")
+    .eq("institution_id", institutionId)
+    .ilike("email", email)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return data?.id as string | undefined;
+}
+
+async function activeCampusUserIds(actorCampusId: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("user_campus_access")
+    .select("user_id")
+    .eq("campus_id", actorCampusId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return new Set((data ?? []).map((row) => row.user_id as string));
 }
 
 async function resolvePlacementIds() {
@@ -60,6 +112,8 @@ function invitationStatusFromAccount(status: string): PlacementTeamMember["invit
 export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]> {
   requireConfigured();
   const session = await requireModuleAdmin("PLACEMENTS");
+  const actorCampusId = await resolveActorCampusId();
+  const campusUserIds = await activeCampusUserIds(actorCampusId);
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("user_module_roles")
@@ -84,6 +138,7 @@ export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]
     if (!user || !moduleRow || !role) continue;
     if (moduleRow.code !== "PLACEMENTS" || role.code !== "PLACEMENT_COORDINATOR") continue;
     if (String(user.institution_id) !== session.user.institution_id) continue;
+    if (!campusUserIds.has(row.user_id)) continue;
     const accountStatus = String(user.status ?? "");
     rows.push({
       user_id: row.user_id,
@@ -91,7 +146,7 @@ export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]
       email: String(user.email ?? ""),
       status: accountStatus,
       role: "PLACEMENT_COORDINATOR",
-      assigned_scope: "Institution — Placements",
+      assigned_scope: "Campus — Placements",
       invitation_status: invitationStatusFromAccount(accountStatus),
     });
   }
@@ -101,6 +156,8 @@ export async function listPlacementCoordinators(): Promise<PlacementTeamMember[]
 export async function listPlacementCoordinatorCandidates() {
   requireConfigured();
   const session = await requireModuleAdmin("PLACEMENTS");
+  const actorCampusId = await resolveActorCampusId();
+  const campusUserIds = await activeCampusUserIds(actorCampusId);
   const members = await listPlacementCoordinators();
   const existing = new Set(members.map((row) => row.user_id));
   const supabase = await createAuthenticatedServerClient();
@@ -112,7 +169,9 @@ export async function listPlacementCoordinatorCandidates() {
     .order("full_name", { ascending: true })
     .limit(200);
   if (error) throw new AppError("INTERNAL_ERROR");
-  return (users ?? []).filter((row) => !existing.has(row.id) && row.id !== session.user.id);
+  return (users ?? []).filter(
+    (row) => !existing.has(row.id) && row.id !== session.user.id && campusUserIds.has(row.id),
+  );
 }
 
 async function upsertPlacementCoordinator(input: {
@@ -182,7 +241,8 @@ export async function assignPlacementCoordinator(input: {
 }) {
   requireConfigured();
   const session = await requireModuleAdmin("PLACEMENTS");
-  await resolveActorCampusId();
+  const actorCampusId = await resolveActorCampusId();
+  rejectForeignClientCampus(actorCampusId, input);
   const institutionId = session.user.institution_id;
 
   let userId = input.userId?.trim() ?? "";
@@ -205,12 +265,17 @@ export async function assignPlacementCoordinator(input: {
     if (user.id === session.user.id) {
       throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as Placement Coordinator.");
     }
+    await assertCanInheritCampus(user.id, actorCampusId);
     fullName = user.full_name;
     email = user.email;
   } else {
     if (!fullName) throw new AppError("VALIDATION_ERROR", "Full name is required.");
     if (!email || !email.includes("@")) {
       throw new AppError("VALIDATION_ERROR", "A valid email is required.");
+    }
+    const existingUserId = await findUserIdByEmail(institutionId, email);
+    if (existingUserId) {
+      await assertCanInheritCampus(existingUserId, actorCampusId);
     }
     const identity = await ensureAuthAppUser({
       email,

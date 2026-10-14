@@ -40,7 +40,8 @@ const TABS: { key: AcademicsHandoverWorkspaceStatus; label: string; empty: strin
   {
     key: "AWAITING_SETUP",
     label: "Awaiting allocation",
-    empty: "No admitted students are waiting for academic allocation.",
+    empty:
+      "Confirmed students stay on Pending intake until batch, semester, section, and house are saved together.",
   },
   {
     key: "ACTIVATED",
@@ -239,8 +240,24 @@ export function AcademicsAdmissionsHandoverWorkspace({
         </Button>
       </form>
 
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-white px-3 py-3">
+          <p className="text-sm text-destructive">{loadError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="cursor-pointer"
+            disabled={pending}
+            onClick={() => startTransition(() => router.refresh())}
+          >
+            {pending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+            Retry
+          </Button>
+        </div>
+      ) : null}
 
+      {loadError ? null : (
+      <>
       <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
         <table className="min-w-full text-left text-[13px]">
           <thead className="bg-[#f7f8fb] text-[12px] text-[var(--issm-muted)]">
@@ -330,6 +347,8 @@ export function AcademicsAdmissionsHandoverWorkspace({
         previousHref={hrefFor({ page: Math.max(1, page - 1) })}
         nextHref={hrefFor({ page: page + 1 })}
       />
+      </>
+      )}
 
       {(detailLoading || detail) && (
         <AcademicsLargeModal

@@ -4,12 +4,24 @@ import { describe, expect, it } from "vitest";
 import {
   assertOperationalCampusId,
   campusAccessAllowed,
+  prominentCampusName,
+  resolveAssignedCampusIndicator,
   resolveCampusView,
   type CampusOption,
 } from "@/lib/campus/view-context";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+function functionBody(source: string, signature: string) {
+  const start = source.indexOf(signature);
+  if (start < 0) return "";
+  const rest = source.slice(start);
+  const ends = ["\nexport ", "\n/**", "\nfunction ", "\nasync function "]
+    .map((token) => rest.indexOf(token, signature.length))
+    .filter((index) => index > 0);
+  return rest.slice(0, ends.length ? Math.min(...ends) : rest.length);
 }
 
 const alagappa: CampusOption = {
@@ -130,8 +142,27 @@ describe("campus foundation security", () => {
         cookieCampusId: malaysian.id,
       })?.selected?.code,
     ).toBe("MUST");
+    expect(
+      resolveCampusView({
+        isGlobalSuperAdmin: true,
+        campuses,
+        cookieCampusId: alagappa.id,
+      })?.interaction,
+    ).toBe("selector");
     expect(() => assertOperationalCampusId(null)).toThrow("CAMPUS_CONTEXT_REQUIRED");
     expect(view).not.toContain("active[0]");
+  });
+
+  it("builds a read-only campus indicator that cannot drive the switcher", () => {
+    expect(resolveAssignedCampusIndicator(null)).toBeNull();
+    expect(resolveAssignedCampusIndicator({ ...alagappa, name: "  " })).toBeNull();
+    const indicator = resolveAssignedCampusIndicator(alagappa);
+    expect(indicator?.interaction).toBe("indicator");
+    expect(indicator?.selected?.name).toBe("Alagappa");
+    expect(prominentCampusName(alagappa)).toBe("ALAGAPPA CAMPUS");
+    expect(prominentCampusName(malaysian)).toBe("MALAYSIAN CAMPUS");
+    expect(indicator?.campuses).toEqual([]);
+    expect(indicator?.selectionRequired).toBe(false);
   });
 
   it("fails closed for a missing, wrong, inactive, or ambiguous campus", () => {
@@ -215,14 +246,42 @@ describe("campus foundation security", () => {
     expect(usersUi).toContain("All campuses");
   });
 
-  it("shows the selector and viewing badge only for Global Super Admin", () => {
-    expect(dashboard).toContain('roleLabel === "Global Super Admin"');
-    expect(dashboard).toContain("loadSuperAdminCampusView");
-    expect(shell).toContain("campusView ?");
+  it("shows the Global Super Admin selector and a read-only campus name for other roles", () => {
+    const dashboardView = functionBody(access, "export async function loadDashboardCampusView");
+    const staffIndicator = functionBody(access, "export async function loadStaffCampusIndicator");
+    const studentIndicator = functionBody(access, "export async function loadStudentCampusIndicator");
+    expect(dashboard).toContain("loadDashboardCampusView");
+    expect(dashboardView).toContain('roleLabel === "Global Super Admin"');
+    expect(dashboardView).toContain("loadSuperAdminCampusView");
+    expect(dashboardView).toContain('roleLabel === "Student"');
+    expect(dashboardView).toContain("loadStudentCampusIndicator");
+    expect(dashboardView).toContain("loadStaffCampusIndicator");
+    expect(staffIndicator).toContain("isGlobalSuperAdminRole");
+    expect(staffIndicator).toContain("resolveActorCampusId");
+    expect(staffIndicator).not.toContain("CAMPUS_COOKIE");
+    expect(staffIndicator).not.toContain("student_profiles");
+    expect(studentIndicator).toContain("student_profiles");
+    expect(studentIndicator).toContain("current_campus_id");
+    expect(studentIndicator).not.toContain("user_campus_access");
+    expect(studentIndicator).not.toContain("CAMPUS_COOKIE");
+    expect(studentIndicator).not.toContain("resolveActorCampusId");
+    expect(access).not.toContain("awarding_university");
+    expect(shell).toContain('interaction === "selector"');
     expect(shell).toContain("CampusSelector");
+    expect(shell).toContain("prominentCampusName");
+    expect(shell).toContain('interaction === "indicator"');
     expect(shell).toContain("CampusViewingBadge");
+    expect(shell).toContain('data-testid="campus-indicator"');
     expect(selector).toContain("Viewing:");
     expect(selector).toContain("Select a campus");
+    expect(functionBody(selector, "export function CampusViewingBadge")).not.toContain(
+      "setCampusViewAction",
+    );
+    expect(read("src/server/actions/campus-view.ts")).toContain("requireGlobalSuperAdmin");
+    const admissionsLayout = read("src/app/(protected)/admissions/layout.tsx");
+    const admissionsFrame = read("src/components/layout/admissions-chrome.tsx");
+    expect(admissionsLayout).toContain("loadDashboardCampusView");
+    expect(admissionsFrame).toContain("campusView={campusView}");
     expect(adminLayout).not.toContain("CampusSelector");
     expect(academicsUi).toContain("Campus is assigned automatically from your campus.");
     expect(admissionsUi).toContain("Campus is assigned automatically from your campus.");

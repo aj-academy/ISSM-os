@@ -255,7 +255,7 @@ export async function listCollegeLeaveForDate(attendanceDate: string) {
       programmes(name),
       batches(name),
       semesters(name),
-      sections(name)`,
+      sections!inner(name)`,
     )
     .eq("attendance_date", attendanceDate)
     .order("created_at", { ascending: false });
@@ -283,7 +283,7 @@ export async function listCoordinatorCollegeLeaveSectionOptions() {
   const { data: enrolments, error } = await supabase
     .from("student_academic_enrolments")
     .select(
-      "programme_id, batch_id, semester_id, section_id, programmes(name), batches(name), semesters(name), sections(name)",
+      "programme_id, batch_id, semester_id, section_id, programmes(name), batches(name), semesters(name), sections!inner(name)",
     )
     .eq("institution_id", actor.user.institution_id)
     .eq("status", "ACTIVE")
@@ -340,7 +340,7 @@ export async function listOversightSessionsForDate(attendanceDate: string) {
         .from("academic_attendance_sessions")
         .select(
           `id, attendance_date, mode, daily_slot, status, conduct_status, subject_id, section_id,
-          programmes(name), sections(name), subjects(name)`,
+          programmes(name), sections!inner(name), subjects(name)`,
         )
         .eq("attendance_date", attendanceDate)
         .order("updated_at", { ascending: false })
@@ -349,7 +349,7 @@ export async function listOversightSessionsForDate(attendanceDate: string) {
         .from("academic_attendance_college_leave")
         .select(
           `id, attendance_date, section_id, programme_id,
-          programmes(name), sections(name)`,
+          programmes(name), sections!inner(name)`,
         )
         .eq("attendance_date", attendanceDate)
         .limit(200),
@@ -361,7 +361,7 @@ export async function listOversightSessionsForDate(attendanceDate: string) {
       .from("academic_attendance_sessions")
       .select(
         `id, attendance_date, mode, daily_slot, status, subject_id, section_id,
-        programmes(name), sections(name), subjects(name)`,
+        programmes(name), sections!inner(name), subjects(name)`,
       )
       .eq("attendance_date", attendanceDate)
       .order("updated_at", { ascending: false })

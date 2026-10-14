@@ -541,6 +541,40 @@ function storedQualification(
   };
 }
 
+function ownedStudentKey(name: string) {
+  return name.trim().toLowerCase();
+}
+
+/** Same owned student as the qualification unique key: name + ALU/MUST campus, no academic profile. */
+async function findOwnedPlacementIdentity(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  name: string,
+  campus: PlacementCampus,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("placement_student_qualifications")
+    .select("placement_identity_id, full_name, campus, student_id")
+    .eq("institution_id", institutionId)
+    .is("student_id", null)
+    .eq("campus", campus);
+  if (error) {
+    logger.error("Owned placement identity lookup failed", { code: error.code });
+    throw new AppError("VALIDATION_ERROR", "Student data could not be saved.");
+  }
+  const key = ownedStudentKey(name);
+  const identityIds = [
+    ...new Set(
+      (data ?? [])
+        .filter((row) => row.student_id == null && row.campus === campus)
+        .filter((row) => ownedStudentKey(String(row.full_name ?? "")) === key)
+        .map((row) => (row.placement_identity_id ? String(row.placement_identity_id) : ""))
+        .filter(Boolean),
+    ),
+  ].sort();
+  return identityIds[0] ?? null;
+}
+
 async function insertPlacementOwned(
   input: Parameters<typeof normalizeQualification>[0],
   provenance: "BULK_UPLOAD" | "MANUAL",
@@ -550,10 +584,11 @@ async function insertPlacementOwned(
   if (normalized.errors.length > 0 || !normalized.campus) {
     throw new AppError("VALIDATION_ERROR", normalized.errors[0] ?? "Please check the submitted information.");
   }
+  const campus = normalized.campus;
   const student = blankConsolidated({
     studentId: "",
     name: normalized.name,
-    campus: normalized.campus,
+    campus,
     year: normalized.year,
     specialization: normalized.specialization,
     section: normalized.section,
@@ -573,19 +608,42 @@ async function insertPlacementOwned(
     mbaSemester4: normalized.mbaSemester4,
   });
   const supabase = await createAuthenticatedServerClient();
+  const existingIdentityId = await findOwnedPlacementIdentity(
+    supabase,
+    session.user.institution_id,
+    student.name,
+    campus,
+  );
+  if (existingIdentityId) {
+    await updatePlacementOwned(existingIdentityId, input, provenance);
+    return existingIdentityId;
+  }
   const { data, error } = await supabase
     .from("placement_student_qualifications")
     .insert(storedQualification(session.user.institution_id, session.user.id, student, provenance))
-    .select("id")
+    .select("placement_identity_id")
     .single();
-  if (error || !data) {
+  if (error?.code === "23505") {
+    const racedIdentityId = await findOwnedPlacementIdentity(
+      supabase,
+      session.user.institution_id,
+      student.name,
+      campus,
+    );
+    if (racedIdentityId) {
+      await updatePlacementOwned(racedIdentityId, input, provenance);
+      return racedIdentityId;
+    }
+  }
+  const identityId = data?.placement_identity_id ? String(data.placement_identity_id) : "";
+  if (error || !identityId) {
     logger.error("Placement student create failed", { code: error?.code });
     throw new AppError(
       "VALIDATION_ERROR",
       placementDatabaseMessage(error?.message ?? "", "Student data could not be saved."),
     );
   }
-  return String(data.id);
+  return identityId;
 }
 
 async function updatePlacementOwned(

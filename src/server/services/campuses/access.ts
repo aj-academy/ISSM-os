@@ -3,12 +3,13 @@ import "server-only";
 import { cookies } from "next/headers";
 import {
   CAMPUS_COOKIE,
+  resolveAssignedCampusIndicator,
   resolveCampusView,
   type CampusOption,
   type CampusView,
 } from "@/lib/campus/view-context";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { AppError } from "@/lib/errors/app-error";
+import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireActiveUser, requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -114,6 +115,76 @@ export async function resolveActorCampusId(): Promise<string> {
     throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
   }
   return campusId as string;
+}
+
+async function loadCampusOptionById(campusId: string): Promise<CampusOption | null> {
+  if (!isPublicSupabaseConfigured()) return null;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("campuses")
+    .select("id, code, name, display_order, status")
+    .eq("id", campusId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return mapCampus(data);
+}
+
+/**
+ * Read-only label for the caller's one ACTIVE user_campus_access row.
+ * Global Super Admin is excluded so the cookie switcher is not reused.
+ */
+export async function loadStaffCampusIndicator(): Promise<CampusView | null> {
+  const session = await requireActiveUser();
+  if (isGlobalSuperAdminRole(session.roles)) return null;
+  let campusId: string;
+  try {
+    campusId = await resolveActorCampusId();
+  } catch (error) {
+    if (isAppError(error)) return null;
+    throw error;
+  }
+  return resolveAssignedCampusIndicator(await loadCampusOptionById(campusId));
+}
+
+/**
+ * Handover does not copy a campus assignment onto the student login.
+ * The badge reads student_profiles.current_campus_id.
+ */
+export async function loadStudentCampusIndicator(): Promise<CampusView | null> {
+  const session = await requireActiveUser();
+  if (!isPublicSupabaseConfigured()) return null;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("student_profiles")
+    .select("current_campus_id")
+    .eq("user_id", session.user.id);
+  const rows = (data ?? []) as { current_campus_id?: string | null }[];
+  if (error || rows.length !== 1) return null;
+  const campusId = rows[0]?.current_campus_id;
+  if (!campusId) return null;
+  return resolveAssignedCampusIndicator(await loadCampusOptionById(campusId));
+}
+
+/**
+ * Dashboard campus chrome.
+ * Global Super Admin keeps the cookie selector. Students use their profile campus.
+ * Every other role gets the read-only staff assignment. Campus is not an awarding university.
+ */
+export async function loadDashboardCampusView(roleLabel: string): Promise<CampusView | null> {
+  try {
+    if (roleLabel === "Global Super Admin") {
+      return await loadSuperAdminCampusView();
+    }
+    if (roleLabel === "Student") {
+      return await loadStudentCampusIndicator();
+    }
+    return await loadStaffCampusIndicator();
+  } catch (error) {
+    logger.error("Failed to load dashboard campus view", {
+      code: isAppError(error) ? error.code : "unknown",
+    });
+    return null;
+  }
 }
 
 function mapCampusGrantError(message: string | undefined) {

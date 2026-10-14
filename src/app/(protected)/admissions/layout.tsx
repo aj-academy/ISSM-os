@@ -8,6 +8,7 @@ import {
   admissionsRoleLabel,
   getAdmissionsDashboardContext,
 } from "@/server/services/admissions/memberships";
+import { loadDashboardCampusView } from "@/server/services/campuses/access";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,7 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   }
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
+  const campusView = await loadDashboardCampusView(roleLabel).catch(() => null);
 
   return (
     <AdmissionsAppFrame
@@ -48,6 +50,7 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
       modules={modules}
       institutionLabel={institutionLabel}
       institutionShortName={institutionShortName}
+      campusView={campusView}
     >
       {children}
     </AdmissionsAppFrame>

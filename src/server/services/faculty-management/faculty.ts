@@ -12,6 +12,10 @@ import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
+  grantInheritedCampusAccess,
+  resolveActorCampusId,
+} from "@/server/services/campuses/access";
+import {
   provisionAuthUser,
   syncAppUserStatus,
   userStatusForFaculty,
@@ -24,10 +28,30 @@ function requireConfigured() {
   }
 }
 
+async function facultyUserIdsOnActorCampus(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+) {
+  const campusId = await resolveActorCampusId();
+  const { data, error } = await supabase
+    .from("user_campus_access")
+    .select("user_id")
+    .eq("institution_id", institutionId)
+    .eq("campus_id", campusId)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Faculty campus roster failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return [...new Set((data ?? []).map((row) => String(row.user_id)).filter(Boolean))];
+}
+
 export async function listFaculty(query: ListQuery) {
   requireConfigured();
   const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
+  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  if (campusUserIds.length === 0) return { items: [], total: 0 };
   const from = listOffset(query);
   let request = supabase
     .from("faculty_profiles")
@@ -36,6 +60,7 @@ export async function listFaculty(query: ListQuery) {
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
+    .in("user_id", campusUserIds)
     .order("updated_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
   if (query.status !== "ALL") request = request.eq("status", query.status);
@@ -80,6 +105,10 @@ export async function getFacultyById(id: string) {
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
+  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  if (!campusUserIds.includes(String(data.user_id))) {
+    throw new AppError("NOT_FOUND", "Faculty profile was not found.");
+  }
   return data as FacultyProfile;
 }
 
@@ -102,6 +131,7 @@ export async function createFaculty(input: unknown, requestedInstitutionId?: str
     role: "FACULTY",
     actorUserId: session.user.id,
   });
+  await grantInheritedCampusAccess(authUser.id, "ACADEMICS");
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("faculty_profiles")
@@ -170,6 +200,8 @@ export async function updateFaculty(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (!before) throw new AppError("NOT_FOUND");
+  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  if (!campusUserIds.includes(String(before.user_id))) throw new AppError("NOT_FOUND");
   const { data, error } = await supabase
     .from("faculty_profiles")
     .update({
@@ -224,6 +256,8 @@ export async function setFacultyStatus(input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (!before) throw new AppError("NOT_FOUND");
+  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  if (!campusUserIds.includes(String(before.user_id))) throw new AppError("NOT_FOUND");
   const { data, error } = await supabase
     .from("faculty_profiles")
     .update({ status: parsed.data.status, updated_by: session.user.id })

@@ -15,6 +15,7 @@ import {
 } from "@/components/layout/shell-page-chrome";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import { CampusSelector, CampusViewingBadge } from "@/components/layout/campus-selector";
+import { prominentCampusName } from "@/lib/campus/view-context";
 import type { CampusView } from "@/lib/campus/view-context";
 import { MODULE_LABEL, type OsModule } from "@/lib/modules/catalog";
 import type { NavLink } from "@/lib/navigation/types";
@@ -356,6 +357,11 @@ function IssmAppShellInner({
   const moduleName = productLabel ?? MODULE_LABEL[module];
   const academicAdminChrome = chrome === "academic-admin";
   const showTitleBlock = !suppressPageTitle;
+  const selectorView = campusView?.interaction === "selector" ? campusView : null;
+  const indicatorName =
+    campusView?.interaction === "indicator"
+      ? prominentCampusName(campusView.selected)
+      : null;
   const admissionsShell = module === "ADMISSIONS";
 
   const academicsShell = module === "ACADEMICS";
@@ -475,9 +481,9 @@ function IssmAppShellInner({
             </span>
           </button>
         ) : null}
-        {campusView ? (
+        {selectorView ? (
           <Suspense fallback={null}>
-            <CampusSelector view={campusView} />
+            <CampusSelector view={selectorView} />
           </Suspense>
         ) : null}
         {placementsShell ? (
@@ -556,6 +562,14 @@ function IssmAppShellInner({
         </div>
       </aside>
       <div className="issm-main min-w-0">
+        {academicAdminChrome && indicatorName ? (
+          <div
+            className="flex shrink-0 items-center justify-end border-b border-[var(--issm-line)] bg-white px-4 py-2"
+            data-testid="campus-indicator"
+          >
+            <CampusViewingBadge name={indicatorName} />
+          </div>
+        ) : null}
         {academicAdminChrome ? null : (
           <header className="issm-topbar">
             <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -607,7 +621,9 @@ function IssmAppShellInner({
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {campusView?.selected ? <CampusViewingBadge name={campusView.selected.name} /> : null}
+              {campusView?.interaction === "indicator" && indicatorName ? (
+                <CampusViewingBadge name={indicatorName} />
+              ) : null}
               {admissionsShell ? (
                 <Suspense fallback={null}>
                   <AdmissionsTopbarSearch />
