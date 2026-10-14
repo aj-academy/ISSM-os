@@ -12,6 +12,7 @@ import {
 } from "@/lib/super-admin/audit-display";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 
 export type GlobalSuperAdminDashboardDto = {
   kpis: {
@@ -24,6 +25,7 @@ export type GlobalSuperAdminDashboardDto = {
     placementsAccess: number;
   };
   moduleAdminByModule: Record<OsModule, number>;
+  operationalCampus: { code: string; name: string } | null;
   attention: Array<{ id: string; title: string; detail: string; href: string }>;
   recentActivity: Array<{
     id: string;
@@ -85,10 +87,47 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const userById = new Map((users ?? []).map((row) => [row.id, row]));
-  const totalUsers = users?.length ?? 0;
-  const activeUsers = (users ?? []).filter((row) => row.status === "ACTIVE").length;
-  const inactiveUsers = (users ?? []).filter(
+  const campusView = await loadSuperAdminCampusView();
+  const selectedCampus = campusView?.selected ?? null;
+  let campusUserIds: Set<string> | null = null;
+  if (selectedCampus) {
+    const [{ data: campusGrants }, { data: campusStudents }] = await Promise.all([
+      supabase
+        .from("user_campus_access")
+        .select("user_id")
+        .eq("institution_id", institutionId)
+        .eq("campus_id", selectedCampus.id)
+        .eq("status", "ACTIVE"),
+      supabase
+        .from("student_profiles")
+        .select("user_id")
+        .eq("institution_id", institutionId)
+        .eq("current_campus_id", selectedCampus.id),
+    ]);
+    campusUserIds = new Set<string>();
+    for (const row of campusGrants ?? []) {
+      if (row.user_id) campusUserIds.add(row.user_id);
+    }
+    for (const row of campusStudents ?? []) {
+      if (row.user_id) campusUserIds.add(row.user_id);
+    }
+  }
+
+  const campusIds = campusUserIds;
+  const scopedUsers = campusIds
+    ? (users ?? []).filter((row) => campusIds.has(row.id))
+    : (users ?? []);
+  const scopedAccess = campusIds
+    ? (accessRows ?? []).filter((row) => campusIds.has(row.user_id))
+    : (accessRows ?? []);
+  const scopedAdmins = campusIds
+    ? (adminRows ?? []).filter((row) => campusIds.has(row.user_id))
+    : (adminRows ?? []);
+
+  const userById = new Map(scopedUsers.map((row) => [row.id, row]));
+  const totalUsers = scopedUsers.length;
+  const activeUsers = scopedUsers.filter((row) => row.status === "ACTIVE").length;
+  const inactiveUsers = scopedUsers.filter(
     (row) => row.status === "INACTIVE" || row.status === "SUSPENDED",
   ).length;
 
@@ -97,7 +136,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     ADMISSIONS: new Set(),
     PLACEMENTS: new Set(),
   };
-  for (const row of accessRows ?? []) {
+  for (const row of scopedAccess) {
     if (!isOsModule(row.module)) continue;
     accessByModule[row.module].add(row.user_id);
   }
@@ -108,7 +147,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     PLACEMENTS: new Set(),
   };
   const allAdminUsers = new Set<string>();
-  for (const row of adminRows ?? []) {
+  for (const row of scopedAdmins) {
     const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
     const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
     if (!moduleRow || moduleRow.status !== "ACTIVE" || !role) continue;
@@ -117,7 +156,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     allAdminUsers.add(row.user_id);
   }
 
-  const inactiveWithGrants = (users ?? []).filter((user) => {
+  const inactiveWithGrants = scopedUsers.filter((user) => {
     if (user.status === "ACTIVE") return false;
     return OS_MODULES.some((osModule) => accessByModule[osModule].has(user.id));
   });
@@ -196,6 +235,9 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   });
 
   return {
+    operationalCampus: selectedCampus
+      ? { code: selectedCampus.code, name: selectedCampus.name }
+      : null,
     kpis: {
       totalUsers,
       activeUsers,

@@ -10,6 +10,11 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsStudent } from "@/server/authz/people";
 import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  loadSuperAdminCampusView,
+  resolveActorCampusId,
+} from "@/server/services/campuses/access";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
   provisionAuthUser,
@@ -28,6 +33,10 @@ export async function listStudents(query: ListQuery) {
   requireConfigured();
   const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
+  const campusId = isGlobalSuperAdminRole(session.roles)
+    ? (await loadSuperAdminCampusView())?.selected?.id ?? null
+    : await resolveActorCampusId();
+  if (!campusId) return { items: [], total: 0 };
   const from = listOffset(query);
   let request = supabase
     .from("student_profiles")
@@ -36,6 +45,7 @@ export async function listStudents(query: ListQuery) {
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
+    .eq("current_campus_id", campusId)
     .order("updated_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
 

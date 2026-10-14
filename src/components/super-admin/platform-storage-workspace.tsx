@@ -9,6 +9,7 @@ import {
 } from "@/components/super-admin/super-admin-icon-action";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { Button } from "@/components/ui/button";
+import { formatStorageBytes } from "@/lib/super-admin/format-storage-bytes";
 import { cn } from "@/lib/utils";
 
 /** Mirrors `@/server/services/global-admin/platform-storage` DTOs (service may land separately). */
@@ -57,14 +58,6 @@ const STORAGE_TABS = [
 ] as const;
 
 const SENSITIVE_KEY = /secret|password|token|api[_-]?key|credential|private[_-]?key|service[_-]?role/i;
-
-export function formatStorageBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"] as const;
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / 1024 ** exponent;
-  return `${value.toFixed(value >= 10 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
-}
 
 function basenameFromPath(path: unknown) {
   if (typeof path !== "string" || !path.trim()) return "—";
