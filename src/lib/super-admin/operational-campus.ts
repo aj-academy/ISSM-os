@@ -46,10 +46,21 @@ export function mergeOperationalUserIds(
 }
 
 /** null = no search. "" = search text had no usable characters. */
-export function operationalSearchToken(raw: string | undefined): string | null {
-  if (!raw?.trim()) return null;
-  const token = raw.trim().replace(/[%_,()*\\]/g, "").slice(0, 80);
-  return token.length > 0 ? token : "";
+export function combineOperationalStatuses(
+  pages: readonly ReadonlyArray<{ id: string; status: string }>[],
+): { total: number; active: number; inactive: number } {
+  const seen = new Set<string>();
+  let active = 0;
+  let inactive = 0;
+  for (const page of pages) {
+    for (const row of page) {
+      if (!row.id || seen.has(row.id)) continue;
+      seen.add(row.id);
+      if (row.status === "ACTIVE") active += 1;
+      else if (row.status === "INACTIVE" || row.status === "SUSPENDED") inactive += 1;
+    }
+  }
+  return { total: seen.size, active, inactive };
 }
 
 export function operationalPageBounds(page: number, pageSize: number) {

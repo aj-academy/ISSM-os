@@ -120,17 +120,17 @@ export default async function GlobalSuperAdminAcademicsDataPage({
         structure: {
           sections: [
             {
-              title: "Programmes",
+              title: "Programmes · All campuses",
               columns: PROGRAMME_COLUMNS,
               rows: structure.programmes,
             },
             {
-              title: "Batches",
+              title: "Batches · Selected campus",
               columns: BATCH_COLUMNS,
               rows: structure.batches,
             },
             {
-              title: "Sections",
+              title: "Sections · Selected campus",
               columns: SECTION_COLUMNS,
               rows: structure.sections,
             },
@@ -145,7 +145,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
         performance: {
           sections: [
             {
-              title: "Recent assessments",
+              title: "Recent assessments · Selected campus",
               columns: ASSESSMENT_COLUMNS,
               rows: performance.assessments,
             },
@@ -174,7 +174,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
       session={session}
       title="Academics Data"
       sidebarCurrent="data-academics"
-      description="Read-only student, faculty, structure, and assessment visibility."
+      description="Students, faculty, batches, sections, assessments, and attendance follow the selected campus. Programmes stay shared."
     >
       {activeTab === "performance" && !loadError && publishedMarks != null ? (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">

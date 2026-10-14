@@ -8,12 +8,14 @@ export function MetricCard({
   hint,
   href,
   compact = false,
+  scope,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   href?: string;
   compact?: boolean;
+  scope?: string;
 }) {
   const card = (
     <Card
@@ -24,6 +26,7 @@ export function MetricCard({
     >
       <CardHeader className={cn(compact ? "space-y-1 p-4 pb-4" : "pb-2")}>
         <CardDescription className={compact ? "text-sm" : undefined}>{label}</CardDescription>
+        {scope ? <p className="text-[11px] font-medium text-muted-foreground">{scope}</p> : null}
         <CardTitle className={cn("tabular-nums", compact ? "text-2xl" : "text-3xl")}>{value}</CardTitle>
       </CardHeader>
       {!compact && hint ? (

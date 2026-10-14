@@ -166,7 +166,7 @@ export default async function GlobalSuperAdminAdmissionsDataPage({
       session={session}
       title="Admissions Data"
       sidebarCurrent="data-admissions"
-      description="Read-only Admissions leads, applications, confirmations, and source references."
+      description="Leads are shared across campuses. Applications and confirmations follow the selected campus."
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
         <PlatformDataWorkspace

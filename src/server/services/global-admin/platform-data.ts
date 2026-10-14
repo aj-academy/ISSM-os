@@ -3,6 +3,7 @@ import "server-only";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { academicDatasetCampusFilter } from "@/lib/super-admin/operational-campus";
+import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
@@ -63,9 +64,36 @@ async function headCount(
   const { count, error } = await run();
   if (error) {
     logger.error("Platform data count failed", { table, code: error.code });
-    return 0;
+    throw new AppError("INTERNAL_ERROR", "Platform data could not be loaded.");
   }
   return count ?? 0;
+}
+
+function applyIlikeOr<T extends { or: (filters: string) => T }>(
+  query: T,
+  columns: readonly string[],
+  raw: string | undefined,
+): T {
+  const filters = postgrestIlikeOr(columns, raw);
+  return filters ? query.or(filters) : query;
+}
+
+async function collectIds(
+  load: (from: number, to: number) => Promise<{ ids: Array<string | null>; error: { code?: string } | null }>,
+): Promise<string[]> {
+  const ids: string[] = [];
+  const size = 1000;
+  for (let page = 0; page < 20; page += 1) {
+    const from = page * size;
+    const { ids: batch, error } = await load(from, from + size - 1);
+    if (error) {
+      logger.error("Platform data id page failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR", "Platform data could not be loaded.");
+    }
+    for (const id of batch) if (id) ids.push(id);
+    if (batch.length < size) return ids;
+  }
+  throw new AppError("INTERNAL_ERROR", "Platform data could not be loaded.");
 }
 
 async function selectedCampusId() {
@@ -113,14 +141,19 @@ export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto
       if (campusId) request = request.eq("campus_id", campusId);
       return request;
     }, "admission_confirmations"),
-    headCount(
-      () =>
-        supabase
-          .from("admission_student_handovers")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "COMPLETED"),
-      "admission_student_handovers",
-    ),
+    headCount(() => {
+      let request = supabase
+        .from("admission_student_handovers")
+        .select(
+          "id, student_academic_enrolments!inner(sections!inner(campus_id))",
+          { count: "exact", head: true },
+        )
+        .eq("status", "COMPLETED");
+      if (campusId) {
+        request = request.eq("student_academic_enrolments.sections.campus_id", campusId);
+      }
+      return request;
+    }, "admission_student_handovers"),
     headCount(() => {
       let request = supabase
         .from("student_profiles")
@@ -130,20 +163,41 @@ export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto
       return request;
     }, "student_profiles"),
     (async () => {
-      const request = supabase
-        .from("faculty_profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "ACTIVE");
-      if (!campusId) return headCount(() => request, "faculty_profiles");
-      const { data, error } = await supabase
-        .from("user_campus_access")
-        .select("user_id")
-        .eq("campus_id", campusId)
-        .eq("status", "ACTIVE");
-      if (error) return 0;
-      const ids = [...new Set((data ?? []).map((row) => row.user_id).filter(Boolean))];
+      if (!campusId) {
+        return headCount(
+          () =>
+            supabase
+              .from("faculty_profiles")
+              .select("id", { count: "exact", head: true })
+              .eq("status", "ACTIVE"),
+          "faculty_profiles",
+        );
+      }
+      const ids = await collectIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("user_campus_access")
+          .select("user_id")
+          .eq("campus_id", campusId)
+          .eq("status", "ACTIVE")
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      });
       if (ids.length === 0) return 0;
-      return headCount(() => request.in("user_id", ids), "faculty_profiles");
+      let total = 0;
+      for (let index = 0; index < ids.length; index += 100) {
+        const chunk = ids.slice(index, index + 100);
+        total += await headCount(
+          () =>
+            supabase
+              .from("faculty_profiles")
+              .select("id", { count: "exact", head: true })
+              .eq("status", "ACTIVE")
+              .in("user_id", chunk),
+          "faculty_profiles",
+        );
+      }
+      return total;
     })(),
     headCount(
       () =>
@@ -204,12 +258,7 @@ export async function listPlatformLeads(input: {
     .order("created_at", { ascending: false })
     .range(from, to);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) {
-    query = query.or(
-      `lead_number.ilike.%${q}%,first_name.ilike.%${q}%,last_name.ilike.%${q}%,email.ilike.%${q}%,mobile.ilike.%${q}%`,
-    );
-  }
+  query = applyIlikeOr(query, ["lead_number", "first_name", "last_name", "email", "mobile"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform leads list failed", { code: error.code });
@@ -257,10 +306,7 @@ export async function listPlatformApplications(input: {
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) {
-    query = query.or(`application_number.ilike.%${q}%,status.ilike.%${q}%`);
-  }
+  query = applyIlikeOr(query, ["application_number", "status"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform applications list failed", { code: error.code });
@@ -305,12 +351,11 @@ export async function listPlatformConfirmations(input: {
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) {
-    query = query.or(
-      `admission_number.ilike.%${q}%,snapshot_applicant_name.ilike.%${q}%,snapshot_programme_name.ilike.%${q}%`,
-    );
-  }
+  query = applyIlikeOr(query, [
+    "admission_number",
+    "snapshot_applicant_name",
+    "snapshot_programme_name",
+  ], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform confirmations list failed", { code: error.code });
@@ -349,12 +394,11 @@ export async function listPlatformAdmissionsStaff(input: {
     .select("id, user_id, role_code, status, created_at, users(full_name, email)", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(from, to);
-  const q = input.q?.trim();
-  if (q) query = query.ilike("role_code", `%${q}%`);
+  query = applyIlikeOr(query, ["role_code"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform admissions staff list failed", { code: error.code });
-    return emptyList(safePage, safeSize);
+    throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
   }
   const total = count ?? 0;
   const items = (data ?? []).map((row) => {
@@ -390,31 +434,11 @@ export async function listPlatformLeadSources(input: {
     .select("id, code, name, is_active, created_at", { count: "exact" })
     .order("name", { ascending: true })
     .range(from, to);
-  const q = input.q?.trim();
-  if (q) query = query.or(`code.ilike.%${q}%,name.ilike.%${q}%`);
+  query = applyIlikeOr(query, ["code", "name"], input.q);
   const { data, error, count } = await query;
   if (error) {
-    logger.error("Platform lead sources list failed", { code: error.code, message: error.message });
-    // Fallback: distinct legacy source codes from leads (paginated sample).
-    const legacy = await supabase
-      .from("admission_leads")
-      .select("source")
-      .is("deleted_at", null)
-      .not("source", "is", null)
-      .order("source", { ascending: true })
-      .limit(200);
-    const unique = [...new Set((legacy.data ?? []).map((r) => r.source).filter(Boolean))];
-    const filtered = input.q?.trim()
-      ? unique.filter((s) => s.toLowerCase().includes(input.q!.trim().toLowerCase()))
-      : unique;
-    const slice = filtered.slice(from, to + 1);
-    return {
-      items: slice.map((source, index) => ({ id: `legacy-source-${index}`, source, name: source })),
-      page: safePage,
-      pageSize: safeSize,
-      total: filtered.length,
-      totalPages: Math.max(1, Math.ceil(filtered.length / safeSize)),
-    };
+    logger.error("Platform lead sources list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
   }
   const total = count ?? 0;
   return {
@@ -449,8 +473,7 @@ export async function listPlatformStudents(input: {
     .range(from, to);
   if (campusId) query = query.eq("current_campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) query = query.or(`full_name.ilike.%${q}%,register_number.ilike.%${q}%`);
+  query = applyIlikeOr(query, ["full_name", "register_number"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform students list failed", { code: error.code });
@@ -482,22 +505,21 @@ export async function listPlatformFaculty(input: {
     .order("created_at", { ascending: false })
     .range(from, to);
   if (campusId) {
-    const { data: grants, error: grantError } = await supabase
-      .from("user_campus_access")
-      .select("user_id")
-      .eq("campus_id", campusId)
-      .eq("status", "ACTIVE");
-    if (grantError) {
-      logger.error("Platform faculty campus roster failed", { code: grantError.code });
-      throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
-    }
-    const ids = [...new Set((grants ?? []).map((row) => row.user_id).filter(Boolean))];
+    const ids = await collectIds(async (from, to) => {
+      const { data: grants, error: grantError } = await supabase
+        .from("user_campus_access")
+        .select("user_id")
+        .eq("campus_id", campusId)
+        .eq("status", "ACTIVE")
+        .order("user_id", { ascending: true })
+        .range(from, to);
+      return { ids: (grants ?? []).map((row) => row.user_id), error: grantError };
+    });
     if (ids.length === 0) return emptyList(safePage, safeSize);
     query = query.in("user_id", ids);
   }
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) query = query.or(`full_name.ilike.%${q}%,employee_id.ilike.%${q}%`);
+  query = applyIlikeOr(query, ["full_name", "employee_id"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform faculty list failed", { code: error.code });
@@ -560,6 +582,13 @@ export async function getPlatformAcademicStructure(): Promise<PlatformAcademicSt
   const sectionsRows = sections.data ?? [];
   const subjectsRows = subjects.data ?? [];
   const specializationsRows = specializations.data ?? [];
+  const structureError = [programmes, years, batches, semesters, sections, subjects, specializations].find(
+    (result) => result.error,
+  );
+  if (structureError?.error) {
+    logger.error("Platform academic structure failed", { code: structureError.error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
 
   return {
     programmes: programmesRows,
@@ -622,6 +651,10 @@ export async function getPlatformAcademicPerformance(): Promise<PlatformAcademic
       return request;
     }, "academic_attendance_sessions"),
   ]);
+  if (assessments.error) {
+    logger.error("Platform assessments failed", { code: assessments.error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
   return {
     assessments: assessments.data ?? [],
     publishedMarks: marksPublished,
@@ -645,8 +678,7 @@ export async function listPlatformCompanies(input: {
     .order("created_at", { ascending: false })
     .range(from, to);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) query = query.or(`company_name.ilike.%${q}%,company_code.ilike.%${q}%`);
+  query = applyIlikeOr(query, ["company_name", "company_code"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform companies list failed", { code: error.code });
@@ -688,8 +720,7 @@ export async function listPlatformDrives(input: {
     .order("created_at", { ascending: false })
     .range(from, to);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  const q = input.q?.trim();
-  if (q) query = query.or(`drive_code.ilike.%${q}%,title.ilike.%${q}%,job_role.ilike.%${q}%`);
+  query = applyIlikeOr(query, ["drive_code", "title", "job_role"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform drives list failed", { code: error.code });
@@ -744,7 +775,7 @@ export async function listPlatformCandidates(input: {
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform candidates list failed", { code: error.code });
-    return emptyList(safePage, safeSize);
+    throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
   }
   const total = count ?? 0;
   let items = (data ?? []).map((row) => {
@@ -807,7 +838,7 @@ export async function getPlatformPlacementOutcomes(): Promise<PlatformPlacementO
   const { data, error } = await request;
   if (error) {
     logger.error("Platform placement outcomes failed", { code: error.code });
-    return { offers: [], summary: { totalOffers: 0, acceptedOffers: 0, joinedOffers: 0 } };
+    throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
   }
   const offers = (data ?? []).map((row) => {
     const student = Array.isArray(row.student_profiles)

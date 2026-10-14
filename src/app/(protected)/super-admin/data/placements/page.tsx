@@ -147,7 +147,7 @@ export default async function GlobalSuperAdminPlacementsDataPage({
       session={session}
       title="Placements Data"
       sidebarCurrent="data-placements"
-      description="Read-only companies, drives, candidate registrations, and offer outcomes."
+      description="Companies and drives are shared. Registrations and offers follow the selected campus."
     >
       {activeTab === "outcomes" && outcomeSummary && !loadError ? (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">

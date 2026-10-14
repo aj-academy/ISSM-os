@@ -10,9 +10,9 @@ import {
   mergeOperationalUserIds,
   operationalPageBounds,
   operationalPersonIncluded,
-  operationalSearchToken,
   pageOperationalRows,
 } from "@/lib/super-admin/operational-campus";
+import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
@@ -374,9 +374,8 @@ export async function listOperationalPlatformUsers(input?: {
   const institutionId = session.user.institution_id;
   const pageSize = input?.pageSize ?? OPERATIONAL_USER_PAGE_SIZE;
   const requestedPage = input?.page ?? 1;
-  const token = operationalSearchToken(input?.q);
+  const searchOr = postgrestIlikeOr(["full_name", "email"], input?.q);
   const empty = pageOperationalRows<PlatformUserDirectoryRow>([], requestedPage, pageSize);
-  if (token === "") return { ...empty, items: [] };
 
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedOperationalCampusId();
@@ -481,7 +480,7 @@ export async function listOperationalPlatformUsers(input?: {
       .order("full_name", { ascending: true })
       .order("id", { ascending: true });
     if (status && status !== "ALL") query = query.eq("status", status);
-    if (token) query = query.or(`full_name.ilike.%${token}%,email.ilike.%${token}%`);
+    if (searchOr) query = query.or(searchOr);
     const { data, error, count } = await query.range(bounds.from, bounds.from + bounds.pageSize - 1);
     if (error) {
       logger.error("Failed to page platform users", { code: error.code });
@@ -514,7 +513,7 @@ export async function listOperationalPlatformUsers(input?: {
       .eq("institution_id", institutionId)
       .in("id", chunk);
     if (status && status !== "ALL") query = query.eq("status", status);
-    if (token) query = query.or(`full_name.ilike.%${token}%,email.ilike.%${token}%`);
+    if (searchOr) query = query.or(searchOr);
     const { data, error } = await query;
     if (error) {
       logger.error("Failed to load operational campus users", { code: error.code });

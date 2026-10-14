@@ -22,22 +22,28 @@ export default async function GlobalSuperAdminDashboardPage() {
   }
 
   // Storage/data oversight loads independently so expensive metadata never blocks KPIs.
+  let platformDataError: string | undefined;
+  let storageError: string | undefined;
   try {
     platformData = await getPlatformDataOverview();
-  } catch {
+  } catch (error) {
     platformData = null;
+    platformDataError = isAppError(error)
+      ? error.safeMessage
+      : "Platform data could not be loaded.";
   }
   try {
     storageOverview = await getPlatformStorageOverview();
-  } catch {
+  } catch (error) {
     storageOverview = null;
+    storageError = isAppError(error) ? error.safeMessage : "Storage could not be loaded.";
   }
 
   return (
     <GlobalSuperAdminPageShell
       title="Dashboard"
       sidebarCurrent="dashboard"
-      description="Institution-wide platform oversight."
+      description="Campus operations and shared institution oversight."
     >
       {loadError ? <DashboardError message={loadError} /> : null}
       {data ? (
@@ -45,6 +51,8 @@ export default async function GlobalSuperAdminDashboardPage() {
           data={data}
           platformData={platformData}
           storageOverview={storageOverview}
+          platformDataError={platformDataError}
+          storageError={storageError}
         />
       ) : null}
     </GlobalSuperAdminPageShell>
