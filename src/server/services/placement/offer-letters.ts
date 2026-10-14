@@ -211,7 +211,9 @@ export async function attachPlacementOfferLetter(input: {
     throw new AppError("INTERNAL_ERROR", OFFER_LETTER_NOT_SAVED);
   }
 
-  const { data: updatedOffer, error: offerUpdateError } = await supabase
+  // placement_offers grants SELECT only to authenticated; staff writes go through
+  // privileged server helpers. Use the same service-role client as history writes.
+  const { data: updatedOffer, error: offerUpdateError } = await serviceSupabase
     .from("placement_offers")
     .update({
       offer_letter_storage_bucket: PLACEMENT_OFFER_LETTER_BUCKET,

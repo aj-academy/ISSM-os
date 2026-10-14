@@ -40,6 +40,16 @@ describe("offer letter replacement reliability", () => {
     expect(successReturn).toBeGreaterThan(historyInsert);
   });
 
+  it("writes offer letter metadata with the service role because offers are select-only", () => {
+    const offersSql = read("supabase/migrations/20260922140000_placement_offers.sql");
+    expect(offersSql).toContain("grant select on table public.placement_offers to authenticated");
+    expect(offersSql).not.toMatch(/grant (insert|update|delete) on table public\.placement_offers to authenticated/i);
+    const pointer = attach.slice(attach.indexOf("offer_letter_storage_bucket"));
+    expect(pointer).toContain("serviceSupabase");
+    expect(pointer).not.toContain("await supabase");
+    expect(attach).not.toContain('rpc("replace_placement_offer_letter"');
+  });
+
   it("clears the previous current row before inserting the new one", () => {
     const demote = attach.indexOf("is_current: false");
     const insert = attach.indexOf("is_current: true");
