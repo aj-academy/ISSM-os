@@ -362,6 +362,8 @@ function IssmAppShellInner({
     campusView?.interaction === "indicator"
       ? prominentCampusName(campusView.selected)
       : null;
+  /** Placements is institution-wide; do not show a single-campus "Viewing" caption. */
+  const showCampusViewingBadge = Boolean(indicatorName) && module !== "PLACEMENTS";
   const admissionsShell = module === "ADMISSIONS";
 
   const academicsShell = module === "ACADEMICS";
@@ -562,7 +564,7 @@ function IssmAppShellInner({
         </div>
       </aside>
       <div className="issm-main min-w-0">
-        {academicAdminChrome && indicatorName ? (
+        {academicAdminChrome && showCampusViewingBadge && indicatorName ? (
           <div
             className="flex shrink-0 items-center justify-end border-b border-[var(--issm-line)] bg-white px-4 py-2"
             data-testid="campus-indicator"
@@ -621,7 +623,7 @@ function IssmAppShellInner({
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {campusView?.interaction === "indicator" && indicatorName ? (
+              {showCampusViewingBadge && indicatorName ? (
                 <CampusViewingBadge name={indicatorName} />
               ) : null}
               {admissionsShell ? (
