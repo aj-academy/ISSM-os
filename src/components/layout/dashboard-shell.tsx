@@ -11,7 +11,7 @@ import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 import { listAuthorizedModules } from "@/server/authz/modules";
 import { requireActiveUser } from "@/server/authz/require-user";
 import type { CampusView } from "@/lib/campus/view-context";
-import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
+import { loadDashboardCampusView } from "@/server/services/campuses/access";
 
 export async function DashboardShell({
   title,
@@ -92,12 +92,10 @@ export async function DashboardShell({
   const opsChrome = academicAdminChrome || placementsOpsChrome;
   const hidePageTitle = suppressPageTitle ?? opsChrome;
   let campusView: CampusView | null = null;
-  if (roleLabel === "Global Super Admin") {
-    try {
-      campusView = await loadSuperAdminCampusView();
-    } catch {
-      campusView = null;
-    }
+  try {
+    campusView = await loadDashboardCampusView(roleLabel);
+  } catch {
+    campusView = null;
   }
 
   return (

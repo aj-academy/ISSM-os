@@ -84,7 +84,7 @@ const CORRECTION_SELECT = `
       daily_slot,
       status,
       programmes(name),
-      sections(name)
+      sections!inner(name)
     )
   )
 `;

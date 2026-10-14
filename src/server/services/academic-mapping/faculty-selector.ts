@@ -3,6 +3,7 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { requireMappingManager } from "@/server/authz/academic-access";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { FacultyMappingOption } from "@/types/dashboard";
 
@@ -11,8 +12,11 @@ export async function listFacultyMappingOptions(): Promise<FacultyMappingOption[
     return [];
   }
   await requireMappingManager();
+  const campusId = await resolveActorCampusId();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_faculty_mapping_options");
+  const { data, error } = await supabase.rpc("list_faculty_mapping_options", {
+    p_campus_id: campusId,
+  });
   if (error) {
     throw new AppError("INTERNAL_ERROR", "Faculty options could not be loaded.");
   }
@@ -34,14 +38,19 @@ export async function listFacultyMappingOptions(): Promise<FacultyMappingOption[
 }
 
 export async function assertFacultySelectableForMapping(facultyProfileId: string) {
+  const campusId = await resolveActorCampusId();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("faculty_is_selectable_for_mapping", {
     p_faculty_profile_id: facultyProfileId,
+    p_campus_id: campusId,
   });
   if (error) {
     throw new AppError("INTERNAL_ERROR", "Faculty options could not be loaded.");
   }
   if (!data) {
-    throw new AppError("CONFLICT", "An inactive faculty member cannot receive a new assignment.");
+    throw new AppError(
+      "CONFLICT",
+      "That faculty member cannot receive a new assignment on this campus.",
+    );
   }
 }

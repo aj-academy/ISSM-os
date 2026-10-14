@@ -76,6 +76,6 @@ export function resolveSidebarLinks(roleLabel: string, module: OsModule): NavLin
     case "Student":
       return studentNavLinks;
     default:
-      return academicsAdminNavLinks;
+      return [];
   }
 }

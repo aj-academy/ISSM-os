@@ -103,6 +103,11 @@ describe("Academics client-review readiness", () => {
     const placement = read("src/app/(protected)/academics/admin/placement-data/page.tsx");
     expect(placement).toContain("Placement Data");
     expect(placement).toContain("source of truth");
+    const readiness = read("src/server/services/academic-mapping/placement-readiness.ts");
+    expect(readiness).toContain("resolveActorCampusId");
+    expect(readiness).toContain("current_campus_id");
+    expect(readiness).not.toContain("ALU");
+    expect(readiness).not.toContain("awarding_university");
 
     const mapping = read("src/components/academic-mapping/placement-form.tsx");
     expect(mapping).toContain("One faculty can teach multiple subjects");

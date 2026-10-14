@@ -35,8 +35,53 @@ function requireConfigured() {
 }
 
 
+function rejectForeignClientCampus(actorCampusId: string, input: unknown) {
+  if (!input || typeof input !== "object") return;
+  const record = input as Record<string, unknown>;
+  const raw = record.campusId ?? record.campus_id ?? record.campus;
+  if (typeof raw !== "string") return;
+  const clientCampusId = raw.trim();
+  if (clientCampusId && clientCampusId !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot use a campus that differs from the selected campus.");
+  }
+}
+
+/** No active campus row may be granted the actor campus. A different campus is refused. */
+async function assertCanInheritCampus(userId: string, actorCampusId: string) {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("user_campus_access")
+    .select("campus_id")
+    .eq("user_id", userId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const rows = data ?? [];
+  if (rows.length > 1) {
+    throw new AppError("FORBIDDEN", "Campus access is ambiguous and cannot be used.");
+  }
+  const campusId = rows[0]?.campus_id as string | undefined;
+  if (campusId && campusId !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot assign a user to another campus.");
+  }
+}
+
+async function assertUserOnActorCampus(userId: string, actorCampusId: string) {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("user_campus_access")
+    .select("campus_id")
+    .eq("user_id", userId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const rows = data ?? [];
+  if (rows.length !== 1 || rows[0]?.campus_id !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "That user is not on your campus.");
+  }
+}
+
 async function resolveSectionContext(
   institutionId: string,
+  actorCampusId: string,
   scope: AcademicsStaffScopeInput,
 ): Promise<{
   programmeId: string;
@@ -48,20 +93,26 @@ async function resolveSectionContext(
   const supabase = await createAuthenticatedServerClient();
   const { data: section, error } = await supabase
     .from("sections")
-    .select("id, batch_id, semester_id, institution_id")
+    .select("id, batch_id, semester_id, institution_id, campus_id")
     .eq("id", scope.sectionId)
     .eq("institution_id", institutionId)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!section) throw new AppError("VALIDATION_ERROR", "Select a valid section.");
+  if (section.campus_id !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "That section belongs to another campus.");
+  }
 
   const { data: batch } = await supabase
     .from("batches")
-    .select("id, programme_id, academic_year_id")
+    .select("id, programme_id, academic_year_id, campus_id")
     .eq("id", section.batch_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
   if (!batch) throw new AppError("VALIDATION_ERROR", "Section batch could not be resolved.");
+  if (batch.campus_id !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "That programme cohort belongs to another campus.");
+  }
 
   const { data: semester } = await supabase
     .from("semesters")
@@ -94,7 +145,7 @@ async function resolveSectionContext(
 }
 
 async function findUserByEmail(institutionId: string, email: string) {
-  const supabase = await createAuthenticatedServerClient();
+  const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("users")
     .select("id, full_name, email, status")
@@ -103,6 +154,17 @@ async function findUserByEmail(institutionId: string, email: string) {
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   return data;
+}
+
+async function activeCampusUserIds(actorCampusId: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("user_campus_access")
+    .select("user_id")
+    .eq("campus_id", actorCampusId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return new Set((data ?? []).map((row) => row.user_id as string));
 }
 
 async function getActiveUserRoleId(userId: string, roleCode: AcademicsStaffInviteRole) {
@@ -211,15 +273,19 @@ export async function inviteAcademicsStaff(input: {
   if (!input.scopes.length) {
     throw new AppError("VALIDATION_ERROR", "Add at least one academic access scope.");
   }
-  await resolveActorCampusId();
+  const actorCampusId = await resolveActorCampusId();
+  rejectForeignClientCampus(actorCampusId, input);
 
   const institutionId = session.user.institution_id;
   const resolvedScopes = [];
   for (const scope of input.scopes) {
-    resolvedScopes.push(await resolveSectionContext(institutionId, scope));
+    resolvedScopes.push(await resolveSectionContext(institutionId, actorCampusId, scope));
   }
 
   const existing = await findUserByEmail(institutionId, email);
+  if (existing) {
+    await assertCanInheritCampus(existing.id, actorCampusId);
+  }
   let userId: string;
   let reused = false;
   let delivery: AuthIdentityDelivery = "INVITE_SENT";
@@ -379,6 +445,8 @@ export async function inviteAcademicsStaff(input: {
 export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
   requireConfigured();
   const session = await requireAcademicAdmin();
+  const actorCampusId = await resolveActorCampusId();
+  const campusUserIds = await activeCampusUserIds(actorCampusId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
 
@@ -408,9 +476,9 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
   const [programmes, semesters, sections, years, batches] = await Promise.all([
     supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId),
     supabase.from("semesters").select("id, name").eq("institution_id", institutionId),
-    supabase.from("sections").select("id, name, batch_id").eq("institution_id", institutionId),
+    supabase.from("sections").select("id, name, batch_id, campus_id").eq("institution_id", institutionId).eq("campus_id", actorCampusId),
     supabase.from("academic_years").select("id, name, code").eq("institution_id", institutionId),
-    supabase.from("batches").select("id, academic_year_id").eq("institution_id", institutionId),
+    supabase.from("batches").select("id, academic_year_id, campus_id").eq("institution_id", institutionId).eq("campus_id", actorCampusId),
   ]);
   for (const row of programmes.data ?? []) {
     options.programmes.set(row.id, `${row.code} — ${row.name}`);
@@ -434,7 +502,9 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
       .select("id, user_role_id, programme_id, batch_id, semester_id, section_id")
       .in("user_role_id", coordinatorRoleIds);
     for (const scope of scopes ?? []) {
-      const yearId = scope.batch_id ? options.batches.get(scope.batch_id)?.yearId ?? null : null;
+      if (!scope.batch_id || !options.batches.has(scope.batch_id)) continue;
+      if (scope.section_id && !options.sections.has(scope.section_id)) continue;
+      const yearId = options.batches.get(scope.batch_id)?.yearId ?? null;
       const list = scopeByRole.get(scope.user_role_id) ?? [];
       list.push({
         id: scope.id,
@@ -455,6 +525,7 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
   for (const row of userRoles ?? []) {
     const user = Array.isArray(row.users) ? row.users[0] : row.users;
     if (!user || user.institution_id !== institutionId) continue;
+    if (!campusUserIds.has(user.id)) continue;
     const role = roleById.get(row.role_id);
     if (!role) continue;
     const accountStatus = (user.status as AcademicsTeamMember["accountStatus"]) ?? "ACTIVE";
@@ -485,6 +556,8 @@ export async function setAcademicsStaffStatus(input: {
 }) {
   requireConfigured();
   const session = await requireAcademicAdmin();
+  const actorCampusId = await resolveActorCampusId();
+  await assertUserOnActorCampus(input.userId, actorCampusId);
   const supabase = await createAuthenticatedServerClient();
   const { data: user } = await supabase
     .from("users")

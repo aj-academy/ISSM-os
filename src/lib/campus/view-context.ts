@@ -9,11 +9,18 @@ export type CampusOption = {
   status: string;
 };
 
+export type CampusViewInteraction = "selector" | "indicator";
+
 export type CampusView = {
   campuses: CampusOption[];
   /** Null until a valid ACTIVE campus is explicitly selected or restored. */
   selected: CampusOption | null;
   selectionRequired: boolean;
+  /**
+   * selector: Global Super Admin cookie switcher.
+   * indicator: read-only campus name. Not a switcher and not an awarding university.
+   */
+  interaction: CampusViewInteraction;
 };
 
 /**
@@ -41,6 +48,38 @@ export function resolveCampusView(input: {
     campuses: active,
     selected,
     selectionRequired: selected == null,
+    interaction: "selector",
+  };
+}
+
+/**
+ * Read-only campus label for a single assigned campus.
+ * Empty campus list so this view cannot drive the Global Super Admin switcher.
+ * A missing campus fails closed.
+ */
+/**
+ * Prominent non-GSA label. ALU and MUST use the operational campus names.
+ * Other campuses keep their stored name. This is not an awarding university.
+ */
+export function prominentCampusName(
+  campus: { code?: string | null; name?: string | null } | null | undefined,
+): string | null {
+  const code = campus?.code?.trim().toUpperCase() ?? "";
+  if (code === "ALU") return "ALAGAPPA CAMPUS";
+  if (code === "MUST") return "MALAYSIAN CAMPUS";
+  const name = campus?.name?.trim() ?? "";
+  return name || null;
+}
+
+export function resolveAssignedCampusIndicator(
+  campus: CampusOption | null | undefined,
+): CampusView | null {
+  if (!campus?.id || !campus.name.trim()) return null;
+  return {
+    campuses: [],
+    selected: campus,
+    selectionRequired: false,
+    interaction: "indicator",
   };
 }
 

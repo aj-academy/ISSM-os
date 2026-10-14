@@ -111,7 +111,7 @@ export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candida
             </p>
             <p className="text-muted-foreground">
               After creation, assign programme/section access below. Faculty accounts are managed
-              under Faculty — not here.
+              under Faculty — not here. Campus is assigned automatically from your campus.
             </p>
             {mode === "existing" ? (
               <label className="block">

@@ -16,6 +16,7 @@ import {
 } from "@/lib/navigation/admissions-chrome";
 import type { NavLink } from "@/lib/navigation/types";
 import type { OsModule } from "@/lib/modules/catalog";
+import type { CampusView } from "@/lib/campus/view-context";
 
 type ChromeOverride = {
   pathname: string;
@@ -65,6 +66,7 @@ export function AdmissionsAppFrame({
   modules,
   institutionLabel,
   institutionShortName,
+  campusView = null,
   children,
 }: {
   userName: string;
@@ -73,6 +75,8 @@ export function AdmissionsAppFrame({
   modules: OsModule[];
   institutionLabel?: string;
   institutionShortName?: string | null;
+  /** Loaded by the server layout. This frame is a client component and only forwards it. */
+  campusView?: CampusView | null;
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/admissions/dashboard";
@@ -111,6 +115,7 @@ export function AdmissionsAppFrame({
         suppressPageTitle
         institutionLabel={institutionLabel}
         institutionShortName={institutionShortName}
+        campusView={campusView}
       >
         {children}
       </IssmAppShell>

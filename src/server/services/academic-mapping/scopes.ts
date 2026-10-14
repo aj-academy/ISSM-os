@@ -7,6 +7,7 @@ import { coordinatorScopeInputSchema, zodFieldErrors } from "@/lib/validation/ac
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 
 function requireConfigured() {
@@ -15,9 +16,76 @@ function requireConfigured() {
   }
 }
 
+function rejectForeignClientCampus(actorCampusId: string, input: unknown) {
+  if (!input || typeof input !== "object") return;
+  const record = input as Record<string, unknown>;
+  const raw = record.campusId ?? record.campus_id ?? record.campus;
+  if (typeof raw !== "string") return;
+  const clientCampusId = raw.trim();
+  if (clientCampusId && clientCampusId !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot use a campus that differs from the selected campus.");
+  }
+}
+
+async function assertCoordinatorScopeCampus(input: {
+  actorCampusId: string;
+  userRoleId: string;
+  batchId: string | null | undefined;
+  sectionId: string | null | undefined;
+}) {
+  if (!input.batchId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Coordinator access must name a cohort on your campus.",
+    );
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data: role, error: roleError } = await supabase
+    .from("user_roles")
+    .select("id, user_id")
+    .eq("id", input.userRoleId)
+    .maybeSingle();
+  if (roleError) throw new AppError("INTERNAL_ERROR");
+  if (!role) throw new AppError("FORBIDDEN", "That coordinator is not on your campus.");
+
+  const { data: access, error: accessError } = await supabase
+    .from("user_campus_access")
+    .select("campus_id")
+    .eq("user_id", role.user_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (accessError) throw new AppError("INTERNAL_ERROR");
+  if (!access || access.campus_id !== input.actorCampusId) {
+    throw new AppError("FORBIDDEN", "That coordinator is not on your campus.");
+  }
+
+  const { data: batch, error: batchError } = await supabase
+    .from("batches")
+    .select("id, campus_id")
+    .eq("id", input.batchId)
+    .maybeSingle();
+  if (batchError) throw new AppError("INTERNAL_ERROR");
+  if (!batch || batch.campus_id !== input.actorCampusId) {
+    throw new AppError("FORBIDDEN", "That programme cohort belongs to another campus.");
+  }
+
+  if (input.sectionId) {
+    const { data: section, error: sectionError } = await supabase
+      .from("sections")
+      .select("id, campus_id")
+      .eq("id", input.sectionId)
+      .maybeSingle();
+    if (sectionError) throw new AppError("INTERNAL_ERROR");
+    if (!section || section.campus_id !== input.actorCampusId) {
+      throw new AppError("FORBIDDEN", "That section belongs to another campus.");
+    }
+  }
+}
+
 export async function listCoordinatorScopes() {
   requireConfigured();
   const session = await requireAcademicAdmin();
+  const actorCampusId = await resolveActorCampusId();
   const supabase = await createAuthenticatedServerClient();
   const { data: roles } = await supabase.from("roles").select("id").eq("code", "FACULTY_COORDINATOR").maybeSingle();
   if (!roles) return { coordinators: [], scopes: [] };
@@ -30,14 +98,33 @@ export async function listCoordinatorScopes() {
     const user = Array.isArray(row.users) ? row.users[0] : row.users;
     return user?.institution_id === session.user.institution_id;
   });
-  const ids = scoped.map((row) => row.id);
+  const { data: campusUsers, error: campusError } = await supabase
+    .from("user_campus_access")
+    .select("user_id")
+    .eq("campus_id", actorCampusId)
+    .eq("status", "ACTIVE");
+  if (campusError) throw new AppError("INTERNAL_ERROR");
+  const campusUserIds = new Set((campusUsers ?? []).map((row) => row.user_id as string));
+  const onCampus = scoped.filter((row) => campusUserIds.has(row.user_id));
+  const ids = onCampus.map((row) => row.id);
+  const { data: batchRows, error: batchError } = await supabase
+    .from("batches")
+    .select("id")
+    .eq("campus_id", actorCampusId);
+  if (batchError) throw new AppError("INTERNAL_ERROR");
+  const campusBatchIds = new Set((batchRows ?? []).map((row) => row.id as string));
   const { data: scopes } = ids.length
     ? await supabase
         .from("user_role_scopes")
         .select("id, user_role_id, programme_id, batch_id, semester_id, section_id")
         .in("user_role_id", ids)
     : { data: [] };
-  return { coordinators: scoped, scopes: scopes ?? [] };
+  return {
+    coordinators: onCampus,
+    scopes: (scopes ?? []).filter(
+      (scope) => scope.batch_id != null && campusBatchIds.has(scope.batch_id),
+    ),
+  };
 }
 
 export async function assignCoordinatorScope(input: unknown) {
@@ -50,8 +137,16 @@ export async function assignCoordinatorScope(input: unknown) {
     });
   }
 
+  const actorCampusId = await resolveActorCampusId();
+  rejectForeignClientCampus(actorCampusId, input);
   const refs = await loadPlacementRefs(parsed.data);
   assertScopeHierarchy(session.user.institution_id, refs);
+  await assertCoordinatorScopeCampus({
+    actorCampusId,
+    userRoleId: parsed.data.userRoleId,
+    batchId: parsed.data.batchId,
+    sectionId: parsed.data.sectionId,
+  });
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -94,11 +189,22 @@ export async function updateCoordinatorScope(id: string, input: unknown) {
       fieldErrors: zodFieldErrors(parsed.error),
     });
   }
+  const actorCampusId = await resolveActorCampusId();
+  rejectForeignClientCampus(actorCampusId, input);
   const refs = await loadPlacementRefs(parsed.data);
   assertScopeHierarchy(session.user.institution_id, refs);
   const supabase = await createAuthenticatedServerClient();
   const { data: before } = await supabase.from("user_role_scopes").select("*").eq("id", id).maybeSingle();
   if (!before) throw new AppError("NOT_FOUND");
+  if (before.user_role_id !== parsed.data.userRoleId) {
+    throw new AppError("FORBIDDEN", "That coordinator is not on your campus.");
+  }
+  await assertCoordinatorScopeCampus({
+    actorCampusId,
+    userRoleId: before.user_role_id,
+    batchId: parsed.data.batchId,
+    sectionId: parsed.data.sectionId,
+  });
   const { data, error } = await supabase
     .from("user_role_scopes")
     .update({

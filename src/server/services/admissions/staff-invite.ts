@@ -34,6 +34,36 @@ function requireConfigured() {
   }
 }
 
+async function assertCanInheritCampus(userId: string, actorCampusId: string) {
+  const service = createServiceRoleClient();
+  const { data, error } = await service
+    .from("user_campus_access")
+    .select("campus_id")
+    .eq("user_id", userId)
+    .eq("status", "ACTIVE");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const rows = data ?? [];
+  if (rows.length > 1) {
+    throw new AppError("FORBIDDEN", "Campus access is ambiguous and cannot be used.");
+  }
+  const campusId = rows[0]?.campus_id as string | undefined;
+  if (campusId && campusId !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "You cannot assign a user to another campus.");
+  }
+}
+
+async function findInstitutionUserId(institutionId: string, email: string) {
+  const service = createServiceRoleClient();
+  const { data, error } = await service
+    .from("users")
+    .select("id, email")
+    .eq("institution_id", institutionId)
+    .ilike("email", email)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return data?.id as string | undefined;
+}
+
 function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, roleCode: string) {
   const roleLabel = ADMISSIONS_STAFF_ROLE_LABELS[roleCode as keyof typeof ADMISSIONS_STAFF_ROLE_LABELS] ?? roleCode;
   if (reused || delivery === "REUSED") {
@@ -52,7 +82,7 @@ function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, r
 export async function inviteAdmissionsStaff(input: unknown, requestedInstitutionId?: string) {
   requireConfigured();
   const ctx = await requireAdmissionsSuperAdmin();
-  await resolveActorCampusId();
+  const actorCampusId = await resolveActorCampusId();
   const institutionId = resolveInstitutionId(
     ctx.session.user.institution_id,
     requestedInstitutionId,
@@ -79,6 +109,11 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
       "INTERNAL_ERROR",
       "Staff provisioning requires a configured development Supabase project.",
     );
+  }
+
+  const knownUserId = existingUserId ?? (await findInstitutionUserId(institutionId, email));
+  if (knownUserId) {
+    await assertCanInheritCampus(knownUserId, actorCampusId);
   }
 
   const identity = await ensureAuthAppUser({

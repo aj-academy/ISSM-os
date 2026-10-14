@@ -74,7 +74,7 @@ const ASSESSMENT_MARKS_SELECT = `
   programmes(name, code),
   batches(name, code),
   semesters(name, code),
-  sections(name, code),
+  sections!inner(name, code),
   subjects(name, code)
 `;
 
@@ -511,7 +511,7 @@ export async function listMarksReportSheetRows(options?: {
         maximum_marks,
         results_published_at,
         subjects(name, code),
-        sections(name, code)
+        sections!inner(name, code)
       )
     `,
     )

@@ -70,7 +70,13 @@ function mapRpcError(error: { message?: string; code?: string } | null): never {
   logger.error("Academics admissions handover RPC failed", {
     code: error?.code ?? "UNKNOWN",
   });
-  throw new AppError("INTERNAL_ERROR");
+  const detail = message.trim();
+  throw new AppError(
+    "INTERNAL_ERROR",
+    detail
+      ? `Confirmed intake could not be loaded (${error?.code ?? "error"}): ${detail.slice(0, 240)}`
+      : undefined,
+  );
 }
 
 function asWorkspaceStatus(value: unknown): AcademicsHandoverWorkspaceStatus {

@@ -137,7 +137,7 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
         programmes(name),
         batches(name),
         semesters(name),
-        sections(name),
+        sections!inner(name),
         subjects(name)
       )
     `,
@@ -202,7 +202,8 @@ async function loadShortageOverviewCounts(filter: AttendanceReportFilter) {
         programme_id,
         batch_id,
         semester_id,
-        section_id
+        section_id,
+        sections!inner(id)
       )
     `,
     )
@@ -530,7 +531,7 @@ export async function listPeriodSessionReport(filter: AttendanceReportFilter) {
       `
       id, attendance_date, mode, daily_slot, status, conduct_status, submitted_at,
       programme_id, batch_id, semester_id, section_id, subject_id,
-      programmes(name), sections(name), subjects(name)
+      programmes(name), sections!inner(name), subjects(name)
     `,
     )
     .eq("mode", "PERIOD_WISE")
@@ -608,7 +609,8 @@ export async function listDailyPresenceReport(filter: AttendanceReportFilter) {
       student_profiles(full_name, register_number),
       academic_attendance_sessions!attendance_session_id!inner(
         mode, daily_slot, attendance_date, conduct_status,
-        programme_id, batch_id, semester_id, section_id
+        programme_id, batch_id, semester_id, section_id,
+        sections!inner(id)
       )
     `,
     )
@@ -762,7 +764,8 @@ export async function listAttendanceCorrectionsReport(filter: AttendanceReportFi
         academic_attendance_sessions!attendance_session_id!inner(
           attendance_date, mode, daily_slot, subject_id,
           programme_id, batch_id, semester_id, section_id,
-          subjects(name)
+          subjects(name),
+          sections!inner(id)
         )
       )
     `,
@@ -952,7 +955,7 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
   let sessionsQuery = supabase
     .from("academic_attendance_sessions")
     .select(
-      "id, mode, status, conduct_status, programme_id, batch_id, semester_id, section_id",
+      "id, mode, status, conduct_status, programme_id, batch_id, semester_id, section_id, sections!inner(id)",
     )
     .gte("attendance_date", filter.fromDate)
     .lte("attendance_date", filter.toDate)

@@ -46,6 +46,15 @@ import type {
 
 export const ASSESSMENT_LIST_PAGE_SIZE = 25;
 
+/**
+ * Section embed is inner so a reader only receives assessments whose section
+ * row they may already read. Campus staff therefore do not see another campus.
+ */
+const ASSESSMENT_READ_SELECT = ACADEMIC_ASSESSMENT_SELECT.replace(
+  "sections(name)",
+  "sections!inner(name)",
+);
+
 type ListOptions = {
   /** When set, fetch up to this many rows from page 1 (reports). */
   fetchLimit?: number;
@@ -116,7 +125,7 @@ async function listAssessmentsInternal(
 
   let query = supabase
     .from("academic_assessments")
-    .select(ACADEMIC_ASSESSMENT_SELECT, { count: "exact" })
+    .select(ASSESSMENT_READ_SELECT, { count: "exact" })
     .order("starts_at", { ascending: true })
     .order("id", { ascending: true });
   query = applyListFilters(query, filters, timeZone);
@@ -154,7 +163,7 @@ async function getAssessmentInternal(id: string): Promise<AssessmentDetailResult
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("academic_assessments")
-    .select(ACADEMIC_ASSESSMENT_SELECT)
+    .select(ASSESSMENT_READ_SELECT)
     .eq("id", id)
     .maybeSingle();
 
@@ -402,7 +411,7 @@ async function listStudentAssessments(
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("academic_assessments")
-    .select(ACADEMIC_ASSESSMENT_SELECT)
+    .select(ASSESSMENT_READ_SELECT)
     .eq("institution_id", scope.institutionId)
     .eq("programme_id", scope.programmeId)
     .eq("batch_id", scope.batchId)
@@ -432,7 +441,7 @@ async function getStudentAssessment(
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("academic_assessments")
-    .select(ACADEMIC_ASSESSMENT_SELECT)
+    .select(ASSESSMENT_READ_SELECT)
     .eq("id", id)
     .eq("institution_id", scope.institutionId)
     .eq("programme_id", scope.programmeId)

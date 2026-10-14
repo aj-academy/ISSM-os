@@ -20,6 +20,9 @@ export function PlacementAcademicReadinessTable({ rows }: { rows: PlacementAcade
               <th>Batch</th>
               <th>Semester</th>
               <th>Section</th>
+              <th>Campus</th>
+              <th>House</th>
+              <th>Mentor</th>
               <th>Specialization</th>
               <th>Academic Status</th>
               <th>Placement Data Status</th>
@@ -37,6 +40,9 @@ export function PlacementAcademicReadinessTable({ rows }: { rows: PlacementAcade
                 <td>{row.batch}</td>
                 <td>{row.semester}</td>
                 <td>{row.section}</td>
+                <td>{row.campusName}</td>
+                <td>{row.house ?? "—"}</td>
+                <td>{row.mentor ?? "—"}</td>
                 <td>
                   {specializationAppliesForSemesterSequence(row.semesterSequence)
                     ? row.specialization ?? "—"
