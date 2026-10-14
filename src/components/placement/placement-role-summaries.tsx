@@ -7,7 +7,6 @@ import {
   PLACEMENTS_COMPANIES,
   PLACEMENTS_DRIVES,
   PLACEMENTS_OFFERS,
-  PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
 import type { PlacementReportRate } from "@/lib/placement/reports-types";
 import type {
@@ -242,19 +241,19 @@ export function PlacementStaffSummaryCards({
     {
       label: "Candidates",
       value: summary.eligibleParticipation,
-      href: PLACEMENTS_STUDENTS,
+      href: PLACEMENTS_DRIVES,
       hint: "Eligible students in drives",
     },
     {
       label: "Participating",
       value: summary.registeredParticipation,
-      href: PLACEMENTS_STUDENTS,
+      href: PLACEMENTS_DRIVES,
       hint: "Registered students in drives",
     },
     {
       label: "Present",
       value: summary.presentParticipation,
-      href: PLACEMENTS_STUDENTS,
+      href: PLACEMENTS_DRIVES,
       hint: "Attendance marked present",
     },
     {
@@ -366,7 +365,7 @@ export function PlacementStaffSummaryCards({
         <MetricCard
           label="Total Participating"
           value={summary.registeredParticipation}
-          href={PLACEMENTS_STUDENTS}
+          href={PLACEMENTS_DRIVES}
         />
         <MetricCard
           label="Cleared Students"
