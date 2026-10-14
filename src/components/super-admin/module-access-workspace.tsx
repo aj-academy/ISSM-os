@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
@@ -18,27 +19,48 @@ import type { PlatformUserDirectoryRow } from "@/server/services/global-admin/pl
 
 export function SuperAdminModuleAccessWorkspace({
   users,
+  page,
+  pageCount,
+  total,
   loadError,
 }: {
   users: PlatformUserDirectoryRow[];
+  page: number;
+  pageCount: number;
+  total: number;
   loadError?: string;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const [query, setQuery] = useState("");
   const [userId, setUserId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
-
-  const filteredUsers = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return users.filter((row) => {
-      if (!q) return true;
-      return row.full_name.toLowerCase().includes(q) || row.email.toLowerCase().includes(q);
-    });
-  }, [query, users]);
+  const query = searchParams.get("q") ?? "";
 
   const selected = users.find((row) => row.id === userId) ?? null;
+
+  function updateParams(patch: Record<string, string>) {
+    const next = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value || value === "ALL") next.delete(key);
+      else next.set(key, value);
+    }
+    if (!("page" in patch)) next.delete("page");
+    const qs = next.toString();
+    startTransition(() => {
+      router.replace(qs ? `${pathname}?${qs}` : pathname);
+    });
+  }
+
+  function pageHref(target: number) {
+    const next = new URLSearchParams(searchParams.toString());
+    if (target <= 1) next.delete("page");
+    else next.set("page", String(target));
+    const qs = next.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+  }
 
   function refresh() {
     router.refresh();
@@ -80,10 +102,16 @@ export function SuperAdminModuleAccessWorkspace({
         <label className="text-sm">
           <span className="mb-1 block text-muted-foreground">Search users</span>
           <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            key={query}
+            defaultValue={query}
             placeholder="Name or email"
             className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+            onBlur={(event) => updateParams({ q: event.target.value.trim() })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                updateParams({ q: (event.target as HTMLInputElement).value.trim() });
+              }
+            }}
           />
         </label>
         <label className="text-sm">
@@ -94,7 +122,7 @@ export function SuperAdminModuleAccessWorkspace({
             className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="">Choose a user</option>
-            {filteredUsers.map((row) => (
+            {users.map((row) => (
               <option key={row.id} value={row.id}>
                 {row.full_name} — {row.email}
               </option>
@@ -102,6 +130,14 @@ export function SuperAdminModuleAccessWorkspace({
           </select>
         </label>
       </div>
+
+      <AcademicPagination
+        total={total}
+        page={page}
+        pageCount={pageCount}
+        previousHref={pageHref(page - 1)}
+        nextHref={pageHref(page + 1)}
+      />
 
       {!selected ? (
         <p className="text-sm text-muted-foreground">

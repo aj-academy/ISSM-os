@@ -108,6 +108,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
     | Parameters<typeof PlatformDataWorkspace>[0]["staticPanels"]
     | undefined;
   let publishedMarks: number | undefined;
+  let attendanceSessions: number | undefined;
 
   try {
     if (tab === "faculty") {
@@ -139,6 +140,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
     } else if (tab === "performance") {
       const performance = await getPlatformAcademicPerformance();
       publishedMarks = performance.publishedMarks;
+      attendanceSessions = performance.attendanceSessions;
       staticPanels = {
         performance: {
           sections: [
@@ -177,6 +179,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
       {activeTab === "performance" && !loadError && publishedMarks != null ? (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
           <MetricCard compact label="Assessments with published results" value={publishedMarks} />
+          <MetricCard compact label="Attendance sessions" value={attendanceSessions ?? 0} />
         </div>
       ) : null}
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>

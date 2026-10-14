@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { AcademicPagination } from "@/components/academic/academic-pagination";
 import {
   SuperAdminIconAction,
   SuperAdminIconActions,
@@ -17,6 +18,7 @@ import {
   moduleRoleLabel,
   platformRoleLabel,
   userStatusLabel,
+  DIRECTORY_ROLE_FILTERS,
 } from "@/lib/super-admin/role-labels";
 import {
   getPlatformUserDetailAction,
@@ -63,19 +65,23 @@ function campusSummary(row: PlatformUserDirectoryRow) {
 
 export function SuperAdminUsersWorkspace({
   initialUsers,
+  page,
+  pageCount,
+  total,
   campuses,
   loadError,
 }: {
   initialUsers: PlatformUserDirectoryRow[];
+  page: number;
+  pageCount: number;
+  total: number;
   campuses: CampusOption[];
   loadError?: string;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE" | "SUSPENDED">("ALL");
-  const [moduleFilter, setModuleFilter] = useState<"ALL" | OsModule>("ALL");
-  const [roleFilter, setRoleFilter] = useState("ALL");
   const [panel, setPanel] = useState<Panel>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PlatformUserDetail | null>(null);
@@ -84,36 +90,32 @@ export function SuperAdminUsersWorkspace({
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
 
+  const query = searchParams.get("q") ?? "";
+  const statusFilter = searchParams.get("status") ?? "ALL";
+  const moduleFilter = searchParams.get("module") ?? "ALL";
+  const roleFilter = searchParams.get("role") ?? "ALL";
   const selected = initialUsers.find((row) => row.id === selectedId) ?? null;
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return initialUsers.filter((row) => {
-      if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
-      if (moduleFilter !== "ALL" && !row.module_access.includes(moduleFilter)) return false;
-      if (roleFilter !== "ALL") {
-        const hasPlatform = row.platform_roles.includes(roleFilter);
-        const hasModule = row.module_roles.some((item) => item.role === roleFilter);
-        const hasAdmissions = row.admissions_roles.includes(roleFilter as never);
-        if (!hasPlatform && !hasModule && !hasAdmissions) return false;
-      }
-      if (!q) return true;
-      return (
-        row.full_name.toLowerCase().includes(q) ||
-        row.email.toLowerCase().includes(q)
-      );
-    });
-  }, [initialUsers, moduleFilter, query, roleFilter, statusFilter]);
-
-  const roleOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const row of initialUsers) {
-      row.platform_roles.forEach((code) => set.add(code));
-      row.module_roles.forEach((item) => set.add(item.role));
-      row.admissions_roles.forEach((code) => set.add(code));
+  function updateParams(patch: Record<string, string>) {
+    const next = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value || value === "ALL") next.delete(key);
+      else next.set(key, value);
     }
-    return [...set].sort();
-  }, [initialUsers]);
+    if (!("page" in patch)) next.delete("page");
+    const qs = next.toString();
+    startTransition(() => {
+      router.replace(qs ? `${pathname}?${qs}` : pathname);
+    });
+  }
+
+  function pageHref(target: number) {
+    const next = new URLSearchParams(searchParams.toString());
+    if (target <= 1) next.delete("page");
+    else next.set("page", String(target));
+    const qs = next.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+  }
 
   function openPanel(next: Panel, userId: string) {
     setSelectedId(userId);
@@ -202,17 +204,23 @@ export function SuperAdminUsersWorkspace({
         <label className="text-sm">
           <span className="mb-1 block text-muted-foreground">Search</span>
           <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            key={query}
+            defaultValue={query}
             placeholder="Name or email"
             className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+            onBlur={(event) => updateParams({ q: event.target.value.trim() })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                updateParams({ q: (event.target as HTMLInputElement).value.trim() });
+              }
+            }}
           />
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-muted-foreground">Status</span>
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
+            onChange={(event) => updateParams({ status: event.target.value })}
             className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
@@ -225,7 +233,7 @@ export function SuperAdminUsersWorkspace({
           <span className="mb-1 block text-muted-foreground">Module</span>
           <select
             value={moduleFilter}
-            onChange={(event) => setModuleFilter(event.target.value as typeof moduleFilter)}
+            onChange={(event) => updateParams({ module: event.target.value })}
             className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
@@ -240,11 +248,11 @@ export function SuperAdminUsersWorkspace({
           <span className="mb-1 block text-muted-foreground">Role</span>
           <select
             value={roleFilter}
-            onChange={(event) => setRoleFilter(event.target.value)}
+            onChange={(event) => updateParams({ role: event.target.value })}
             className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
           >
             <option value="ALL">All</option>
-            {roleOptions.map((code) => (
+            {DIRECTORY_ROLE_FILTERS.map((code) => (
               <option key={code} value={code}>
                 {moduleRoleLabel(code)}
               </option>
@@ -253,11 +261,11 @@ export function SuperAdminUsersWorkspace({
         </label>
       </div>
 
-      {!loadError && filtered.length === 0 ? (
+      {!loadError && initialUsers.length === 0 ? (
         <p className="text-sm text-muted-foreground">No users match the current filters.</p>
       ) : null}
 
-      {filtered.length > 0 ? (
+      {initialUsers.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[880px] text-left text-sm">
             <thead>
@@ -273,7 +281,7 @@ export function SuperAdminUsersWorkspace({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((row) => (
+              {initialUsers.map((row) => (
                 <tr key={row.id} className="border-b border-[var(--issm-line)]/70 align-top">
                   <td className="py-2 pr-3 font-medium">{row.full_name}</td>
                   <td className="py-2 pr-3">{row.email}</td>
@@ -319,6 +327,14 @@ export function SuperAdminUsersWorkspace({
           </table>
         </div>
       ) : null}
+
+      <AcademicPagination
+        total={total}
+        page={page}
+        pageCount={pageCount}
+        previousHref={pageHref(page - 1)}
+        nextHref={pageHref(page + 1)}
+      />
 
       {panel && selected ? (
         <AcademicsLargeModal

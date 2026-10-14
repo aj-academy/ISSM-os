@@ -2,6 +2,7 @@ import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { academicDatasetCampusFilter } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
@@ -526,13 +527,28 @@ export type PlatformAcademicStructureDto = {
 export async function getPlatformAcademicStructure(): Promise<PlatformAcademicStructureDto> {
   await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const batchCampus = academicDatasetCampusFilter("batches", campusId);
+  const sectionCampus = academicDatasetCampusFilter("sections", campusId);
+  let batchesQuery = supabase
+    .from("batches")
+    .select("id, code, name, status, programme_id")
+    .order("name")
+    .limit(200);
+  let sectionsQuery = supabase
+    .from("sections")
+    .select("id, code, name, status, batch_id")
+    .order("name")
+    .limit(200);
+  if (batchCampus) batchesQuery = batchesQuery.eq(batchCampus.column, batchCampus.value);
+  if (sectionCampus) sectionsQuery = sectionsQuery.eq(sectionCampus.column, sectionCampus.value);
   const [programmes, years, batches, semesters, sections, subjects, specializations] =
     await Promise.all([
       supabase.from("programmes").select("id, code, name, status").order("code").limit(200),
       supabase.from("academic_years").select("id, code, name, status").order("code").limit(100),
-      supabase.from("batches").select("id, code, name, status, programme_id").order("name").limit(200),
+      batchesQuery,
       supabase.from("semesters").select("id, name, status, programme_id, sequence_no").order("sequence_no").limit(200),
-      supabase.from("sections").select("id, code, name, status, batch_id").order("name").limit(200),
+      sectionsQuery,
       supabase.from("subjects").select("id, code, name, status, programme_id").order("code").limit(200),
       supabase.from("specializations").select("id, code, name, status, programme_id").order("code").limit(200),
     ]);
@@ -575,25 +591,36 @@ export type PlatformAcademicPerformanceDto = {
 export async function getPlatformAcademicPerformance(): Promise<PlatformAcademicPerformanceDto> {
   await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const assessmentCampus = academicDatasetCampusFilter("assessments", campusId);
+  const attendanceCampus = academicDatasetCampusFilter("attendance", campusId);
+  let assessmentsQuery = supabase
+    .from("academic_assessments")
+    .select(
+      "id, title, status, marks_status, results_published_at, created_at, subject_id, sections!inner(campus_id)",
+    )
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (assessmentCampus) {
+    assessmentsQuery = assessmentsQuery.eq(assessmentCampus.column, assessmentCampus.value);
+  }
   const [assessments, marksPublished, attendanceSessions] = await Promise.all([
-    supabase
-      .from("academic_assessments")
-      .select("id, title, status, marks_status, results_published_at, created_at, subject_id")
-      .order("created_at", { ascending: false })
-      .limit(100),
-    headCount(
-      () =>
-        supabase
-          .from("academic_assessments")
-          .select("id", { count: "exact", head: true })
-          .not("results_published_at", "is", null),
-      "academic_assessments",
-    ),
-    headCount(
-      () =>
-        supabase.from("academic_attendance_sessions").select("id", { count: "exact", head: true }),
-      "academic_attendance_sessions",
-    ),
+    assessmentsQuery,
+    headCount(() => {
+      let request = supabase
+        .from("academic_assessments")
+        .select("id, sections!inner(campus_id)", { count: "exact", head: true })
+        .not("results_published_at", "is", null);
+      if (assessmentCampus) request = request.eq(assessmentCampus.column, assessmentCampus.value);
+      return request;
+    }, "academic_assessments"),
+    headCount(() => {
+      let request = supabase
+        .from("academic_attendance_sessions")
+        .select("id, sections!inner(campus_id)", { count: "exact", head: true });
+      if (attendanceCampus) request = request.eq(attendanceCampus.column, attendanceCampus.value);
+      return request;
+    }, "academic_attendance_sessions"),
   ]);
   return {
     assessments: assessments.data ?? [],

@@ -10,6 +10,7 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
+import { mergeOperationalUserIds } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
@@ -104,13 +105,10 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
         .eq("institution_id", institutionId)
         .eq("current_campus_id", selectedCampus.id),
     ]);
-    campusUserIds = new Set<string>();
-    for (const row of campusGrants ?? []) {
-      if (row.user_id) campusUserIds.add(row.user_id);
-    }
-    for (const row of campusStudents ?? []) {
-      if (row.user_id) campusUserIds.add(row.user_id);
-    }
+    campusUserIds = mergeOperationalUserIds(
+      (campusGrants ?? []).map((row) => row.user_id),
+      (campusStudents ?? []).map((row) => row.user_id),
+    );
   }
 
   const campusIds = campusUserIds;
