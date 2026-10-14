@@ -21,9 +21,6 @@ alter function public.academic_documents_storage_owner_type(text)
 alter function public.academics_admission_handover_workspace_status(text, boolean, text, text)
   set search_path = public;
 
-alter function public.academics_confirmed_intake_workspace_status(text, boolean, text, text, text, boolean)
-  set search_path = public;
-
 alter function public.admissions_canonical_mobile(text)
   set search_path = public;
 

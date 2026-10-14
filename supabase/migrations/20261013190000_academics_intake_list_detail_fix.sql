@@ -56,6 +56,7 @@ create or replace function public.academics_confirmed_intake_workspace_status(
 returns text
 language sql
 immutable
+set search_path = public
 as $$
   select case
     when coalesce(p_identity_conflict, false)

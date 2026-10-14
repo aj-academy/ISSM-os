@@ -14,7 +14,6 @@ const alters = [
   "public.academic_documents_storage_owner_profile_id(text)",
   "public.academic_documents_storage_owner_type(text)",
   "public.academics_admission_handover_workspace_status(text, boolean, text, text)",
-  "public.academics_confirmed_intake_workspace_status(text, boolean, text, text, text, boolean)",
   "public.admissions_canonical_mobile(text)",
   "public.admissions_storage_object_institution_id(text)",
   "public.assert_subject_syllabus_same_institution()",
@@ -37,5 +36,14 @@ describe("function search path hardening", () => {
     expect(migration.toLowerCase()).not.toContain("revoke ");
     expect(migration.toLowerCase()).not.toContain("policy");
     expect(migration.toLowerCase()).not.toContain("search_path = public,");
+    expect(migration).not.toContain("academics_confirmed_intake_workspace_status");
+    const intake = readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20261013190000_academics_intake_list_detail_fix.sql"),
+      "utf8",
+    );
+    const start = intake.indexOf("function public.academics_confirmed_intake_workspace_status(");
+    const body = intake.slice(start, intake.indexOf("$$;", start));
+    expect(body).toContain("set search_path = public");
+    expect(body).not.toContain("security definer");
   });
 });
