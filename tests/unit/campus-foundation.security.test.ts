@@ -272,6 +272,7 @@ describe("campus foundation security", () => {
     expect(shell).toContain('interaction === "indicator"');
     expect(shell).toContain("CampusViewingBadge");
     expect(shell).toContain('data-testid="campus-indicator"');
+    expect(shell).toContain('module !== "PLACEMENTS"');
     expect(selector).toContain("Viewing:");
     expect(selector).toContain("Select a campus");
     expect(functionBody(selector, "export function CampusViewingBadge")).not.toContain(
