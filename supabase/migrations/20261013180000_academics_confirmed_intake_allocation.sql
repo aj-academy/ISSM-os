@@ -479,6 +479,7 @@ create or replace function public.academics_admission_handover_workspace_status(
 returns text
 language sql
 immutable
+set search_path = public
 as $$
   select case
     when p_confirmation_status is distinct from 'CONFIRMED' then 'EXCEPTIONS'
