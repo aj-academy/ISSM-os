@@ -1135,7 +1135,7 @@ function OfferDetailModal({
       size="lg"
       onClose={onClose}
     >
-      <div className="space-y-3 px-5 py-4">
+      <div className="space-y-3">
         {row.offers.map((offer, index) => (
           <div
             key={offer.offer_id}

@@ -2,9 +2,9 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { useAcademicToast } from "@/components/academic/academic-toast";
+import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
 import { PlacementEmptyState } from "@/components/placement/placement-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -230,41 +230,18 @@ export function PlacementTeamWorkspace({
       )}
 
       {addOpen ? (
-        <AcademicsLargeModal
+        <PlacementModal
           title="Add Placement Coordinator"
-          subtitle="Role is fixed to Placement Coordinator. Campus is assigned automatically from your campus."
-          onClose={closeAdd}
-          error={error}
-          footer={
-            <>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                disabled={busy}
-                onClick={() => closeAdd()}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                disabled={
-                  busy ||
-                  (mode === "existing" ? !userId : !fullName.trim() || !email.trim())
-                }
-                onClick={submitAdd}
-              >
-                {busy
-                  ? "Sending…"
-                  : mode === "invite"
-                    ? "Send Invitation"
-                    : "Assign Coordinator"}
-              </Button>
-            </>
-          }
+          description="Role is fixed to Placement Coordinator. Campus is assigned automatically from your campus."
+          size="workspace"
+          onClose={() => closeAdd()}
         >
-          <div className="space-y-3 text-sm">
+          <div className="mx-auto max-w-2xl space-y-4 text-sm">
+            {error ? (
+              <p role="alert" className="text-sm text-[var(--issm-danger)]">
+                {error}
+              </p>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -344,7 +321,33 @@ export function PlacementTeamWorkspace({
               </>
             )}
           </div>
-        </AcademicsLargeModal>
+          <PlacementModalFooter>
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={busy}
+              onClick={() => closeAdd()}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="compact"
+              disabled={
+                busy ||
+                (mode === "existing" ? !userId : !fullName.trim() || !email.trim())
+              }
+              onClick={submitAdd}
+            >
+              {busy
+                ? "Sending…"
+                : mode === "invite"
+                  ? "Send Invitation"
+                  : "Assign Coordinator"}
+            </Button>
+          </PlacementModalFooter>
+        </PlacementModal>
       ) : null}
 
       {revokeId ? (

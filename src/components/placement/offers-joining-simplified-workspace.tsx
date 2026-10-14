@@ -310,7 +310,7 @@ function ManagePlacementModal({
       }}
       beforeClose={requestLeave}
       contained
-      size="lg"
+      size="workspace"
     >
       <MutationSuccessWatcher result={createOfferState} onSuccess={onSuccess} />
       <MutationSuccessWatcher result={updateDraftState} onSuccess={onSuccess} />
@@ -323,30 +323,50 @@ function ManagePlacementModal({
       <MutationSuccessWatcher result={letterReceivedState} onSuccess={onSuccess} />
       <MutationSuccessWatcher result={letterUploadState} onSuccess={onSuccess} />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <div className="shrink-0 space-y-3">
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--staff-surface,#F0F4F8)] px-3 py-2">
-          <span className="text-xs font-medium text-[var(--staff-navy,#102A43)]">
-            Student: {row.full_name}
-          </span>
-          <span className="text-xs text-[var(--staff-muted,#627D98)]">
-            Company: {row.company_name}
-          </span>
-          <span className="text-xs text-[var(--staff-muted,#627D98)]">
-            Drive: {row.drive_title}
-          </span>
-          <FinalResultBadge row={row} />
-          {isDraftClearedRosterRow(row) ? (
-            <span className="rounded-full bg-[#FFF3CD] px-2 py-0.5 text-xs font-medium text-[#7D5700]">
-              Draft — view only
-            </span>
-          ) : null}
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="shrink-0 space-y-4">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-4 sm:px-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Student</p>
+              <h3 className="text-xl font-semibold leading-snug text-[#102A43]">{row.full_name}</h3>
+              <p className="text-sm text-[#627D98]">
+                {[row.register_number, row.department, row.campus].filter(Boolean).join(" · ") ||
+                  "Register number not available"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <FinalResultBadge row={row} />
+              {isDraftClearedRosterRow(row) ? (
+                <span className="rounded-full bg-[#FFF3CD] px-2 py-0.5 text-xs font-medium text-[#7D5700]">
+                  Draft — view only
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Company</dt>
+              <dd className="mt-0.5 font-medium text-[#102A43]">{row.company_name}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Drive</dt>
+              <dd className="mt-0.5 font-medium text-[#102A43]">{row.drive_title}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Hiring role</dt>
+              <dd className="mt-0.5 font-medium text-[#102A43]">{row.hiring_role}</dd>
+            </div>
+          </dl>
         </div>
-        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Placement progress">
+        <ol
+          className="flex flex-col gap-2 md:flex-row"
+          aria-label="Placement progress"
+        >
           {workflow.steps.map((item, index) => {
             const selected = item.id === step;
             return (
-              <li key={item.id}>
+              <li key={item.id} className="min-w-0 flex-1">
                 <button
                   type="button"
                   disabled={item.visual === "blocked"}
@@ -354,7 +374,7 @@ function ManagePlacementModal({
                   title={item.blockedReason ?? item.label}
                   onClick={() => tryStep(item.id)}
                   className={cn(
-                    "flex min-h-11 w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-xs font-medium sm:text-sm",
+                    "flex min-h-12 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm font-medium",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                     item.visual === "completed" && "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]",
                     item.visual === "current" && "border-[#173B67] bg-[#F0F4F8] text-[#102A43]",
@@ -363,7 +383,7 @@ function ManagePlacementModal({
                     selected && item.visual !== "blocked" && "ring-2 ring-[#173B67]",
                   )}
                 >
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10px]">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-[11px]">
                     {item.visual === "completed" ? <Check className="h-3 w-3" aria-hidden /> : index + 1}
                   </span>
                   <span className="min-w-0 leading-tight">{item.label}</span>
@@ -373,7 +393,7 @@ function ManagePlacementModal({
           })}
         </ol>
         </div>
-        <div className="max-h-[calc(100dvh-18rem)] space-y-3 overflow-y-auto overscroll-contain pr-1 sm:max-h-[calc(100dvh-16rem)]">
+        <div className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto scrollbar-hidden overscroll-contain">
         <p className="rounded-lg bg-[#F8FAFC] px-3 py-2 text-sm text-[#102A43]" role="status">
           {workflow.nextAction}
         </p>
@@ -401,9 +421,9 @@ function ManagePlacementModal({
 
         <section
           hidden={step !== "offer"}
-          className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+          className="space-y-4 rounded-xl border border-[var(--staff-border,#D9E2EC)] p-4 sm:p-5"
         >
-          <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Offer Details</h3>
+          <h3 className="text-base font-semibold text-[var(--staff-blue,#173B67)]">Offer Details</h3>
           {activeStep?.visual === "blocked" && step === "offer" ? (
             <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
           ) : null}
@@ -417,13 +437,13 @@ function ManagePlacementModal({
                 name="finalSelectionResultId"
                 value={row.final_selection_result_id ?? ""}
               />
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-2">
                 <label className="text-xs">
                   Offered role
                   <Input
                     name="offeredRole"
                     defaultValue={row.hiring_role}
-                    className="mt-1 h-9"
+                    className="mt-1 h-9 max-w-xl"
                     required
                   />
                 </label>
@@ -494,13 +514,13 @@ function ManagePlacementModal({
                 >
                   <input type="hidden" name="driveId" value={row.drive_id} />
                   <input type="hidden" name="offerId" value={row.offer_id} />
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-4 md:grid-cols-2">
                     <label className="text-xs">
                       Offered role
                       <Input
                         name="offeredRole"
                         defaultValue={row.offered_role ?? ""}
-                        className="mt-1 h-9"
+                        className="mt-1 h-9 max-w-xl"
                         required
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
@@ -686,9 +706,9 @@ function ManagePlacementModal({
         {row.offer_id && isActionable ? (
           <section
             hidden={step !== "letter"}
-            className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+            className="space-y-4 rounded-xl border border-[var(--staff-border,#D9E2EC)] p-4 sm:p-5"
           >
-            <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Offer Letter</h3>
+            <h3 className="text-base font-semibold text-[var(--staff-blue,#173B67)]">Offer Letter</h3>
             <div className="flex flex-wrap items-center gap-3">
               <FileText className="h-4 w-4 text-[var(--staff-muted,#627D98)]" />
               <span className="text-sm text-[var(--staff-navy,#102A43)]">
@@ -702,7 +722,7 @@ function ManagePlacementModal({
               ) : null}
             </div>
             {row.offer_letter_file_name || row.offer_letter_storage_path ? (
-              <div className="space-y-2 rounded-md border border-[var(--staff-border,#D9E2EC)] bg-white px-3 py-2 text-sm">
+              <div className="space-y-2 rounded-xl border border-[var(--staff-border,#D9E2EC)] bg-white px-4 py-4 text-sm">
                 <p className="font-medium text-[var(--staff-navy,#102A43)]">
                   {row.offer_letter_file_name || "Offer letter file"}
                 </p>
@@ -780,7 +800,7 @@ function ManagePlacementModal({
                 }}
               >
                 <input type="hidden" name="offerId" value={row.offer_id} />
-                <label className="block text-xs font-medium text-[var(--staff-navy,#102A43)]">
+                <label className="block max-w-2xl rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-4 text-xs font-medium text-[var(--staff-navy,#102A43)]">
                   {row.offer_letter_file_name || row.offer_letter_storage_path
                     ? "Replace Offer Letter"
                     : "Upload Offer Letter"}
@@ -788,7 +808,7 @@ function ManagePlacementModal({
                     name="offerLetterFile"
                     type="file"
                     accept=".pdf,application/pdf"
-                    className="mt-1 h-10 cursor-pointer text-sm"
+                    className="mt-2 h-10 max-w-xl cursor-pointer bg-white text-sm"
                     required
                     disabled={letterUploadPending}
                   />
@@ -840,9 +860,9 @@ function ManagePlacementModal({
 
         <section
           hidden={step !== "decision"}
-          className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+          className="space-y-4 rounded-xl border border-[var(--staff-border,#D9E2EC)] p-4 sm:p-5"
         >
-          <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Student Decision</h3>
+          <h3 className="text-base font-semibold text-[var(--staff-blue,#173B67)]">Student Decision</h3>
           {activeStep?.visual === "blocked" && step === "decision" ? (
             <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
           ) : null}
@@ -971,9 +991,9 @@ function ManagePlacementModal({
 
           <section
             hidden={step !== "joining"}
-            className="space-y-3 rounded-lg border border-[var(--staff-border,#D9E2EC)] p-3"
+            className="space-y-4 rounded-xl border border-[var(--staff-border,#D9E2EC)] p-4 sm:p-5"
           >
-            <h3 className="text-sm font-semibold text-[var(--staff-blue,#173B67)]">Joining</h3>
+            <h3 className="text-base font-semibold text-[var(--staff-blue,#173B67)]">Joining</h3>
             {activeStep?.visual === "blocked" && step === "joining" ? (
               <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
             ) : null}
@@ -1098,7 +1118,7 @@ function ManagePlacementModal({
         </div>
       </div>
 
-      <PlacementModalFooter sticky>
+      <PlacementModalFooter sticky className="shrink-0">
         <Button
           type="button"
           variant="outline"

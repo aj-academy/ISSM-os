@@ -163,24 +163,26 @@ export function StudentConfirmDialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="w-[calc(100%-2rem)] max-w-[440px] rounded-[20px] border border-[var(--student-border)] bg-[var(--student-white)] p-0 shadow-[0_8px_24px_rgba(16,42,67,0.08)] backdrop:bg-[var(--student-navy)]/30"
+      className="m-auto w-[min(calc(100vw-1.5rem),480px)] max-h-[min(90dvh,560px)] overflow-hidden rounded-[16px] border border-[var(--student-border)] bg-[var(--student-white)] p-0 shadow-[0_16px_40px_rgba(16,42,67,0.12)] backdrop:bg-[var(--student-navy)]/30 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
       onClose={onClose}
     >
-      <div className="px-5 py-4">
-        <h2 id={titleId} className="text-lg font-semibold text-[var(--student-navy)]">
-          {title}
-        </h2>
-        <p id={descriptionId} className="mt-1 text-sm text-[var(--student-muted)]">
-          {description}
-        </p>
-      </div>
-      <div className="flex justify-end gap-2 px-5 pb-4">
-        <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="button" size="sm" disabled={pending} onClick={onConfirm}>
-          {pending ? "Saving..." : confirmLabel}
-        </Button>
+      <div className="flex max-h-[min(90dvh,560px)] flex-col">
+        <div className="shrink-0 border-b border-[var(--student-border)] px-5 pb-3 pt-4">
+          <h2 id={titleId} className="text-lg font-semibold text-[var(--student-navy)]">
+            {title}
+          </h2>
+          <p id={descriptionId} className="mt-1 text-sm leading-relaxed text-[var(--student-muted)]">
+            {description}
+          </p>
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--student-border)] px-5 py-3">
+          <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" disabled={pending} onClick={onConfirm}>
+            {pending ? "Saving..." : confirmLabel}
+          </Button>
+        </div>
       </div>
     </dialog>
   );

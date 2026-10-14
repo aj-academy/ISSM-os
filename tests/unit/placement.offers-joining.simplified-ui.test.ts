@@ -441,6 +441,9 @@ describe("source file contracts", () => {
     expect(src).toContain("Replace Offer Letter");
     expect(src).toContain("Manage");
     expect(src).toContain("View");
+    expect(src).toContain('size="workspace"');
+    expect(src).toContain("md:flex-row");
+    expect(src).toContain("Upload Offer Letter");
   });
 
   it("simplified workspace dispatches correct action for Manage (actionable) vs View", () => {
