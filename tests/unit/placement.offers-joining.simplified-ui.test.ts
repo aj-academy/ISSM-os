@@ -437,7 +437,7 @@ describe("source file contracts", () => {
     expect(src).toContain("Upload Offer Letter");
     expect(src).toContain('openOfferLetter("view")');
     expect(src).toContain('openOfferLetter("download")');
-    expect(src).toContain('"Replace"');
+    expect(src).toContain("Replace Letter");
     expect(src).toContain("Replace Offer Letter");
     expect(src).toContain("Manage");
     expect(src).toContain("View");
@@ -492,7 +492,7 @@ describe("source file contracts", () => {
     const src = read(simplifiedWorkspacePath);
     expect(src).toContain('accept=".pdf,application/pdf"');
     expect(src).toContain("validatePlacementOfferLetterUpload");
-    expect(src).toContain("PDF only. Maximum 10 MB.");
+    expect(src).toContain("PDF only · Max 10 MB");
     expect(src).not.toContain("image/jpeg");
     expect(src).not.toContain("PDF, JPG");
   });

@@ -25,6 +25,7 @@ import {
 import {
   PlacementTable,
   PLACEMENT_FILTER_SELECT,
+  PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TH,
   PLACEMENT_TR_BODY,
@@ -124,24 +125,54 @@ function SectionActionFeedback({ result }: { result: PlacementActionResult | nul
   );
 }
 
-function FinalResultBadge({ row }: { row: PlacementDriveOutcomeRosterRow }) {
-  const label = rosterFinalResultLabel(row);
+const FIELD_LABEL = "block text-xs font-medium text-[#627D98]";
+const FIELD_CONTROL = "mt-1 h-10 w-full";
+
+function ToneBadge({
+  children,
+  tone = "neutral",
+}: {
+  children: string;
+  tone?: "neutral" | "ok" | "warn" | "danger";
+}) {
   const colors = {
-    Cleared: "bg-[#E3F9E5] text-[#05603A]",
-    "Draft Cleared": "bg-[#FFF3CD] text-[#7D5700]",
-    "Not Cleared": "bg-[#FFE3E3] text-[#A61C00]",
-    Pending: "bg-[#FFF3CD] text-[#7D5700]",
+    ok: "bg-[#E3F9E5] text-[#05603A]",
+    warn: "bg-[#FFF3CD] text-[#7D5700]",
+    danger: "bg-[#FFE3E3] text-[#A61C00]",
+    neutral: "bg-[#F0F4F8] text-[#334E68]",
   };
   return (
-    <span
-      className={cn(
-        "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
-        colors[label],
-      )}
-    >
-      {label}
+    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium", colors[tone])}>
+      {children}
     </span>
   );
+}
+
+function FinalResultBadge({ row }: { row: PlacementDriveOutcomeRosterRow }) {
+  const label = rosterFinalResultLabel(row);
+  const tone =
+    label === "Cleared" ? "ok" : label === "Not Cleared" ? "danger" : "warn";
+  return <ToneBadge tone={tone}>{label}</ToneBadge>;
+}
+
+function letterBadgeTone(label: string): "ok" | "warn" | "neutral" {
+  if (label === "Received") return "ok";
+  if (label === "Awaiting") return "warn";
+  return "neutral";
+}
+
+function decisionBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" {
+  if (label === "Accepted") return "ok";
+  if (label === "Declined") return "danger";
+  if (label === "Awaiting") return "warn";
+  return "neutral";
+}
+
+function joiningBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" {
+  if (label === "Joined") return "ok";
+  if (label === "Not Joined") return "danger";
+  if (label === "Awaiting") return "warn";
+  return "neutral";
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +334,6 @@ function ManagePlacementModal({
   return (
     <PlacementModal
       title="Manage Placement"
-      description={`Student: ${row.full_name}. Company: ${row.company_name}. Drive: ${row.drive_title}. Result: ${rosterFinalResultLabel(row)}.`}
       onClose={() => {
         if (!requestLeave()) return;
         onClose();
@@ -325,39 +355,23 @@ function ManagePlacementModal({
 
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         <div className="shrink-0 space-y-4">
-        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-4 sm:px-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Student</p>
-              <h3 className="text-xl font-semibold leading-snug text-[#102A43]">{row.full_name}</h3>
-              <p className="text-sm text-[#627D98]">
-                {[row.register_number, row.department, row.campus].filter(Boolean).join(" · ") ||
-                  "Register number not available"}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <FinalResultBadge row={row} />
-              {isDraftClearedRosterRow(row) ? (
-                <span className="rounded-full bg-[#FFF3CD] px-2 py-0.5 text-xs font-medium text-[#7D5700]">
-                  Draft — view only
-                </span>
-              ) : null}
-            </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h3 className="text-lg font-semibold leading-snug text-[#102A43]">{row.full_name}</h3>
+            <p className="mt-0.5 text-sm text-[#627D98]">
+              {[row.company_name, row.drive_title].filter(Boolean).join(" | ")}
+            </p>
+            <p className="sr-only">
+              {row.full_name}. {row.company_name}. {row.drive_title}. Result:{" "}
+              {rosterFinalResultLabel(row)}.
+            </p>
           </div>
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Company</dt>
-              <dd className="mt-0.5 font-medium text-[#102A43]">{row.company_name}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Drive</dt>
-              <dd className="mt-0.5 font-medium text-[#102A43]">{row.drive_title}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-[#627D98]">Hiring role</dt>
-              <dd className="mt-0.5 font-medium text-[#102A43]">{row.hiring_role}</dd>
-            </div>
-          </dl>
+          <div className="flex flex-wrap items-center gap-2">
+            <FinalResultBadge row={row} />
+            {isDraftClearedRosterRow(row) ? (
+              <ToneBadge tone="warn">Draft — view only</ToneBadge>
+            ) : null}
+          </div>
         </div>
         <ol
           className="flex flex-col gap-2 md:flex-row"
@@ -370,11 +384,12 @@ function ManagePlacementModal({
                 <button
                   type="button"
                   disabled={item.visual === "blocked"}
+                  aria-label={item.label}
                   aria-current={selected ? "step" : undefined}
                   title={item.blockedReason ?? item.label}
                   onClick={() => tryStep(item.id)}
                   className={cn(
-                    "flex min-h-12 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm font-medium",
+                    "flex h-12 w-full items-center gap-2 rounded-lg border px-3 text-left text-sm font-medium",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
                     item.visual === "completed" && "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]",
                     item.visual === "current" && "border-[#173B67] bg-[#F0F4F8] text-[#102A43]",
@@ -383,10 +398,13 @@ function ManagePlacementModal({
                     selected && item.visual !== "blocked" && "ring-2 ring-[#173B67]",
                   )}
                 >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-[11px]">
-                    {item.visual === "completed" ? <Check className="h-3 w-3" aria-hidden /> : index + 1}
+                  <span
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-[11px]"
+                    aria-hidden
+                  >
+                    {item.visual === "completed" ? <Check className="h-3 w-3" /> : index + 1}
                   </span>
-                  <span className="min-w-0 leading-tight">{item.label}</span>
+                  <span className="min-w-0 truncate leading-tight">{item.label}</span>
                 </button>
               </li>
             );
@@ -394,10 +412,6 @@ function ManagePlacementModal({
         </ol>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto scrollbar-hidden overscroll-contain">
-        <p className="rounded-lg bg-[#F8FAFC] px-3 py-2 text-sm text-[#102A43]" role="status">
-          {workflow.nextAction}
-        </p>
-
         {!isActionable && category === "Not Cleared" ? (
           <PlacementFeedback
             ok={false}
@@ -438,21 +452,21 @@ function ManagePlacementModal({
                 value={row.final_selection_result_id ?? ""}
               />
               <div className="grid gap-4 md:grid-cols-2">
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Offered role
                   <Input
                     name="offeredRole"
                     defaultValue={row.hiring_role}
-                    className="mt-1 h-9 max-w-xl"
+                    className={FIELD_CONTROL}
                     required
                   />
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Employment type
                   <select
                     name="employmentType"
                     defaultValue="FULL_TIME"
-                    className={cn(PLACEMENT_FILTER_SELECT, "mt-1")}
+                    className={cn(PLACEMENT_FILTER_SELECT, FIELD_CONTROL)}
                     required
                   >
                     {PLACEMENT_OFFER_EMPLOYMENT_TYPES.map((t) => (
@@ -462,34 +476,31 @@ function ManagePlacementModal({
                     ))}
                   </select>
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Offer date
-                  <Input name="offerDate" type="date" className="mt-1 h-9" />
+                  <Input name="offerDate" type="date" className={FIELD_CONTROL} />
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Annual CTC
-                  <Input name="annualCtc" className="mt-1 h-9" />
+                  <Input name="annualCtc" className={FIELD_CONTROL} />
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Work location
-                  <Input name="offeredLocation" className="mt-1 h-9" />
+                  <Input name="offeredLocation" className={FIELD_CONTROL} />
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Expected joining date
-                  <Input name="expectedJoiningDate" type="date" className="mt-1 h-9" />
+                  <Input name="expectedJoiningDate" type="date" className={FIELD_CONTROL} />
                 </label>
-                <label className="text-xs sm:col-span-2">
+                <label className={cn(FIELD_LABEL, "sm:col-span-2")}>
                   Offer letter reference
-                  <Input name="offerLetterReference" className="mt-1 h-9" maxLength={500} />
+                  <Input name="offerLetterReference" className={FIELD_CONTROL} maxLength={500} />
                 </label>
-                <label className="text-xs sm:col-span-2">
+                <label className={cn(FIELD_LABEL, "sm:col-span-2")}>
                   Remarks
-                  <Input name="staffRemarks" className="mt-1 h-9" maxLength={4000} />
+                  <Input name="staffRemarks" className={FIELD_CONTROL} maxLength={4000} />
                 </label>
               </div>
-              <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                Save Draft creates the offer. Mark ready is a separate step after the draft exists.
-              </p>
             </form>
           ) : null}
 
@@ -515,24 +526,24 @@ function ManagePlacementModal({
                   <input type="hidden" name="driveId" value={row.drive_id} />
                   <input type="hidden" name="offerId" value={row.offer_id} />
                   <div className="grid gap-4 md:grid-cols-2">
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Offered role
                       <Input
                         name="offeredRole"
                         defaultValue={row.offered_role ?? ""}
-                        className="mt-1 h-9 max-w-xl"
+                        className={FIELD_CONTROL}
                         required
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Employment type
                       <select
                         name="employmentType"
                         defaultValue={row.employment_type ?? "FULL_TIME"}
-                        className={cn(PLACEMENT_FILTER_SELECT, "mt-1")}
+                        className={cn(PLACEMENT_FILTER_SELECT, FIELD_CONTROL)}
                         required
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
@@ -545,85 +556,75 @@ function ManagePlacementModal({
                         ))}
                       </select>
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Offer date
                       <Input
                         name="offerDate"
                         type="date"
                         defaultValue={row.offer_date?.slice(0, 10) ?? ""}
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Annual CTC
                       <Input
                         name="annualCtc"
                         defaultValue={row.annual_ctc ?? ""}
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Work location
                       <Input
                         name="offeredLocation"
                         defaultValue={row.offered_location ?? ""}
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Expected joining date
                       <Input
                         name="expectedJoiningDate"
                         type="date"
                         defaultValue={row.expected_joining_date?.slice(0, 10) ?? ""}
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
-                    <label className="text-xs sm:col-span-2">
+                    <label className={cn(FIELD_LABEL, "sm:col-span-2")}>
                       Offer letter reference
                       <Input
                         name="offerLetterReference"
                         defaultValue={row.offer_letter_reference ?? ""}
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
-                    <label className="text-xs sm:col-span-2">
+                    <label className={cn(FIELD_LABEL, "sm:col-span-2")}>
                       Remarks
                       <Input
                         name="staffRemarks"
                         defaultValue={row.staff_remarks ?? ""}
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         disabled={
                           row.offer_status !== "DRAFT" && row.offer_status !== "READY_TO_PUBLISH"
                         }
                       />
                     </label>
                   </div>
-                  {row.offer_status === "DRAFT" ? (
-                    <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                      Save Draft keeps these details. Mark ready when the draft is complete. Publishing is a separate issuance action.
-                    </p>
-                  ) : null}
-                  {row.offer_status === "READY_TO_PUBLISH" ? (
-                    <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                      Complete the existing issuance action: Publish offer. This does not rename Mark ready.
-                    </p>
-                  ) : null}
                 </form>
               )}
 
@@ -686,8 +687,7 @@ function ManagePlacementModal({
 
               {row.offer_status === "PUBLISHED" || row.offer_status === "ACCEPTED" ? (
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Published means the ISSM offer record is issued. It does not prove a company
-                  letter file was verified.
+                  Issued in ISSM. Does not confirm a received company letter.
                 </p>
               ) : null}
             </div>
@@ -708,38 +708,38 @@ function ManagePlacementModal({
             hidden={step !== "letter"}
             className="space-y-4 rounded-xl border border-[var(--staff-border,#D9E2EC)] p-4 sm:p-5"
           >
-            <h3 className="text-base font-semibold text-[var(--staff-blue,#173B67)]">Offer Letter</h3>
-            <div className="flex flex-wrap items-center gap-3">
-              <FileText className="h-4 w-4 text-[var(--staff-muted,#627D98)]" />
-              <span className="text-sm text-[var(--staff-navy,#102A43)]">
-                Offer Letter Status:{" "}
-                <strong>{row.offer_letter_received_at ? "Received" : "Awaiting"}</strong>
-              </span>
-              {row.offer_letter_received_at ? (
-                <span className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Recorded {new Date(row.offer_letter_received_at).toLocaleDateString()}
-                </span>
-              ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-[var(--staff-blue,#173B67)]">Offer Letter</h3>
+              <ToneBadge
+                tone={
+                  row.offer_letter_received_at
+                    ? "ok"
+                    : row.offer_letter_file_name || row.offer_letter_storage_path
+                      ? "warn"
+                      : "neutral"
+                }
+              >
+                {row.offer_letter_received_at
+                  ? "Received"
+                  : row.offer_letter_file_name || row.offer_letter_storage_path
+                    ? "Uploaded"
+                    : "Awaiting"}
+              </ToneBadge>
             </div>
             {row.offer_letter_file_name || row.offer_letter_storage_path ? (
-              <div className="space-y-2 rounded-xl border border-[var(--staff-border,#D9E2EC)] bg-white px-4 py-4 text-sm">
-                <p className="font-medium text-[var(--staff-navy,#102A43)]">
-                  {row.offer_letter_file_name || "Offer letter file"}
-                </p>
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Uploaded date:{" "}
-                  {row.offer_letter_uploaded_at
-                    ? new Date(row.offer_letter_uploaded_at).toLocaleString()
-                    : "—"}
-                </p>
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Uploaded by: {row.offer_letter_uploaded_by || "—"}
-                </p>
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Receipt status:{" "}
-                  <strong>{row.offer_letter_received_at ? "Received" : "Awaiting"}</strong>
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-medium text-[var(--staff-navy,#102A43)]">
+                    <FileText className="h-4 w-4 shrink-0 text-[#627D98]" aria-hidden />
+                    <span className="truncate">{row.offer_letter_file_name || "Offer letter file"}</span>
+                  </p>
+                  {row.offer_letter_uploaded_at ? (
+                    <p className="mt-0.5 text-xs text-[#627D98]">
+                      Uploaded {new Date(row.offer_letter_uploaded_at).toLocaleDateString()}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"
@@ -759,21 +759,15 @@ function ManagePlacementModal({
                     Download
                   </Button>
                 </div>
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Access uses a short-lived private signed URL. This does not mean the company letter
-                  was independently verified.
-                </p>
-                {letterAccessError ? (
-                  <p className="text-xs text-[#DC2626]" role="alert">
-                    {letterAccessError}
-                  </p>
-                ) : null}
               </div>
             ) : (
-              <p className="text-sm text-[var(--staff-muted,#627D98)]">
-                No offer letter file has been uploaded yet.
-              </p>
+              <p className="text-sm text-[#627D98]">No file uploaded.</p>
             )}
+            {letterAccessError ? (
+              <p className="text-xs text-[#DC2626]" role="alert">
+                {letterAccessError}
+              </p>
+            ) : null}
             {!isReadOnly && canPublish ? (
               <form
                 action={letterUploadAction}
@@ -800,7 +794,7 @@ function ManagePlacementModal({
                 }}
               >
                 <input type="hidden" name="offerId" value={row.offer_id} />
-                <label className="block max-w-2xl rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-4 py-4 text-xs font-medium text-[var(--staff-navy,#102A43)]">
+                <label className={FIELD_LABEL}>
                   {row.offer_letter_file_name || row.offer_letter_storage_path
                     ? "Replace Offer Letter"
                     : "Upload Offer Letter"}
@@ -808,24 +802,19 @@ function ManagePlacementModal({
                     name="offerLetterFile"
                     type="file"
                     accept=".pdf,application/pdf"
-                    className="mt-2 h-10 max-w-xl cursor-pointer bg-white text-sm"
+                    className="mt-1 h-10 cursor-pointer bg-white text-sm"
                     required
                     disabled={letterUploadPending}
                   />
                 </label>
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  PDF only. Maximum 10 MB. Replace preserves document history. Uploading does not mark the letter Received.
+                <p className="text-xs text-[#627D98]">
+                  PDF only · Max 10 MB. Replace keeps previous files. Upload does not mark Received.
                 </p>
-                <Button
-                  type="submit"
-                  variant="outline"
-                  size="sm"
-                  disabled={letterUploadPending || anyPending}
-                >
+                <Button type="submit" size="sm" disabled={letterUploadPending || anyPending}>
                   {letterUploadPending
                     ? "Uploading…"
                     : row.offer_letter_file_name || row.offer_letter_storage_path
-                      ? "Replace"
+                      ? "Replace Letter"
                       : "Upload Letter"}
                 </Button>
                 {letterFileError ? (
@@ -851,9 +840,7 @@ function ManagePlacementModal({
               </form>
             ) : null}
             {row.offer_letter_reference ? (
-              <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                Reference: {row.offer_letter_reference}
-              </p>
+              <p className="text-xs text-[#627D98]">Reference: {row.offer_letter_reference}</p>
             ) : null}
           </section>
         ) : null}
@@ -870,12 +857,12 @@ function ManagePlacementModal({
             <form action={decisionAction} className="space-y-3">
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input type="hidden" name="offerId" value={row.offer_id ?? ""} />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="text-xs">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className={FIELD_LABEL}>
                   Decision
                   <select
                     name="decision"
-                    className={cn(PLACEMENT_FILTER_SELECT, "mt-1")}
+                    className={cn(PLACEMENT_FILTER_SELECT, FIELD_CONTROL)}
                     value={decision}
                     onChange={(e) => setDecision(e.target.value as "ACCEPTED" | "DECLINED")}
                     required
@@ -884,15 +871,15 @@ function ManagePlacementModal({
                     <option value="DECLINED">Declined</option>
                   </select>
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Decision date
-                  <Input name="decisionDate" type="date" className="mt-1 h-9" />
+                  <Input name="decisionDate" type="date" className={FIELD_CONTROL} />
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Confirmation source
                   <select
                     name="confirmationSource"
-                    className={cn(PLACEMENT_FILTER_SELECT, "mt-1")}
+                    className={cn(PLACEMENT_FILTER_SELECT, FIELD_CONTROL)}
                     required
                     defaultValue="PHONE"
                   >
@@ -903,17 +890,17 @@ function ManagePlacementModal({
                     ))}
                   </select>
                 </label>
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Confirmation reference
-                  <Input name="confirmationReference" className="mt-1 h-9" maxLength={500} />
+                  <Input name="confirmationReference" className={FIELD_CONTROL} maxLength={500} />
                 </label>
                 {decision === "DECLINED" ? (
                   <>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Decline reason
                       <select
                         name="declineReasonCode"
-                        className={cn(PLACEMENT_FILTER_SELECT, "mt-1")}
+                        className={cn(PLACEMENT_FILTER_SELECT, FIELD_CONTROL)}
                         required
                         value={declineCode}
                         onChange={(e) => setDeclineCode(e.target.value)}
@@ -926,21 +913,21 @@ function ManagePlacementModal({
                         ))}
                       </select>
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Decline details
-                      <Input name="declineReasonText" className="mt-1 h-9" maxLength={1000} />
+                      <Input name="declineReasonText" className={FIELD_CONTROL} maxLength={1000} />
                     </label>
                   </>
                 ) : null}
-                <label className="text-xs sm:col-span-2">
+                <label className={cn(FIELD_LABEL, "sm:col-span-2")}>
                   Notes
-                  <Input name="decisionNotes" className="mt-1 h-9" maxLength={2000} />
+                  <Input name="decisionNotes" className={FIELD_CONTROL} maxLength={2000} />
                 </label>
               </div>
               {confirmDecision ? (
                 <div className="space-y-2 rounded-md border border-[#D9E2EC] bg-[#F8FAFC] p-3" role="group" aria-label="Confirm student decision">
                   <p className="text-sm text-[#102A43]">
-                    Record decision as {decision === "ACCEPTED" ? "Accepted" : "Declined"}? This is not automatic.
+                    Record this decision as {decision === "ACCEPTED" ? "Accepted" : "Declined"}?
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button type="submit" disabled={decisionPending}>
@@ -953,21 +940,22 @@ function ManagePlacementModal({
                 </div>
               ) : (
                 <Button type="button" disabled={decisionPending} onClick={() => setConfirmDecision(true)}>
-                  Review decision
+                  Record Decision
                 </Button>
               )}
             </form>
           ) : row.offer_status === "ACCEPTED" || row.offer_status === "DECLINED" ? (
-            <div className="space-y-1 text-sm text-[var(--staff-navy,#102A43)]">
-              <p>
-                Decision:{" "}
-                <strong>{rosterAcceptanceLabel(row)}</strong>
-              </p>
-              {row.student_decision_at ? (
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Recorded at {new Date(row.student_decision_at).toLocaleDateString()}
-                </p>
-              ) : null}
+            <div className="space-y-2 text-sm text-[var(--staff-navy,#102A43)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <ToneBadge tone={decisionBadgeTone(rosterAcceptanceLabel(row))}>
+                  {rosterAcceptanceLabel(row)}
+                </ToneBadge>
+                {row.student_decision_at ? (
+                  <span className="text-xs text-[#627D98]">
+                    {new Date(row.student_decision_at).toLocaleDateString()}
+                  </span>
+                ) : null}
+              </div>
               {row.decision_confirmation_source ? (
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
                   Source:{" "}
@@ -1013,20 +1001,20 @@ function ManagePlacementModal({
               <form action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
                 <input type="hidden" name="driveId" value={row.drive_id} />
                 <input type="hidden" name="joiningId" value={row.joining_id} />
-                <label className="text-xs">
+                <label className={FIELD_LABEL}>
                   Joining reference
                   <Input
                     name="joiningReference"
                     defaultValue={row.joining_reference ?? ""}
-                    className="mt-1 h-9"
+                    className={FIELD_CONTROL}
                   />
                 </label>
-                <label className="text-xs sm:col-span-2">
+                <label className={cn(FIELD_LABEL, "sm:col-span-2")}>
                   Remarks
                   <Input
                     name="remarks"
                     defaultValue={row.joining_remarks ?? ""}
-                    className="mt-1 h-9"
+                    className={FIELD_CONTROL}
                   />
                 </label>
                 <Button type="submit" variant="outline" disabled={updateJoinPending}>
@@ -1038,27 +1026,27 @@ function ManagePlacementModal({
                   <form action={joinJoinedAction} className="flex items-end gap-2">
                     <input type="hidden" name="driveId" value={row.drive_id} />
                     <input type="hidden" name="joiningId" value={row.joining_id} />
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Actual joining date
                       <Input
                         name="actualJoiningDate"
                         type="date"
-                        className="mt-1 h-9"
+                        className={FIELD_CONTROL}
                         required
                       />
                     </label>
                     <Button type="submit" disabled={joinJoinedPending}>
-                      Confirm Joined
+                      Confirm Joining
                     </Button>
                   </form>
                   <form action={joinNotAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="driveId" value={row.drive_id} />
                     <input type="hidden" name="joiningId" value={row.joining_id} />
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Not joined reason
                       <select
                         name="notJoinedReason"
-                        className={cn(PLACEMENT_FILTER_SELECT, "mt-1")}
+                        className={cn(PLACEMENT_FILTER_SELECT, FIELD_CONTROL)}
                         required
                       >
                         {PLACEMENT_NOT_JOINED_REASONS.map((r) => (
@@ -1068,9 +1056,9 @@ function ManagePlacementModal({
                         ))}
                       </select>
                     </label>
-                    <label className="text-xs">
+                    <label className={FIELD_LABEL}>
                       Details
-                      <Input name="notJoinedReasonText" className="mt-1 h-9" />
+                      <Input name="notJoinedReasonText" className={FIELD_CONTROL} />
                     </label>
                     <Button type="submit" variant="outline" disabled={joinNotPending}>
                       Confirm Not Joined
@@ -1087,19 +1075,16 @@ function ManagePlacementModal({
           ) : null}
 
           {row.joining_status === "JOINED" || row.joining_status === "NOT_JOINED" ? (
-            <div className="text-sm text-[var(--staff-navy,#102A43)]">
-              <p>
-                Status:{" "}
-                <strong>
-                  {row.joining_status
-                    ? PLACEMENT_JOINING_STATUS_LABELS[row.joining_status]
-                    : "—"}
-                </strong>
-              </p>
+            <div className="space-y-2 text-sm text-[var(--staff-navy,#102A43)]">
+              <ToneBadge
+                tone={joiningBadgeTone(
+                  row.joining_status ? PLACEMENT_JOINING_STATUS_LABELS[row.joining_status] : "—",
+                )}
+              >
+                {row.joining_status ? PLACEMENT_JOINING_STATUS_LABELS[row.joining_status] : "—"}
+              </ToneBadge>
               {row.actual_joining_date ? (
-                <p className="text-xs text-[var(--staff-muted,#627D98)]">
-                  Actual joining date: {row.actual_joining_date}
-                </p>
+                <p className="text-xs text-[#627D98]">Joined on {row.actual_joining_date}</p>
               ) : null}
               {row.not_joined_reason ? (
                 <p className="text-xs text-[var(--staff-muted,#627D98)]">
@@ -1143,7 +1128,7 @@ function ManagePlacementModal({
           </Button>
         ) : null}
         {step === "offer" && workflow.steps.find((item) => item.id === "letter")?.visual !== "blocked" ? (
-          <Button type="button" onClick={() => tryStep("letter")}>
+          <Button type="button" variant="outline" onClick={() => tryStep("letter")}>
             Continue
           </Button>
         ) : null}
@@ -1253,23 +1238,18 @@ export function OffersJoiningSimplifiedWorkspace({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div>
-        <h1 className="text-xl font-semibold text-[var(--staff-navy,#102A43)]">
+        <h1 className="text-xl font-semibold tracking-tight text-[#102A43]">
           Offers & Joining
         </h1>
-        <p className="mt-1 text-sm text-[var(--staff-muted,#627D98)]">
-          Manage recruitment outcomes, offer letters, acceptance, and joining details.
-        </p>
       </div>
 
       {loadError ? <PlacementFeedback ok={false} message={loadError} /> : null}
       {feedback ? <PlacementFeedback ok message={feedback} /> : null}
 
-      {/* Company / Drive selectors */}
-      <div className="grid gap-3 rounded-xl border border-[var(--staff-border,#D9E2EC)] bg-white p-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
         <div className="flex min-w-0 flex-col gap-1">
-          <label className="text-xs font-medium text-[var(--staff-muted,#627D98)]">Company</label>
+          <label className={FIELD_LABEL}>Company</label>
           <select
             className={cn(PLACEMENT_FILTER_SELECT, "w-full min-w-0")}
             value={selectedCompanyId ?? ""}
@@ -1284,7 +1264,7 @@ export function OffersJoiningSimplifiedWorkspace({
           </select>
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          <label className="text-xs font-medium text-[var(--staff-muted,#627D98)]">Drive</label>
+          <label className={FIELD_LABEL}>Drive</label>
           <select
             className={cn(PLACEMENT_FILTER_SELECT, "w-full min-w-0")}
             value={selectedDriveId ?? ""}
@@ -1373,8 +1353,8 @@ export function OffersJoiningSimplifiedWorkspace({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, register number, department…"
-              className="h-9 w-full max-w-md"
+              placeholder="Search name, register number, or department"
+              className="h-10 w-full max-w-md"
             />
           </div>
 
@@ -1389,8 +1369,8 @@ export function OffersJoiningSimplifiedWorkspace({
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-[var(--staff-border,#D9E2EC)] bg-white">
-              <PlacementTable>
+            <div className="rounded-xl border border-[#E5E7EB] bg-white">
+              <PlacementTable minWidth={1100}>
                 <thead>
                   <tr>
                     <th className={PLACEMENT_TH}>Student Name</th>
@@ -1400,10 +1380,7 @@ export function OffersJoiningSimplifiedWorkspace({
                     <th className={PLACEMENT_TH}>Offer Letter</th>
                     <th className={PLACEMENT_TH}>Acceptance</th>
                     <th className={PLACEMENT_TH}>Joining</th>
-                    <th className={PLACEMENT_TH}>
-                      <span className="block">Current Stage</span>
-                      <span className="block text-[10px] font-normal">Next Action</span>
-                    </th>
+                    <th className={PLACEMENT_TH}>Current Stage</th>
                     <th className={PLACEMENT_TH}>Action</th>
                   </tr>
                 </thead>
@@ -1419,26 +1396,36 @@ export function OffersJoiningSimplifiedWorkspace({
                     return (
                       <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
                         <td className={PLACEMENT_TD}>
-                          <div className="font-medium text-[var(--staff-navy,#102A43)]">
-                            {row.full_name}
-                          </div>
+                          <div className="font-medium text-[#102A43]">{row.full_name}</div>
                         </td>
-                        <td className={PLACEMENT_TD}>
-                          <span className="text-xs text-[var(--staff-muted,#627D98)]">
-                            {row.register_number}
-                          </span>
+                        <td className={cn(PLACEMENT_TD, "text-xs text-[#627D98]")}>
+                          {row.register_number}
                         </td>
-                        <td className={PLACEMENT_TD}>{row.department ?? "—"}</td>
+                        <td className={cn(PLACEMENT_TD, "text-sm text-[#334E68]")}>
+                          {row.department ?? "—"}
+                        </td>
                         <td className={PLACEMENT_TD}>
                           <FinalResultBadge row={row} />
                         </td>
-                        <td className={PLACEMENT_TD}>{rosterOfferLetterLabel(row)}</td>
-                        <td className={PLACEMENT_TD}>{rosterAcceptanceLabel(row)}</td>
-                        <td className={PLACEMENT_TD}>{rosterJoiningLabel(row)}</td>
                         <td className={PLACEMENT_TD}>
-                          <div className="max-w-[12rem]">
+                          <ToneBadge tone={letterBadgeTone(rosterOfferLetterLabel(row))}>
+                            {rosterOfferLetterLabel(row)}
+                          </ToneBadge>
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          <ToneBadge tone={decisionBadgeTone(rosterAcceptanceLabel(row))}>
+                            {rosterAcceptanceLabel(row)}
+                          </ToneBadge>
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          <ToneBadge tone={joiningBadgeTone(rosterJoiningLabel(row))}>
+                            {rosterJoiningLabel(row)}
+                          </ToneBadge>
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          <div className="max-w-[13rem]" title={guide.nextAction}>
                             <div className="text-sm text-[#102A43]">{guide.stage}</div>
-                            <div className="text-xs text-[#627D98]">{guide.nextAction}</div>
+                            <div className="truncate text-xs text-[#627D98]">{guide.nextAction}</div>
                           </div>
                         </td>
                         <td className={PLACEMENT_TD}>
@@ -1446,7 +1433,7 @@ export function OffersJoiningSimplifiedWorkspace({
                             type="button"
                             size="sm"
                             variant={isManageable ? "default" : "outline"}
-                            className="h-8"
+                            className={PLACEMENT_ROW_ACTION}
                             onClick={() => setSelectedStudentId(row.registration_id)}
                           >
                             {isManageable ? "Manage" : "View"}
