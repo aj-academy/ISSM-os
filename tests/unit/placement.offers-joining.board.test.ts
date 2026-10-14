@@ -220,9 +220,9 @@ describe("placement Offers & Joining unified board", () => {
     expect(simplifiedWorkspace).toContain("Joining");
     expect(simplifiedWorkspace).toContain("Offer Letter");
     expect(simplifiedWorkspace).toContain("Placement progress");
-    expect(simplifiedWorkspace).toContain("Record decision");
+    expect(simplifiedWorkspace).toContain("Record Decision");
     expect(simplifiedWorkspace).toContain("Create joining");
-    expect(simplifiedWorkspace).toContain("Confirm Joined");
+    expect(simplifiedWorkspace).toContain("Confirm Joining");
     expect(simplifiedWorkspace).toContain("Confirm Not Joined");
     expect(simplifiedWorkspace).toContain("All Students");
     expect(simplifiedWorkspace).toContain("Cleared");

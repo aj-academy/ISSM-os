@@ -159,10 +159,10 @@ export function PlacementSummaryStats({
         return (
           <div
             key={item.label}
-            className="flex min-h-[4.25rem] items-start gap-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] px-3.5 py-3"
+            className="flex h-full min-h-[4.75rem] items-center gap-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] px-3.5 py-3"
           >
             {Icon ? (
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#173B67] shadow-[0_1px_2px_rgba(16,42,67,0.05)]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#173B67] shadow-[0_1px_2px_rgba(16,42,67,0.05)]">
                 <Icon className="h-4 w-4" aria-hidden />
               </span>
             ) : null}
