@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 
 export type PlatformDataOverviewDto = {
   admissions: {
@@ -66,9 +67,15 @@ async function headCount(
   return count ?? 0;
 }
 
+async function selectedCampusId() {
+  const view = await loadSuperAdminCampusView();
+  return view?.selected?.id ?? null;
+}
+
 export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto> {
   await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
 
   const [
     leads,
@@ -92,18 +99,19 @@ export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto
           .is("deleted_at", null),
       "admission_leads",
     ),
-    headCount(
-      () => supabase.from("admission_applications").select("id", { count: "exact", head: true }),
-      "admission_applications",
-    ),
-    headCount(
-      () =>
-        supabase
-          .from("admission_confirmations")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "CONFIRMED"),
-      "admission_confirmations",
-    ),
+    headCount(() => {
+      let request = supabase.from("admission_applications").select("id", { count: "exact", head: true });
+      if (campusId) request = request.eq("campus_id", campusId);
+      return request;
+    }, "admission_applications"),
+    headCount(() => {
+      let request = supabase
+        .from("admission_confirmations")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "CONFIRMED");
+      if (campusId) request = request.eq("campus_id", campusId);
+      return request;
+    }, "admission_confirmations"),
     headCount(
       () =>
         supabase
@@ -112,35 +120,43 @@ export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto
           .eq("status", "COMPLETED"),
       "admission_student_handovers",
     ),
-    headCount(
-      () =>
-        supabase
-          .from("student_profiles")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "ACTIVE"),
-      "student_profiles",
-    ),
-    headCount(
-      () =>
-        supabase
-          .from("faculty_profiles")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "ACTIVE"),
-      "faculty_profiles",
-    ),
+    headCount(() => {
+      let request = supabase
+        .from("student_profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "ACTIVE");
+      if (campusId) request = request.eq("current_campus_id", campusId);
+      return request;
+    }, "student_profiles"),
+    (async () => {
+      const request = supabase
+        .from("faculty_profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "ACTIVE");
+      if (!campusId) return headCount(() => request, "faculty_profiles");
+      const { data, error } = await supabase
+        .from("user_campus_access")
+        .select("user_id")
+        .eq("campus_id", campusId)
+        .eq("status", "ACTIVE");
+      if (error) return 0;
+      const ids = [...new Set((data ?? []).map((row) => row.user_id).filter(Boolean))];
+      if (ids.length === 0) return 0;
+      return headCount(() => request.in("user_id", ids), "faculty_profiles");
+    })(),
     headCount(
       () =>
         supabase.from("programmes").select("id", { count: "exact", head: true }).eq("status", "ACTIVE"),
       "programmes",
     ),
-    headCount(
-      () =>
-        supabase
-          .from("student_academic_enrolments")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "ACTIVE"),
-      "student_academic_enrolments",
-    ),
+    headCount(() => {
+      let request = supabase
+        .from("student_academic_enrolments")
+        .select("id, sections!inner(campus_id)", { count: "exact", head: true })
+        .eq("status", "ACTIVE");
+      if (campusId) request = request.eq("sections.campus_id", campusId);
+      return request;
+    }, "student_academic_enrolments"),
     headCount(
       () => supabase.from("placement_companies").select("id", { count: "exact", head: true }),
       "placement_companies",
@@ -149,14 +165,16 @@ export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto
       () => supabase.from("placement_drives").select("id", { count: "exact", head: true }),
       "placement_drives",
     ),
-    headCount(
-      () => supabase.from("placement_registrations").select("id", { count: "exact", head: true }),
-      "placement_registrations",
-    ),
-    headCount(
-      () => supabase.from("placement_offers").select("id", { count: "exact", head: true }),
-      "placement_offers",
-    ),
+    headCount(() => {
+      let request = supabase.from("placement_registrations").select("id", { count: "exact", head: true });
+      if (campusId) request = request.eq("campus_id", campusId);
+      return request;
+    }, "placement_registrations"),
+    headCount(() => {
+      let request = supabase.from("placement_offers").select("id", { count: "exact", head: true });
+      if (campusId) request = request.eq("campus_id", campusId);
+      return request;
+    }, "placement_offers"),
   ]);
 
   return {
@@ -227,6 +245,7 @@ export async function listPlatformApplications(input: {
   await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
   let query = supabase
     .from("admission_applications")
     .select(
@@ -235,6 +254,7 @@ export async function listPlatformApplications(input: {
     )
     .order("created_at", { ascending: false })
     .range(from, to);
+  if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   const q = input.q?.trim();
   if (q) {
@@ -273,6 +293,7 @@ export async function listPlatformConfirmations(input: {
   await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
   let query = supabase
     .from("admission_confirmations")
     .select(
@@ -281,6 +302,7 @@ export async function listPlatformConfirmations(input: {
     )
     .order("confirmed_at", { ascending: false })
     .range(from, to);
+  if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   const q = input.q?.trim();
   if (q) {
@@ -418,11 +440,13 @@ export async function listPlatformStudents(input: {
   await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
   let query = supabase
     .from("student_profiles")
     .select("id, register_number, full_name, status, created_at, user_id", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(from, to);
+  if (campusId) query = query.eq("current_campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   const q = input.q?.trim();
   if (q) query = query.or(`full_name.ilike.%${q}%,register_number.ilike.%${q}%`);
@@ -450,11 +474,26 @@ export async function listPlatformFaculty(input: {
   await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
   let query = supabase
     .from("faculty_profiles")
     .select("id, employee_id, full_name, status, created_at, user_id", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(from, to);
+  if (campusId) {
+    const { data: grants, error: grantError } = await supabase
+      .from("user_campus_access")
+      .select("user_id")
+      .eq("campus_id", campusId)
+      .eq("status", "ACTIVE");
+    if (grantError) {
+      logger.error("Platform faculty campus roster failed", { code: grantError.code });
+      throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+    }
+    const ids = [...new Set((grants ?? []).map((row) => row.user_id).filter(Boolean))];
+    if (ids.length === 0) return emptyList(safePage, safeSize);
+    query = query.in("user_id", ids);
+  }
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   const q = input.q?.trim();
   if (q) query = query.or(`full_name.ilike.%${q}%,employee_id.ilike.%${q}%`);
@@ -664,6 +703,7 @@ export async function listPlatformCandidates(input: {
   await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
   let query = supabase
     .from("placement_registrations")
     .select(
@@ -672,6 +712,7 @@ export async function listPlatformCandidates(input: {
     )
     .order("created_at", { ascending: false })
     .range(from, to);
+  if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   const { data, error, count } = await query;
   if (error) {
@@ -727,13 +768,16 @@ export type PlatformPlacementOutcomesDto = {
 export async function getPlatformPlacementOutcomes(): Promise<PlatformPlacementOutcomesDto> {
   await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const campusId = await selectedCampusId();
+  let request = supabase
     .from("placement_offers")
     .select(
       "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_companies(company_name)",
     )
     .order("created_at", { ascending: false })
     .limit(200);
+  if (campusId) request = request.eq("campus_id", campusId);
+  const { data, error } = await request;
   if (error) {
     logger.error("Platform placement outcomes failed", { code: error.code });
     return { offers: [], summary: { totalOffers: 0, acceptedOffers: 0, joinedOffers: 0 } };

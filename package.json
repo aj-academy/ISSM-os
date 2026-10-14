@@ -16,6 +16,7 @@
     "identities:dry-run": "node scripts/reset-compromised-dev-identities.mjs --dry-run",
     "identities:reset": "node scripts/reset-compromised-dev-identities.mjs",
     "identities:provision": "node scripts/provision-dev-identities.mjs",
+    "identities:provision-must": "node --use-system-ca scripts/provision-must-campus-qa.mjs",
     "provision:dev": "node scripts/provision-dev-identities.mjs",
     "placements:demo-seed": "node scripts/seed-placement-demo-data.mjs",
     "admissions:provision-uat": "node scripts/provision-admissions-uat-identities.mjs",

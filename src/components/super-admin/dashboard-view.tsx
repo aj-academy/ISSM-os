@@ -3,7 +3,7 @@ import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bar
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
-import { formatStorageBytes } from "@/components/super-admin/platform-storage-workspace";
+import { formatStorageBytes } from "@/lib/super-admin/format-storage-bytes";
 import { GSA_KPI_DEFINITIONS } from "@/lib/super-admin/kpi-definitions";
 import { moduleAccessLabel } from "@/lib/super-admin/role-labels";
 import type { GlobalSuperAdminDashboardDto } from "@/server/services/global-admin/dashboard";
@@ -35,7 +35,14 @@ export function SuperAdminDashboardView({
   return (
     <div className="space-y-5">
       <section className="space-y-2.5" aria-label="Key metrics">
-        <SectionHeader title="Overview" description="Institution-wide platform counts." />
+        <SectionHeader
+          title="Overview"
+          description={
+            data.operationalCampus
+              ? `People and module access for ${data.operationalCampus.name}.`
+              : "Institution-wide platform counts."
+          }
+        />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <MetricCard compact label="Total users" value={kpis.totalUsers} href="/super-admin/users" />
           <MetricCard compact label="Active users" value={kpis.activeUsers} href="/super-admin/users" />
