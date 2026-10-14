@@ -9,6 +9,7 @@ function read(file: string) {
 const page = read("src/app/(protected)/placements/student-data/page.tsx");
 const layout = read("src/app/(protected)/placements/layout.tsx");
 const students = read("src/app/(protected)/placements/students/page.tsx");
+const moduleLinks = read("src/lib/navigation/module-links.ts");
 const workspace = read("src/components/placement/placement-student-data-workspace.tsx");
 const landing = read("src/components/placement/placement-operations-landing.tsx");
 const service = read("src/server/services/placement/student-dataset.ts");
@@ -23,6 +24,9 @@ describe("placement student data experience", () => {
     expect(page).not.toContain("PlacementOperationsLanding");
     expect(students).toContain("PlacementOperationsLanding");
     expect(students).not.toContain("PlacementStudentDataWorkspace");
+    expect(moduleLinks).not.toContain("placement-students");
+    expect(moduleLinks).toContain("placement-student-data");
+    expect(moduleLinks).toContain("PLACEMENTS_DRIVES");
     expect(landing).toContain("Company");
     expect(landing).toContain("Drive");
     expect(workspace).not.toContain("Select Company");

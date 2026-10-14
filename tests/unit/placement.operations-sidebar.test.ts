@@ -28,7 +28,6 @@ describe("placement operations sidebar", () => {
   it("shows shared operational sidebar; Team is Head-only", () => {
     const sharedLabels = [
       "Dashboard",
-      "Students",
       "Student Data",
       "Companies",
       "Placement Drives",
@@ -44,7 +43,6 @@ describe("placement operations sidebar", () => {
     ).toEqual(sharedLabels);
     expect(placementsAdminNavLinks.map((link) => link.href)).toEqual([
       "/placements/dashboard",
-      "/placements/students",
       "/placements/student-data",
       "/placements/companies",
       "/placements/drives",
@@ -52,6 +50,8 @@ describe("placement operations sidebar", () => {
       "/placements/reports",
       "/placements/team",
     ]);
+    expect(placementsAdminNavLinks.map((link) => link.label)).not.toContain("Students");
+    expect(placementsCoordinatorNavLinks.map((link) => link.label)).not.toContain("Students");
     expect(placementsCoordinatorNavLinks.map((link) => link.key)).not.toContain("placement-team");
     expect(placementsAdminNavLinks.map((link) => link.key)).toContain("placement-team");
   });
@@ -90,7 +90,7 @@ describe("placement operations sidebar", () => {
         driveId: null,
         segment: "registrations",
       }),
-    ).toBe(`/placements/students?companyId=${companyId}`);
+    ).toBe(`/placements/drives?companyId=${companyId}`);
     expect(
       placementContextHref({
         section: "hiring",
@@ -126,8 +126,8 @@ describe("placement operations sidebar", () => {
       "Final Result",
     ]);
     expect(driveWorkspaceModes("outcomes").map((mode) => mode.label)).toEqual(["Offers & Joining"]);
-    expect(placementSidebarKeyForTab("eligibility")).toBe("placement-students");
-    expect(placementSidebarKeyForTab("attendance")).toBe("placement-students");
+    expect(placementSidebarKeyForTab("eligibility")).toBe("placement-drives");
+    expect(placementSidebarKeyForTab("attendance")).toBe("placement-drives");
     expect(placementSidebarKeyForTab("interviews")).toBe("placement-drives");
     expect(placementSidebarKeyForTab("final-selection")).toBe("placement-drives");
     expect(placementSidebarKeyForTab("selection-stages")).toBe("placement-drives");

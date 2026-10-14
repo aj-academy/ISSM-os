@@ -52,7 +52,6 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(placementsCoordinatorNavLinks.some((l) => l.key === "placement-reports")).toBe(true);
     expect(placementsAdminNavLinks.map((l) => l.label)).toEqual([
       "Dashboard",
-      "Students",
       "Student Data",
       "Companies",
       "Placement Drives",
@@ -62,7 +61,6 @@ describe("placement phase 12 step 3 reports workspace", () => {
     ]);
     expect(placementsCoordinatorNavLinks.map((l) => l.label)).toEqual([
       "Dashboard",
-      "Students",
       "Student Data",
       "Companies",
       "Placement Drives",

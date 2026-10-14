@@ -11,7 +11,6 @@ import {
   PLACEMENTS_REPORTS,
   PLACEMENTS_TEAM,
   PLACEMENTS_STUDENT_DATA,
-  PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
 
 /** Operational queue routes (manager/admin process work). */
@@ -425,7 +424,6 @@ export const placementsNavLinks: NavLink[] = [
 
 export const placementsAdminNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
-  { href: PLACEMENTS_STUDENTS, label: "Students", key: "placement-students", icon: "Users" },
   { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
   {
@@ -441,7 +439,6 @@ export const placementsAdminNavLinks: NavLink[] = [
 
 export const placementsCoordinatorNavLinks: NavLink[] = [
   { href: PLACEMENTS_DASHBOARD, label: "Dashboard", key: "dashboard", icon: "LayoutDashboard" },
-  { href: PLACEMENTS_STUDENTS, label: "Students", key: "placement-students", icon: "Users" },
   { href: PLACEMENTS_STUDENT_DATA, label: "Student Data", key: "placement-student-data", icon: "BookUser" },
   { href: PLACEMENTS_COMPANIES, label: "Companies", key: "placement-companies", icon: "Building2" },
   {

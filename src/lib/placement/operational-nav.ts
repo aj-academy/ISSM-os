@@ -3,7 +3,6 @@ import { drivePrimaryWorkspaceForTab } from "@/lib/placement/drive-workspace-nav
 import {
   PLACEMENTS_DRIVES,
   PLACEMENTS_OFFERS,
-  PLACEMENTS_STUDENTS,
 } from "@/lib/placement/paths";
 
 const UUID_SOURCE =
@@ -14,7 +13,7 @@ export type PlacementOperationSection = "students" | "hiring" | "offers" | "over
 
 const OPERATIONS = {
   "placement-students": {
-    landing: PLACEMENTS_STUDENTS,
+    landing: PLACEMENTS_DRIVES,
     segment: "registrations",
   },
   "placement-hiring": {
@@ -28,7 +27,7 @@ const OPERATIONS = {
 } as const;
 
 const LANDING: Record<Exclude<PlacementOperationSection, "overview">, string> = {
-  students: PLACEMENTS_STUDENTS,
+  students: PLACEMENTS_DRIVES,
   hiring: PLACEMENTS_DRIVES,
   offers: PLACEMENTS_OFFERS,
 };
@@ -84,7 +83,7 @@ export function placementSectionForTab(tab: DriveWorkspaceTabKey): PlacementOper
 
 export function placementSidebarKeyForTab(tab: DriveWorkspaceTabKey) {
   const section = placementSectionForTab(tab);
-  if (section === "students") return "placement-students";
+  if (section === "students") return "placement-drives";
   if (section === "hiring") return "placement-drives";
   if (section === "offers") return "placement-offers";
   return "placement-drives";
