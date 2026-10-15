@@ -421,6 +421,11 @@ describe("source file contracts", () => {
     expect(src).toContain("Acceptance");
     expect(src).toContain("Joining");
     expect(src).toContain("Action");
+    expect(src).toContain("PlacementStaffSurface");
+    expect(src).toContain("PlacementToolbar");
+    expect(src).toContain("PlacementPageHeader");
+    expect(src).toContain("Select a company and drive to view placement offers.");
+    expect(src).not.toContain("Select a drive");
   });
 
   it("simplified workspace has manage/view modal sections A-D", () => {

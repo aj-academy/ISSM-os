@@ -18,17 +18,22 @@ import {
   PlacementModalFooter,
 } from "@/components/placement/placement-modal";
 import {
-  PlacementEmptyState,
   PlacementFeedback,
+  PlacementPageHeader,
+  PlacementStaffSurface,
   PlacementSummaryStats,
+  PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
+  PLACEMENT_TD_LAST,
   PLACEMENT_TH,
+  PLACEMENT_TH_LAST,
   PLACEMENT_TR_BODY,
+  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { cn } from "@/lib/utils";
 import {
@@ -1229,29 +1234,30 @@ export function OffersJoiningSimplifiedWorkspace({
 
   if (!configured) {
     return (
-      <PlacementEmptyState
-        title="Database not configured"
-        description="Configure Supabase to manage Offers & Joining."
-      />
+      <div className="space-y-6">
+        <PlacementStaffSurface className="space-y-4">
+          <PlacementPageHeader title="Offers & Joining" />
+          <p className="text-sm text-[var(--issm-muted)]" role="status">
+            Configure Supabase to manage Offers & Joining.
+          </p>
+        </PlacementStaffSurface>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-[#102A43]">
-          Offers & Joining
-        </h1>
-      </div>
+    <div className="space-y-6">
+      <PlacementStaffSurface className="space-y-4">
+      <PlacementPageHeader title="Offers & Joining" />
 
       {loadError ? <PlacementFeedback ok={false} message={loadError} /> : null}
       {feedback ? <PlacementFeedback ok message={feedback} /> : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+      <PlacementToolbar className="sm:grid sm:grid-cols-2 sm:items-end">
         <div className="flex min-w-0 flex-col gap-1">
           <label className={FIELD_LABEL}>Company</label>
           <select
-            className={cn(PLACEMENT_FILTER_SELECT, "w-full min-w-0")}
+            className={cn(PLACEMENT_FILTER_SELECT, "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white")}
             value={selectedCompanyId ?? ""}
             onChange={(e) => onCompanyChange(e.target.value)}
           >
@@ -1266,7 +1272,7 @@ export function OffersJoiningSimplifiedWorkspace({
         <div className="flex min-w-0 flex-col gap-1">
           <label className={FIELD_LABEL}>Drive</label>
           <select
-            className={cn(PLACEMENT_FILTER_SELECT, "w-full min-w-0")}
+            className={cn(PLACEMENT_FILTER_SELECT, "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white")}
             value={selectedDriveId ?? ""}
             onChange={(e) => onDriveChange(e.target.value)}
             disabled={!selectedCompanyId || drives.length === 0}
@@ -1281,7 +1287,7 @@ export function OffersJoiningSimplifiedWorkspace({
             ))}
           </select>
         </div>
-      </div>
+      </PlacementToolbar>
 
       {/* When drive selected, show roster */}
       {selectedDriveId ? (
@@ -1354,25 +1360,21 @@ export function OffersJoiningSimplifiedWorkspace({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, register number, or department"
-              className="h-10 w-full max-w-md"
+              className="h-10 w-full max-w-md rounded-[10px] border-[#E5E7EB] bg-white"
             />
           </div>
 
           {/* Table */}
           {filtered.length === 0 ? (
-            <PlacementEmptyState
-              title={`No ${activeTab === "All Students" ? "registered students" : activeTab.toLowerCase() + " students"}`}
-              description={
-                activeTab === "Cleared"
-                  ? "Publish Final Results for selected students to see them here."
-                  : "No students match the current filter."
-              }
-            />
+            <p className="text-sm text-[var(--issm-muted)]" role="status">
+              {activeTab === "Cleared"
+                ? "No cleared students on this drive."
+                : `No ${activeTab === "All Students" ? "registered students" : activeTab.toLowerCase() + " students"}.`}
+            </p>
           ) : (
-            <div className="rounded-xl border border-[#E5E7EB] bg-white">
-              <PlacementTable minWidth={1100}>
+            <PlacementTable minWidth={1100}>
                 <thead>
-                  <tr>
+                  <tr className={PLACEMENT_TR_HEAD}>
                     <th className={PLACEMENT_TH}>Student Name</th>
                     <th className={PLACEMENT_TH}>Register Number</th>
                     <th className={PLACEMENT_TH}>Department</th>
@@ -1381,7 +1383,7 @@ export function OffersJoiningSimplifiedWorkspace({
                     <th className={PLACEMENT_TH}>Acceptance</th>
                     <th className={PLACEMENT_TH}>Joining</th>
                     <th className={PLACEMENT_TH}>Current Stage</th>
-                    <th className={PLACEMENT_TH}>Action</th>
+                    <th className={PLACEMENT_TH_LAST}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1428,7 +1430,7 @@ export function OffersJoiningSimplifiedWorkspace({
                             <div className="truncate text-xs text-[#627D98]">{guide.nextAction}</div>
                           </div>
                         </td>
-                        <td className={PLACEMENT_TD}>
+                        <td className={PLACEMENT_TD_LAST}>
                           <Button
                             type="button"
                             size="sm"
@@ -1444,15 +1446,14 @@ export function OffersJoiningSimplifiedWorkspace({
                   })}
                 </tbody>
               </PlacementTable>
-            </div>
           )}
         </>
       ) : (
-        <PlacementEmptyState
-          title="Select a drive"
-          description="Choose a company, then a drive to view the participant roster."
-        />
+        <p className="text-sm text-[var(--issm-muted)]" role="status">
+          Select a company and drive to view placement offers.
+        </p>
       )}
+      </PlacementStaffSurface>
 
       {/* Modal */}
       {selectedRow ? (
