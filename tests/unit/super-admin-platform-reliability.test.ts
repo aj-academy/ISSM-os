@@ -15,6 +15,21 @@ describe("Super Admin platform data reliability", () => {
   const overview = read("src/components/super-admin/platform-data-overview.tsx");
   const dataPage = read("src/app/(protected)/super-admin/data/page.tsx");
 
+  it("formats platform timestamps in the client table instead of passing render functions", () => {
+    const workspace = read("src/components/super-admin/platform-data-workspace.tsx");
+    expect(workspace).toContain("TIMESTAMP_KEYS");
+    expect(workspace).toContain("formatWhen(value)");
+    for (const file of [
+      "src/app/(protected)/super-admin/data/academics/page.tsx",
+      "src/app/(protected)/super-admin/data/admissions/page.tsx",
+      "src/app/(protected)/super-admin/data/placements/page.tsx",
+    ]) {
+      const page = read(file);
+      expect(page).not.toContain("render:");
+      expect(page).not.toContain("platformDataFormatWhen");
+    }
+  });
+
   it("does not turn a failed count or list into an empty success", () => {
     expect(data).toContain('throw new AppError("INTERNAL_ERROR", "Platform data could not be loaded.")');
     expect(data).toContain('throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.")');

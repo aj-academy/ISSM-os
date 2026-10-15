@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
   PlatformDataWorkspace,
-  platformDataFormatWhen,
   type PlatformDataColumn,
 } from "@/components/super-admin/platform-data-workspace";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -44,11 +43,7 @@ const COMPANY_COLUMNS: PlatformDataColumn[] = [
   { key: "name", header: "Company" },
   { key: "industry", header: "Industry" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 const DRIVE_COLUMNS: PlatformDataColumn[] = [
@@ -57,11 +52,7 @@ const DRIVE_COLUMNS: PlatformDataColumn[] = [
   { key: "job_role", header: "Role" },
   { key: "title", header: "Drive" },
   { key: "status", header: "Status" },
-  {
-    key: "registration_deadline",
-    header: "Registration closes",
-    render: (row) => platformDataFormatWhen(row.registration_deadline),
-  },
+  { key: "registration_deadline", header: "Registration closes" },
 ];
 
 const CANDIDATE_COLUMNS: PlatformDataColumn[] = [
@@ -69,11 +60,7 @@ const CANDIDATE_COLUMNS: PlatformDataColumn[] = [
   { key: "register_number", header: "Register no." },
   { key: "drive_code", header: "Drive" },
   { key: "status", header: "Registration" },
-  {
-    key: "created_at",
-    header: "Registered",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Registered" },
 ];
 
 const OFFER_COLUMNS: PlatformDataColumn[] = [
@@ -81,11 +68,7 @@ const OFFER_COLUMNS: PlatformDataColumn[] = [
   { key: "company", header: "Company" },
   { key: "offered_role", header: "Role" },
   { key: "status", header: "Status" },
-  {
-    key: "offer_date",
-    header: "Offer date",
-    render: (row) => platformDataFormatWhen(row.offer_date),
-  },
+  { key: "offer_date", header: "Offer date" },
 ];
 
 export default async function GlobalSuperAdminPlacementsDataPage({

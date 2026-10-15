@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
   PlatformDataWorkspace,
-  platformDataFormatWhen,
   type PlatformDataColumn,
 } from "@/components/super-admin/platform-data-workspace";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -44,22 +43,14 @@ const STUDENT_COLUMNS: PlatformDataColumn[] = [
   { key: "register_number", header: "Register no." },
   { key: "full_name", header: "Name" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 const FACULTY_COLUMNS: PlatformDataColumn[] = [
   { key: "employee_id", header: "Employee ID" },
   { key: "full_name", header: "Name" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 const PROGRAMME_COLUMNS: PlatformDataColumn[] = [
@@ -83,11 +74,7 @@ const SECTION_COLUMNS: PlatformDataColumn[] = [
 const ASSESSMENT_COLUMNS: PlatformDataColumn[] = [
   { key: "title", header: "Assessment" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 export default async function GlobalSuperAdminAcademicsDataPage({

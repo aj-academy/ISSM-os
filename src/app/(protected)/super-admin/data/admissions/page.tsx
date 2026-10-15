@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
   PlatformDataWorkspace,
-  platformDataFormatWhen,
   type PlatformDataColumn,
 } from "@/components/super-admin/platform-data-workspace";
 import { isAppError } from "@/lib/errors/app-error";
@@ -47,27 +46,15 @@ const LEAD_COLUMNS: PlatformDataColumn[] = [
   { key: "email", header: "Email" },
   { key: "source", header: "Primary source" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 const APPLICATION_COLUMNS: PlatformDataColumn[] = [
   { key: "application_number", header: "Application" },
   { key: "status", header: "Status" },
   { key: "channel", header: "Channel" },
-  {
-    key: "submitted_at",
-    header: "Submitted",
-    render: (row) => platformDataFormatWhen(row.submitted_at),
-  },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "submitted_at", header: "Submitted" },
+  { key: "created_at", header: "Created" },
 ];
 
 const CONFIRMATION_COLUMNS: PlatformDataColumn[] = [
@@ -75,11 +62,7 @@ const CONFIRMATION_COLUMNS: PlatformDataColumn[] = [
   { key: "student", header: "Student" },
   { key: "programme", header: "Programme" },
   { key: "status", header: "Status" },
-  {
-    key: "confirmed_at",
-    header: "Confirmed",
-    render: (row) => platformDataFormatWhen(row.confirmed_at),
-  },
+  { key: "confirmed_at", header: "Confirmed" },
 ];
 
 const STAFF_COLUMNS: PlatformDataColumn[] = [
@@ -87,11 +70,7 @@ const STAFF_COLUMNS: PlatformDataColumn[] = [
   { key: "email", header: "Email" },
   { key: "role", header: "Role" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Added",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Added" },
 ];
 
 const SOURCE_COLUMNS: PlatformDataColumn[] = [
