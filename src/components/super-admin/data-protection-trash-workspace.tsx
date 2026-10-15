@@ -198,7 +198,7 @@ export function DataProtectionTrashWorkspace({
             onChange={(event) => updateParams({ status: event.target.value })}
             className={FIELD_CLASS}
           >
-            <option value="ALL">All</option>
+            <option value="ALL">In trash</option>
             <option value="ELIGIBLE">Eligible</option>
             <option value="ALREADY_RESTORED">Restored</option>
             <option value="CONFLICT">Conflicts</option>

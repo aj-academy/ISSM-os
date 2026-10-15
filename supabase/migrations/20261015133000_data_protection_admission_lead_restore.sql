@@ -486,7 +486,7 @@ begin
   filtered as (
     select *
     from classified
-    where v_status = 'ALL'
+    where (v_status = 'ALL' and restore_code is distinct from 'ALREADY_RESTORED')
       or (v_status = 'ELIGIBLE' and restore_code = 'ELIGIBLE')
       or (v_status = 'ALREADY_RESTORED' and restore_code = 'ALREADY_RESTORED')
       or (
@@ -525,7 +525,7 @@ begin
   filtered as (
     select *
     from classified
-    where v_status = 'ALL'
+    where (v_status = 'ALL' and restore_code is distinct from 'ALREADY_RESTORED')
       or (v_status = 'ELIGIBLE' and restore_code = 'ELIGIBLE')
       or (v_status = 'ALREADY_RESTORED' and restore_code = 'ALREADY_RESTORED')
       or (

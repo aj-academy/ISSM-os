@@ -88,6 +88,9 @@ describe("data protection lead restore contract", () => {
     }
     expect(migration).toContain("p_confirm_lead_number");
     expect(migration).toContain("idempotent");
+    expect(migration).toContain(
+      "v_status = 'ALL' and restore_code is distinct from 'ALREADY_RESTORED'",
+    );
   });
 
   it("places Trash & Recovery in Data Protection and keeps the old URL", () => {
@@ -96,6 +99,7 @@ describe("data protection lead restore contract", () => {
     expect(nav).toContain('label: "Trash & Recovery"');
     expect(nav).not.toContain("/super-admin/deleted-leads");
     expect(legacyPage).toContain('redirect("/super-admin/data-protection/trash")');
+    expect(workspace).toContain("In trash");
     expect(workspace).toContain("Restore lead");
     expect(workspace).toContain("Type");
     expect(page).toContain("Permanent deletion is not available");
