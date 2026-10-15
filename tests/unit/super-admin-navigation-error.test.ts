@@ -63,7 +63,7 @@ const sidebarRoutes: Record<string, string> = {
   "/super-admin/roles": "roles",
   "/super-admin/audit": "audit",
   "/super-admin/modules": "modules",
-  "/super-admin/deleted-leads": "deleted-leads",
+  "/super-admin/data-protection/trash": "data-protection-trash",
 };
 
 describe("Super Admin navigation and error resilience", () => {
@@ -100,6 +100,7 @@ describe("Super Admin navigation and error resilience", () => {
     const redirects = pages.filter((file) => read(file).includes("redirect("));
     const destinations = pages.filter((file) => !read(file).includes("redirect("));
     expect(redirects.sort()).toEqual([
+      "src/app/(protected)/super-admin/deleted-leads/page.tsx",
       "src/app/(protected)/super-admin/page.tsx",
       "src/app/(protected)/super-admin/permissions/page.tsx",
       "src/app/(protected)/super-admin/settings/page.tsx",

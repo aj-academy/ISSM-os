@@ -36,11 +36,12 @@ describe("Super Admin Phase 3 — governance closure", () => {
     expect(read("src/app/(protected)/super-admin/layout.tsx")).toContain("guardGlobalSuperAdminRoute");
   });
 
-  it("keeps Deleted Leads route under System with Admissions labeling", () => {
-    expect(links).toContain("/super-admin/deleted-leads");
+  it("keeps Trash & Recovery under Data Protection and redirects the old Deleted Leads URL", () => {
+    expect(links).toContain("/super-admin/data-protection/trash");
+    expect(links).toContain('group: "Data Protection"');
     expect(links).toContain('group: "System"');
     const deleted = read("src/app/(protected)/super-admin/deleted-leads/page.tsx");
-    expect(deleted).toContain("Admissions retention");
+    expect(deleted).toContain('redirect("/super-admin/data-protection/trash")');
   });
 
   it("roles page is a read-only governance catalogue with platform vs module clarity", () => {

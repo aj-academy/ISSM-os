@@ -94,10 +94,10 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "System",
   },
   {
-    href: "/super-admin/deleted-leads",
-    label: "Deleted Leads",
-    key: "deleted-leads",
+    href: "/super-admin/data-protection/trash",
+    label: "Trash & Recovery",
+    key: "data-protection-trash",
     icon: "Trash2",
-    group: "System",
+    group: "Data Protection",
   },
 ];

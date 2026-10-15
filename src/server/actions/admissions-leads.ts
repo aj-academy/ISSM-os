@@ -139,6 +139,7 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
     revalidatePath(LEADS_PATH);
     revalidatePath("/admissions/dashboard");
     revalidatePath("/super-admin/deleted-leads");
+    revalidatePath("/super-admin/data-protection/trash");
     if (result.deleted === 0) {
       return {
         ok: false,
@@ -170,6 +171,7 @@ export async function bulkDeleteLeadsAction(formData: FormData): Promise<Admissi
     revalidatePath(LEADS_PATH);
     revalidatePath("/admissions/dashboard");
     revalidatePath("/super-admin/deleted-leads");
+    revalidatePath("/super-admin/data-protection/trash");
     if (result.deleted === 0) {
       return {
         ok: false,
