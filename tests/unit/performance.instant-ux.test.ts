@@ -45,9 +45,11 @@ describe("Instant UX loading boundaries", () => {
   });
 
   it("sidebar active state prefers pathname over layout sidebarCurrent", () => {
-    const src = read("src/components/layout/issm-sidebar-nav.tsx");
-    expect(src).toContain("Prefer URL match");
+    const src = read("src/lib/navigation/resolve-active-key.ts");
+    const nav = read("src/components/layout/issm-sidebar-nav.tsx");
+    expect(src).toContain("Prefer the URL");
     expect(src).toContain("pathMatches.sort");
+    expect(nav).toContain("resolveActiveKey");
   });
 
   it("operational loading.tsx files avoid blank text-only fallbacks", () => {

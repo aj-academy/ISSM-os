@@ -5,42 +5,12 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
+import { resolveActiveKey } from "@/lib/navigation/resolve-active-key";
 import type { NavLink } from "@/lib/navigation/types";
 import { placementOperationalHref } from "@/lib/placement/operational-nav";
 import { cn } from "@/lib/utils";
 
 const GROUP_STATE_KEY = "issm.academics.sidebarGroups";
-
-function matchesLink(link: NavLink, pathname: string, search: string) {
-  const [linkPath, linkQuery = ""] = link.href.split("?");
-  const base = linkPath ?? link.href;
-  const onPath = pathname === base || pathname.startsWith(`${base}/`);
-  if (!onPath) return false;
-  if (!linkQuery) return pathname === base || pathname.startsWith(`${base}/`);
-  const expected = new URLSearchParams(linkQuery);
-  const actual = new URLSearchParams(search);
-  for (const [key, value] of expected.entries()) {
-    if (actual.get(key) !== value) return false;
-  }
-  return true;
-}
-
-function resolveActiveKey(links: NavLink[], current: string, pathname: string, search: string) {
-  // Prefer URL match (pathname + query) over layout sidebarCurrent so nested routes stay accurate.
-  const queryMatch = links.find(
-    (l) => l.href.includes("?") && matchesLink(l, pathname, search),
-  );
-  if (queryMatch) return queryMatch.key;
-  const pathMatches = links.filter(
-    (l) => !l.href.includes("?") && matchesLink(l, pathname, search),
-  );
-  if (pathMatches.length > 0) {
-    pathMatches.sort((a, b) => b.href.length - a.href.length);
-    return pathMatches[0]!.key;
-  }
-  if (links.some((l) => l.key === current)) return current;
-  return current;
-}
 
 function readGroupState(): Record<string, boolean> {
   if (typeof window === "undefined") return {};

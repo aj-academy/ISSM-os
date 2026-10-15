@@ -34,7 +34,8 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(links).toContain('group: "Storage"');
     expect(links).toContain('label: "Users"');
     expect(links).toContain('label: "Module Administration"');
-    expect(links).not.toContain('label: "Module Access"');
+    expect(links).toContain('label: "Module Access"');
+    expect(links).toContain('href: "/super-admin/module-access"');
     expect(links).not.toContain("/super-admin/institutions");
   });
 
