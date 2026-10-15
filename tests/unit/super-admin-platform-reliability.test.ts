@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
 import { combineOperationalStatuses } from "@/lib/super-admin/operational-campus";
 import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
 
@@ -18,7 +19,8 @@ describe("Super Admin platform data reliability", () => {
   it("formats platform timestamps in the client table instead of passing render functions", () => {
     const workspace = read("src/components/super-admin/platform-data-workspace.tsx");
     expect(workspace).toContain("TIMESTAMP_KEYS");
-    expect(workspace).toContain("formatWhen(value)");
+    expect(workspace).toContain("formatInstantInTimeZone");
+    expect(workspace).not.toContain('timeStyle: "short",\n    }).format');
     for (const file of [
       "src/app/(protected)/super-admin/data/academics/page.tsx",
       "src/app/(protected)/super-admin/data/admissions/page.tsx",
@@ -27,7 +29,25 @@ describe("Super Admin platform data reliability", () => {
       const page = read(file);
       expect(page).not.toContain("render:");
       expect(page).not.toContain("platformDataFormatWhen");
+      expect(page).toContain("getInstitutionTimezone");
+      expect(page).toContain("timeZone={timeZone}");
     }
+  });
+
+  it("formats the same instant in the institution zone on any host timezone", () => {
+    const iso = "2026-10-14T11:28:00.000Z";
+    const shown = formatInstantInTimeZone(iso, "Asia/Kolkata");
+    const utc = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "UTC",
+      dateStyle: "medium",
+      timeStyle: "short",
+      hourCycle: "h23",
+    }).format(new Date(iso));
+    expect(shown).toContain("16:58");
+    expect(shown).not.toContain("11:28");
+    expect(shown).not.toBe(utc);
+    expect(formatInstantInTimeZone(iso, "Asia/Kolkata")).toBe(shown);
+    expect(formatInstantInTimeZone(iso, null)).toBe(iso);
   });
 
   it("does not turn a failed count or list into an empty success", () => {

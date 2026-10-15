@@ -7,6 +7,7 @@ import {
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   getPlatformAcademicPerformance,
   getPlatformAcademicStructure,
@@ -83,6 +84,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
   searchParams: SearchParams;
 }) {
   const session = await guardGlobalSuperAdminRoute();
+  const timeZone = await getInstitutionTimezone(session.user.institution_id);
   const params = await searchParams;
   const tab = first(params.tab) ?? "students";
   const q = first(params.q)?.trim() || undefined;
@@ -175,6 +177,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
           columns={columns}
           listResult={listResult}
           loadError={loadError}
+          timeZone={timeZone}
           staticPanels={staticPanels}
           statusOptions={
             activeTab === "students" || activeTab === "faculty"
