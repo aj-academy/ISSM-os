@@ -50,3 +50,7 @@ supabase/.branches
 
 .tmp-qa-login.json
 tmp-qa-artifacts/
+
+# Isolated Phase 2 DB harness runtime
+.tmp-phase2-db/
+

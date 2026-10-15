@@ -100,4 +100,11 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     icon: "Trash2",
     group: "Data Protection",
   },
+  {
+    href: "/super-admin/data-protection/requests",
+    label: "Deletion Requests",
+    key: "data-protection-requests",
+    icon: "FileWarning",
+    group: "Data Protection",
+  },
 ];

@@ -100,8 +100,12 @@ describe("data protection lead restore contract", () => {
     expect(nav).not.toContain("/super-admin/deleted-leads");
     expect(legacyPage).toContain('redirect("/super-admin/data-protection/trash")');
     expect(workspace).toContain("In trash");
+    expect(workspace).toContain("Filters");
+    expect(workspace).toContain("No deleted records");
+    expect(workspace).toContain("Campus filtering is not available");
     expect(workspace).toContain("Restore lead");
     expect(workspace).toContain("Type");
+    expect(workspace).toContain("DataProtectionSummaryStrip");
     expect(page).toContain("Permanent deletion is not available");
   });
 

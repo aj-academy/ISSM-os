@@ -64,6 +64,7 @@ const sidebarRoutes: Record<string, string> = {
   "/super-admin/audit": "audit",
   "/super-admin/modules": "modules",
   "/super-admin/data-protection/trash": "data-protection-trash",
+  "/super-admin/data-protection/requests": "data-protection-requests",
 };
 
 describe("Super Admin navigation and error resilience", () => {

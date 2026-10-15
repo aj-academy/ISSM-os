@@ -1,8 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Filter, Inbox, Trash2 } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  DataProtectionEmptyState,
+  DataProtectionField,
+  DataProtectionSummaryStrip,
+  DataProtectionToolbar,
+  dataProtectionFieldClass,
+} from "@/components/super-admin/data-protection/ui";
 import { Button } from "@/components/ui/button";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
@@ -16,8 +24,13 @@ import {
   restoreAdmissionLeadAction,
 } from "@/server/actions/data-protection-leads";
 
-const FIELD_CLASS =
-  "h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm";
+type AdvancedDraft = {
+  institution: string;
+  deletedBy: string;
+  from: string;
+  to: string;
+  sort: string;
+};
 
 function statusClass(code: DeletedLeadListItem["code"]) {
   if (code === "ELIGIBLE") return "text-[var(--issm-navy)]";
@@ -26,6 +39,16 @@ function statusClass(code: DeletedLeadListItem["code"]) {
     return "text-destructive";
   }
   return "text-foreground";
+}
+
+function countAdvancedFilters(draft: AdvancedDraft) {
+  let count = 0;
+  if (draft.institution && draft.institution !== "ALL") count += 1;
+  if (draft.deletedBy && draft.deletedBy !== "ALL") count += 1;
+  if (draft.from) count += 1;
+  if (draft.to) count += 1;
+  if (draft.sort && draft.sort !== "deleted_desc") count += 1;
+  return count;
 }
 
 export function DataProtectionTrashWorkspace({
@@ -52,6 +75,7 @@ export function DataProtectionTrashWorkspace({
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const q = searchParams.get("q") ?? "";
   const institution = searchParams.get("institution") ?? "ALL";
@@ -61,6 +85,15 @@ export function DataProtectionTrashWorkspace({
   const status = searchParams.get("status") ?? "ALL";
   const sort = searchParams.get("sort") ?? "deleted_desc";
   const totalPages = Math.max(1, Math.ceil(initial.total / pageSize));
+
+  const appliedAdvanced: AdvancedDraft = useMemo(
+    () => ({ institution, deletedBy, from, to, sort }),
+    [institution, deletedBy, from, to, sort],
+  );
+  const [draft, setDraft] = useState<AdvancedDraft>(appliedAdvanced);
+  const activeFilterCount = countAdvancedFilters(appliedAdvanced);
+  const hasAdvancedFilters = activeFilterCount > 0;
+  const hasAnyListFilters = hasAdvancedFilters || Boolean(q.trim()) || status !== "ALL";
 
   function updateParams(patch: Record<string, string>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -72,6 +105,57 @@ export function DataProtectionTrashWorkspace({
     startTransition(() => {
       router.replace(`${pathname}?${next.toString()}`);
     });
+  }
+
+  function openFilters() {
+    setDraft(appliedAdvanced);
+    setFiltersOpen(true);
+  }
+
+  function closeFilters() {
+    setFiltersOpen(false);
+    setDraft(appliedAdvanced);
+  }
+
+  function applyFilters() {
+    updateParams({
+      institution: draft.institution,
+      deletedBy: draft.deletedBy,
+      from: draft.from,
+      to: draft.to,
+      sort: draft.sort,
+    });
+    setFiltersOpen(false);
+  }
+
+  function resetDraft() {
+    setDraft({
+      institution: "ALL",
+      deletedBy: "ALL",
+      from: "",
+      to: "",
+      sort: "deleted_desc",
+    });
+  }
+
+  function clearAllFilters() {
+    setDraft({
+      institution: "ALL",
+      deletedBy: "ALL",
+      from: "",
+      to: "",
+      sort: "deleted_desc",
+    });
+    updateParams({
+      q: "",
+      institution: "ALL",
+      deletedBy: "ALL",
+      from: "",
+      to: "",
+      status: "ALL",
+      sort: "deleted_desc",
+    });
+    setFiltersOpen(false);
   }
 
   function openLead(row: DeletedLeadListItem) {
@@ -128,31 +212,40 @@ export function DataProtectionTrashWorkspace({
   }
 
   const summary = initial.summary;
+  const emptyBecauseFilters = initial.items.length === 0 && hasAnyListFilters;
+  const trashTrulyEmpty =
+    initial.items.length === 0 && !hasAnyListFilters && summary.totalDeleted === 0;
 
   return (
-    <div className="space-y-5">
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+    <div className="space-y-4">
+      {loadError ? (
+        <p className="rounded-[10px] border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {loadError}
+        </p>
+      ) : null}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <SummaryStat label="Deleted leads" value={summary.totalDeleted} />
-        <SummaryStat label="Eligible" value={summary.eligible} />
-        <SummaryStat label="Deleted in 7 days" value={summary.recentlyDeleted} />
-        <SummaryStat label="Restored" value={summary.restored} />
-        <SummaryStat label="Conflicts" value={summary.conflicts} />
-      </div>
+      <DataProtectionSummaryStrip
+        items={[
+          { label: "Deleted leads", value: summary.totalDeleted },
+          { label: "Eligible", value: summary.eligible },
+          { label: "Deleted in 7 days", value: summary.recentlyDeleted },
+          { label: "Restored", value: summary.restored },
+          { label: "Conflicts", value: summary.conflicts },
+        ]}
+      />
 
-      <p className="text-sm text-muted-foreground">
-        Admissions leads only. Campus is not stored on these records, so this list is not filtered
-        by campus. Other modules are not part of this release.
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        Admissions leads only. Campus is not stored on these records, so this list is not filtered by
+        campus. Other modules are not part of this release.
       </p>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Search</span>
+      <DataProtectionToolbar>
+        <DataProtectionField id="dp-trash-search" label="Search" className="sm:min-w-[14rem] sm:flex-[1.4]">
           <input
+            id="dp-trash-search"
             defaultValue={q}
             placeholder="Lead reference or name"
-            className={FIELD_CLASS}
+            className={dataProtectionFieldClass}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 updateParams({ q: (event.target as HTMLInputElement).value.trim() });
@@ -160,125 +253,112 @@ export function DataProtectionTrashWorkspace({
             }}
             onBlur={(event) => updateParams({ q: event.target.value.trim() })}
           />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Institution</span>
+        </DataProtectionField>
+        <DataProtectionField id="dp-trash-status" label="Status" className="sm:max-w-[12rem]">
           <select
-            value={institution}
-            onChange={(event) => updateParams({ institution: event.target.value })}
-            className={FIELD_CLASS}
-          >
-            <option value="ALL">All institutions</option>
-            {initial.institutions.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Deleted by</span>
-          <select
-            value={deletedBy}
-            onChange={(event) => updateParams({ deletedBy: event.target.value })}
-            className={FIELD_CLASS}
-          >
-            <option value="ALL">Anyone</option>
-            {initial.deletedBy.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Status</span>
-          <select
+            id="dp-trash-status"
             value={status}
             onChange={(event) => updateParams({ status: event.target.value })}
-            className={FIELD_CLASS}
+            className={dataProtectionFieldClass}
           >
             <option value="ALL">In trash</option>
             <option value="ELIGIBLE">Eligible</option>
             <option value="ALREADY_RESTORED">Restored</option>
             <option value="CONFLICT">Conflicts</option>
           </select>
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Deleted from</span>
-          <input
-            type="date"
-            value={from}
-            onChange={(event) => updateParams({ from: event.target.value })}
-            className={FIELD_CLASS}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Deleted to</span>
-          <input
-            type="date"
-            value={to}
-            onChange={(event) => updateParams({ to: event.target.value })}
-            className={FIELD_CLASS}
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Sort</span>
-          <select
-            value={sort}
-            onChange={(event) => updateParams({ sort: event.target.value })}
-            className={FIELD_CLASS}
+        </DataProtectionField>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto sm:pb-0.5">
+          <Button
+            type="button"
+            size="compact"
+            variant={hasAdvancedFilters || filtersOpen ? "default" : "outline"}
+            onClick={openFilters}
           >
-            <option value="deleted_desc">Newest deleted</option>
-            <option value="deleted_asc">Oldest deleted</option>
-            <option value="reference">Lead reference</option>
-          </select>
-        </label>
-      </div>
+            <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            {hasAdvancedFilters ? `Filters (${activeFilterCount})` : "Filters"}
+          </Button>
+          {hasAnyListFilters ? (
+            <Button type="button" size="compact" variant="ghost" onClick={clearAllFilters}>
+              Clear All
+            </Button>
+          ) : null}
+        </div>
+      </DataProtectionToolbar>
 
       {initial.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No deleted leads match these filters.</p>
+        <DataProtectionEmptyState
+          icon={trashTrulyEmpty ? <Inbox className="h-8 w-8" strokeWidth={1.5} /> : <Trash2 className="h-8 w-8" strokeWidth={1.5} />}
+          title={
+            trashTrulyEmpty
+              ? "No deleted records"
+              : emptyBecauseFilters
+                ? "No matching deleted leads"
+                : "No deleted leads in this view"
+          }
+          description={
+            trashTrulyEmpty
+              ? "There are currently no soft-deleted Admissions leads in Trash. When a lead is deleted from Admissions CRM, it will appear here for Global Super Admin recovery."
+              : emptyBecauseFilters
+                ? "Nothing matches the current search or filters. Adjust Filters or clear them to see deleted leads again."
+                : "Soft-deleted Admissions leads that match this status will appear here."
+          }
+          action={
+            hasAnyListFilters ? (
+              <Button type="button" size="compact" variant="outline" onClick={clearAllFilters}>
+                Clear All
+              </Button>
+            ) : null
+          }
+        />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground">
-                <th className="py-2 pr-3 font-medium">Lead</th>
-                <th className="py-2 pr-3 font-medium">Institution</th>
-                <th className="py-2 pr-3 font-medium">Source</th>
-                <th className="py-2 pr-3 font-medium">Deleted by</th>
-                <th className="py-2 pr-3 font-medium">Deleted</th>
-                <th className="py-2 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {initial.items.map((row) => (
-                <tr key={row.leadId} className="border-b border-border/60">
-                  <td className="py-2 pr-3">
-                    <button
-                      type="button"
-                      className="text-left font-medium text-[var(--issm-navy)] underline-offset-2 hover:underline"
-                      onClick={() => openLead(row)}
-                    >
-                      {row.displayName}
-                    </button>
-                    <div className="font-mono text-xs text-muted-foreground">{row.leadNumber}</div>
-                  </td>
-                  <td className="py-2 pr-3">{row.institutionName}</td>
-                  <td className="py-2 pr-3">{row.source || "—"}</td>
-                  <td className="py-2 pr-3">{row.deletedByName || "—"}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{formatAdmissionDateTime(row.deletedAt)}</td>
-                  <td className={`py-2 ${statusClass(row.code)}`}>{leadRestoreCodeLabel(row.code)}</td>
+        <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-3 py-2.5 font-semibold">Lead</th>
+                  <th className="px-3 py-2.5 font-semibold">Institution</th>
+                  <th className="px-3 py-2.5 font-semibold">Source</th>
+                  <th className="px-3 py-2.5 font-semibold">Deleted by</th>
+                  <th className="px-3 py-2.5 font-semibold">Deleted</th>
+                  <th className="px-3 py-2.5 font-semibold">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {initial.items.map((row) => (
+                  <tr key={row.leadId} className="border-b border-[var(--issm-line)]/70 last:border-b-0">
+                    <td className="px-3 py-2.5">
+                      <button
+                        type="button"
+                        className="text-left font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
+                        onClick={() => openLead(row)}
+                      >
+                        {row.displayName}
+                      </button>
+                      <div className="font-mono text-xs text-muted-foreground">{row.leadNumber}</div>
+                    </td>
+                    <td className="px-3 py-2.5">{row.institutionName}</td>
+                    <td className="px-3 py-2.5">{row.source || "—"}</td>
+                    <td className="px-3 py-2.5">{row.deletedByName || "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      {formatAdmissionDateTime(row.deletedAt)}
+                    </td>
+                    <td className={`px-3 py-2.5 font-medium ${statusClass(row.code)}`}>
+                      {leadRestoreCodeLabel(row.code)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       <div className="flex items-center justify-between gap-3 text-sm">
         <span className="text-muted-foreground">
-          {initial.total === 0 ? "0 records" : `${initial.offset + 1}–${Math.min(initial.offset + initial.items.length, initial.total)} of ${initial.total}`}
+          {initial.total === 0
+            ? "0 records"
+            : `${initial.offset + 1}–${Math.min(initial.offset + initial.items.length, initial.total)} of ${initial.total}`}
         </span>
         <div className="flex gap-2">
           <Button
@@ -301,6 +381,103 @@ export function DataProtectionTrashWorkspace({
           </Button>
         </div>
       </div>
+
+      {filtersOpen ? (
+        <AcademicDialog
+          title="Filters"
+          description="Advanced filters apply when you confirm. Search and Status stay on the page."
+          size="md"
+          onClose={closeFilters}
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="compact" variant="outline" onClick={resetDraft}>
+                  Reset
+                </Button>
+                {hasAdvancedFilters || hasAnyListFilters ? (
+                  <Button type="button" size="compact" variant="ghost" onClick={clearAllFilters}>
+                    Clear All
+                  </Button>
+                ) : null}
+              </div>
+              <Button type="button" size="compact" onClick={applyFilters}>
+                Apply
+              </Button>
+            </div>
+          }
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <DataProtectionField id="dp-filter-institution" label="Institution">
+              <select
+                id="dp-filter-institution"
+                value={draft.institution}
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, institution: event.target.value }))
+                }
+                className={dataProtectionFieldClass}
+              >
+                <option value="ALL">All institutions</option>
+                {initial.institutions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </DataProtectionField>
+            <DataProtectionField id="dp-filter-deleted-by" label="Deleted by">
+              <select
+                id="dp-filter-deleted-by"
+                value={draft.deletedBy}
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, deletedBy: event.target.value }))
+                }
+                className={dataProtectionFieldClass}
+              >
+                <option value="ALL">Anyone</option>
+                {initial.deletedBy.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </DataProtectionField>
+            <DataProtectionField id="dp-filter-from" label="Deleted from">
+              <input
+                id="dp-filter-from"
+                type="date"
+                value={draft.from}
+                onChange={(event) => setDraft((prev) => ({ ...prev, from: event.target.value }))}
+                className={dataProtectionFieldClass}
+              />
+            </DataProtectionField>
+            <DataProtectionField id="dp-filter-to" label="Deleted to">
+              <input
+                id="dp-filter-to"
+                type="date"
+                value={draft.to}
+                onChange={(event) => setDraft((prev) => ({ ...prev, to: event.target.value }))}
+                className={dataProtectionFieldClass}
+              />
+            </DataProtectionField>
+            <DataProtectionField id="dp-filter-sort" label="Sort" className="sm:col-span-2">
+              <select
+                id="dp-filter-sort"
+                value={draft.sort}
+                onChange={(event) => setDraft((prev) => ({ ...prev, sort: event.target.value }))}
+                className={dataProtectionFieldClass}
+              >
+                <option value="deleted_desc">Newest deleted</option>
+                <option value="deleted_asc">Oldest deleted</option>
+                <option value="reference">Lead reference</option>
+              </select>
+            </DataProtectionField>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Campus filtering is not available for Admissions leads because campus is not stored on
+            these records.
+          </p>
+        </AcademicDialog>
+      ) : null}
 
       {selected ? (
         <AcademicDialog
@@ -370,7 +547,7 @@ export function DataProtectionTrashWorkspace({
                   <input
                     value={confirmValue}
                     onChange={(event) => setConfirmValue(event.target.value)}
-                    className={FIELD_CLASS}
+                    className={dataProtectionFieldClass}
                     autoComplete="off"
                     aria-label="Lead reference confirmation"
                   />
@@ -398,15 +575,6 @@ export function DataProtectionTrashWorkspace({
           ) : null}
         </AcademicDialog>
       ) : null}
-    </div>
-  );
-}
-
-function SummaryStat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-[10px] border border-[var(--issm-line)] px-3 py-2">
-      <div className="text-lg font-semibold text-[var(--issm-ink)]">{value}</div>
-      <div className="text-xs text-muted-foreground">{label}</div>
     </div>
   );
 }
