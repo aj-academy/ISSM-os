@@ -665,7 +665,7 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
   const { data, error } = await supabase
     .from("user_module_roles")
     .select(
-      "user_id, status, users!inner(full_name, email, status, institution_id), modules!inner(code, status), roles!inner(code)",
+      "user_id, status, users!user_module_roles_user_id_fkey!inner(full_name, email, status, institution_id), modules!inner(code, status), roles!inner(code)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE");

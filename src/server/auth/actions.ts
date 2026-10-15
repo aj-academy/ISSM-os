@@ -150,9 +150,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
 }
 
 export async function logoutAction() {
-  if (!isPublicSupabaseConfigured()) {
-    redirect("/");
-  }
+  if (!isPublicSupabaseConfigured()) return;
 
   const supabase = await createAuthenticatedServerClient();
   try {
@@ -163,7 +161,6 @@ export async function logoutAction() {
   }
 
   await supabase.auth.signOut();
-  redirect("/");
 }
 
 export async function forgotPasswordAction(formData: FormData): Promise<ActionResult> {
