@@ -189,6 +189,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/deletion-requests",
+      label: "Deletion Requests",
+      key: "deletion-requests",
+      icon: "FileWarning",
+      group: "CRM",
+    },
+    showMyWork,
+  );
+  push(
+    links,
+    {
       href: "/admissions/duplicates",
       label: "Duplicate Leads",
       key: "duplicates",
