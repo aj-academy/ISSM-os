@@ -30,6 +30,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/super-admin", destination: "/super-admin/dashboard", permanent: false },
+      { source: "/super-admin/settings", destination: "/super-admin/dashboard", permanent: false },
       { source: "/academics/super-admin", destination: "/academics/admin", permanent: false },
       { source: "/academics/super-admin/:path*", destination: "/academics/admin/:path*", permanent: false },
       { source: "/academics-admin", destination: "/academics/admin", permanent: false },

@@ -1,3 +1,7 @@
+"use client";
+
+import { useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { logoutAction } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
@@ -11,24 +15,40 @@ export function SignOutButton({
   compact?: boolean;
   className?: string;
 } = {}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+
+  function signOut() {
+    startTransition(async () => {
+      await logoutAction();
+      router.replace("/");
+    });
+  }
+
   return (
-    <form
-      action={logoutAction}
-      className={cn(compact && "issm-sidebar-icon-tip flex justify-center", className)}
-    >
+    <div className={cn(compact && "issm-sidebar-icon-tip flex justify-center", className)}>
       {compact ? (
         <Button
-          type="submit"
+          type="button"
           variant="outline"
           size="sm"
           className="h-11 w-11 min-h-[44px] min-w-[44px] p-0"
           aria-label="Sign out"
           title="Sign out"
+          disabled={pending}
+          onClick={signOut}
         >
           <LogOut className="h-4 w-4" aria-hidden />
         </Button>
       ) : (
-        <Button type="submit" variant="outline" size="sm" className="min-h-[36px]">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-[36px]"
+          disabled={pending}
+          onClick={signOut}
+        >
           Sign out
         </Button>
       )}
@@ -37,6 +57,6 @@ export function SignOutButton({
           Sign out
         </span>
       ) : null}
-    </form>
+    </div>
   );
 }

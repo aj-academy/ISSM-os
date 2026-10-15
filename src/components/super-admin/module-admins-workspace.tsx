@@ -169,9 +169,12 @@ export function SuperAdminModuleAdminsWorkspace({
     });
   }
 
+  if (loadError) {
+    return <p className="text-sm text-destructive">{loadError}</p>;
+  }
+
   return (
     <div className="space-y-4">
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
       {error && !assignOpen && !manageModule ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : null}

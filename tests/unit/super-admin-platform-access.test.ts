@@ -34,7 +34,8 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(links).toContain('group: "Storage"');
     expect(links).toContain('label: "Users"');
     expect(links).toContain('label: "Module Administration"');
-    expect(links).not.toContain('label: "Module Access"');
+    expect(links).toContain('label: "Module Access"');
+    expect(links).toContain('href: "/super-admin/module-access"');
     expect(links).not.toContain("/super-admin/institutions");
   });
 
@@ -65,6 +66,9 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(adminsUi).toContain("assignModuleAdminAction");
     expect(adminsUi).toContain("revokeModuleAdminAction");
     expect(adminsUi).toContain("does not delete the user");
+    expect(service).toContain("users!user_module_roles_user_id_fkey!inner");
+    expect(service).not.toContain("users!inner(full_name, email, status, institution_id)");
+    expect(adminsUi).toContain("if (loadError)");
     expect(service).toContain('rpc("assign_module_admin"');
     expect(service).toContain('rpc("revoke_module_admin"');
     expect(service).toContain("FORBIDDEN_SELF_ASSIGN");

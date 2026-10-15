@@ -37,8 +37,17 @@ function formatWhen(value: unknown) {
   }
 }
 
+const TIMESTAMP_KEYS = new Set([
+  "created_at",
+  "submitted_at",
+  "confirmed_at",
+  "registration_deadline",
+  "offer_date",
+]);
+
 function formatCellValue(key: string, value: unknown): string {
   if (value == null || value === "") return "—";
+  if (TIMESTAMP_KEYS.has(key)) return formatWhen(value);
   if (key === "storage_path" && typeof value === "string") {
     const parts = value.split(/[/\\]/);
     return parts[parts.length - 1] || "—";

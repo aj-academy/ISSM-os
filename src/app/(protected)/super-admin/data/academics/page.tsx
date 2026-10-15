@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
   PlatformDataWorkspace,
-  platformDataFormatWhen,
   type PlatformDataColumn,
 } from "@/components/super-admin/platform-data-workspace";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -44,22 +43,14 @@ const STUDENT_COLUMNS: PlatformDataColumn[] = [
   { key: "register_number", header: "Register no." },
   { key: "full_name", header: "Name" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 const FACULTY_COLUMNS: PlatformDataColumn[] = [
   { key: "employee_id", header: "Employee ID" },
   { key: "full_name", header: "Name" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 const PROGRAMME_COLUMNS: PlatformDataColumn[] = [
@@ -83,11 +74,7 @@ const SECTION_COLUMNS: PlatformDataColumn[] = [
 const ASSESSMENT_COLUMNS: PlatformDataColumn[] = [
   { key: "title", header: "Assessment" },
   { key: "status", header: "Status" },
-  {
-    key: "created_at",
-    header: "Created",
-    render: (row) => platformDataFormatWhen(row.created_at),
-  },
+  { key: "created_at", header: "Created" },
 ];
 
 export default async function GlobalSuperAdminAcademicsDataPage({
@@ -108,6 +95,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
     | Parameters<typeof PlatformDataWorkspace>[0]["staticPanels"]
     | undefined;
   let publishedMarks: number | undefined;
+  let attendanceSessions: number | undefined;
 
   try {
     if (tab === "faculty") {
@@ -119,17 +107,17 @@ export default async function GlobalSuperAdminAcademicsDataPage({
         structure: {
           sections: [
             {
-              title: "Programmes",
+              title: "Programmes · All campuses",
               columns: PROGRAMME_COLUMNS,
               rows: structure.programmes,
             },
             {
-              title: "Batches",
+              title: "Batches · Selected campus",
               columns: BATCH_COLUMNS,
               rows: structure.batches,
             },
             {
-              title: "Sections",
+              title: "Sections · Selected campus",
               columns: SECTION_COLUMNS,
               rows: structure.sections,
             },
@@ -139,11 +127,12 @@ export default async function GlobalSuperAdminAcademicsDataPage({
     } else if (tab === "performance") {
       const performance = await getPlatformAcademicPerformance();
       publishedMarks = performance.publishedMarks;
+      attendanceSessions = performance.attendanceSessions;
       staticPanels = {
         performance: {
           sections: [
             {
-              title: "Recent assessments",
+              title: "Recent assessments · Selected campus",
               columns: ASSESSMENT_COLUMNS,
               rows: performance.assessments,
             },
@@ -172,11 +161,12 @@ export default async function GlobalSuperAdminAcademicsDataPage({
       session={session}
       title="Academics Data"
       sidebarCurrent="data-academics"
-      description="Read-only student, faculty, structure, and assessment visibility."
+      description="Students, faculty, batches, sections, assessments, and attendance follow the selected campus. Programmes stay shared."
     >
       {activeTab === "performance" && !loadError && publishedMarks != null ? (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
           <MetricCard compact label="Assessments with published results" value={publishedMarks} />
+          <MetricCard compact label="Attendance sessions" value={attendanceSessions ?? 0} />
         </div>
       ) : null}
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>

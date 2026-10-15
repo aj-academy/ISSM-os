@@ -1,26 +1,27 @@
 import { PlatformDataOverview } from "@/components/super-admin/platform-data-overview";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
+import { prominentCampusName } from "@/lib/campus/view-context";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-import {
-  getPlatformDataOverview,
-  type PlatformDataOverviewDto,
-} from "@/server/services/global-admin/platform-data";
+import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
+import { getPlatformDataOverview } from "@/server/services/global-admin/platform-data";
 
 export const dynamic = "force-dynamic";
 
-const EMPTY_OVERVIEW: PlatformDataOverviewDto = {
-  admissions: { leads: 0, applications: 0, confirmed: 0, enrolled: 0 },
-  academics: { students: 0, faculty: 0, programmes: 0, enrolments: 0 },
-  placements: { companies: 0, drives: 0, registrations: 0, offers: 0 },
-};
-
 export default async function GlobalSuperAdminDataOverviewPage() {
   const session = await guardGlobalSuperAdminRoute();
-  let overview = EMPTY_OVERVIEW;
+  let overview: Awaited<ReturnType<typeof getPlatformDataOverview>> | null = null;
+  let campusName: string | null = null;
   let loadError: string | undefined;
   try {
-    overview = await getPlatformDataOverview();
+    const [data, campus] = await Promise.all([
+      getPlatformDataOverview(),
+      loadSuperAdminCampusView(),
+    ]);
+    overview = data;
+    campusName = campus?.selected
+      ? prominentCampusName(campus.selected) ?? campus.selected.name
+      : null;
   } catch (error) {
     loadError = isAppError(error)
       ? error.safeMessage
@@ -32,10 +33,12 @@ export default async function GlobalSuperAdminDataOverviewPage() {
       session={session}
       title="Global Data"
       sidebarCurrent="data"
-      description="Read-only institution-wide counts across Admissions, Academics, and Placements."
+      description="Campus figures follow the selector. Shared records stay across all campuses."
     >
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
-      <PlatformDataOverview overview={overview} />
+      {overview && !loadError ? (
+        <PlatformDataOverview overview={overview} campusName={campusName} />
+      ) : null}
     </GlobalSuperAdminPageShell>
   );
 }

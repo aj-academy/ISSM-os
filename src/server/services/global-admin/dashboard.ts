@@ -10,6 +10,7 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
+import { combineOperationalStatuses, mergeOperationalUserIds } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
@@ -36,10 +37,41 @@ export type GlobalSuperAdminDashboardDto = {
     area: string;
     actorName: string | null;
   }>;
+  recentActivityError: string | null;
 };
 
 function uniqueCount(ids: Iterable<string>) {
   return new Set(ids).size;
+}
+
+const ID_PAGE = 1000;
+
+async function collectUserIds(
+  load: (from: number, to: number) => Promise<{ ids: Array<string | null>; error: { code?: string } | null }>,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 0; page < 20; page += 1) {
+    const from = page * ID_PAGE;
+    const { ids: batch, error } = await load(from, from + ID_PAGE - 1);
+    if (error) {
+      logger.error("Dashboard id page failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    for (const id of batch) if (id) ids.push(id);
+    if (batch.length < ID_PAGE) return ids;
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
+async function countHead(
+  run: () => PromiseLike<{ count: number | null; error: { code?: string } | null }>,
+): Promise<number> {
+  const { count, error } = await run();
+  if (error) {
+    logger.error("Dashboard count failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return count ?? 0;
 }
 
 export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDashboardDto> {
@@ -47,26 +79,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
 
-  const [
-    { data: users, error: usersError },
-    { data: accessRows, error: accessError },
-    { data: adminRows, error: adminError },
-    { data: auditRows, error: auditError },
-  ] = await Promise.all([
-    supabase
-      .from("users")
-      .select("id, status, full_name, email")
-      .eq("institution_id", institutionId),
-    supabase
-      .from("user_module_access")
-      .select("user_id, module, status")
-      .eq("institution_id", institutionId)
-      .eq("status", "ACTIVE"),
-    supabase
-      .from("user_module_roles")
-      .select("user_id, status, modules!inner(code, status), roles!inner(code)")
-      .eq("institution_id", institutionId)
-      .eq("status", "ACTIVE"),
+  const [{ data: auditRows, error: auditError }] = await Promise.all([
     supabase
       .from("audit_logs")
       .select(
@@ -78,68 +91,105 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
       .limit(12),
   ]);
 
-  if (usersError || accessError || adminError) {
-    logger.error("Failed to load GSA dashboard aggregates", {
-      users: usersError?.code,
-      access: accessError?.code,
-      admins: adminError?.code,
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-
   const campusView = await loadSuperAdminCampusView();
   const selectedCampus = campusView?.selected ?? null;
-  let campusUserIds: Set<string> | null = null;
+  let populationIds: Set<string> | null = null;
   if (selectedCampus) {
-    const [{ data: campusGrants }, { data: campusStudents }] = await Promise.all([
-      supabase
-        .from("user_campus_access")
-        .select("user_id")
-        .eq("institution_id", institutionId)
-        .eq("campus_id", selectedCampus.id)
-        .eq("status", "ACTIVE"),
-      supabase
-        .from("student_profiles")
-        .select("user_id")
-        .eq("institution_id", institutionId)
-        .eq("current_campus_id", selectedCampus.id),
+    const [staffIds, studentIds] = await Promise.all([
+      collectUserIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("user_campus_access")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .eq("campus_id", selectedCampus.id)
+          .eq("status", "ACTIVE")
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      }),
+      collectUserIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("student_profiles")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .eq("current_campus_id", selectedCampus.id)
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      }),
     ]);
-    campusUserIds = new Set<string>();
-    for (const row of campusGrants ?? []) {
-      if (row.user_id) campusUserIds.add(row.user_id);
-    }
-    for (const row of campusStudents ?? []) {
-      if (row.user_id) campusUserIds.add(row.user_id);
-    }
+    populationIds = mergeOperationalUserIds(staffIds, studentIds);
   }
 
-  const campusIds = campusUserIds;
-  const scopedUsers = campusIds
-    ? (users ?? []).filter((row) => campusIds.has(row.id))
-    : (users ?? []);
-  const scopedAccess = campusIds
-    ? (accessRows ?? []).filter((row) => campusIds.has(row.user_id))
-    : (accessRows ?? []);
-  const scopedAdmins = campusIds
-    ? (adminRows ?? []).filter((row) => campusIds.has(row.user_id))
-    : (adminRows ?? []);
-
-  const userById = new Map(scopedUsers.map((row) => [row.id, row]));
-  const totalUsers = scopedUsers.length;
-  const activeUsers = scopedUsers.filter((row) => row.status === "ACTIVE").length;
-  const inactiveUsers = scopedUsers.filter(
-    (row) => row.status === "INACTIVE" || row.status === "SUSPENDED",
-  ).length;
+  const statusPages: Array<{ id: string; status: string }>[] = [];
+  let totalUsers = 0;
+  let activeUsers = 0;
+  let inactiveUsers = 0;
+  if (!populationIds) {
+    const [total, active, inactive] = await Promise.all([
+      countHead(() =>
+        supabase.from("users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
+      ),
+      countHead(() =>
+        supabase
+          .from("users")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE"),
+      ),
+      countHead(() =>
+        supabase
+          .from("users")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .in("status", ["INACTIVE", "SUSPENDED"]),
+      ),
+    ]);
+    totalUsers = total;
+    activeUsers = active;
+    inactiveUsers = inactive;
+  } else {
+    const ids = [...populationIds];
+    for (let index = 0; index < ids.length; index += 100) {
+      const chunk = ids.slice(index, index + 100);
+      const { data, error } = await supabase
+        .from("users")
+        .select("id, status")
+        .eq("institution_id", institutionId)
+        .in("id", chunk);
+      if (error) {
+        logger.error("Dashboard campus user status failed", { code: error.code });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      statusPages.push(data ?? []);
+    }
+    const totals = combineOperationalStatuses(statusPages);
+    totalUsers = totals.total;
+    activeUsers = totals.active;
+    inactiveUsers = totals.inactive;
+  }
 
   const accessByModule: Record<OsModule, Set<string>> = {
     ACADEMICS: new Set(),
     ADMISSIONS: new Set(),
     PLACEMENTS: new Set(),
   };
-  for (const row of scopedAccess) {
-    if (!isOsModule(row.module)) continue;
-    accessByModule[row.module].add(row.user_id);
-  }
+  await collectUserIds(async (from, to) => {
+    const { data, error } = await supabase
+      .from("user_module_access")
+      .select("user_id, module")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("user_id", { ascending: true })
+      .range(from, to);
+    if (error) return { ids: [], error };
+    for (const row of data ?? []) {
+      if (!isOsModule(row.module)) continue;
+      if (populationIds && !populationIds.has(row.user_id)) continue;
+      accessByModule[row.module].add(row.user_id);
+    }
+    return { ids: (data ?? []).map((row) => row.user_id), error: null };
+  });
 
   const adminByModule: Record<OsModule, Set<string>> = {
     ACADEMICS: new Set(),
@@ -147,19 +197,51 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     PLACEMENTS: new Set(),
   };
   const allAdminUsers = new Set<string>();
-  for (const row of scopedAdmins) {
-    const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
-    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
-    if (!moduleRow || moduleRow.status !== "ACTIVE" || !role) continue;
-    if (role.code !== "MODULE_ADMIN" || !isOsModule(moduleRow.code)) continue;
-    adminByModule[moduleRow.code].add(row.user_id);
-    allAdminUsers.add(row.user_id);
-  }
-
-  const inactiveWithGrants = scopedUsers.filter((user) => {
-    if (user.status === "ACTIVE") return false;
-    return OS_MODULES.some((osModule) => accessByModule[osModule].has(user.id));
+  await collectUserIds(async (from, to) => {
+    const { data, error } = await supabase
+      .from("user_module_roles")
+      .select("user_id, status, modules!inner(code, status), roles!inner(code)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("user_id", { ascending: true })
+      .range(from, to);
+    if (error) return { ids: [], error };
+    for (const row of data ?? []) {
+      const moduleRow = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+      const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+      if (!moduleRow || moduleRow.status !== "ACTIVE" || !role) continue;
+      if (role.code !== "MODULE_ADMIN" || !isOsModule(moduleRow.code)) continue;
+      if (populationIds && !populationIds.has(row.user_id)) continue;
+      adminByModule[moduleRow.code].add(row.user_id);
+      allAdminUsers.add(row.user_id);
+    }
+    return { ids: (data ?? []).map((row) => row.user_id), error: null };
   });
+
+  const inactiveIds = populationIds
+    ? new Set(
+        statusPages
+          .flat()
+          .filter((row) => row.status === "INACTIVE" || row.status === "SUSPENDED")
+          .map((row) => row.id),
+      )
+    : new Set(
+        await collectUserIds(async (from, to) => {
+          const { data, error } = await supabase
+            .from("users")
+            .select("id")
+            .eq("institution_id", institutionId)
+            .in("status", ["INACTIVE", "SUSPENDED"])
+            .order("id", { ascending: true })
+            .range(from, to);
+          return { ids: (data ?? []).map((row) => row.id), error };
+        }),
+      );
+  const inactiveHolders = new Set<string>();
+  for (const moduleIds of Object.values(accessByModule)) {
+    for (const userId of moduleIds) if (inactiveIds.has(userId)) inactiveHolders.add(userId);
+  }
+  const inactiveWithGrants = inactiveHolders.size;
 
   const attention: GlobalSuperAdminDashboardDto["attention"] = [];
   for (const osModule of OS_MODULES) {
@@ -172,10 +254,10 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
       });
     }
   }
-  if (inactiveWithGrants.length > 0) {
+  if (inactiveWithGrants > 0) {
     attention.push({
       id: "inactive-with-grants",
-      title: `${inactiveWithGrants.length} inactive user(s) still hold module grants`,
+      title: `${inactiveWithGrants} inactive user(s) still hold module grants`,
       detail: "Review Module Access for inactive accounts that retain ACTIVE grants.",
       href: "/super-admin/module-access",
     });
@@ -191,13 +273,16 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     ),
   ];
   const nameById = new Map<string, string>();
-  for (const [id, user] of userById) nameById.set(id, user.full_name);
-  const missingIds = nameLookupIds.filter((id) => !nameById.has(id));
-  if (missingIds.length > 0) {
-    const { data: extras } = await supabase
+  if (nameLookupIds.length > 0) {
+    const { data: extras, error: nameError } = await supabase
       .from("users")
       .select("id, full_name")
-      .in("id", missingIds);
+      .eq("institution_id", institutionId)
+      .in("id", nameLookupIds);
+    if (nameError) {
+      logger.error("Dashboard activity names failed", { code: nameError.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
     for (const row of extras ?? []) nameById.set(row.id, row.full_name);
   }
 
@@ -254,5 +339,6 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     },
     attention,
     recentActivity,
+    recentActivityError: auditError ? "Recent activity could not be loaded." : null,
   };
 }

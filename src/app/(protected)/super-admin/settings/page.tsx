@@ -1,13 +1,9 @@
 import { redirect } from "next/navigation";
-import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-
-export const dynamic = "force-dynamic";
 
 /**
- * No supported platform settings engine in this release.
- * Route kept so bookmarks do not 404; Settings is removed from navigation.
+ * No settings surface in this release. The Super Admin layout already
+ * requires a Global Super Admin, so this leaf only redirects.
  */
-export default async function GlobalSuperAdminSettingsPage() {
-  await guardGlobalSuperAdminRoute();
+export default function GlobalSuperAdminSettingsPage() {
   redirect("/super-admin/dashboard");
 }

@@ -4,6 +4,7 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { formatStorageBytes } from "@/lib/super-admin/format-storage-bytes";
+import { prominentCampusName } from "@/lib/campus/view-context";
 import { GSA_KPI_DEFINITIONS } from "@/lib/super-admin/kpi-definitions";
 import { moduleAccessLabel } from "@/lib/super-admin/role-labels";
 import type { GlobalSuperAdminDashboardDto } from "@/server/services/global-admin/dashboard";
@@ -25,12 +26,20 @@ export function SuperAdminDashboardView({
   data,
   platformData,
   storageOverview,
+  platformDataError,
+  storageError,
 }: {
   data: GlobalSuperAdminDashboardDto;
   platformData?: PlatformDataOverviewDto | null;
   storageOverview?: PlatformStorageOverviewDto | null;
+  platformDataError?: string;
+  storageError?: string;
 }) {
   const { kpis, moduleAdminByModule, attention, recentActivity } = data;
+  const campusScope = data.operationalCampus
+    ? prominentCampusName(data.operationalCampus) ?? data.operationalCampus.name
+    : "All campuses";
+  const sharedScope = "All campuses";
 
   return (
     <div className="space-y-5">
@@ -39,24 +48,26 @@ export function SuperAdminDashboardView({
           title="Overview"
           description={
             data.operationalCampus
-              ? `People and module access for ${data.operationalCampus.name}.`
-              : "Institution-wide platform counts."
+              ? `People and module access for ${campusScope}.`
+              : "People and module access for all campuses."
           }
         />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <MetricCard compact label="Total users" value={kpis.totalUsers} href="/super-admin/users" />
-          <MetricCard compact label="Active users" value={kpis.activeUsers} href="/super-admin/users" />
+          <MetricCard compact label="Total users" value={kpis.totalUsers} href="/super-admin/users" scope={campusScope} />
+          <MetricCard compact label="Active users" value={kpis.activeUsers} href="/super-admin/users" scope={campusScope} />
           <MetricCard
             compact
             label="Inactive users"
             value={kpis.inactiveUsers}
             href="/super-admin/users"
+            scope={campusScope}
           />
           <MetricCard
             compact
             label="Module admins"
             value={kpis.moduleAdmins}
             href="/super-admin/admins"
+            scope={campusScope}
           />
         </div>
         <p className="sr-only">
@@ -72,18 +83,21 @@ export function SuperAdminDashboardView({
             label="Academics access"
             value={kpis.academicsAccess}
             href="/super-admin/module-access"
+            scope={campusScope}
           />
           <MetricCard
             compact
             label="Admissions access"
             value={kpis.admissionsAccess}
             href="/super-admin/module-access"
+            scope={campusScope}
           />
           <MetricCard
             compact
             label="Placements access"
             value={kpis.placementsAccess}
             href="/super-admin/module-access"
+            scope={campusScope}
           />
         </div>
       </section>
@@ -163,11 +177,13 @@ export function SuperAdminDashboardView({
         )}
       </section>
 
-      {platformData ? (
+      {platformDataError ? (
+        <p className="text-sm text-destructive">{platformDataError}</p>
+      ) : platformData ? (
         <section className="space-y-2.5" aria-label="Platform data">
           <SectionHeader
             title="Platform data"
-            description="Read-only business oversight across modules."
+            description="Campus figures follow the selector. All-campuses figures stay shared."
           />
           <div className="grid gap-3 sm:grid-cols-3">
             <MetricCard
@@ -175,18 +191,21 @@ export function SuperAdminDashboardView({
               label="Admissions leads"
               value={platformData.admissions.leads}
               href="/super-admin/data/admissions"
+              scope={sharedScope}
             />
             <MetricCard
               compact
               label="Active students"
               value={platformData.academics.students}
               href="/super-admin/data/academics"
+              scope={campusScope}
             />
             <MetricCard
               compact
               label="Placement drives"
               value={platformData.placements.drives}
               href="/super-admin/data/placements"
+              scope={sharedScope}
             />
           </div>
           <div className="flex flex-wrap gap-2">
@@ -198,7 +217,9 @@ export function SuperAdminDashboardView({
         </section>
       ) : null}
 
-      {storageOverview ? (
+      {storageError ? (
+        <p className="text-sm text-destructive">{storageError}</p>
+      ) : storageOverview ? (
         <section className="space-y-2.5" aria-label="Storage usage">
           <SectionHeader title="File storage" description="Object storage from document metadata." />
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -207,12 +228,14 @@ export function SuperAdminDashboardView({
               label="Total file storage"
               value={formatStorageBytes(storageOverview.totals.fileStorageBytes)}
               href="/super-admin/storage"
+              scope={sharedScope}
             />
             <MetricCard
               compact
               label="Total files"
               value={storageOverview.totals.fileCount}
               href="/super-admin/storage"
+              scope={sharedScope}
             />
           </div>
         </section>
@@ -234,7 +257,9 @@ export function SuperAdminDashboardView({
           title="Recent platform activity"
           description="Latest access and status governance events."
         />
-        {recentActivity.length === 0 ? (
+        {data.recentActivityError ? (
+          <p className="text-sm text-destructive">{data.recentActivityError}</p>
+        ) : recentActivity.length === 0 ? (
           <p className="text-sm text-muted-foreground">No recent platform governance activity.</p>
         ) : (
           <ul className="space-y-3">

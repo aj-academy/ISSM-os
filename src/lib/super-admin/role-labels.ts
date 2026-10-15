@@ -1,5 +1,9 @@
 import { MODULE_LABEL, type OsModule } from "@/lib/modules/catalog";
-import { ADMISSIONS_STAFF_ROLE_LABELS, isAdmissionsStaffRole } from "@/types/admissions";
+import {
+  ADMISSIONS_STAFF_ROLE_LABELS,
+  ADMISSIONS_STAFF_ROLES,
+  isAdmissionsStaffRole,
+} from "@/types/admissions";
 
 const PLATFORM_ROLE_LABELS: Record<string, string> = {
   GLOBAL_SUPER_ADMIN: "Global Super Admin",
@@ -37,6 +41,11 @@ export function moduleAdminDisplayLabel(module: OsModule): string {
 export function moduleAccessLabel(code: OsModule): string {
   return MODULE_LABEL[code];
 }
+
+export const DIRECTORY_ROLE_FILTERS = [
+  ...Object.keys(PLATFORM_ROLE_LABELS),
+  ...ADMISSIONS_STAFF_ROLES,
+].filter((code, index, all) => all.indexOf(code) === index);
 
 export function userStatusLabel(status: string): string {
   if (status === "ACTIVE") return "Active";

@@ -58,7 +58,7 @@ export async function listGovernanceRoles(): Promise<GovernanceRoleRow[]> {
   ] = await Promise.all([
     supabase
       .from("user_roles")
-      .select("user_id, status, users!inner(institution_id), roles!inner(code)")
+      .select("user_id, status, users!user_roles_user_id_fkey!inner(institution_id), roles!inner(code)")
       .eq("status", "ACTIVE")
       .eq("users.institution_id", institutionId),
     supabase

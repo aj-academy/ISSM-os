@@ -32,7 +32,8 @@ describe("Super Admin Phase 3 — governance closure", () => {
     expect(links).not.toContain('key: "settings"');
     expect(links).not.toContain("/super-admin/settings");
     expect(settingsPage).toContain('redirect("/super-admin/dashboard")');
-    expect(settingsPage).toContain("guardGlobalSuperAdminRoute");
+    expect(settingsPage).not.toContain("guardGlobalSuperAdminRoute");
+    expect(read("src/app/(protected)/super-admin/layout.tsx")).toContain("guardGlobalSuperAdminRoute");
   });
 
   it("keeps Deleted Leads route under System with Admissions labeling", () => {
