@@ -78,9 +78,15 @@ export default async function DataProtectionTrashPage({
       session={session}
       title="Trash & Recovery"
       sidebarCurrent="data-protection-trash"
-      description="Recover soft-deleted Admissions leads. Permanent deletion is not available."
+      description="Recover soft-deleted Admissions leads. Permanent deletion is not available in this release."
     >
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading deleted leads…</p>}>
+      <Suspense
+        fallback={
+          <p className="rounded-[12px] border border-[var(--issm-line)] bg-white px-4 py-8 text-center text-sm text-muted-foreground">
+            Loading deleted leads…
+          </p>
+        }
+      >
         <DataProtectionTrashWorkspace
           initial={initial}
           loadError={loadError}
