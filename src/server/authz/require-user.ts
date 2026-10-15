@@ -184,6 +184,19 @@ export async function requireGlobalSuperAdmin(): Promise<SessionUser> {
   return session;
 }
 
+/**
+ * Data Protection authority.
+ * Legacy SUPER_ADMIN remains inside isGlobalSuperAdminRole for existing
+ * console checks. It does not receive restore or Trash access.
+ */
+export async function requireCanonicalGlobalSuperAdmin(): Promise<SessionUser> {
+  const session = await requireActiveUser();
+  if (!session.roles.includes("GLOBAL_SUPER_ADMIN")) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  return session;
+}
+
 export async function requireModuleAdmin(moduleCode: OsModule | string): Promise<SessionUser> {
   const session = await requireActiveUser();
   const code = String(moduleCode).toUpperCase();
