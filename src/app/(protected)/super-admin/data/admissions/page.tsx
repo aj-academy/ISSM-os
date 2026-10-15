@@ -6,6 +6,7 @@ import {
 } from "@/components/super-admin/platform-data-workspace";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   listPlatformAdmissionsStaff,
   listPlatformApplications,
@@ -85,6 +86,7 @@ export default async function GlobalSuperAdminAdmissionsDataPage({
   searchParams: SearchParams;
 }) {
   const session = await guardGlobalSuperAdminRoute();
+  const timeZone = await getInstitutionTimezone(session.user.institution_id);
   const params = await searchParams;
   const tab = first(params.tab) ?? "leads";
   const q = first(params.q)?.trim() || undefined;
@@ -153,6 +155,7 @@ export default async function GlobalSuperAdminAdmissionsDataPage({
           columns={columns}
           listResult={listResult}
           loadError={loadError}
+          timeZone={timeZone}
           staticPanels={staticPanels}
           statusOptions={
             activeTab === "leads"

@@ -9,6 +9,7 @@ import {
 } from "@/components/super-admin/super-admin-icon-action";
 import { Button } from "@/components/ui/button";
 import type { PlatformDataListResult } from "@/server/services/global-admin/platform-data";
+import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
 import { cn } from "@/lib/utils";
 
 export type PlatformDataTab = {
@@ -25,16 +26,9 @@ export type PlatformDataColumn = {
 
 const SENSITIVE_KEY = /secret|password|token|api[_-]?key|credential|private[_-]?key/i;
 
-function formatWhen(value: unknown) {
+function formatWhen(value: unknown, timeZone: string | null) {
   if (typeof value !== "string" || !value) return "—";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(value));
-  } catch {
-    return value;
-  }
+  return formatInstantInTimeZone(value, timeZone);
 }
 
 const TIMESTAMP_KEYS = new Set([
@@ -45,9 +39,9 @@ const TIMESTAMP_KEYS = new Set([
   "offer_date",
 ]);
 
-function formatCellValue(key: string, value: unknown): string {
+function formatCellValue(key: string, value: unknown, timeZone: string | null): string {
   if (value == null || value === "") return "—";
-  if (TIMESTAMP_KEYS.has(key)) return formatWhen(value);
+  if (TIMESTAMP_KEYS.has(key)) return formatWhen(value, timeZone);
   if (key === "storage_path" && typeof value === "string") {
     const parts = value.split(/[/\\]/);
     return parts[parts.length - 1] || "—";
@@ -59,12 +53,12 @@ function formatCellValue(key: string, value: unknown): string {
   return JSON.stringify(value);
 }
 
-function detailEntries(row: Record<string, unknown>) {
+function detailEntries(row: Record<string, unknown>, timeZone: string | null) {
   return Object.entries(row)
     .filter(([key]) => !SENSITIVE_KEY.test(key))
     .map(([key, value]) => ({
       key,
-      value: key === "storage_path" ? formatCellValue(key, value) : formatCellValue(key, value),
+      value: formatCellValue(key, value, timeZone),
     }));
 }
 
@@ -82,9 +76,9 @@ function defaultRowTitle(row: Record<string, unknown>) {
   return "Record details";
 }
 
-function defaultRowSubtitle(row: Record<string, unknown>) {
+function defaultRowSubtitle(row: Record<string, unknown>, timeZone: string | null) {
   if (typeof row.status === "string") return row.status;
-  if (typeof row.created_at === "string") return formatWhen(row.created_at);
+  if (typeof row.created_at === "string") return formatWhen(row.created_at, timeZone);
   return undefined;
 }
 
@@ -96,8 +90,9 @@ export function PlatformDataWorkspace({
   statusOptions,
   emptyMessage = "No records match the current filters.",
   staticPanels,
+  timeZone = null,
   detailTitle = defaultRowTitle,
-  detailSubtitle = defaultRowSubtitle,
+  detailSubtitle,
 }: {
   tabs: PlatformDataTab[];
   columns: PlatformDataColumn[];
@@ -106,6 +101,7 @@ export function PlatformDataWorkspace({
   statusOptions?: { value: string; label: string }[];
   emptyMessage?: string;
   /** Read-only multi-section tables for non-paginated tabs */
+  timeZone?: string | null;
   staticPanels?: Record<
     string,
     {
@@ -120,6 +116,7 @@ export function PlatformDataWorkspace({
   detailTitle?: (row: Record<string, unknown>) => string;
   detailSubtitle?: (row: Record<string, unknown>) => string | undefined;
 }) {
+  const resolveSubtitle = detailSubtitle ?? ((row: Record<string, unknown>) => defaultRowSubtitle(row, timeZone));
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -245,7 +242,7 @@ export function PlatformDataWorkspace({
                           <td key={column.key} className={cn("py-2 pr-3", column.className)}>
                             {column.render
                               ? column.render(row)
-                              : formatCellValue(column.key, row[column.key])}
+                              : formatCellValue(column.key, row[column.key], timeZone)}
                           </td>
                         ))}
                         <td className="py-2">
@@ -333,7 +330,7 @@ export function PlatformDataWorkspace({
                               >
                                 {column.render
                                   ? column.render(row)
-                                  : formatCellValue(column.key, row[column.key])}
+                                  : formatCellValue(column.key, row[column.key], timeZone)}
                               </td>
                             ))}
                             <td className="py-2">
@@ -361,7 +358,7 @@ export function PlatformDataWorkspace({
       {selected ? (
         <AcademicsLargeModal
           title={detailTitle(selected)}
-          subtitle={detailSubtitle(selected)}
+          subtitle={resolveSubtitle(selected)}
           onClose={() => setSelected(null)}
           footer={
             <Button type="button" size="compact" variant="outline" onClick={() => setSelected(null)}>
@@ -370,7 +367,7 @@ export function PlatformDataWorkspace({
           }
         >
           <dl className="grid gap-2 sm:grid-cols-2">
-            {detailEntries(selected).map((entry) => (
+            {detailEntries(selected, timeZone).map((entry) => (
               <div
                 key={entry.key}
                 className="rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
