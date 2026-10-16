@@ -34,7 +34,7 @@ function mapLeadItem(row: DeletedLeadListItem): DeletedLeadListItem & Centralize
     reference: row.leadNumber,
     campusId: null,
     campusName: null,
-    deletionReason: null,
+    deletionReason: row.deletionReason,
     recoveryStatus: row.code,
   };
 }

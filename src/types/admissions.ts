@@ -749,6 +749,8 @@ export type AdmissionLead = {
   /** Soft-delete timestamp when removed from Command Desk (retained for Super Admin). */
   deleted_at?: string | null;
   deleted_by?: string | null;
+  /** Optional staff reason when archiving (soft-deleting) from Command Desk. */
+  deletion_reason?: string | null;
 };
 
 /** Retention row for Super Admin after CRM soft-delete. */
@@ -770,6 +772,7 @@ export type AdmissionDeletedLead = {
   deleted_by: string | null;
   deleted_by_name: string | null;
   deleted_at: string;
+  deletion_reason?: string | null;
 };
 
 export type CreateAdmissionLeadResult = {

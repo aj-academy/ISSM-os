@@ -69,7 +69,48 @@ export async function listDeletedLeadsForDataProtection(
   if (parsed.code === "NOT_AUTHORIZED") {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
-  return parsed;
+  const leadIds = parsed.items.map((item) => item.leadId);
+  if (leadIds.length === 0) return parsed;
+
+  const { data: reasonRows, error: reasonError } = await supabase
+    .from("admission_deleted_leads")
+    .select("lead_id, deletion_reason")
+    .in("lead_id", leadIds);
+  // deletion_reason lands with 20261016120000; keep trash usable before deploy.
+  if (reasonError) return parsed;
+  const reasonByLead = new Map<string, string | null>();
+  for (const row of reasonRows ?? []) {
+    const reason = row.deletion_reason;
+    reasonByLead.set(
+      String(row.lead_id),
+      typeof reason === "string" && reason.trim() ? reason.trim() : null,
+    );
+  }
+  return {
+    ...parsed,
+    items: parsed.items.map((item) => ({
+      ...item,
+      deletionReason: item.deletionReason ?? reasonByLead.get(item.leadId) ?? null,
+    })),
+  };
+}
+
+async function loadLeadDeletionReason(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  leadId: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("admission_deleted_leads")
+    .select("deletion_reason, snapshot")
+    .eq("lead_id", leadId)
+    .maybeSingle();
+  if (error || !data) return null;
+  if (typeof data.deletion_reason === "string" && data.deletion_reason.trim()) {
+    return data.deletion_reason.trim();
+  }
+  const snapshot = data.snapshot as { deletion_reason?: unknown } | null;
+  const fromSnapshot = snapshot?.deletion_reason;
+  return typeof fromSnapshot === "string" && fromSnapshot.trim() ? fromSnapshot.trim() : null;
 }
 
 export async function previewAdmissionLeadRestore(leadId: string): Promise<LeadRestorePreview> {
@@ -88,7 +129,9 @@ export async function previewAdmissionLeadRestore(leadId: string): Promise<LeadR
   if (parsed.code === "NOT_AUTHORIZED") {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
-  return parsed;
+  if (parsed.deletionReason) return parsed;
+  const deletionReason = await loadLeadDeletionReason(supabase, leadId);
+  return deletionReason ? { ...parsed, deletionReason } : parsed;
 }
 
 export async function restoreAdmissionDeletedLead(input: {

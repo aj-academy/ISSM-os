@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import {
+  ADMISSION_LEAD_ARCHIVE_REASON_LABELS,
   admissionLeadAssignSchema,
   admissionLeadBulkDeleteSchema,
   admissionLeadConvertSchema,
@@ -16,6 +17,7 @@ import {
   admissionsLeadsListQuerySchema,
   admissionsListOffset,
   zodFieldErrors,
+  type AdmissionLeadArchiveReason,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
@@ -32,7 +34,6 @@ import { assertAssigneeEligible } from "@/server/services/admissions/lead-assign
 import {
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
-  admissionLeadDisplayName,
   isAdmissionLeadConvertibleStatus,
   type AdmissionApplicant,
   type AdmissionDeletedLead,
@@ -859,9 +860,30 @@ export type DeleteLeadsResult = {
   skipped: Array<{ leadId: string; reason: string }>;
 };
 
+function formatLeadArchiveReason(
+  reason: AdmissionLeadArchiveReason | undefined,
+  reasonNotes: string | undefined,
+): string | null {
+  if (!reason) return null;
+  const label = ADMISSION_LEAD_ARCHIVE_REASON_LABELS[reason];
+  const notes = reasonNotes?.trim();
+  if (reason === "OTHER") return notes ? `Other: ${notes}` : "Other";
+  return notes ? `${label}: ${notes}` : label;
+}
+
+type ArchiveAdmissionLeadRpcResult = {
+  code?: string;
+  message?: string;
+  leadId?: string;
+  status?: string;
+  deletedAt?: string;
+  deletionReason?: string | null;
+};
+
 /**
- * Soft-delete leads from Command Desk and retain a Super Admin archive snapshot.
- * Converted / already-deleted leads are skipped.
+ * Soft-delete (archive) leads via canonical SECURITY DEFINER RPC.
+ * Direct PostgREST updates to deleted_at / deleted_by / deletion_reason are blocked.
+ * Converted / already-archived / out-of-scope leads are skipped.
  */
 export async function deleteLeads(input: unknown, clientInstitutionId: string): Promise<DeleteLeadsResult> {
   requireConfigured();
@@ -870,102 +892,63 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
   const data = parseOrThrow(admissionLeadBulkDeleteSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const nowIso = new Date().toISOString();
-  const actorName = ctx.session.user.full_name ?? ctx.session.user.email ?? null;
+  const deletionReason = formatLeadArchiveReason(data.reason, data.reasonNotes);
 
   const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
 
   for (const leadId of data.leadIds) {
-    const { data: lead, error: leadError } = await supabase
+    const { data: before, error: beforeError } = await supabase
       .from("admission_leads")
-      .select(
-        "*, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
-      )
+      .select("*")
       .eq("id", leadId)
       .eq("institution_id", institutionId)
       .maybeSingle();
-    if (leadError) {
+    if (beforeError) {
       result.skipped.push({ leadId, reason: "Unable to load lead." });
       continue;
     }
-    if (!lead) {
+    if (!before) {
       result.skipped.push({ leadId, reason: "Lead not found." });
       continue;
     }
-    if (lead.deleted_at) {
-      result.skipped.push({ leadId, reason: "Lead is already deleted." });
-      continue;
-    }
-    if (lead.status === "CONVERTED") {
-      result.skipped.push({ leadId, reason: "Converted leads cannot be deleted." });
-      continue;
-    }
 
-    const assignee = one(
-      lead.users as { full_name: string } | { full_name: string }[] | null,
-    );
-    const displayName = admissionLeadDisplayName({
-      first_name: lead.first_name as string,
-      middle_name: (lead.middle_name as string | null) ?? null,
-      last_name: lead.last_name as string,
+    const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
+      p_lead_id: leadId,
+      p_deletion_reason: deletionReason,
     });
-    const { users: _users, ...leadSnapshot } = lead as Record<string, unknown>;
-
-    const { error: archiveError } = await supabase.from("admission_deleted_leads").upsert(
-      {
-        institution_id: institutionId,
-        lead_id: leadId,
-        lead_number: lead.lead_number,
-        display_name: displayName,
-        mobile: lead.mobile ?? null,
-        email: lead.email ?? null,
-        source: lead.source ?? null,
-        status_before: lead.status,
-        assigned_to_user_id: lead.assigned_to_user_id ?? null,
-        assigned_to_name: assignee?.full_name ?? null,
-        programme_id: lead.programme_id ?? null,
-        admission_program_offering_id: lead.admission_program_offering_id ?? null,
-        snapshot: leadSnapshot,
-        deleted_by: ctx.session.user.id,
-        deleted_by_name: actorName,
-        deleted_at: nowIso,
-      },
-      { onConflict: "lead_id" },
-    );
-    if (archiveError) {
-      logger.error("Lead delete archive failed", {
-        code: archiveError.code,
-        message: archiveError.message,
+    if (rpcError) {
+      logger.error("Lead archive RPC failed", {
+        code: rpcError.code,
+        message: rpcError.message,
       });
-      result.skipped.push({ leadId, reason: "Unable to archive lead for Super Admin." });
+      result.skipped.push({ leadId, reason: "Unable to archive lead." });
       continue;
     }
 
+    const payload = (rpcData ?? {}) as ArchiveAdmissionLeadRpcResult;
+    const code = typeof payload.code === "string" ? payload.code : "ARCHIVE_FAILED";
+    if (code !== "ARCHIVED") {
+      result.skipped.push({
+        leadId,
+        reason:
+          typeof payload.message === "string" && payload.message
+            ? payload.message
+            : "Unable to archive lead.",
+      });
+      continue;
+    }
+
+    const deletedAt =
+      typeof payload.deletedAt === "string" ? payload.deletedAt : new Date().toISOString();
     const nextStatus =
-      lead.status === "CLOSED" || !ADMISSION_LEAD_TRANSITIONS[lead.status as AdmissionLeadStatus]?.includes("CLOSED")
-        ? (lead.status as string)
-        : "CLOSED";
+      typeof payload.status === "string" ? payload.status : (before.status as string);
 
-    const { error: updateError } = await supabase
-      .from("admission_leads")
-      .update({
-        status: nextStatus,
-        deleted_at: nowIso,
-        deleted_by: ctx.session.user.id,
-        updated_by: ctx.session.user.id,
-      })
-      .eq("id", leadId)
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null);
-    if (updateError) {
-      result.skipped.push({ leadId, reason: "Unable to delete lead." });
-      continue;
-    }
-
-    await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(lead as AdmissionLead), {
-      deleted_at: nowIso,
+    await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(before as AdmissionLead), {
+      deleted_at: deletedAt,
       status: nextStatus,
       archived: true,
+      deletion_reason: deletionReason,
+      via: "archive_admission_lead",
     });
     result.deleted += 1;
   }
@@ -1301,11 +1284,13 @@ export async function getLeadStatusCounts() {
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .eq("status", "NEW"),
     supabase
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .in("status", openStatuses)
       .gte("next_follow_up_at", todayStart)
       .lte("next_follow_up_at", todayEnd),
@@ -1313,17 +1298,20 @@ export async function getLeadStatusCounts() {
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .in("status", openStatuses)
       .lt("next_follow_up_at", todayStart),
     supabase
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .eq("status", "QUALIFIED"),
     supabase
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .eq("status", "CONVERTED"),
   ]);
 

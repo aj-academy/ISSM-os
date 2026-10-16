@@ -89,7 +89,7 @@ function one<T>(value: T | T[] | null | undefined): T | null {
 const CALL_SELECT = `
   *,
   users!admission_lead_calls_staff_user_id_fkey ( full_name ),
-  admission_leads!inner ( lead_number, first_name, middle_name, last_name, mobile, assigned_to_user_id, programme_id )
+  admission_leads!inner ( lead_number, first_name, middle_name, last_name, mobile, assigned_to_user_id, programme_id, deleted_at )
 `;
 
 function mapCallRow(row: Record<string, unknown>): AdmissionLeadCall {
@@ -289,6 +289,7 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
     .from("admission_lead_calls")
     .select(CALL_SELECT, { count: "exact" })
     .eq("institution_id", institutionId)
+    .is("admission_leads.deleted_at", null)
     .order("called_at", { ascending: false })
     .range(from, to);
   pageRequest = applyCallFilters(pageRequest, scopedQuery, ctx.session.user.id, timeZone);
@@ -303,10 +304,11 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
       staff_user_id,
       called_at,
       users!admission_lead_calls_staff_user_id_fkey ( full_name ),
-      admission_leads!inner ( programme_id, lead_number, first_name, last_name, mobile )
+      admission_leads!inner ( programme_id, lead_number, first_name, last_name, mobile, deleted_at )
     `,
     )
     .eq("institution_id", institutionId)
+    .is("admission_leads.deleted_at", null)
     .order("called_at", { ascending: false })
     .limit(5000);
   aggRequest = applyCallFilters(aggRequest, scopedQuery, ctx.session.user.id, timeZone);

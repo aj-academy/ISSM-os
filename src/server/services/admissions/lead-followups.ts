@@ -113,7 +113,7 @@ function endOfUtcDay(date = new Date()) {
 const FOLLOWUP_SELECT = `
   *,
   admission_leads!admission_lead_followups_lead_id_fkey!inner (
-    lead_number, first_name, middle_name, last_name, assigned_to_user_id, programme_id,
+    lead_number, first_name, middle_name, last_name, assigned_to_user_id, programme_id, deleted_at,
     programmes!admission_leads_programme_id_fkey ( code, name )
   )
 `;
@@ -149,9 +149,10 @@ export async function createScheduledFollowup(input: unknown, clientInstitutionI
 
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
-    .select("id, status")
+    .select("id, status, deleted_at")
     .eq("id", data.leadId)
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -353,7 +354,8 @@ export async function listFollowups(input: unknown) {
   let request = supabase
     .from("admission_lead_followups")
     .select(FOLLOWUP_SELECT)
-    .eq("institution_id", institutionId);
+    .eq("institution_id", institutionId)
+    .is("admission_leads.deleted_at", null);
 
   if (query.scope === "MY") {
     request = request.eq("admission_leads.assigned_to_user_id", ctx.session.user.id);
@@ -400,7 +402,7 @@ export async function listFollowups(input: unknown) {
 }
 
 const FOLLOWUP_WORK_QUEUE_COUNT_SELECT =
-  "id, admission_leads!admission_lead_followups_lead_id_fkey!inner ( assigned_to_user_id, programme_id )";
+  "id, admission_leads!admission_lead_followups_lead_id_fkey!inner ( assigned_to_user_id, programme_id, deleted_at )";
 
 export async function countFollowupsForWorkQueue(input: unknown): Promise<number> {
   requireConfigured();
@@ -415,7 +417,8 @@ export async function countFollowupsForWorkQueue(input: unknown): Promise<number
   let request = supabase
     .from("admission_lead_followups")
     .select(FOLLOWUP_WORK_QUEUE_COUNT_SELECT, { count: "exact", head: true })
-    .eq("institution_id", institutionId);
+    .eq("institution_id", institutionId)
+    .is("admission_leads.deleted_at", null);
 
   if (query.scope === "MY") {
     request = request.eq("admission_leads.assigned_to_user_id", ctx.session.user.id);
