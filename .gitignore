@@ -54,3 +54,6 @@ tmp-qa-artifacts/
 # Isolated Phase 2 DB harness runtime
 .tmp-phase2-db/
 
+
+.tmp-phase4-db/
+

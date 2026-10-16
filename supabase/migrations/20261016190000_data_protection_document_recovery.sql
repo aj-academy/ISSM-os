@@ -139,12 +139,16 @@ alter table public.admission_application_documents
 create or replace function public.data_protection_document_recovery_set_updated_at()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 begin
   new.updated_at := now();
   return new;
 end;
 $$;
+
+revoke all on function public.data_protection_document_recovery_set_updated_at()
+  from public, anon, authenticated;
 
 drop trigger if exists data_protection_document_recovery_set_updated_at
   on public.data_protection_document_recovery;
@@ -168,9 +172,12 @@ create policy data_protection_doc_recovery_select_gsa
 -- ---------------------------------------------------------------------------
 -- Audit helper
 -- ---------------------------------------------------------------------------
+-- Drop prior signature if an earlier draft of this migration was applied in a disposable DB.
+drop function if exists public.data_protection_write_document_audit(uuid, uuid, text, uuid, jsonb, text, text);
 create or replace function public.data_protection_write_document_audit(
   p_institution_id uuid,
   p_actor_user_id uuid,
+  p_actor_role text,
   p_action text,
   p_entity_id uuid,
   p_after jsonb,
@@ -182,7 +189,14 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_role text := coalesce(nullif(btrim(p_actor_role), ''), 'UNKNOWN');
 begin
+  -- Never attribute staff actions to GLOBAL_SUPER_ADMIN.
+  if v_role = 'GLOBAL_SUPER_ADMIN' and not public.is_canonical_global_super_admin() then
+    v_role := 'ADMISSIONS_STAFF';
+  end if;
+
   insert into public.audit_logs (
     institution_id,
     actor_user_id,
@@ -197,7 +211,7 @@ begin
   ) values (
     p_institution_id,
     p_actor_user_id,
-    'GLOBAL_SUPER_ADMIN',
+    v_role,
     p_action,
     'DATA_PROTECTION_DOCUMENT_RECOVERY',
     p_entity_id,
@@ -212,7 +226,7 @@ exception
 end;
 $$;
 
-revoke all on function public.data_protection_write_document_audit(uuid, uuid, text, uuid, jsonb, text, text)
+revoke all on function public.data_protection_write_document_audit(uuid, uuid, text, text, uuid, jsonb, text, text)
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -288,7 +302,10 @@ begin
       original_object_etag = p_original_object_etag,
       failure_code = null,
       failure_reason = null,
-      correlation_id = coalesce(nullif(btrim(p_correlation_id), ''), correlation_id),
+      correlation_id = case
+        when length(btrim(coalesce(p_correlation_id, ''))) >= 8 then btrim(p_correlation_id)
+        else correlation_id
+      end,
       updated_at = now()
   where id = p_recovery_id
   returning * into v_row;
@@ -305,6 +322,7 @@ begin
   perform public.data_protection_write_document_audit(
     v_row.institution_id,
     v_row.initiated_by,
+    case when public.is_canonical_global_super_admin() then 'GLOBAL_SUPER_ADMIN' else 'ADMISSIONS_STAFF' end,
     'DOCUMENT_QUARANTINED',
     v_row.id,
     jsonb_build_object(
@@ -411,7 +429,10 @@ begin
       restored_at = now(),
       failure_code = null,
       failure_reason = null,
-      correlation_id = coalesce(nullif(btrim(p_correlation_id), ''), correlation_id),
+      correlation_id = case
+        when length(btrim(coalesce(p_correlation_id, ''))) >= 8 then btrim(p_correlation_id)
+        else correlation_id
+      end,
       updated_at = now()
   where id = p_recovery_id
   returning * into v_row;
@@ -419,6 +440,7 @@ begin
   perform public.data_protection_write_document_audit(
     v_row.institution_id,
     v_actor,
+    'GLOBAL_SUPER_ADMIN',
     'DOCUMENT_RESTORED',
     v_row.id,
     jsonb_build_object(
@@ -458,6 +480,20 @@ begin
     raise exception 'DATA_PROTECTION_FORBIDDEN: authentication required';
   end if;
 
+  select * into v_row
+  from public.data_protection_document_recovery
+  where id = p_recovery_id
+  for update;
+
+  if not found then
+    raise exception 'DATA_PROTECTION_NOT_FOUND: recovery record missing';
+  end if;
+
+  -- Only the initiating actor or canonical GSA may mark failure / reconciliation.
+  if not public.is_canonical_global_super_admin() and v_actor <> v_row.initiated_by then
+    raise exception 'DATA_PROTECTION_FORBIDDEN: only the initiator or GLOBAL_SUPER_ADMIN may mark failure';
+  end if;
+
   update public.data_protection_document_recovery
   set operation_status = case
         when p_needs_reconciliation then 'NEEDS_RECONCILIATION'
@@ -469,13 +505,10 @@ begin
   where id = p_recovery_id
   returning * into v_row;
 
-  if not found then
-    raise exception 'DATA_PROTECTION_NOT_FOUND: recovery record missing';
-  end if;
-
   perform public.data_protection_write_document_audit(
     v_row.institution_id,
     coalesce(v_actor, v_row.initiated_by),
+    case when public.is_canonical_global_super_admin() then 'GLOBAL_SUPER_ADMIN' else 'ADMISSIONS_STAFF' end,
     'DOCUMENT_RECOVERY_FAILED',
     v_row.id,
     jsonb_build_object(
@@ -626,6 +659,7 @@ begin
   perform public.data_protection_write_document_audit(
     v_row.institution_id,
     v_actor,
+    case when public.is_canonical_global_super_admin() then 'GLOBAL_SUPER_ADMIN' else 'ADMISSIONS_STAFF' end,
     'DOCUMENT_QUARANTINE_REQUESTED',
     v_row.id,
     jsonb_build_object(
