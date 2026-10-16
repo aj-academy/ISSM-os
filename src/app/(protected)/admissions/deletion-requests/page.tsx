@@ -1,15 +1,15 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsDeletionRequestsWorkspace } from "@/components/admissions/deletion-requests-workspace";
 import {
+  parseDeletedLeadDateGroupList,
   parseDeletionRequestList,
-  parseStaffDeletedLeadList,
 } from "@/lib/data-protection/deletion-requests";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import {
+  listDeletedLeadDateGroups,
   listDeletionRequestsForDataProtection,
-  listStaffDeletedLeadsForDeletionRequest,
 } from "@/server/services/data-protection/deletion-requests";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +20,11 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-const EMPTY_LEADS = parseStaffDeletedLeadList({
+const EMPTY_GROUPS = parseDeletedLeadDateGroupList({
   code: "OK",
+  timezone: null,
   total: 0,
-  limit: 25,
+  limit: 30,
   offset: 0,
   items: [],
   institutionId: null,
@@ -49,13 +50,13 @@ export default async function AdmissionsDeletionRequestsPage({
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
-  const page = Math.max(1, Number(first(params.page) ?? "1") || 1);
+  const groupsPage = Math.max(1, Number(first(params.gpage) ?? "1") || 1);
   const requestsPage = Math.max(1, Number(first(params.rpage) ?? "1") || 1);
-  const pageSize = 25;
+  const groupsPageSize = 30;
   const requestsPageSize = 25;
   const search = first(params.q)?.trim() || undefined;
 
-  let deletedLeads = EMPTY_LEADS;
+  let dateGroups = EMPTY_GROUPS;
   let myRequests = EMPTY_REQUESTS;
   let loadError: string | undefined;
 
@@ -65,11 +66,11 @@ export default async function AdmissionsDeletionRequestsPage({
     loadError = "Deletion review requests are available to Admissions leads writers only.";
   } else {
     try {
-      const [leads, requests] = await Promise.all([
-        listStaffDeletedLeadsForDeletionRequest({
+      const [groups, requests] = await Promise.all([
+        listDeletedLeadDateGroups({
           search,
-          limit: pageSize,
-          offset: (page - 1) * pageSize,
+          limit: groupsPageSize,
+          offset: (groupsPage - 1) * groupsPageSize,
         }),
         listDeletionRequestsForDataProtection(
           {
@@ -81,7 +82,7 @@ export default async function AdmissionsDeletionRequestsPage({
           "staff",
         ),
       ]);
-      deletedLeads = leads;
+      dateGroups = groups;
       myRequests = requests;
     } catch (error) {
       loadError = isAppError(error)
@@ -97,11 +98,11 @@ export default async function AdmissionsDeletionRequestsPage({
         pageSubtitle="Request Global Super Admin review for soft-deleted Admissions leads. Permanent deletion is not available."
       />
       <AdmissionsDeletionRequestsWorkspace
-        deletedLeads={deletedLeads}
+        dateGroups={dateGroups}
         myRequests={myRequests}
         loadError={loadError}
-        page={page}
-        pageSize={pageSize}
+        groupsPage={groupsPage}
+        groupsPageSize={groupsPageSize}
         requestsPage={requestsPage}
         requestsPageSize={requestsPageSize}
       />

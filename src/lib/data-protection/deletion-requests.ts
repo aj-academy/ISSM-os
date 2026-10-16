@@ -136,10 +136,14 @@ export type StaffDeletedLeadForRequest = {
   source: string | null;
   deletedAt: string;
   deletedByName: string | null;
+  deletionReason?: string | null;
   eligibility: string;
   pendingRequestReference: string | null;
   pendingRequestId: string | null;
   pendingIsOwn: boolean;
+  reviewStatus?: DeletionRequestStatus | null;
+  batchReference?: string | null;
+  selectable?: boolean;
 };
 
 export type StaffDeletedLeadList = {
@@ -149,6 +153,8 @@ export type StaffDeletedLeadList = {
   offset: number;
   items: StaffDeletedLeadForRequest[];
   institutionId: string | null;
+  archivedDate?: string | null;
+  timezone?: string | null;
 };
 
 export type DeletionRequestMutationResult = {
@@ -158,6 +164,122 @@ export type DeletionRequestMutationResult = {
   status: DeletionRequestStatus | null;
   requestId: string | null;
   message: string | null;
+  purgeAuthorized: false;
+  idempotent: boolean;
+};
+
+export const DELETION_BATCH_STATUSES = [
+  "PENDING",
+  "PARTIALLY_REVIEWED",
+  "APPROVED",
+  "REJECTED",
+  "COMPLETED_MIXED",
+  "CANCELLED",
+] as const;
+
+export type DeletionBatchStatus = (typeof DELETION_BATCH_STATUSES)[number];
+
+export type DeletedLeadDateGroup = {
+  archivedDate: string;
+  archivedTotal: number;
+  awaitingRequest: number;
+  pendingReview: number;
+  approved: number;
+  rejected: number;
+  cancelled: number;
+};
+
+export type DeletedLeadDateGroupList = {
+  code: "OK" | "NOT_AUTHORIZED" | "UNAVAILABLE";
+  timezone: string | null;
+  total: number;
+  limit: number;
+  offset: number;
+  items: DeletedLeadDateGroup[];
+  institutionId: string | null;
+};
+
+export type DeletionBatchListItem = {
+  id: string;
+  batchReference: string;
+  institutionId: string;
+  institutionName: string;
+  requestedByUserId: string;
+  requesterName: string;
+  commonReason: string;
+  status: DeletionBatchStatus;
+  requestedAt: string;
+  itemTotal: number;
+  pendingTotal: number;
+};
+
+export type DeletionBatchList = {
+  code: "OK" | "NOT_AUTHORIZED" | "UNAVAILABLE";
+  total: number;
+  limit: number;
+  offset: number;
+  items: DeletionBatchListItem[];
+  viewerIsGlobalSuperAdmin: boolean;
+};
+
+export type DeletionBatchDetailItem = {
+  id: string;
+  requestReference: string;
+  leadId: string;
+  leadNumber: string;
+  displayName: string;
+  deletionReason: string | null;
+  deletedAt: string | null;
+  status: DeletionRequestStatus;
+  requestReason: string;
+  decisionReason: string | null;
+  requestedAt: string;
+  reviewedAt: string | null;
+  eligibility: string;
+  decisionEligible: boolean;
+};
+
+export type DeletionBatchDetail = {
+  code: DeletionRequestCode;
+  id: string | null;
+  batchReference: string | null;
+  institutionId: string | null;
+  institutionName: string | null;
+  requestedByUserId: string | null;
+  requesterName: string | null;
+  commonReason: string | null;
+  status: DeletionBatchStatus | null;
+  requestedAt: string | null;
+  itemTotal: number;
+  pendingTotal: number;
+  approvedTotal: number;
+  rejectedTotal: number;
+  items: DeletionBatchDetailItem[];
+  viewerIsGlobalSuperAdmin: boolean;
+  purgeAuthorized: false;
+  message: string | null;
+};
+
+export type DeletionBatchMutationResult = {
+  code: DeletionRequestCode;
+  id: string | null;
+  batchReference: string | null;
+  status: DeletionBatchStatus | string | null;
+  requestId: string | null;
+  message: string | null;
+  createdCount: number;
+  duplicateCount: number;
+  failedCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  skippedCount: number;
+  items: Array<{
+    leadId?: string;
+    id?: string;
+    requestReference?: string;
+    code: string;
+    status?: string;
+  }>;
   purgeAuthorized: false;
   idempotent: boolean;
 };
@@ -196,6 +318,44 @@ export function deletionRequestStatusLabel(status: DeletionRequestStatus) {
     case "CANCELLED":
       return "Cancelled";
   }
+}
+
+export function isDeletionBatchStatus(value: string): value is DeletionBatchStatus {
+  return (DELETION_BATCH_STATUSES as readonly string[]).includes(value);
+}
+
+export function deletionBatchStatusLabel(status: DeletionBatchStatus) {
+  switch (status) {
+    case "PENDING":
+      return "Pending";
+    case "PARTIALLY_REVIEWED":
+      return "Partially reviewed";
+    case "APPROVED":
+      return "Approved";
+    case "REJECTED":
+      return "Rejected";
+    case "COMPLETED_MIXED":
+      return "Completed (mixed)";
+    case "CANCELLED":
+      return "Cancelled";
+  }
+}
+
+export function deriveDeletionBatchStatus(counts: {
+  pending: number;
+  approved: number;
+  rejected: number;
+  cancelled: number;
+  total: number;
+}): DeletionBatchStatus {
+  const { pending, approved, rejected, cancelled, total } = counts;
+  if (total <= 0) return "CANCELLED";
+  if (pending === total) return "PENDING";
+  if (pending > 0 && approved + rejected + cancelled > 0) return "PARTIALLY_REVIEWED";
+  if (approved === total) return "APPROVED";
+  if (rejected === total) return "REJECTED";
+  if (cancelled === total) return "CANCELLED";
+  return "COMPLETED_MIXED";
 }
 
 export function deletionRequestCodeLabel(code: DeletionRequestCode) {
@@ -477,6 +637,10 @@ export function parseStaffDeletedLeadList(value: unknown): StaffDeletedLeadList 
       ) {
         continue;
       }
+      const reviewStatus = asStatus(row.reviewStatus);
+      const selectable =
+        row.selectable === true ||
+        (row.eligibility === "ELIGIBLE" && !asString(row.pendingRequestReference));
       items.push({
         leadId: row.leadId,
         leadNumber: row.leadNumber,
@@ -484,10 +648,14 @@ export function parseStaffDeletedLeadList(value: unknown): StaffDeletedLeadList 
         source: asString(row.source),
         deletedAt: row.deletedAt,
         deletedByName: asString(row.deletedByName),
+        deletionReason: asString(row.deletionReason),
         eligibility: asString(row.eligibility) ?? "NOT_FOUND",
         pendingRequestReference: asString(row.pendingRequestReference),
         pendingRequestId: asString(row.pendingRequestId),
         pendingIsOwn: row.pendingIsOwn === true,
+        reviewStatus,
+        batchReference: asString(row.batchReference),
+        selectable,
       });
     }
   }
@@ -498,6 +666,215 @@ export function parseStaffDeletedLeadList(value: unknown): StaffDeletedLeadList 
     offset: asNumber(record.offset),
     items,
     institutionId: asString(record.institutionId),
+    archivedDate: asString(record.archivedDate),
+    timezone: asString(record.timezone),
+  };
+}
+
+export function parseDeletedLeadDateGroupList(value: unknown): DeletedLeadDateGroupList {
+  const record = asRecord(value);
+  if (!record) {
+    return {
+      code: "UNAVAILABLE",
+      timezone: null,
+      total: 0,
+      limit: 30,
+      offset: 0,
+      items: [],
+      institutionId: null,
+    };
+  }
+  const code =
+    record.code === "NOT_AUTHORIZED"
+      ? "NOT_AUTHORIZED"
+      : record.code === "OK"
+        ? "OK"
+        : "UNAVAILABLE";
+  const items: DeletedLeadDateGroup[] = [];
+  if (code === "OK" && Array.isArray(record.items)) {
+    for (const item of record.items) {
+      const row = asRecord(item);
+      if (!row || typeof row.archivedDate !== "string") continue;
+      items.push({
+        archivedDate: row.archivedDate,
+        archivedTotal: asNumber(row.archivedTotal),
+        awaitingRequest: asNumber(row.awaitingRequest),
+        pendingReview: asNumber(row.pendingReview),
+        approved: asNumber(row.approved),
+        rejected: asNumber(row.rejected),
+        cancelled: asNumber(row.cancelled),
+      });
+    }
+  }
+  return {
+    code,
+    timezone: asString(record.timezone),
+    total: asNumber(record.total),
+    limit: asNumber(record.limit) || 30,
+    offset: asNumber(record.offset),
+    items,
+    institutionId: asString(record.institutionId),
+  };
+}
+
+function asBatchStatus(value: unknown): DeletionBatchStatus | null {
+  return typeof value === "string" && isDeletionBatchStatus(value) ? value : null;
+}
+
+export function parseDeletionBatchList(value: unknown): DeletionBatchList {
+  const record = asRecord(value);
+  if (!record) {
+    return {
+      code: "UNAVAILABLE",
+      total: 0,
+      limit: 25,
+      offset: 0,
+      items: [],
+      viewerIsGlobalSuperAdmin: false,
+    };
+  }
+  const code =
+    record.code === "NOT_AUTHORIZED"
+      ? "NOT_AUTHORIZED"
+      : record.code === "OK"
+        ? "OK"
+        : "UNAVAILABLE";
+  const items: DeletionBatchListItem[] = [];
+  if (code === "OK" && Array.isArray(record.items)) {
+    for (const item of record.items) {
+      const row = asRecord(item);
+      const status = asBatchStatus(row?.status);
+      if (
+        !row ||
+        typeof row.id !== "string" ||
+        typeof row.batchReference !== "string" ||
+        typeof row.institutionId !== "string" ||
+        typeof row.institutionName !== "string" ||
+        typeof row.requestedByUserId !== "string" ||
+        typeof row.requesterName !== "string" ||
+        typeof row.requestedAt !== "string" ||
+        !status
+      ) {
+        continue;
+      }
+      items.push({
+        id: row.id,
+        batchReference: row.batchReference,
+        institutionId: row.institutionId,
+        institutionName: row.institutionName,
+        requestedByUserId: row.requestedByUserId,
+        requesterName: row.requesterName,
+        commonReason: asString(row.commonReason) ?? "",
+        status,
+        requestedAt: row.requestedAt,
+        itemTotal: asNumber(row.itemTotal),
+        pendingTotal: asNumber(row.pendingTotal),
+      });
+    }
+  }
+  return {
+    code,
+    total: asNumber(record.total),
+    limit: asNumber(record.limit) || 25,
+    offset: asNumber(record.offset),
+    items,
+    viewerIsGlobalSuperAdmin: record.viewerIsGlobalSuperAdmin === true,
+  };
+}
+
+export function parseDeletionBatchDetail(value: unknown): DeletionBatchDetail {
+  const record = asRecord(value);
+  const code = asCode(record?.code);
+  const hide = code === "NOT_AUTHORIZED" || code === "UNAVAILABLE" || code === "NOT_FOUND";
+  const items: DeletionBatchDetailItem[] = [];
+  if (!hide && Array.isArray(record?.items)) {
+    for (const item of record.items) {
+      const row = asRecord(item);
+      const status = asStatus(row?.status);
+      if (
+        !row ||
+        typeof row.id !== "string" ||
+        typeof row.requestReference !== "string" ||
+        typeof row.leadId !== "string" ||
+        typeof row.leadNumber !== "string" ||
+        typeof row.displayName !== "string" ||
+        typeof row.requestedAt !== "string" ||
+        !status
+      ) {
+        continue;
+      }
+      items.push({
+        id: row.id,
+        requestReference: row.requestReference,
+        leadId: row.leadId,
+        leadNumber: row.leadNumber,
+        displayName: row.displayName,
+        deletionReason: asString(row.deletionReason),
+        deletedAt: asString(row.deletedAt),
+        status,
+        requestReason: asString(row.requestReason) ?? "",
+        decisionReason: asString(row.decisionReason),
+        requestedAt: row.requestedAt,
+        reviewedAt: asString(row.reviewedAt),
+        eligibility: asString(row.eligibility) ?? "NOT_FOUND",
+        decisionEligible: row.decisionEligible === true,
+      });
+    }
+  }
+  return {
+    code,
+    id: hide ? null : asString(record?.id),
+    batchReference: hide ? null : asString(record?.batchReference),
+    institutionId: hide ? null : asString(record?.institutionId),
+    institutionName: hide ? null : asString(record?.institutionName),
+    requestedByUserId: hide ? null : asString(record?.requestedByUserId),
+    requesterName: hide ? null : asString(record?.requesterName),
+    commonReason: hide ? null : asString(record?.commonReason),
+    status: hide ? null : asBatchStatus(record?.status),
+    requestedAt: hide ? null : asString(record?.requestedAt),
+    itemTotal: asNumber(record?.itemTotal),
+    pendingTotal: asNumber(record?.pendingTotal),
+    approvedTotal: asNumber(record?.approvedTotal),
+    rejectedTotal: asNumber(record?.rejectedTotal),
+    items,
+    viewerIsGlobalSuperAdmin: record?.viewerIsGlobalSuperAdmin === true,
+    purgeAuthorized: false,
+    message: asString(record?.message),
+  };
+}
+
+export function parseDeletionBatchMutation(value: unknown): DeletionBatchMutationResult {
+  const record = asRecord(value);
+  const items: DeletionBatchMutationResult["items"] = [];
+  if (Array.isArray(record?.items)) {
+    for (const item of record.items) {
+      const row = asRecord(item);
+      if (!row || typeof row.code !== "string") continue;
+      items.push({
+        leadId: asString(row.leadId) ?? undefined,
+        id: asString(row.id) ?? undefined,
+        requestReference: asString(row.requestReference) ?? undefined,
+        code: row.code,
+        status: asString(row.status) ?? undefined,
+      });
+    }
+  }
+  return {
+    code: asCode(record?.code),
+    id: asString(record?.id),
+    batchReference: asString(record?.batchReference),
+    status: asString(record?.status),
+    requestId: asString(record?.requestId),
+    message: asString(record?.message),
+    createdCount: asNumber(record?.createdCount),
+    duplicateCount: asNumber(record?.duplicateCount),
+    failedCount: asNumber(record?.failedCount),
+    approvedCount: asNumber(record?.approvedCount),
+    rejectedCount: asNumber(record?.rejectedCount),
+    skippedCount: asNumber(record?.skippedCount),
+    items,
+    purgeAuthorized: false,
+    idempotent: record?.idempotent === true,
   };
 }
 

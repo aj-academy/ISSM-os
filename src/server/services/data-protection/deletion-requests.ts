@@ -3,10 +3,18 @@ import "server-only";
 import {
   deletionRequestCodeLabel,
   isRpcMissingError,
+  parseDeletedLeadDateGroupList,
+  parseDeletionBatchDetail,
+  parseDeletionBatchList,
+  parseDeletionBatchMutation,
   parseDeletionRequestList,
   parseDeletionRequestMutation,
   parseDeletionRequestPreview,
   parseStaffDeletedLeadList,
+  type DeletedLeadDateGroupList,
+  type DeletionBatchDetail,
+  type DeletionBatchList,
+  type DeletionBatchMutationResult,
   type DeletionRequestList,
   type DeletionRequestMutationResult,
   type DeletionRequestPreview,
@@ -314,4 +322,240 @@ export async function listStaffDeletedLeadsForDeletionRequest(query: {
   const parsed = parseStaffDeletedLeadList(data);
   throwIfUnauthorized(parsed.code);
   return parsed;
+}
+
+export async function listDeletedLeadDateGroups(query: {
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<DeletedLeadDateGroupList> {
+  requireConfigured();
+  await requireAdmissionsLeadsWriter();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_admissions_deleted_lead_date_groups", {
+    p_search: query.search?.trim() || null,
+    p_limit: query.limit ?? 30,
+    p_offset: query.offset ?? 0,
+  });
+  if (error) {
+    if (isRpcMissingError(error)) {
+      return parseDeletedLeadDateGroupList({ code: "UNAVAILABLE" });
+    }
+    logger.error("Deleted lead date groups failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const parsed = parseDeletedLeadDateGroupList(data);
+  throwIfUnauthorized(parsed.code);
+  return parsed;
+}
+
+export async function listDeletedLeadsForDateGroup(query: {
+  archivedDate: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<StaffDeletedLeadList> {
+  requireConfigured();
+  await requireAdmissionsLeadsWriter();
+  if (!DATE_PATTERN.test(query.archivedDate)) {
+    throw new AppError("VALIDATION_ERROR", "Archived date is not valid.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_admissions_deleted_leads_for_date_group", {
+    p_archived_date: query.archivedDate,
+    p_search: query.search?.trim() || null,
+    p_limit: query.limit ?? 50,
+    p_offset: query.offset ?? 0,
+  });
+  if (error) {
+    if (isRpcMissingError(error)) {
+      return parseStaffDeletedLeadList({ code: "UNAVAILABLE" });
+    }
+    logger.error("Deleted leads for date group failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const parsed = parseStaffDeletedLeadList(data);
+  throwIfUnauthorized(parsed.code);
+  return parsed;
+}
+
+export async function createDeletionRequestBatch(input: {
+  leadIds: string[];
+  reason: string;
+  clientRequestId: string;
+}): Promise<DeletionBatchMutationResult> {
+  requireConfigured();
+  await requireAdmissionsLeadsWriter();
+  const leadIds = [...new Set(input.leadIds.filter((id) => UUID_PATTERN.test(id)))];
+  if (leadIds.length === 0) {
+    throw new AppError("VALIDATION_ERROR", "Select at least one archived lead.");
+  }
+  if (leadIds.length > 50) {
+    throw new AppError("VALIDATION_ERROR", "You can submit at most 50 leads in one batch.");
+  }
+  const reason = input.reason.trim();
+  if (reason.length < 10) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Provide a meaningful review reason (at least 10 characters).",
+    );
+  }
+  if (!REQUEST_ID_PATTERN.test(input.clientRequestId)) {
+    throw new AppError("VALIDATION_ERROR", "Request correlation id is not valid.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("create_data_protection_deletion_request_batch", {
+    p_lead_ids: leadIds,
+    p_reason: reason,
+    p_client_request_id: input.clientRequestId,
+  });
+  if (error) {
+    if (isRpcMissingError(error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Deletion request batches are not available until the database migration is applied.",
+      );
+    }
+    logger.error("Deletion request batch create failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const parsed = parseDeletionBatchMutation(data);
+  if (parsed.code === "CREATED" || parsed.code === "DUPLICATE_PENDING") {
+    return parsed;
+  }
+  if (parsed.code === "NOT_AUTHORIZED") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (parsed.code === "VALIDATION_ERROR") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      parsed.message ?? deletionRequestCodeLabel(parsed.code),
+    );
+  }
+  throw new AppError(
+    "VALIDATION_ERROR",
+    parsed.message ?? deletionRequestCodeLabel(parsed.code),
+  );
+}
+
+export async function listDeletionRequestBatches(query: {
+  search?: string;
+  institutionId?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+  mode?: "super-admin" | "staff";
+}): Promise<DeletionBatchList> {
+  requireConfigured();
+  const mode = query.mode ?? "super-admin";
+  if (mode === "super-admin") {
+    await requireCanonicalGlobalSuperAdmin();
+  } else {
+    await requireAdmissionsLeadsWriter();
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId =
+    query.institutionId && UUID_PATTERN.test(query.institutionId) ? query.institutionId : null;
+  const { data, error } = await supabase.rpc("list_data_protection_deletion_request_batches", {
+    p_search: query.search?.trim() || null,
+    p_institution_id: institutionId,
+    p_status: query.status ?? "ALL",
+    p_limit: query.limit ?? 25,
+    p_offset: query.offset ?? 0,
+  });
+  if (error) {
+    if (isRpcMissingError(error)) {
+      return parseDeletionBatchList({ code: "UNAVAILABLE" });
+    }
+    logger.error("Deletion request batch list failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const parsed = parseDeletionBatchList(data);
+  throwIfUnauthorized(parsed.code);
+  return parsed;
+}
+
+export async function getDeletionRequestBatch(batchId: string): Promise<DeletionBatchDetail> {
+  requireConfigured();
+  assertUuid(batchId, "Batch");
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("get_data_protection_deletion_request_batch", {
+    p_batch_id: batchId,
+  });
+  if (error) {
+    if (isRpcMissingError(error)) {
+      return parseDeletionBatchDetail({ code: "UNAVAILABLE" });
+    }
+    logger.error("Deletion request batch detail failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const parsed = parseDeletionBatchDetail(data);
+  throwIfUnauthorized(parsed.code);
+  if (parsed.code === "NOT_FOUND") {
+    throw new AppError("NOT_FOUND", "Batch was not found.");
+  }
+  return parsed;
+}
+
+export async function decideDeletionRequestBatch(input: {
+  batchId: string;
+  decision: "APPROVE" | "REJECT";
+  requestIds?: string[];
+  decisionReason: string;
+  confirmBatchReference?: string;
+  clientRequestId: string;
+}): Promise<DeletionBatchMutationResult> {
+  requireConfigured();
+  await requireCanonicalGlobalSuperAdmin();
+  assertUuid(input.batchId, "Batch");
+  const reason = input.decisionReason.trim();
+  if (reason.length < 10) {
+    throw new AppError("VALIDATION_ERROR", "Provide a review reason (at least 10 characters).");
+  }
+  if (input.decision === "APPROVE") {
+    const confirm = (input.confirmBatchReference ?? "").trim();
+    if (!confirm) {
+      throw new AppError("VALIDATION_ERROR", "Type the batch reference to confirm approval.");
+    }
+  }
+  if (!REQUEST_ID_PATTERN.test(input.clientRequestId)) {
+    throw new AppError("VALIDATION_ERROR", "Request correlation id is not valid.");
+  }
+  const requestIds = (input.requestIds ?? []).filter((id) => UUID_PATTERN.test(id));
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("decide_data_protection_deletion_request_batch", {
+    p_batch_id: input.batchId,
+    p_decision: input.decision,
+    p_request_ids: requestIds.length > 0 ? requestIds : null,
+    p_decision_reason: reason,
+    p_confirm_batch_reference: input.confirmBatchReference?.trim() || null,
+    p_client_request_id: input.clientRequestId,
+  });
+  if (error) {
+    if (isRpcMissingError(error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Deletion request batches are not available until the database migration is applied.",
+      );
+    }
+    logger.error("Deletion request batch decide failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const parsed = parseDeletionBatchMutation(data);
+  if (parsed.code === "OK" || parsed.code === "CREATED") {
+    return parsed;
+  }
+  if (parsed.code === "NOT_AUTHORIZED") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (parsed.code === "CONFIRMATION_MISMATCH" || parsed.code === "VALIDATION_ERROR") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      parsed.message ?? deletionRequestCodeLabel(parsed.code),
+    );
+  }
+  throw new AppError(
+    "VALIDATION_ERROR",
+    parsed.message ?? deletionRequestCodeLabel(parsed.code),
+  );
 }

@@ -1,10 +1,16 @@
 import { Suspense } from "react";
 import { DataProtectionRequestsWorkspace } from "@/components/super-admin/data-protection-requests-workspace";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
-import { parseDeletionRequestList } from "@/lib/data-protection/deletion-requests";
+import {
+  parseDeletionBatchList,
+  parseDeletionRequestList,
+} from "@/lib/data-protection/deletion-requests";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardCanonicalGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-import { listDeletionRequestsForDataProtection } from "@/server/services/data-protection/deletion-requests";
+import {
+  listDeletionRequestBatches,
+  listDeletionRequestsForDataProtection,
+} from "@/server/services/data-protection/deletion-requests";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +30,15 @@ const EMPTY = parseDeletionRequestList({
   items: [],
   institutions: [],
   requesters: [],
+  viewerIsGlobalSuperAdmin: true,
+});
+
+const EMPTY_BATCHES = parseDeletionBatchList({
+  code: "OK",
+  total: 0,
+  limit: 25,
+  offset: 0,
+  items: [],
   viewerIsGlobalSuperAdmin: true,
 });
 
@@ -51,22 +66,36 @@ export default async function DataProtectionRequestsPage({
   const recordType = recordTypeRaw === "ADMISSIONS_LEAD" ? recordTypeRaw : "ALL";
   const institution = first(params.institution);
   const requester = first(params.requester);
+  const search = first(params.q)?.trim() || undefined;
 
   let initial = EMPTY;
+  let batches = EMPTY_BATCHES;
   let loadError: string | undefined;
   try {
-    initial = await listDeletionRequestsForDataProtection({
-      search: first(params.q)?.trim() || undefined,
-      institutionId: institution && institution !== "ALL" ? institution : undefined,
-      requesterId: requester && requester !== "ALL" ? requester : undefined,
-      requestedFrom: first(params.from) || undefined,
-      requestedTo: first(params.to) || undefined,
-      status,
-      recordType,
-      sort,
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    });
+    const [requests, pendingBatches] = await Promise.all([
+      listDeletionRequestsForDataProtection({
+        search,
+        institutionId: institution && institution !== "ALL" ? institution : undefined,
+        requesterId: requester && requester !== "ALL" ? requester : undefined,
+        requestedFrom: first(params.from) || undefined,
+        requestedTo: first(params.to) || undefined,
+        status,
+        recordType,
+        sort,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+      }),
+      listDeletionRequestBatches({
+        search,
+        institutionId: institution && institution !== "ALL" ? institution : undefined,
+        status: "PENDING",
+        limit: 25,
+        offset: 0,
+        mode: "super-admin",
+      }),
+    ]);
+    initial = requests;
+    batches = pendingBatches;
   } catch (error) {
     loadError = isAppError(error)
       ? error.safeMessage
@@ -89,6 +118,7 @@ export default async function DataProtectionRequestsPage({
       >
         <DataProtectionRequestsWorkspace
           initial={initial}
+          batches={batches}
           loadError={loadError}
           page={page}
           pageSize={pageSize}
