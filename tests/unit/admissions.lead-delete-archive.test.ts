@@ -15,6 +15,9 @@ const workspace = read("src/components/admissions/leads-workspace.tsx");
 const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
 const gsaPage = read("src/app/(protected)/super-admin/deleted-leads/page.tsx");
 const trashPage = read("src/app/(protected)/super-admin/data-protection/trash/page.tsx");
+const centralizedTrash = read(
+  "src/server/services/data-protection/centralized-trash.ts",
+);
 const gsaNav = read("src/lib/navigation/global-super-admin-links.ts");
 const validation = read("src/lib/validation/admissions.ts");
 
@@ -49,7 +52,13 @@ describe("admissions lead delete archive", () => {
     expect(moreMenu).toContain("deleteLeadAction");
     expect(gsaNav).toContain("/super-admin/data-protection/trash");
     expect(gsaPage).toContain("/super-admin/data-protection/trash");
-    expect(trashPage).toContain("listDeletedLeadsForDataProtection");
+    // Phase 3: page -> listCentralizedTrash -> Phase 1 Admissions lead adapter
+    expect(trashPage).toContain("listCentralizedTrash");
+    expect(trashPage).toContain("guardCanonicalGlobalSuperAdminRoute");
     expect(trashPage).toContain("Trash & Recovery");
+    expect(centralizedTrash).toContain("requireCanonicalGlobalSuperAdmin");
+    expect(centralizedTrash).toContain("listDeletedLeadsForDataProtection");
+    expect(centralizedTrash).toContain("isRecoverableTrashEntityType");
+    expect(centralizedTrash).toContain("rejectUnsupportedEntity");
   });
 });
