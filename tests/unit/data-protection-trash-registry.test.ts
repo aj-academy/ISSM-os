@@ -24,10 +24,14 @@ describe("centralized trash registry", () => {
 
   it("documents coverage without inventing restore handlers for unsupported types", () => {
     const recoverable = recoverableCoverageEntries();
-    expect(recoverable).toHaveLength(1);
-    expect(recoverable[0]?.entityType).toBe("ADMISSIONS_LEAD");
-    expect(recoverable[0]?.restoreImplemented).toBe(true);
-    expect(recoverable[0]?.campusSupported).toBe(false);
+    expect(recoverable.map((row) => row.entityType)).toEqual([
+      "ADMISSIONS_LEAD",
+      "ADMISSIONS_APPLICATION_DOCUMENT",
+    ]);
+    expect(recoverable.every((row) => row.restoreImplemented)).toBe(true);
+    expect(recoverable.every((row) => row.campusSupported === false)).toBe(true);
+    // Document recovery is a separate Phase 4 surface, not a trash-list adapter.
+    expect(isTrashEntityType("ADMISSIONS_APPLICATION_DOCUMENT")).toBe(false);
 
     const informational = informationalCoverageEntries();
     expect(informational.length).toBeGreaterThan(5);
