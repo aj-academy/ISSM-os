@@ -66,11 +66,14 @@ export function DataProtectionDocumentsWorkspace({
   loadError,
   page,
   pageSize,
+  enabled = false,
 }: {
   initial: DocumentRecoveryListPayload;
   loadError?: string;
   page: number;
   pageSize: number;
+  /** Server-evaluated ISSM_DOCUMENT_RECOVERY_ENABLED. Default off. */
+  enabled?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -203,6 +206,23 @@ export function DataProtectionDocumentsWorkspace({
   const emptyBecauseFilters = initial.items.length === 0 && hasAnyListFilters;
   const trulyEmpty = initial.items.length === 0 && !hasAnyListFilters && summary.total === 0;
   const unavailable = initial.code === "UNAVAILABLE";
+
+  if (!enabled) {
+    return (
+      <div className="space-y-4">
+        <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          Document Recovery is not yet enabled on this environment. Quarantine and restore
+          operations stay disabled until an owner-approved configuration review turns the feature
+          on. Existing document upload and viewing workflows are unchanged.
+        </p>
+        <DataProtectionEmptyState
+          icon={<FileArchive className="h-8 w-8" strokeWidth={1.5} />}
+          title="Document Recovery not yet enabled"
+          description="No quarantine or restore controls are available while the rollout gate is off."
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

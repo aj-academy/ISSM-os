@@ -18,6 +18,8 @@ const serverEnvSchema = z.object({
   SMTP_SECURE: z.string().optional().default(""),
   SMTP_USER: z.string().optional().default(""),
   SMTP_PASSWORD: z.string().optional().default(""),
+  /** Phase 4 document quarantine/restore. Default off; explicit true required. */
+  ISSM_DOCUMENT_RECOVERY_ENABLED: z.string().optional().default(""),
 });
 
 export type EmailProviderKind = "resend" | "smtp";
@@ -39,6 +41,7 @@ export function getServerEnv() {
       SMTP_SECURE: process.env.SMTP_SECURE,
       SMTP_USER: process.env.SMTP_USER,
       SMTP_PASSWORD: process.env.SMTP_PASSWORD,
+      ISSM_DOCUMENT_RECOVERY_ENABLED: process.env.ISSM_DOCUMENT_RECOVERY_ENABLED,
     }),
   };
 }

@@ -8,6 +8,7 @@ import {
 } from "@/lib/data-protection/document-recovery";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { assertDocumentRecoveryEnabled } from "@/server/services/data-protection/document-recovery-gate";
 
 /**
  * Service-role Storage operations for Phase 4 document quarantine.
@@ -119,6 +120,7 @@ export async function copyAdmissionDocumentToQuarantine(input: {
   originalBucket: string;
   originalPath: string;
 }): Promise<QuarantineCopyResult> {
+  assertDocumentRecoveryEnabled();
   assertScopedInput(input);
   const client = createServiceRoleClient();
 
@@ -223,6 +225,7 @@ export async function ensureOriginalObjectMatches(input: {
   expectedChecksum: string;
   contentType: string | null;
 }): Promise<{ restoredFromQuarantine: boolean }> {
+  assertDocumentRecoveryEnabled();
   if (
     input.originalBucket !== DOCUMENT_RECOVERY_ORIGINAL_BUCKET ||
     input.recoveryBucket !== DOCUMENT_RECOVERY_QUARANTINE_BUCKET

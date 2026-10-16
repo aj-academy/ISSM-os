@@ -136,6 +136,7 @@ export function AdmissionsApplicationDetail({
   roleLabel,
   offeringUniversities = [],
   canChangeAwardingUniversity = false,
+  documentRecoveryEnabled = false,
 }: {
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
@@ -149,6 +150,8 @@ export function AdmissionsApplicationDetail({
   canVerifyDocuments: boolean;
   canRequestDocuments?: boolean;
   formAttachments?: AdmissionFormAttachment[];
+  /** Server-evaluated Phase 4 quarantine gate. Default off. */
+  documentRecoveryEnabled?: boolean;
   canReviewEligibility: boolean;
   canScheduleAssessments: boolean;
   canEvaluateAssessments: boolean;
@@ -668,6 +671,7 @@ export function AdmissionsApplicationDetail({
                 canVerify={canVerifyDocuments}
                 canRequestDocuments={canRequestDocuments}
                 formAttachments={formAttachments}
+                documentRecoveryEnabled={documentRecoveryEnabled}
               />
             ),
           },

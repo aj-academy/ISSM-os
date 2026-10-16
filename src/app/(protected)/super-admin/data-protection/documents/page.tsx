@@ -9,6 +9,7 @@ import {
 import { isAppError } from "@/lib/errors/app-error";
 import { guardCanonicalGlobalSuperAdminRoute } from "@/server/authz/guard-route";
 import { listDocumentRecovery } from "@/server/services/data-protection/document-recovery";
+import { isDocumentRecoveryEnabled } from "@/server/services/data-protection/document-recovery-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export default async function DataProtectionDocumentsPage({
   searchParams: SearchParams;
 }) {
   const session = await guardCanonicalGlobalSuperAdminRoute();
+  const recoveryEnabled = isDocumentRecoveryEnabled();
   const params = await searchParams;
   const page = Math.max(1, Number(first(params.page) ?? "1") || 1);
   const pageSize = 25;
@@ -32,19 +34,21 @@ export default async function DataProtectionDocumentsPage({
 
   let initial = emptyDocumentRecoveryList("OK", pageSize, 0);
   let loadError: string | undefined;
-  try {
-    initial = await listDocumentRecovery({
-      search: first(params.q)?.trim() || undefined,
-      institutionId: institution && institution !== "ALL" ? institution : undefined,
-      status: parseDocumentRecoveryStatusFilter(first(params.status)),
-      initiatedFrom: first(params.from) || undefined,
-      initiatedTo: first(params.to) || undefined,
-      sort: parseDocumentRecoverySort(first(params.sort)),
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    });
-  } catch (error) {
-    loadError = isAppError(error) ? error.safeMessage : "Document recovery could not be loaded.";
+  if (recoveryEnabled) {
+    try {
+      initial = await listDocumentRecovery({
+        search: first(params.q)?.trim() || undefined,
+        institutionId: institution && institution !== "ALL" ? institution : undefined,
+        status: parseDocumentRecoveryStatusFilter(first(params.status)),
+        initiatedFrom: first(params.from) || undefined,
+        initiatedTo: first(params.to) || undefined,
+        sort: parseDocumentRecoverySort(first(params.sort)),
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+      });
+    } catch (error) {
+      loadError = isAppError(error) ? error.safeMessage : "Document recovery could not be loaded.";
+    }
   }
 
   return (
@@ -66,6 +70,7 @@ export default async function DataProtectionDocumentsPage({
           loadError={loadError}
           page={page}
           pageSize={pageSize}
+          enabled={recoveryEnabled}
         />
       </Suspense>
     </GlobalSuperAdminPageShell>

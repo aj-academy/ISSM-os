@@ -45,6 +45,12 @@ describe("data protection document recovery contract (Phase 4)", () => {
     expect(migration).toContain("DATA_PROTECTION_PROTECTED: only OTHER category");
     expect(migration).toContain("document_status not in ('UPLOADED', 'REJECTED')");
     expect(migration).not.toMatch(/delete\s+from\s+storage\.objects/i);
+    expect(migration).toContain("set search_path = public");
+    expect(migration).toContain(
+      "only the initiator or GLOBAL_SUPER_ADMIN may mark failure",
+    );
+    expect(migration).toContain("ADMISSIONS_STAFF");
+    expect(migration).toContain("length(btrim(coalesce(p_correlation_id, ''))) >= 8");
   });
 
   it("storage service copies, verifies checksums, and never removes the original", () => {
@@ -76,6 +82,7 @@ describe("data protection document recovery contract (Phase 4)", () => {
     expect(service).toContain("data_protection_finalize_document_restore");
     expect(service).toContain("requireAdmissionsDocumentsUploader");
     expect(service).toContain("requireCanonicalGlobalSuperAdmin");
+    expect(service).toContain("assertDocumentRecoveryEnabled");
     expect(service).toContain("mapDocumentRecoveryRpcError");
     expect(service).toContain(".from(TABLE)");
     expect(service).toContain("institutions ( id, name )");
@@ -139,6 +146,7 @@ describe("data protection document recovery contract (Phase 4)", () => {
     expect(panel).toContain('item.document_type_category === "OTHER"');
     expect(panel).toContain('current.document_status === "UPLOADED"');
     expect(panel).toContain('current.document_status === "REJECTED"');
+    expect(panel).toContain("documentRecoveryEnabled &&");
     expect(panel).toContain("canUpload &&");
     expect(panel).toContain("window.confirm");
     expect(panel).toContain('name="reason"');

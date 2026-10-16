@@ -39,4 +39,5 @@ export const SERVER_ONLY_ENV_KEYS = [
   "SMTP_SECURE",
   "SMTP_USER",
   "SMTP_PASSWORD",
+  "ISSM_DOCUMENT_RECOVERY_ENABLED",
 ] as const;

@@ -15,28 +15,40 @@
  *   - signed URL rejection for quarantined documents
  * These need a Supabase branch/staging project with Storage and are reported as NOT VERIFIED.
  */
-import EmbeddedPostgres from "embedded-postgres";
-import { Client } from "pg";
+import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
-const DATA_DIR = path.join(ROOT, ".tmp-phase4-db", "data", "db");
+const HARNESS_DIR = path.join(ROOT, ".tmp-phase4-db");
+const DATA_DIR = path.join(HARNESS_DIR, "data", "db");
 const PORT = Number(process.env.PHASE4_PG_PORT || 55435);
+
+const requireFromHarness = createRequire(path.join(HARNESS_DIR, "package.json"));
+const EmbeddedPostgresModule = requireFromHarness("embedded-postgres");
+const EmbeddedPostgres = EmbeddedPostgresModule.default ?? EmbeddedPostgresModule;
+const { Client } = requireFromHarness("pg");
 
 const IDS = {
   inst: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  instB: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   gsa: "11111111-1111-4111-8111-111111111111",
+  legacySa: "22222222-2222-4222-8222-222222222222",
   uploader: "33333333-3333-4333-8333-333333333333",
+  uploaderB: "55555555-5555-4555-8555-555555555555",
   outsider: "66666666-6666-4666-8666-666666666666",
   typeOther: "c1000000-0000-4000-8000-000000000001",
   typeIdentity: "c1000000-0000-4000-8000-000000000002",
+  typeOtherB: "c1000000-0000-4000-8000-000000000011",
   app: "d1000000-0000-4000-8000-000000000001",
+  appB: "d1000000-0000-4000-8000-000000000011",
   docOther: "e1000000-0000-4000-8000-000000000001",
   docIdentity: "e1000000-0000-4000-8000-000000000002",
   docVerified: "e1000000-0000-4000-8000-000000000003",
+  docOtherRejected: "e1000000-0000-4000-8000-000000000004",
+  docOtherB: "e1000000-0000-4000-8000-000000000011",
 };
 
 const results = [];
@@ -173,22 +185,29 @@ async function main() {
     // Reuse the Phase 2 isolated bootstrap (auth stub, users, roles, memberships, helpers).
     await client.query(readSql("scripts/data-protection/phase2-isolated-bootstrap.sql"));
     await client.query(STUBS);
+    // Phase 1 provides is_canonical_global_super_admin(); Phase 4 depends on it.
+    await client.query(
+      readSql("supabase/migrations/20261015133000_data_protection_admission_lead_restore.sql"),
+    );
     await client.query(readSql("supabase/migrations/20261016190000_data_protection_document_recovery.sql"));
 
     await client.query(
-      `insert into public.institutions (id, name, short_name) values ($1,'Institution A','A')
+      `insert into public.institutions (id, name, short_name) values
+         ($1,'Institution A','A'), ($2,'Institution B','B')
        on conflict (id) do nothing`,
-      [IDS.inst],
+      [IDS.inst, IDS.instB],
     );
-    for (const [id, email, name] of [
-      [IDS.gsa, "gsa@issm.test", "GSA"],
-      [IDS.uploader, "uploader@issm.test", "Uploader"],
-      [IDS.outsider, "faculty@issm.test", "Faculty"],
+    for (const [id, inst, email, name] of [
+      [IDS.gsa, IDS.inst, "gsa@issm.test", "GSA"],
+      [IDS.legacySa, IDS.inst, "legacy-sa@issm.test", "Legacy SA"],
+      [IDS.uploader, IDS.inst, "uploader@issm.test", "Uploader"],
+      [IDS.uploaderB, IDS.instB, "uploader-b@issm.test", "Uploader B"],
+      [IDS.outsider, IDS.inst, "faculty@issm.test", "Faculty"],
     ]) {
       await client.query(
         `insert into public.users (id, institution_id, email, full_name) values ($1,$2,$3,$4)
          on conflict (id) do nothing`,
-        [id, IDS.inst, email, name],
+        [id, inst, email, name],
       );
     }
     await client.query(
@@ -198,16 +217,22 @@ async function main() {
       [IDS.gsa],
     );
     await client.query(
+      `insert into public.user_roles (user_id, role_id, status)
+       select $1, r.id, 'ACTIVE' from public.roles r where r.code = 'SUPER_ADMIN'
+       on conflict do nothing`,
+      [IDS.legacySa],
+    );
+    await client.query(
       `insert into public.admissions_staff_memberships (user_id, institution_id, role_code, status)
-       values ($1,$2,'COUNSELLOR','ACTIVE')`,
-      [IDS.uploader, IDS.inst],
+       values ($1,$2,'COUNSELLOR','ACTIVE'), ($3,$4,'COUNSELLOR','ACTIVE')`,
+      [IDS.uploader, IDS.inst, IDS.uploaderB, IDS.instB],
     );
     await client.query(
       `insert into public.admission_document_types (id, institution_id, category) values
-         ($1,$3,'OTHER'), ($2,$3,'IDENTITY')`,
-      [IDS.typeOther, IDS.typeIdentity, IDS.inst],
+         ($1,$3,'OTHER'), ($2,$3,'IDENTITY'), ($4,$5,'OTHER')`,
+      [IDS.typeOther, IDS.typeIdentity, IDS.inst, IDS.typeOtherB, IDS.instB],
     );
-    const docPath = (n) => `${IDS.inst}/applications/${IDS.app}/${n}`;
+    const docPath = (inst, app, n) => `${inst}/applications/${app}/${n}`;
     await client.query(
       `insert into public.admission_application_documents
          (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
@@ -215,10 +240,18 @@ async function main() {
        values
          ($1,$6,$7,$2,'admission-documents',$8,'application/pdf',10,'UPLOADED'),
          ($3,$6,$7,$4,'admission-documents',$9,'application/pdf',10,'UPLOADED'),
-         ($5,$6,$7,$2,'admission-documents',$10,'application/pdf',10,'VERIFIED')`,
+         ($5,$6,$7,$2,'admission-documents',$10,'application/pdf',10,'VERIFIED'),
+         ($11,$6,$7,$2,'admission-documents',$12,'application/pdf',10,'REJECTED'),
+         ($13,$14,$15,$16,'admission-documents',$17,'application/pdf',10,'UPLOADED')`,
       [
         IDS.docOther, IDS.typeOther, IDS.docIdentity, IDS.typeIdentity, IDS.docVerified,
-        IDS.inst, IDS.app, docPath("other"), docPath("identity"), docPath("verified"),
+        IDS.inst, IDS.app,
+        docPath(IDS.inst, IDS.app, "other"),
+        docPath(IDS.inst, IDS.app, "identity"),
+        docPath(IDS.inst, IDS.app, "verified"),
+        IDS.docOtherRejected, docPath(IDS.inst, IDS.app, "other-rejected"),
+        IDS.docOtherB, IDS.instB, IDS.appB, IDS.typeOtherB,
+        docPath(IDS.instB, IDS.appB, "other-b"),
       ],
     );
 
@@ -334,6 +367,361 @@ async function main() {
         ),
         "permission denied",
       );
+    });
+
+    await check("SECURITY DEFINER RPCs pin search_path=public", async () => {
+      const { rows } = await client.query(
+        `select p.proname, pg_get_functiondef(p.oid) as def
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname='public'
+           and p.proname in (
+             'data_protection_begin_document_quarantine',
+             'data_protection_finalize_document_quarantine',
+             'data_protection_finalize_document_restore',
+             'data_protection_mark_document_recovery_failed',
+             'data_protection_write_document_audit',
+             'data_protection_document_recovery_set_updated_at'
+           )`,
+      );
+      assert(rows.length >= 6, "expected Phase 4 RPCs");
+      for (const row of rows) {
+        assert(
+          /search_path\s*(?:=\s*|TO\s+)'?public'?/i.test(row.def),
+          `${row.proname} missing search_path=public`,
+        );
+      }
+    });
+
+    await check("anon has no EXECUTE on Phase 4 RPCs", async () => {
+      const { rows } = await client.query(
+        `select p.proname
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname='public'
+           and p.proname like 'data_protection_%document%'
+           and has_function_privilege('anon', p.oid, 'EXECUTE')`,
+      );
+      assert(rows.length === 0, `anon execute leaks: ${rows.map((r) => r.proname).join(",")}`);
+    });
+
+    await check("quarantine bucket inserted as private", async () => {
+      const { rows } = await client.query(
+        `select id, public from storage.buckets where id='document-recovery-quarantine'`,
+      );
+      assert(rows.length === 1, "bucket missing");
+      assert(rows[0].public === false, "bucket must be private");
+    });
+
+    await check("cross-institution quarantine denied", async () => {
+      await expectError(
+        asUser(client, IDS.uploader, () => begin(IDS.docOtherB, "Cross institution attempt")),
+        "cross-institution quarantine denied",
+      );
+    });
+
+    await check("legacy SUPER_ADMIN cannot restore", async () => {
+      const key = "idem-key-legacy-restore";
+      const started = await asUser(client, IDS.uploader, () =>
+        begin(IDS.docOtherRejected, "Rejected OTHER cleanup", key),
+      );
+      const recoveryId = started.rows[0].id;
+      await asUser(client, IDS.uploader, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_quarantine(
+             $1, $2, $3, 10, 'application/pdf', null, $4
+           )`,
+          [
+            recoveryId,
+            `${IDS.inst}/recovery/${recoveryId}/synthetic`,
+            "a".repeat(64),
+            "corr-legacy-restore",
+          ],
+        ),
+      );
+      await expectError(
+        asUser(client, IDS.legacySa, () =>
+          client.query(
+            `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
+            [recoveryId, IDS.docOtherRejected, "corr-legacy-restore-2"],
+          ),
+        ),
+        "canonical GLOBAL_SUPER_ADMIN required",
+      );
+    });
+
+    await check("outsider cannot mark failure on another actor's recovery", async () => {
+      const { rows } = await asUser(client, IDS.gsa, () =>
+        client.query(
+          `select id from public.data_protection_document_recovery
+           where original_document_id=$1 order by initiated_at desc limit 1`,
+          [IDS.docOther],
+        ),
+      );
+      assert(rows.length === 1, "recovery row missing");
+      await expectError(
+        asUser(client, IDS.outsider, () =>
+          client.query(
+            `select * from public.data_protection_mark_document_recovery_failed($1,'X','unauthorized mark',false)`,
+            [rows[0].id],
+          ),
+        ),
+        "DATA_PROTECTION_FORBIDDEN",
+      );
+    });
+
+    await check("finalize quarantine soft-hides document and writes staff audit role", async () => {
+      const key = "idem-key-finalize-1";
+      // Use a fresh OTHER UPLOADED row: re-seed a disposable doc
+      const docId = "e1000000-0000-4000-8000-000000000099";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',12,'UPLOADED')
+         on conflict (id) do nothing`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/fresh`],
+      );
+      const started = await asUser(client, IDS.uploader, () =>
+        begin(docId, "Staff quarantine of OTHER file", key),
+      );
+      const recoveryId = started.rows[0].id;
+      const checksum = "b".repeat(64);
+      const path = `${IDS.inst}/recovery/${recoveryId}/copy`;
+      await asUser(client, IDS.uploader, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_quarantine(
+             $1,$2,$3,12,'application/pdf',null,$4
+           )`,
+          [recoveryId, path, checksum, "corr-finalize-1"],
+        ),
+      );
+      const { rows: docs } = await client.query(
+        `select quarantined_at is not null as q, is_current, quarantine_recovery_id
+         from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].q === true, "document should be quarantined");
+      assert(docs[0].is_current === false, "is_current should be false");
+      assert(docs[0].quarantine_recovery_id === recoveryId, "recovery id linkage");
+      const { rows: audits } = await client.query(
+        `select actor_role, action from public.audit_logs
+         where entity_id=$1 and action='DOCUMENT_QUARANTINED'`,
+        [recoveryId],
+      );
+      assert(audits.length === 1, "quarantine audit missing");
+      assert(audits[0].actor_role === "ADMISSIONS_STAFF", `expected staff role, got ${audits[0].actor_role}`);
+    });
+
+    await check("GSA restore succeeds and is idempotent; collision blocked", async () => {
+      const key = "idem-key-restore-1";
+      const docId = "e1000000-0000-4000-8000-000000000098";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',12,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/restore-me`],
+      );
+      const started = await asUser(client, IDS.uploader, () =>
+        begin(docId, "Prepare for restore test", key),
+      );
+      const recoveryId = started.rows[0].id;
+      await asUser(client, IDS.uploader, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_quarantine(
+             $1,$2,$3,12,'application/pdf',null,$4
+           )`,
+          [recoveryId, `${IDS.inst}/recovery/${recoveryId}/c`, "c".repeat(64), "corr-r1"],
+        ),
+      );
+
+      // Isolate destination: deactivate any other current OTHER docs left by prior cases,
+      // then occupy the slot with a controlled collision document.
+      await client.query(
+        `update public.admission_application_documents
+         set is_current = false
+         where application_id = $1
+           and document_type_id = $2
+           and id <> $3
+           and is_current = true
+           and quarantined_at is null`,
+        [IDS.app, IDS.typeOther, docId],
+      );
+      const conflictDoc = "e1000000-0000-4000-8000-000000000097";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status, is_current)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',8,'UPLOADED', true)`,
+        [
+          conflictDoc,
+          IDS.inst,
+          IDS.app,
+          IDS.typeOther,
+          `${IDS.inst}/applications/${IDS.app}/conflict`,
+        ],
+      );
+      await expectError(
+        asUser(client, IDS.gsa, () =>
+          client.query(
+            `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
+            [recoveryId, docId, "corr-r1-conflict"],
+          ),
+        ),
+        "restore destination occupied",
+      );
+
+      // Clear collision and restore
+      await client.query(
+        `update public.admission_application_documents set is_current=false where id=$1`,
+        [conflictDoc],
+      );
+      const restored = await asUser(client, IDS.gsa, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
+          [recoveryId, docId, "corr-r1-ok"],
+        ),
+      );
+      assert(restored.rows[0].operation_status === "RESTORED", "expected RESTORED");
+      const again = await asUser(client, IDS.gsa, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
+          [recoveryId, docId, "corr-r1-ok-2"],
+        ),
+      );
+      assert(again.rows[0].operation_status === "RESTORED", "idempotent restore");
+      const { rows: docs } = await client.query(
+        `select quarantined_at, is_current from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].quarantined_at === null, "quarantine cleared");
+      assert(docs[0].is_current === true, "document current again");
+    });
+
+    await check("concurrent restore: only one logical success under lock", async () => {
+      const key = "idem-key-concurrent";
+      const docId = "e1000000-0000-4000-8000-000000000096";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',9,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/concurrent`],
+      );
+      const started = await asUser(client, IDS.uploader, () =>
+        begin(docId, "Concurrent restore preparation", key),
+      );
+      const recoveryId = started.rows[0].id;
+      await asUser(client, IDS.uploader, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_quarantine(
+             $1,$2,$3,9,'application/pdf',null,$4
+           )`,
+          [recoveryId, `${IDS.inst}/recovery/${recoveryId}/x`, "d".repeat(64), "corr-c1"],
+        ),
+      );
+      // Clear any other current OTHER docs (including prior restore case) so only this
+      // quarantined document is eligible to reclaim the type slot.
+      await client.query(
+        `update public.admission_application_documents
+         set is_current = false
+         where application_id = $1
+           and document_type_id = $2
+           and id <> $3
+           and is_current = true
+           and quarantined_at is null`,
+        [IDS.app, IDS.typeOther, docId],
+      );
+
+      const c1 = new Client({
+        host: "localhost",
+        port: PORT,
+        user: "postgres",
+        password: "postgres",
+        database: "postgres",
+      });
+      const c2 = new Client({
+        host: "localhost",
+        port: PORT,
+        user: "postgres",
+        password: "postgres",
+        database: "postgres",
+      });
+      await c1.connect();
+      await c2.connect();
+      try {
+        // Overlapping transactions: lock serialization via FOR UPDATE. Bound wait so a
+        // stuck lock cannot hang the harness indefinitely.
+        const restoreOnce = async (conn, corr) => {
+          await conn.query("begin");
+          try {
+            await conn.query("set local statement_timeout = '8s'");
+            await conn.query("set local role authenticated");
+            await conn.query(`select set_config('request.jwt.claim.sub', $1, true)`, [IDS.gsa]);
+            const out = await conn.query(
+              `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
+              [recoveryId, docId, corr],
+            );
+            await conn.query("commit");
+            return out;
+          } catch (error) {
+            try {
+              await conn.query("rollback");
+            } catch {
+              /* ignore */
+            }
+            throw error;
+          }
+        };
+        const settled = await Promise.allSettled([
+          restoreOnce(c1, "corr-c-a"),
+          restoreOnce(c2, "corr-c-b"),
+        ]);
+        const fulfilled = settled.filter((s) => s.status === "fulfilled");
+        assert(fulfilled.length >= 1, "at least one restore must succeed");
+        const { rows } = await client.query(
+          `select operation_status, restored_by from public.data_protection_document_recovery where id=$1`,
+          [recoveryId],
+        );
+        assert(rows[0].operation_status === "RESTORED", "final status RESTORED");
+        assert(rows[0].restored_by === IDS.gsa, "restored_by must be GSA");
+      } finally {
+        await c1.end().catch(() => {});
+        await c2.end().catch(() => {});
+      }
+    });
+
+    await check("mark failed sets NEEDS_RECONCILIATION for initiator", async () => {
+      const key = "idem-key-recon";
+      const docId = "e1000000-0000-4000-8000-000000000095";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',7,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/recon`],
+      );
+      const started = await asUser(client, IDS.uploader, () =>
+        begin(docId, "Reconciliation scenario start", key),
+      );
+      const recoveryId = started.rows[0].id;
+      const marked = await asUser(client, IDS.uploader, () =>
+        client.query(
+          `select * from public.data_protection_mark_document_recovery_failed(
+             $1,'UPLOAD_FAILED','copy may exist',true
+           )`,
+          [recoveryId],
+        ),
+      );
+      assert(marked.rows[0].operation_status === "NEEDS_RECONCILIATION", "expected NEEDS_RECONCILIATION");
+      // Original must remain visible (not soft-hidden) because finalize never ran
+      const { rows: docs } = await client.query(
+        `select quarantined_at, is_current from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].quarantined_at === null, "no silent hide on failed copy");
+      assert(docs[0].is_current === true, "original remains current");
     });
   } finally {
     await client.end().catch(() => {});
