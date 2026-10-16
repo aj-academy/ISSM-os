@@ -107,4 +107,11 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     icon: "FileWarning",
     group: "Data Protection",
   },
+  {
+    href: "/super-admin/data-protection/documents",
+    label: "Document Recovery",
+    key: "data-protection-documents",
+    icon: "FileArchive",
+    group: "Data Protection",
+  },
 ];

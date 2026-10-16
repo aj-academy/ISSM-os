@@ -7,6 +7,7 @@ import { AdmissionsEmptyState, AdmissionsSectionCard } from "@/components/admiss
 import {
   getSecureDocumentUrlAction,
   markDocumentUnderReviewAction,
+  quarantineApplicationDocumentAction,
   rejectApplicationDocumentAction,
   requestApplicationDocumentsAction,
   uploadApplicationDocumentAction,
@@ -57,6 +58,8 @@ export function ApplicationDocumentsPanel({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [quarantiningId, setQuarantiningId] = useState<string | null>(null);
+  const [quarantineKey, setQuarantineKey] = useState("");
 
   const [uploadResult, uploadAction, uploadPending] = useActionState(
     async (_prev: AdmissionsDocumentsActionResult | null, formData: FormData) => {
@@ -81,6 +84,7 @@ export function ApplicationDocumentsPanel({
         setError(null);
         setMessage(result.message);
         setRejectingId(null);
+        setQuarantiningId(null);
         router.refresh();
       } else {
         setMessage(null);
@@ -220,6 +224,12 @@ export function ApplicationDocumentsPanel({
               (!current ||
                 current.document_status === "REJECTED" ||
                 current.document_status === "UPLOADED");
+            // Phase 4: only OTHER-category UPLOADED/REJECTED documents may be quarantined.
+            const canQuarantine =
+              canUpload &&
+              item.document_type_category === "OTHER" &&
+              current &&
+              (current.document_status === "UPLOADED" || current.document_status === "REJECTED");
             const canStartReview =
               canVerify && current && current.document_status === "UPLOADED";
             const canDecide =
@@ -280,8 +290,68 @@ export function ApplicationDocumentsPanel({
                         View / Download
                       </Button>
                     ) : null}
+                    {canQuarantine && current ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() => {
+                          if (quarantiningId === current.id) {
+                            setQuarantiningId(null);
+                            return;
+                          }
+                          setQuarantineKey(crypto.randomUUID());
+                          setQuarantiningId(current.id);
+                        }}
+                      >
+                        Remove (quarantine)
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
+
+                {canQuarantine && current && quarantiningId === current.id ? (
+                  <form
+                    className="mt-3 space-y-2 rounded-lg border border-[var(--issm-line)] bg-white px-3 py-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      if (
+                        !window.confirm(
+                          "Remove this document from the application? It will be quarantined and only a Global Super Admin can restore it.",
+                        )
+                      ) {
+                        return;
+                      }
+                      runVerify(new FormData(form), quarantineApplicationDocumentAction);
+                    }}
+                  >
+                    <input type="hidden" name="applicationId" value={applicationId} />
+                    <input type="hidden" name="documentId" value={current.id} />
+                    <input type="hidden" name="idempotencyKey" value={quarantineKey} />
+                    <label
+                      className="block text-xs font-semibold uppercase"
+                      htmlFor={`quarantine-reason-${current.id}`}
+                    >
+                      Reason for removal
+                    </label>
+                    <textarea
+                      id={`quarantine-reason-${current.id}`}
+                      name="reason"
+                      required
+                      minLength={10}
+                      rows={2}
+                      className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
+                      placeholder="Why is this document being removed? (min. 10 characters)"
+                    />
+                    <p className="m-0 text-xs text-[var(--issm-muted)]">
+                      The file is retained in quarantine and is not permanently deleted.
+                    </p>
+                    <Button type="submit" variant="outline" disabled={pending}>
+                      Confirm removal
+                    </Button>
+                  </form>
+                ) : null}
 
                 {canReplace ? (
                   <form action={uploadAction} className="mt-3 flex flex-wrap items-end gap-2">
