@@ -5,6 +5,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS, admissionApplicantDisplayName } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { isDocumentRecoveryEnabled } from "@/server/services/data-protection/document-recovery-gate";
 import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import {
@@ -386,6 +387,7 @@ export default async function AdmissionsApplicationDetailPage({
         roleLabel={roleLabel}
         offeringUniversities={offeringUniversities}
         canChangeAwardingUniversity={ctx.canManageSetup}
+        documentRecoveryEnabled={isDocumentRecoveryEnabled()}
       />
     
     </>

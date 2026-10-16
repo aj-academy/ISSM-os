@@ -37,6 +37,7 @@ import {
   ensureOriginalObjectMatches,
   verifyQuarantineCopy,
 } from "@/server/services/data-protection/document-quarantine-storage";
+import { assertDocumentRecoveryEnabled } from "@/server/services/data-protection/document-recovery-gate";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -154,6 +155,7 @@ export async function quarantineAdmissionApplicationDocument(input: {
   correlationId?: string;
 }): Promise<DocumentQuarantineResult> {
   requireConfigured();
+  assertDocumentRecoveryEnabled();
   await requireAdmissionsDocumentsUploader();
   assertUuid(input.documentId, "Document");
   const reason = input.reason.trim();
@@ -506,6 +508,7 @@ export async function restoreDocumentRecovery(input: {
   correlationId?: string;
 }): Promise<DocumentRestoreResult> {
   requireConfigured();
+  assertDocumentRecoveryEnabled();
   await requireCanonicalGlobalSuperAdmin();
   assertUuid(input.recoveryId, "Recovery");
   assertUuid(input.confirmDocumentId, "Document");

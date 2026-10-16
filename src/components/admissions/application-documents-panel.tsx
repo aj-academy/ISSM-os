@@ -43,6 +43,7 @@ export function ApplicationDocumentsPanel({
   canVerify,
   canRequestDocuments = false,
   formAttachments = [],
+  documentRecoveryEnabled = false,
 }: {
   applicationId: string;
   institutionId: string;
@@ -52,6 +53,8 @@ export function ApplicationDocumentsPanel({
   canVerify: boolean;
   canRequestDocuments?: boolean;
   formAttachments?: AdmissionFormAttachment[];
+  /** Server-evaluated Phase 4 quarantine gate. Default off. */
+  documentRecoveryEnabled?: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
@@ -224,8 +227,9 @@ export function ApplicationDocumentsPanel({
               (!current ||
                 current.document_status === "REJECTED" ||
                 current.document_status === "UPLOADED");
-            // Phase 4: only OTHER-category UPLOADED/REJECTED documents may be quarantined.
+            // Phase 4: only OTHER-category UPLOADED/REJECTED documents may be quarantined when enabled.
             const canQuarantine =
+              documentRecoveryEnabled &&
               canUpload &&
               item.document_type_category === "OTHER" &&
               current &&
