@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Filter, Inbox, Trash2 } from "lucide-react";
+import { Filter, Inbox, ShieldAlert, Trash2 } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import {
   DataProtectionEmptyState,
@@ -16,13 +16,25 @@ import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
   leadRestoreCodeLabel,
   type DeletedLeadListItem,
-  type DeletedLeadTrashList,
   type LeadRestorePreview,
 } from "@/lib/data-protection/lead-restore";
 import {
-  previewAdmissionLeadRestoreAction,
-  restoreAdmissionLeadAction,
-} from "@/server/actions/data-protection-leads";
+  informationalCoverageEntries,
+  recoverableCoverageEntries,
+  trashCoverageStatusLabel,
+  trashEntityTypeLabel,
+  trashModuleLabel,
+  type CentralizedTrashItem,
+  type CentralizedTrashListPayload,
+  type CentralizedTrashModuleFilter,
+} from "@/lib/data-protection/trash-registry";
+import {
+  previewCentralizedTrashRestoreAction,
+  restoreCentralizedTrashRecordAction,
+} from "@/server/actions/data-protection-trash";
+
+type TrashRow = DeletedLeadListItem & CentralizedTrashItem;
+type CentralizedTrashList = CentralizedTrashListPayload & { items: TrashRow[] };
 
 type AdvancedDraft = {
   institution: string;
@@ -57,7 +69,7 @@ export function DataProtectionTrashWorkspace({
   page,
   pageSize,
 }: {
-  initial: DeletedLeadTrashList;
+  initial: CentralizedTrashList;
   loadError?: string;
   page: number;
   pageSize: number;
@@ -66,7 +78,7 @@ export function DataProtectionTrashWorkspace({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const [selected, setSelected] = useState<DeletedLeadListItem | null>(null);
+  const [selected, setSelected] = useState<TrashRow | null>(null);
   const [preview, setPreview] = useState<LeadRestorePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -76,6 +88,7 @@ export function DataProtectionTrashWorkspace({
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [coverageOpen, setCoverageOpen] = useState(false);
 
   const q = searchParams.get("q") ?? "";
   const institution = searchParams.get("institution") ?? "ALL";
@@ -84,6 +97,9 @@ export function DataProtectionTrashWorkspace({
   const to = searchParams.get("to") ?? "";
   const status = searchParams.get("status") ?? "ALL";
   const sort = searchParams.get("sort") ?? "deleted_desc";
+  const moduleFilter = (searchParams.get("module") ??
+    initial.moduleFilter ??
+    "ALL") as CentralizedTrashModuleFilter;
   const totalPages = Math.max(1, Math.ceil(initial.total / pageSize));
 
   const appliedAdvanced: AdvancedDraft = useMemo(
@@ -93,7 +109,8 @@ export function DataProtectionTrashWorkspace({
   const [draft, setDraft] = useState<AdvancedDraft>(appliedAdvanced);
   const activeFilterCount = countAdvancedFilters(appliedAdvanced);
   const hasAdvancedFilters = activeFilterCount > 0;
-  const hasAnyListFilters = hasAdvancedFilters || Boolean(q.trim()) || status !== "ALL";
+  const hasAnyListFilters =
+    hasAdvancedFilters || Boolean(q.trim()) || status !== "ALL" || moduleFilter !== "ALL";
 
   function updateParams(patch: Record<string, string>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -154,11 +171,12 @@ export function DataProtectionTrashWorkspace({
       to: "",
       status: "ALL",
       sort: "deleted_desc",
+      module: "ALL",
     });
     setFiltersOpen(false);
   }
 
-  function openLead(row: DeletedLeadListItem) {
+  function openRow(row: TrashRow) {
     setSelected(row);
     setPreview(null);
     setPreviewError(null);
@@ -167,7 +185,10 @@ export function DataProtectionTrashWorkspace({
     setRestoreError(null);
     setRequestId(crypto.randomUUID());
     setPreviewLoading(true);
-    void previewAdmissionLeadRestoreAction(row.leadId).then((result) => {
+    void previewCentralizedTrashRestoreAction({
+      entityType: row.entityType,
+      recordId: row.recordId,
+    }).then((result) => {
       setPreviewLoading(false);
       if (!result.ok) {
         setPreviewError(result.message);
@@ -177,7 +198,7 @@ export function DataProtectionTrashWorkspace({
     });
   }
 
-  function closeLead() {
+  function closeRow() {
     setSelected(null);
     setPreview(null);
     setRestoring(false);
@@ -188,9 +209,10 @@ export function DataProtectionTrashWorkspace({
     setRestoring(true);
     setRestoreError(null);
     setRestoreMessage(null);
-    const result = await restoreAdmissionLeadAction({
-      leadId: selected.leadId,
-      confirmLeadNumber: confirmValue,
+    const result = await restoreCentralizedTrashRecordAction({
+      entityType: selected.entityType,
+      recordId: selected.recordId,
+      confirmReference: confirmValue,
       requestId,
     });
     setRestoring(false);
@@ -203,7 +225,7 @@ export function DataProtectionTrashWorkspace({
       setRestoreMessage(
         result.preview.idempotent
           ? "This restore was already completed."
-          : "The original lead is active again. No message was sent.",
+          : "The original record is active again. No message was sent.",
       );
       startTransition(() => router.refresh());
       return;
@@ -215,6 +237,8 @@ export function DataProtectionTrashWorkspace({
   const emptyBecauseFilters = initial.items.length === 0 && hasAnyListFilters;
   const trashTrulyEmpty =
     initial.items.length === 0 && !hasAnyListFilters && summary.totalDeleted === 0;
+  const recoverable = recoverableCoverageEntries();
+  const informational = informationalCoverageEntries();
 
   return (
     <div className="space-y-4">
@@ -225,8 +249,9 @@ export function DataProtectionTrashWorkspace({
       ) : null}
 
       <DataProtectionSummaryStrip
+        ariaLabel="Trash overview"
         items={[
-          { label: "Deleted leads", value: summary.totalDeleted },
+          { label: "In supported trash", value: summary.totalDeleted },
           { label: "Eligible", value: summary.eligible },
           { label: "Deleted in 7 days", value: summary.recentlyDeleted },
           { label: "Restored", value: summary.restored },
@@ -234,17 +259,38 @@ export function DataProtectionTrashWorkspace({
         ]}
       />
 
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        Admissions leads only. Campus is not stored on these records, so this list is not filtered by
-        campus. Other modules are not part of this release.
-      </p>
+      <div className="flex flex-col gap-3 rounded-[12px] border border-[var(--issm-line)] bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Module coverage">
+          {(["ALL", "ADMISSIONS"] as const).map((module) => {
+            const active = moduleFilter === module;
+            return (
+              <Button
+                key={module}
+                type="button"
+                size="compact"
+                variant={active ? "default" : "outline"}
+                aria-pressed={active}
+                onClick={() => updateParams({ module })}
+              >
+                {trashModuleLabel(module)}
+              </Button>
+            );
+          })}
+        </div>
+        <Button type="button" size="compact" variant="ghost" onClick={() => setCoverageOpen(true)}>
+          <ShieldAlert className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+          Coverage notes
+        </Button>
+      </div>
+
+      <p className="text-sm leading-relaxed text-muted-foreground">{initial.coverageNote}</p>
 
       <DataProtectionToolbar>
         <DataProtectionField id="dp-trash-search" label="Search" className="sm:min-w-[14rem] sm:flex-[1.4]">
           <input
             id="dp-trash-search"
             defaultValue={q}
-            placeholder="Lead reference or name"
+            placeholder="Record reference or name"
             className={dataProtectionFieldClass}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
@@ -287,20 +333,26 @@ export function DataProtectionTrashWorkspace({
 
       {initial.items.length === 0 ? (
         <DataProtectionEmptyState
-          icon={trashTrulyEmpty ? <Inbox className="h-8 w-8" strokeWidth={1.5} /> : <Trash2 className="h-8 w-8" strokeWidth={1.5} />}
+          icon={
+            trashTrulyEmpty ? (
+              <Inbox className="h-8 w-8" strokeWidth={1.5} />
+            ) : (
+              <Trash2 className="h-8 w-8" strokeWidth={1.5} />
+            )
+          }
           title={
             trashTrulyEmpty
               ? "No deleted records"
               : emptyBecauseFilters
-                ? "No matching deleted leads"
-                : "No deleted leads in this view"
+                ? "No matching trash records"
+                : "No deleted records in this view"
           }
           description={
             trashTrulyEmpty
-              ? "There are currently no soft-deleted Admissions leads in Trash. When a lead is deleted from Admissions CRM, it will appear here for Global Super Admin recovery."
+              ? "There are currently no soft-deleted records in supported trash. Phase 3 recovery covers Admissions leads only."
               : emptyBecauseFilters
-                ? "Nothing matches the current search or filters. Adjust Filters or clear them to see deleted leads again."
-                : "Soft-deleted Admissions leads that match this status will appear here."
+                ? "Nothing matches the current search or filters. Adjust Filters or clear them to see supported trash again."
+                : "Soft-deleted records that match this module and status will appear here."
           }
           action={
             hasAnyListFilters ? (
@@ -313,32 +365,38 @@ export function DataProtectionTrashWorkspace({
       ) : (
         <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3 py-2.5 font-semibold">Lead</th>
+                  <th className="px-3 py-2.5 font-semibold">Reference</th>
+                  <th className="px-3 py-2.5 font-semibold">Type</th>
+                  <th className="px-3 py-2.5 font-semibold">Module</th>
                   <th className="px-3 py-2.5 font-semibold">Institution</th>
-                  <th className="px-3 py-2.5 font-semibold">Source</th>
+                  <th className="px-3 py-2.5 font-semibold">Campus</th>
                   <th className="px-3 py-2.5 font-semibold">Deleted by</th>
                   <th className="px-3 py-2.5 font-semibold">Deleted</th>
-                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <th className="px-3 py-2.5 font-semibold">Recovery</th>
                 </tr>
               </thead>
               <tbody>
                 {initial.items.map((row) => (
-                  <tr key={row.leadId} className="border-b border-[var(--issm-line)]/70 last:border-b-0">
+                  <tr key={`${row.entityType}-${row.recordId}`} className="border-b border-[var(--issm-line)]/70 last:border-b-0">
                     <td className="px-3 py-2.5">
                       <button
                         type="button"
                         className="text-left font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
-                        onClick={() => openLead(row)}
+                        onClick={() => openRow(row)}
                       >
                         {row.displayName}
                       </button>
-                      <div className="font-mono text-xs text-muted-foreground">{row.leadNumber}</div>
+                      <div className="font-mono text-xs text-muted-foreground">{row.reference}</div>
                     </td>
+                    <td className="px-3 py-2.5">{trashEntityTypeLabel(row.entityType)}</td>
+                    <td className="px-3 py-2.5">{trashModuleLabel(row.module)}</td>
                     <td className="px-3 py-2.5">{row.institutionName}</td>
-                    <td className="px-3 py-2.5">{row.source || "—"}</td>
+                    <td className="px-3 py-2.5 text-muted-foreground">
+                      {row.campusSupported ? row.campusName || "—" : "Not stored"}
+                    </td>
                     <td className="px-3 py-2.5">{row.deletedByName || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       {formatAdmissionDateTime(row.deletedAt)}
@@ -385,7 +443,7 @@ export function DataProtectionTrashWorkspace({
       {filtersOpen ? (
         <AcademicDialog
           title="Filters"
-          description="Advanced filters apply when you confirm. Search and Status stay on the page."
+          description="Advanced filters apply when you confirm. Search, Status, and Module stay on the page."
           size="md"
           onClose={closeFilters}
           footer={
@@ -468,31 +526,86 @@ export function DataProtectionTrashWorkspace({
               >
                 <option value="deleted_desc">Newest deleted</option>
                 <option value="deleted_asc">Oldest deleted</option>
-                <option value="reference">Lead reference</option>
+                <option value="reference">Record reference</option>
               </select>
             </DataProtectionField>
+            <DataProtectionField id="dp-filter-campus" label="Campus" className="sm:col-span-2">
+              <input
+                id="dp-filter-campus"
+                disabled
+                value="Not stored on Admissions leads"
+                className={`${dataProtectionFieldClass} opacity-70`}
+                aria-describedby="dp-filter-campus-help"
+              />
+              <span id="dp-filter-campus-help" className="mt-1 block text-xs text-muted-foreground">
+                Campus filtering is not available for Admissions leads because campus is not stored on
+                these records.
+              </span>
+            </DataProtectionField>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Campus filtering is not available for Admissions leads because campus is not stored on
-            these records.
-          </p>
+        </AcademicDialog>
+      ) : null}
+
+      {coverageOpen ? (
+        <AcademicDialog
+          title="Module coverage"
+          description="Phase 3 exposes only record types with proven soft-delete and restore evidence."
+          size="md"
+          onClose={() => setCoverageOpen(false)}
+          footer={
+            <Button type="button" size="compact" variant="outline" onClick={() => setCoverageOpen(false)}>
+              Close
+            </Button>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            <div>
+              <p className="font-medium text-foreground">Recoverable now</p>
+              <ul className="mt-2 space-y-2 text-muted-foreground">
+                {recoverable.map((row) => (
+                  <li key={row.entityType}>
+                    <span className="font-medium text-foreground">{row.label}</span>
+                    {" · "}
+                    {trashModuleLabel(row.module)} · {trashCoverageStatusLabel(row.status)}
+                    <div className="text-xs">{row.evidence}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="font-medium text-foreground">Not actionable in this release</p>
+              <ul className="mt-2 space-y-2 text-muted-foreground">
+                {informational.map((row) => (
+                  <li key={row.entityType}>
+                    <span className="font-medium text-foreground">{row.label}</span>
+                    {" · "}
+                    {trashModuleLabel(row.module)} · {trashCoverageStatusLabel(row.status)}
+                    <div className="text-xs">{row.evidence}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Permanent deletion, document recovery, and automated purge are out of scope.
+            </p>
+          </div>
         </AcademicDialog>
       ) : null}
 
       {selected ? (
         <AcademicDialog
           title={selected.displayName}
-          subtitle={selected.leadNumber}
-          description="Restore returns the original lead. It does not send messages or create an application."
+          subtitle={selected.reference}
+          description="Restore returns the original record. It does not send messages or create downstream enrolment or placement data."
           size="md"
-          onClose={closeLead}
+          onClose={closeRow}
           loading={previewLoading}
           error={previewError}
-          onRetry={() => openLead(selected)}
+          onRetry={() => openRow(selected)}
           footer={
             preview?.code === "ELIGIBLE" ? (
               <>
-                <Button type="button" size="compact" variant="outline" onClick={closeLead} disabled={restoring}>
+                <Button type="button" size="compact" variant="outline" onClick={closeRow} disabled={restoring}>
                   Cancel
                 </Button>
                 <Button
@@ -507,7 +620,7 @@ export function DataProtectionTrashWorkspace({
                 </Button>
               </>
             ) : (
-              <Button type="button" size="compact" variant="outline" onClick={closeLead}>
+              <Button type="button" size="compact" variant="outline" onClick={closeRow}>
                 Close
               </Button>
             )
@@ -516,6 +629,8 @@ export function DataProtectionTrashWorkspace({
           {preview ? (
             <div className="space-y-4 text-sm">
               <dl className="grid gap-2 sm:grid-cols-2">
+                <Detail label="Module" value={trashModuleLabel(selected.module)} />
+                <Detail label="Record type" value={trashEntityTypeLabel(selected.entityType)} />
                 <Detail label="Institution" value={preview.institutionName || "—"} />
                 <Detail label="Campus" value="Not stored on this lead" />
                 <Detail label="Source" value={preview.source || "—"} />
@@ -523,6 +638,7 @@ export function DataProtectionTrashWorkspace({
                 <Detail label="Deleted by" value={preview.deletedByName || "—"} />
                 <Detail label="Deletion reason" value={preview.deletionReason || "Not recorded"} />
                 <Detail label="Eligibility" value={leadRestoreCodeLabel(preview.code)} />
+                <Detail label="Permission" value="Canonical GLOBAL_SUPER_ADMIN" />
               </dl>
               <div>
                 <p className="font-medium text-foreground">Related records kept in place</p>
@@ -549,7 +665,7 @@ export function DataProtectionTrashWorkspace({
                     onChange={(event) => setConfirmValue(event.target.value)}
                     className={dataProtectionFieldClass}
                     autoComplete="off"
-                    aria-label="Lead reference confirmation"
+                    aria-label="Record reference confirmation"
                   />
                 </label>
               ) : null}
@@ -558,7 +674,7 @@ export function DataProtectionTrashWorkspace({
               <div>
                 <p className="font-medium text-foreground">Audit</p>
                 {preview.audit.length === 0 ? (
-                  <p className="text-muted-foreground">No delete or restore audit rows for this lead.</p>
+                  <p className="text-muted-foreground">No delete or restore audit rows for this record.</p>
                 ) : (
                   <ul className="mt-1 space-y-1 text-muted-foreground">
                     {preview.audit.map((row) => (

@@ -2,9 +2,16 @@ import { Suspense } from "react";
 import { DataProtectionTrashWorkspace } from "@/components/super-admin/data-protection-trash-workspace";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { parseDeletedLeadTrashList } from "@/lib/data-protection/lead-restore";
+import {
+  isCentralizedTrashModuleFilter,
+  type CentralizedTrashModuleFilter,
+} from "@/lib/data-protection/trash-registry";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardCanonicalGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-import { listDeletedLeadsForDataProtection } from "@/server/services/data-protection/lead-restore";
+import {
+  listCentralizedTrash,
+  type CentralizedTrashList,
+} from "@/server/services/data-protection/centralized-trash";
 
 export const dynamic = "force-dynamic";
 
@@ -15,23 +22,30 @@ function first(value: string | string[] | undefined) {
   return value;
 }
 
-const EMPTY = parseDeletedLeadTrashList({
-  code: "OK",
-  summary: {
-    totalDeleted: 0,
-    eligible: 0,
-    recentlyDeleted: 0,
-    restored: 0,
-    conflicts: 0,
-  },
-  total: 0,
-  limit: 25,
-  offset: 0,
+const EMPTY: CentralizedTrashList = {
+  ...parseDeletedLeadTrashList({
+    code: "OK",
+    summary: {
+      totalDeleted: 0,
+      eligible: 0,
+      recentlyDeleted: 0,
+      restored: 0,
+      conflicts: 0,
+    },
+    total: 0,
+    limit: 25,
+    offset: 0,
+    items: [],
+    institutions: [],
+    deletedBy: [],
+    campusSupported: false,
+  }),
+  moduleFilter: "ALL",
   items: [],
-  institutions: [],
-  deletedBy: [],
-  campusSupported: false,
-});
+  supportedModules: ["ALL", "ADMISSIONS"],
+  coverageNote:
+    "Recoverable coverage is limited to Admissions leads. Academics, Placements, students, and fees remain unsupported or protected.",
+};
 
 export default async function DataProtectionTrashPage({
   searchParams,
@@ -44,6 +58,10 @@ export default async function DataProtectionTrashPage({
   const pageSize = 25;
   const statusRaw = first(params.status);
   const sortRaw = first(params.sort);
+  const moduleRaw = first(params.module) ?? "ALL";
+  const moduleFilter: CentralizedTrashModuleFilter = isCentralizedTrashModuleFilter(moduleRaw)
+    ? moduleRaw
+    : "ALL";
   const status =
     statusRaw === "ELIGIBLE" || statusRaw === "ALREADY_RESTORED" || statusRaw === "CONFLICT"
       ? statusRaw
@@ -56,7 +74,8 @@ export default async function DataProtectionTrashPage({
   let initial = EMPTY;
   let loadError: string | undefined;
   try {
-    initial = await listDeletedLeadsForDataProtection({
+    initial = await listCentralizedTrash({
+      module: moduleFilter,
       search: first(params.q)?.trim() || undefined,
       institutionId: institution && institution !== "ALL" ? institution : undefined,
       deletedBy: deletedBy && deletedBy !== "ALL" ? deletedBy : undefined,
@@ -70,7 +89,7 @@ export default async function DataProtectionTrashPage({
   } catch (error) {
     loadError = isAppError(error)
       ? error.safeMessage
-      : "Deleted leads could not be loaded.";
+      : "Trash records could not be loaded.";
   }
 
   return (
@@ -78,12 +97,12 @@ export default async function DataProtectionTrashPage({
       session={session}
       title="Trash & Recovery"
       sidebarCurrent="data-protection-trash"
-      description="Recover soft-deleted Admissions leads. Permanent deletion is not available in this release."
+      description="Centralized recovery for supported soft-deleted records. Permanent deletion is not available."
     >
       <Suspense
         fallback={
           <p className="rounded-[12px] border border-[var(--issm-line)] bg-white px-4 py-8 text-center text-sm text-muted-foreground">
-            Loading deleted leads…
+            Loading trash…
           </p>
         }
       >

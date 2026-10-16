@@ -29,19 +29,34 @@ describe("data protection shared UI", () => {
     expect(workspace).not.toMatch(/option value="ALL">All institutions[\s\S]*dp-trash-status/);
   });
 
-  it("does not invent campus filtering for Admissions leads", () => {
-    expect(workspace).toContain("Campus is not stored on these records");
+  it("adds centralized module navigation and coverage documentation without fake action tabs", () => {
+    expect(workspace).toContain('role="tablist"');
+    expect(workspace).toContain('(["ALL", "ADMISSIONS"]');
+    expect(workspace).toContain("trashModuleLabel(module)");
+    expect(workspace).toContain("Coverage notes");
+    expect(workspace).toContain("Recoverable now");
+    expect(workspace).toContain("Not actionable in this release");
+    expect(workspace).not.toContain("demo lead");
+    expect(workspace).not.toContain("sample data");
+    expect(workspace).not.toContain('updateParams({ module: "ACADEMICS" })');
+    expect(workspace).not.toContain('updateParams({ module: "PLACEMENTS" })');
+  });
+
+  it("shows centralized table columns and does not invent campus filtering for Admissions leads", () => {
+    expect(workspace).toContain("Reference");
+    expect(workspace).toContain("Type");
+    expect(workspace).toContain("Module");
+    expect(workspace).toContain("Recovery");
+    expect(workspace).toContain("Not stored on Admissions leads");
     expect(workspace).toContain("Campus filtering is not available");
     expect(workspace).toContain('label="Campus"');
     expect(workspace).toContain("Not stored on this lead");
     expect(workspace).not.toContain("p_campus_id");
-    expect(workspace).not.toContain("dp-filter-campus");
   });
 
   it("shows a professional empty state without fake rows", () => {
     expect(workspace).toContain("No deleted records");
-    expect(workspace).toContain("There are currently no soft-deleted Admissions leads");
-    expect(workspace).not.toContain("demo lead");
-    expect(workspace).not.toContain("sample data");
+    expect(workspace).toContain("Phase 3 recovery covers Admissions leads only");
+    expect(workspace).toContain("Permanent deletion, document recovery, and automated purge are out of scope");
   });
 });
