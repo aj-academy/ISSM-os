@@ -14,14 +14,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
+  deletionBatchStatusLabel,
   deletionRequestCodeLabel,
   deletionRequestStatusLabel,
+  type DeletionBatchDetail,
+  type DeletionBatchList,
+  type DeletionBatchListItem,
   type DeletionRequestList,
   type DeletionRequestListItem,
   type DeletionRequestPreview,
 } from "@/lib/data-protection/deletion-requests";
 import {
   approveDeletionRequestAction,
+  decideDeletionRequestBatchAction,
+  getDeletionRequestBatchAction,
   previewDeletionRequestAction,
   rejectDeletionRequestAction,
 } from "@/server/actions/data-protection-deletion-requests";
@@ -55,11 +61,13 @@ function countAdvancedFilters(draft: AdvancedDraft) {
 
 export function DataProtectionRequestsWorkspace({
   initial,
+  batches,
   loadError,
   page,
   pageSize,
 }: {
   initial: DeletionRequestList;
+  batches: DeletionBatchList;
   loadError?: string;
   page: number;
   pageSize: number;
@@ -79,6 +87,14 @@ export function DataProtectionRequestsWorkspace({
   const [actionError, setActionError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [batchRow, setBatchRow] = useState<DeletionBatchListItem | null>(null);
+  const [batchDetail, setBatchDetail] = useState<DeletionBatchDetail | null>(null);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
+  const [batchConfirm, setBatchConfirm] = useState("");
+  const [batchReason, setBatchReason] = useState("");
+  const [batchMessage, setBatchMessage] = useState<string | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
   const q = searchParams.get("q") ?? "";
   const institution = searchParams.get("institution") ?? "ALL";
@@ -185,6 +201,70 @@ export function DataProtectionRequestsWorkspace({
     setActing(false);
   }
 
+  function openBatch(row: DeletionBatchListItem) {
+    setBatchRow(row);
+    setBatchDetail(null);
+    setBatchSelectedIds([]);
+    setBatchConfirm("");
+    setBatchReason("");
+    setBatchMessage(null);
+    setBatchError(null);
+    setClientRequestId(crypto.randomUUID());
+    setBatchLoading(true);
+    void getDeletionRequestBatchAction(row.id).then((result) => {
+      setBatchLoading(false);
+      if (!result.ok) {
+        setBatchError(result.message);
+        return;
+      }
+      setBatchDetail(result.detail);
+    });
+  }
+
+  function closeBatch() {
+    setBatchRow(null);
+    setBatchDetail(null);
+    setBatchSelectedIds([]);
+    setActing(false);
+  }
+
+  async function reloadBatchDetail(batchId: string) {
+    const result = await getDeletionRequestBatchAction(batchId);
+    if (result.ok) setBatchDetail(result.detail);
+  }
+
+  async function decideBatch(
+    decision: "APPROVE" | "REJECT",
+    requestIds?: string[],
+  ) {
+    if (!batchRow) return;
+    setActing(true);
+    setBatchError(null);
+    setBatchMessage(null);
+    const result = await decideDeletionRequestBatchAction({
+      batchId: batchRow.id,
+      decision,
+      requestIds,
+      decisionReason: batchReason,
+      confirmBatchReference: decision === "APPROVE" ? batchConfirm : undefined,
+      clientRequestId,
+    });
+    setActing(false);
+    if (!result.ok) {
+      setBatchError(result.message);
+      return;
+    }
+    setBatchMessage(
+      decision === "APPROVE"
+        ? `Approved ${result.result.approvedCount}; skipped ${result.result.skippedCount}. Permanent deletion is not available.`
+        : `Rejected ${result.result.rejectedCount}; skipped ${result.result.skippedCount}.`,
+    );
+    setBatchSelectedIds([]);
+    setClientRequestId(crypto.randomUUID());
+    await reloadBatchDetail(batchRow.id);
+    startTransition(() => router.refresh());
+  }
+
   async function confirmApprove() {
     if (!selected || !preview?.canApprove) return;
     setActing(true);
@@ -281,6 +361,64 @@ export function DataProtectionRequestsWorkspace({
         Review deletion requests for soft-deleted Admissions leads. Approval is a governance decision
         only and does not permanently delete any record.
       </p>
+
+      {batches.items.length > 0 ? (
+        <section className="space-y-2">
+          <h2 className="m-0 text-base font-semibold text-[var(--issm-ink)]">Pending batches</h2>
+          <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-3 py-2.5 font-semibold">Batch</th>
+                    <th className="px-3 py-2.5 font-semibold">Requested by</th>
+                    <th className="px-3 py-2.5 font-semibold">Requested</th>
+                    <th className="px-3 py-2.5 font-semibold">Items</th>
+                    <th className="px-3 py-2.5 font-semibold">Reason</th>
+                    <th className="px-3 py-2.5 font-semibold">Status</th>
+                    <th className="px-3 py-2.5 font-semibold">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {batches.items.map((row) => (
+                    <tr key={row.id} className="border-b border-[var(--issm-line)]/70 last:border-b-0">
+                      <td className="px-3 py-2.5 font-mono text-xs font-semibold text-[var(--issm-navy)]">
+                        {row.batchReference}
+                        <div className="font-sans text-xs font-normal text-muted-foreground">
+                          {row.institutionName}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">{row.requesterName}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        {formatAdmissionDateTime(row.requestedAt)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {row.itemTotal} ({row.pendingTotal} pending)
+                      </td>
+                      <td className="max-w-[14rem] truncate px-3 py-2.5" title={row.commonReason}>
+                        {row.commonReason}
+                      </td>
+                      <td className="px-3 py-2.5 font-medium">
+                        {deletionBatchStatusLabel(row.status)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Button
+                          type="button"
+                          size="compact"
+                          variant="outline"
+                          onClick={() => openBatch(row)}
+                        >
+                          Review batch
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <DataProtectionToolbar>
         <DataProtectionField
@@ -739,6 +877,225 @@ export function DataProtectionRequestsWorkspace({
               </>
             ) : preview && !previewLoading ? (
               <p className="text-muted-foreground">{deletionRequestCodeLabel(preview.code)}</p>
+            ) : null}
+          </div>
+        </AcademicDialog>
+      ) : null}
+
+      {batchRow ? (
+        <AcademicDialog
+          title="Batch deletion review"
+          description="Decide individually or in bulk. Approval does not permanently delete records."
+          size="lg"
+          onClose={closeBatch}
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              <Button type="button" size="compact" variant="outline" onClick={closeBatch}>
+                Close
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                disabled={acting || batchReason.trim().length < 10}
+                onClick={() =>
+                  void decideBatch(
+                    "REJECT",
+                    batchSelectedIds.length > 0 ? batchSelectedIds : undefined,
+                  )
+                }
+              >
+                {batchSelectedIds.length > 0
+                  ? `Reject selected (${batchSelectedIds.length})`
+                  : "Reject all eligible"}
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                disabled={
+                  acting ||
+                  batchReason.trim().length < 10 ||
+                  batchConfirm.trim() !== batchRow.batchReference
+                }
+                onClick={() =>
+                  void decideBatch(
+                    "APPROVE",
+                    batchSelectedIds.length > 0 ? batchSelectedIds : undefined,
+                  )
+                }
+              >
+                {batchSelectedIds.length > 0
+                  ? `Approve selected (${batchSelectedIds.length})`
+                  : "Approve all eligible"}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            {batchLoading ? <p className="text-muted-foreground">Loading batch…</p> : null}
+            {batchError ? <p className="text-destructive">{batchError}</p> : null}
+            {batchMessage ? (
+              <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900">
+                {batchMessage}
+              </p>
+            ) : null}
+            {batchDetail && batchDetail.code === "OK" ? (
+              <>
+                <dl className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Batch</dt>
+                    <dd className="font-mono font-semibold">{batchDetail.batchReference}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Status</dt>
+                    <dd className="font-medium">
+                      {batchDetail.status
+                        ? deletionBatchStatusLabel(batchDetail.status)
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Requested by</dt>
+                    <dd>{batchDetail.requesterName}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Requested</dt>
+                    <dd>
+                      {batchDetail.requestedAt
+                        ? formatAdmissionDateTime(batchDetail.requestedAt)
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Common reason</dt>
+                    <dd>{batchDetail.commonReason}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Items</dt>
+                    <dd>
+                      {batchDetail.itemTotal} total · {batchDetail.pendingTotal} pending ·{" "}
+                      {batchDetail.approvedTotal} approved · {batchDetail.rejectedTotal} rejected
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="overflow-x-auto rounded-md border border-[var(--issm-line)]">
+                  <table className="w-full min-w-[720px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">
+                        <th className="px-2 py-2 font-semibold">Select</th>
+                        <th className="px-2 py-2 font-semibold">Lead</th>
+                        <th className="px-2 py-2 font-semibold">Archive reason</th>
+                        <th className="px-2 py-2 font-semibold">Status</th>
+                        <th className="px-2 py-2 font-semibold">Decision</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {batchDetail.items.map((item) => (
+                        <tr
+                          key={item.id}
+                          className="border-b border-[var(--issm-line)]/70 last:border-b-0"
+                        >
+                          <td className="px-2 py-2">
+                            <input
+                              type="checkbox"
+                              disabled={!item.decisionEligible}
+                              checked={batchSelectedIds.includes(item.id)}
+                              aria-label={`Select ${item.displayName}`}
+                              onChange={() => {
+                                if (!item.decisionEligible) return;
+                                setBatchSelectedIds((current) =>
+                                  current.includes(item.id)
+                                    ? current.filter((id) => id !== item.id)
+                                    : [...current, item.id],
+                                );
+                              }}
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <div className="font-semibold">{item.displayName}</div>
+                            <div className="font-mono text-xs text-muted-foreground">
+                              {item.leadNumber} · {item.requestReference}
+                            </div>
+                          </td>
+                          <td className="max-w-[12rem] truncate px-2 py-2 text-xs">
+                            {item.deletionReason ?? "—"}
+                          </td>
+                          <td className="px-2 py-2">
+                            {deletionRequestStatusLabel(item.status)}
+                            {!item.decisionEligible && item.status === "PENDING" ? (
+                              <div className="text-[10px] text-muted-foreground">
+                                {item.eligibility}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="px-2 py-2">
+                            {item.decisionEligible ? (
+                              <div className="flex flex-wrap gap-1">
+                                <Button
+                                  type="button"
+                                  size="compact"
+                                  variant="outline"
+                                  disabled={acting || batchReason.trim().length < 10}
+                                  onClick={() => void decideBatch("REJECT", [item.id])}
+                                >
+                                  Reject
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="compact"
+                                  disabled={
+                                    acting ||
+                                    batchReason.trim().length < 10 ||
+                                    batchConfirm.trim() !== batchRow.batchReference
+                                  }
+                                  onClick={() => void decideBatch("APPROVE", [item.id])}
+                                >
+                                  Approve
+                                </Button>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="space-y-3 rounded-md border border-[var(--issm-line)] p-3">
+                  <p className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Batch decision
+                  </p>
+                  <p className="m-0 text-xs text-amber-950">
+                    Approve deletion review of selected or all eligible items? This does not
+                    permanently delete data.
+                  </p>
+                  <DataProtectionField id="dp-batch-reason" label="Review reason">
+                    <textarea
+                      id="dp-batch-reason"
+                      value={batchReason}
+                      onChange={(event) => setBatchReason(event.target.value)}
+                      rows={3}
+                      className={`${dataProtectionFieldClass} h-auto min-h-[4.5rem] py-2`}
+                      placeholder="Explain the governance decision (min. 10 characters)"
+                    />
+                  </DataProtectionField>
+                  <DataProtectionField
+                    id="dp-batch-confirm"
+                    label={`Type ${batchRow.batchReference} to confirm approval`}
+                  >
+                    <input
+                      id="dp-batch-confirm"
+                      value={batchConfirm}
+                      onChange={(event) => setBatchConfirm(event.target.value)}
+                      className={dataProtectionFieldClass}
+                      autoComplete="off"
+                    />
+                  </DataProtectionField>
+                </div>
+              </>
             ) : null}
           </div>
         </AcademicDialog>
