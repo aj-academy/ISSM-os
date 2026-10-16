@@ -1010,6 +1010,9 @@ export type AdmissionApplicationDocument = {
   submitted_by: string | null;
   verified_at: string | null;
   verified_by: string | null;
+  /** Phase 4: set while quarantined (hidden from Admissions views). */
+  quarantined_at?: string | null;
+  quarantine_recovery_id?: string | null;
   created_at: string;
   updated_at: string;
 };

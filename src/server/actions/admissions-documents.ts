@@ -17,6 +17,7 @@ import {
 import {
   getSecureDocumentUrl,
   markApplicationDocumentUnderReview,
+  quarantineAdmissionApplicationDocument,
   rejectApplicationDocument,
   uploadApplicationDocument,
   verifyApplicationDocument,
@@ -130,6 +131,30 @@ export async function rejectApplicationDocumentAction(formData: FormData) {
     () =>
       rejectApplicationDocument(formObject(formData), String(formData.get("institutionId") ?? "")),
     applicationId ? [`/admissions/applications/${applicationId}`] : [],
+  );
+}
+
+/**
+ * Staff "remove" for Admissions OTHER documents: quarantines (soft-hides) the document.
+ * The original Storage object is retained; recovery is by Global Super Admin only.
+ */
+export async function quarantineApplicationDocumentAction(
+  formData: FormData,
+): Promise<AdmissionsDocumentsActionResult> {
+  const applicationId = String(formData.get("applicationId") ?? "");
+  return run(
+    "Document removed from the application. It is retained in quarantine.",
+    () =>
+      quarantineAdmissionApplicationDocument({
+        documentId: String(formData.get("documentId") ?? ""),
+        reason: String(formData.get("reason") ?? ""),
+        idempotencyKey: String(formData.get("idempotencyKey") ?? ""),
+        correlationId: String(formData.get("correlationId") ?? "") || undefined,
+      }),
+    [
+      ...(applicationId ? [`/admissions/applications/${applicationId}`] : []),
+      "/super-admin/data-protection/documents",
+    ],
   );
 }
 

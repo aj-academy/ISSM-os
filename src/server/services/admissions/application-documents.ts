@@ -24,6 +24,8 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { quarantineAdmissionApplicationDocument as quarantineViaDataProtection } from "@/server/services/data-protection/document-recovery";
+import type { DocumentQuarantineResult } from "@/lib/data-protection/document-recovery";
 import {
   ADMISSION_DEFAULT_ALLOWED_MIME_TYPES,
   ADMISSION_DEFAULT_MAX_FILE_SIZE_MB,
@@ -182,7 +184,10 @@ export async function getApplicationDocumentChecklist(applicationId: string): Pr
     ]);
   if (reqError || docsError) throw new AppError("INTERNAL_ERROR");
 
-  const docs = (documents ?? []) as AdmissionApplicationDocument[];
+  // Quarantined documents are hidden from Admissions: they never count as current for completeness.
+  const docs = ((documents ?? []) as AdmissionApplicationDocument[]).filter(
+    (doc) => !doc.quarantined_at,
+  );
   const byType = new Map<string, AdmissionApplicationDocument[]>();
   for (const doc of docs) {
     const list = byType.get(doc.document_type_id) ?? [];
@@ -200,7 +205,7 @@ export async function getApplicationDocumentChecklist(applicationId: string): Pr
     if (!docType) continue;
     coveredTypes.add(row.document_type_id);
     const versions = byType.get(row.document_type_id) ?? [];
-    const current = versions.find((v) => v.is_current) ?? null;
+    const current = versions.find((v) => v.is_current && !v.quarantined_at) ?? null;
     let checklist_status: AdmissionDocumentChecklistItem["checklist_status"] = "MISSING";
     if (!current) {
       checklist_status =
@@ -227,7 +232,7 @@ export async function getApplicationDocumentChecklist(applicationId: string): Pr
 
   for (const [documentTypeId, versions] of byType) {
     if (coveredTypes.has(documentTypeId)) continue;
-    const current = versions.find((v) => v.is_current) ?? null;
+    const current = versions.find((v) => v.is_current && !v.quarantined_at) ?? null;
     if (!current) continue;
     const { data: docType } = await supabase
       .from("admission_document_types")
@@ -361,7 +366,17 @@ export async function uploadApplicationDocument(
     }
   }
 
-  const nextVersion = existingCurrent ? existingCurrent.version + 1 : 1;
+  // Quarantined versions are retained (not current), so derive the next version from all rows.
+  const { data: latestVersion } = await supabase
+    .from("admission_application_documents")
+    .select("version")
+    .eq("institution_id", institutionId)
+    .eq("application_id", meta.applicationId)
+    .eq("document_type_id", meta.documentTypeId)
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const nextVersion = Math.max(existingCurrent?.version ?? 0, latestVersion?.version ?? 0) + 1;
   const storagePath = buildStoragePath({
     institutionId,
     applicationId: meta.applicationId,
@@ -471,12 +486,15 @@ export async function getSecureDocumentUrl(documentId: string) {
   const supabase = await createAuthenticatedServerClient();
   const { data: row, error } = await supabase
     .from("admission_application_documents")
-    .select("id, storage_bucket, storage_path, original_file_name, mime_type")
+    .select("id, storage_bucket, storage_path, original_file_name, mime_type, quarantined_at")
     .eq("id", documentId)
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!row) throw new AppError("NOT_FOUND", "Document was not found.");
+  if (row.quarantined_at) {
+    throw new AppError("NOT_FOUND", "This document is no longer available.");
+  }
 
   const { data: signed, error: signError } = await supabase.storage
     .from(row.storage_bucket)
@@ -492,6 +510,19 @@ export async function getSecureDocumentUrl(documentId: string) {
     fileName: row.original_file_name,
     mimeType: row.mime_type,
   };
+}
+
+/**
+ * Staff "remove" for Admissions OTHER documents. Delegates to the Data Protection quarantine
+ * flow; the original Storage object is retained.
+ */
+export async function quarantineAdmissionApplicationDocument(input: {
+  documentId: string;
+  reason: string;
+  idempotencyKey: string;
+  correlationId?: string;
+}): Promise<DocumentQuarantineResult> {
+  return quarantineViaDataProtection(input);
 }
 
 export async function transitionApplicationDocument(
