@@ -156,12 +156,32 @@ export const TRASH_COVERAGE_CATALOG: readonly TrashCoverageEntry[] = [
   },
   {
     module: "DOCUMENTS",
+    entityType: "ADMISSIONS_APPLICATION_DOCUMENT",
+    label: "Admissions documents (category OTHER)",
+    status: "RECOVERABLE",
+    restoreImplemented: true,
+    campusSupported: false,
+    evidence:
+      "Phase 4 quarantine for OTHER-category documents in UPLOADED/REJECTED status only; recovered from Document Recovery, not the lead Trash list. Original Storage object is never removed.",
+  },
+  {
+    module: "DOCUMENTS",
+    entityType: "ADMISSIONS_APPLICATION_DOCUMENT_PROTECTED",
+    label: "Admissions documents (other categories / verified)",
+    status: "PROTECTED",
+    restoreImplemented: false,
+    campusSupported: false,
+    evidence:
+      "Identity, academic, and verified documents are evidence records and cannot be quarantined in Phase 4.",
+  },
+  {
+    module: "DOCUMENTS",
     entityType: "STORAGE_OBJECT",
-    label: "Storage documents",
+    label: "Other storage documents",
     status: "UNSUPPORTED",
     restoreImplemented: false,
     campusSupported: false,
-    evidence: "Document recovery is out of Phase 3 scope.",
+    evidence: "Document recovery covers Admissions OTHER documents only; other buckets are out of scope.",
   },
 ] as const;
 
