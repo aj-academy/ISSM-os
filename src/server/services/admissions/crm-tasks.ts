@@ -107,7 +107,14 @@ function one<T>(value: T | T[] | null | undefined): T | null {
 const TASK_SELECT = `
   *,
   users!admission_crm_tasks_assigned_to_user_id_fkey ( full_name, email ),
-  admission_leads ( lead_number, first_name, middle_name, last_name )
+  admission_leads ( lead_number, first_name, middle_name, last_name, deleted_at )
+`;
+
+/** Work-queue tasks must not surface archived leads; lead-less tasks remain visible. */
+const TASK_WORK_QUEUE_SELECT = `
+  *,
+  users!admission_crm_tasks_assigned_to_user_id_fkey ( full_name, email ),
+  admission_leads!admission_crm_tasks_lead_id_fkey ( lead_number, first_name, middle_name, last_name, deleted_at )
 `;
 
 function mapTaskRow(row: Record<string, unknown>): AdmissionCrmTask {
@@ -152,6 +159,7 @@ export async function createCrmTask(input: unknown, clientInstitutionId: string)
       .select("id")
       .eq("id", data.leadId)
       .eq("institution_id", ctx.session.user.institution_id)
+      .is("deleted_at", null)
       .maybeSingle();
     if (leadError) throw new AppError("INTERNAL_ERROR");
     if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -429,8 +437,9 @@ export async function listCrmTasksForWorkQueue(input: unknown) {
 
   let request = supabase
     .from("admission_crm_tasks")
-    .select(TASK_SELECT)
-    .eq("institution_id", ctx.session.user.institution_id);
+    .select(TASK_WORK_QUEUE_SELECT)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .or("lead_id.is.null,admission_leads.deleted_at.is.null");
 
   if (query.scope === "MY") {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);
@@ -489,8 +498,12 @@ export async function countCrmTasksForWorkQueue(input: unknown): Promise<number>
 
   let request = supabase
     .from("admission_crm_tasks")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", ctx.session.user.institution_id);
+    .select("id, admission_leads!admission_crm_tasks_lead_id_fkey ( deleted_at )", {
+      count: "exact",
+      head: true,
+    })
+    .eq("institution_id", ctx.session.user.institution_id)
+    .or("lead_id.is.null,admission_leads.deleted_at.is.null");
 
   if (query.scope === "MY") {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);

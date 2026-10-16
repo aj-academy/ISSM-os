@@ -58,6 +58,7 @@ export type DeletedLeadListItem = {
   deletedAt: string;
   deletedBy: string | null;
   deletedByName: string | null;
+  deletionReason: string | null;
   institutionId: string;
   institutionName: string;
   code: LeadRestoreCode;
@@ -231,6 +232,7 @@ function asItems(value: unknown): DeletedLeadListItem[] {
         deletedAt: record.deletedAt,
         deletedBy: asString(record.deletedBy),
         deletedByName: asString(record.deletedByName),
+        deletionReason: asString(record.deletionReason),
         institutionId: record.institutionId,
         institutionName: record.institutionName,
         code: asCode(record.code),

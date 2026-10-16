@@ -42,6 +42,9 @@ export async function restoreCentralizedTrashRecordAction(input: {
     revalidatePath(TRASH_PATH);
     revalidatePath("/super-admin/deleted-leads");
     revalidatePath("/admissions/leads");
+    revalidatePath("/admissions/dashboard");
+    revalidatePath("/admissions/work");
+    revalidatePath("/admissions/calls");
     return { ok: true, preview };
   } catch (error) {
     const safe = toSafeClientError(error);

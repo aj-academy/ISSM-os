@@ -944,11 +944,47 @@ const admissionLeadIdListSchema = z
   .refine((value) => value.length > 0, "Select at least one lead.")
   .refine((value) => value.length <= 500, "You can select at most 500 leads at a time.");
 
+export const ADMISSION_LEAD_ARCHIVE_REASONS = [
+  "DUPLICATE",
+  "CREATED_BY_MISTAKE",
+  "INVALID_RECORD",
+  "NO_LONGER_REQUIRED",
+  "TEST_DATA",
+  "OTHER",
+] as const;
+
+export type AdmissionLeadArchiveReason = (typeof ADMISSION_LEAD_ARCHIVE_REASONS)[number];
+
+export const ADMISSION_LEAD_ARCHIVE_REASON_LABELS: Record<AdmissionLeadArchiveReason, string> = {
+  DUPLICATE: "Duplicate",
+  CREATED_BY_MISTAKE: "Created by mistake",
+  INVALID_RECORD: "Invalid record",
+  NO_LONGER_REQUIRED: "No longer required",
+  TEST_DATA: "Test data",
+  OTHER: "Other",
+};
+
 export const admissionLeadBulkDeleteSchema = z
   .object({
     leadIds: admissionLeadIdListSchema,
+    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS).optional(),
+    reasonNotes: z
+      .string()
+      .trim()
+      .max(500, "Keep the archive note under 500 characters.")
+      .optional()
+      .or(z.literal("")),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.reason === "OTHER" && !value.reasonNotes?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reasonNotes"],
+        message: "Add a short note when choosing Other.",
+      });
+    }
+  });
 
 export const admissionLeadBulkAssignSchema = z
   .object({

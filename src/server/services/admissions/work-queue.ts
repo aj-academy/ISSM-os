@@ -155,6 +155,7 @@ export async function listLeadsAwaitingFirstContact(
       "id, lead_number, first_name, middle_name, last_name, source, created_at, intake_received_at, assigned_to_user_id",
     )
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .eq("status", "NEW")
     .order("created_at", { ascending: true })
     .limit(50);

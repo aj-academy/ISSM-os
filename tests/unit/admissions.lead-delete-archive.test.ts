@@ -9,17 +9,36 @@ function read(file: string) {
 const migration = read(
   "supabase/migrations/20261004140000_admissions_deleted_leads_archive.sql",
 );
+const reasonMigration = read(
+  "supabase/migrations/20261016120000_admissions_lead_archive_reason_and_ops_filters.sql",
+);
+const restoreOwnerMigration = read(
+  "supabase/migrations/20261016130000_admissions_lead_restore_owner_validation.sql",
+);
+const archiveGuardMigration = read(
+  "supabase/migrations/20261016140000_admissions_lead_archive_field_guard.sql",
+);
 const service = read("src/server/services/admissions/leads.ts");
+const followups = read("src/server/services/admissions/lead-followups.ts");
+const tasks = read("src/server/services/admissions/crm-tasks.ts");
+const calls = read("src/server/services/admissions/lead-calls.ts");
+const workQueue = read("src/server/services/admissions/work-queue.ts");
+const reporting = read("src/server/services/admissions/reporting/index.ts");
 const actions = read("src/server/actions/admissions-leads.ts");
 const workspace = read("src/components/admissions/leads-workspace.tsx");
 const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
 const gsaPage = read("src/app/(protected)/super-admin/deleted-leads/page.tsx");
 const trashPage = read("src/app/(protected)/super-admin/data-protection/trash/page.tsx");
+const trashWorkspace = read("src/components/super-admin/data-protection-trash-workspace.tsx");
 const centralizedTrash = read(
   "src/server/services/data-protection/centralized-trash.ts",
 );
 const gsaNav = read("src/lib/navigation/global-super-admin-links.ts");
 const validation = read("src/lib/validation/admissions.ts");
+const updateLeadSchemaSlice = validation.slice(
+  validation.indexOf("admissionLeadUpdateSchema"),
+  validation.indexOf("admissionLeadUpdateSchema") + 800,
+);
 
 describe("admissions lead delete archive", () => {
   it("adds soft-delete columns and Super Admin retention table", () => {
@@ -29,33 +48,95 @@ describe("admissions lead delete archive", () => {
     expect(migration).toContain("is_admissions_leads_writer");
   });
 
-  it("archives then soft-deletes, excluding deleted leads from CRM lists", () => {
+  it("adds optional deletion_reason without inventing archived_at", () => {
+    expect(reasonMigration).toContain("deletion_reason");
+    expect(reasonMigration).not.toMatch(/\badd column if not exists archived_at\b/);
+    expect(validation).toContain("ADMISSION_LEAD_ARCHIVE_REASONS");
+    expect(validation).toContain("admissionLeadBulkDeleteSchema");
+  });
+
+  it("archives through canonical RPC and keeps LEAD_DELETED audit", () => {
     expect(service).toContain("export async function deleteLeads");
-    expect(service).toContain("admission_deleted_leads");
+    expect(service).toContain('rpc("archive_admission_lead"');
     expect(service).toContain("LEAD_DELETED");
     expect(service).toContain('.is("deleted_at", null)');
     expect(service).toContain("listDeletedLeadsForSuperAdmin");
     expect(service).toContain("requireGlobalSuperAdmin");
+    expect(service).toContain('via: "archive_admission_lead"');
   });
 
-  it("exposes single and bulk delete actions", () => {
+  it("guards archive fields from direct authenticated mutation", () => {
+    expect(archiveGuardMigration).toContain("admission_leads_guard_archive_fields");
+    expect(archiveGuardMigration).toContain("admissions_is_client_write");
+    expect(archiveGuardMigration).toContain("deleted_at");
+    expect(archiveGuardMigration).toContain("deleted_by");
+    expect(archiveGuardMigration).toContain("deletion_reason");
+    expect(archiveGuardMigration).toContain("create or replace function public.archive_admission_lead");
+    expect(archiveGuardMigration).toContain("is_admissions_lead_ops_manager");
+    expect(archiveGuardMigration).toContain("You can only archive leads assigned to you.");
+    expect(archiveGuardMigration).toContain("cannot be archived from the Lead List.");
+    expect(archiveGuardMigration).toContain("security definer");
+    expect(archiveGuardMigration).toContain("status = 'CANCELLED'");
+    expect(archiveGuardMigration).not.toMatch(/\bdelete from\b/i);
+    expect(archiveGuardMigration).not.toMatch(/\btruncate\b/i);
+    expect(archiveGuardMigration).toContain(
+      "grant execute on function public.archive_admission_lead(uuid, text) to authenticated",
+    );
+    expect(archiveGuardMigration).not.toMatch(
+      /grant execute on function public\.archive_admission_lead[\s\S]*to anon/i,
+    );
+  });
+
+  it("keeps ordinary lead update schema free of archive fields", () => {
+    expect(updateLeadSchemaSlice).not.toContain("deleted_at");
+    expect(updateLeadSchemaSlice).not.toContain("deleted_by");
+    expect(updateLeadSchemaSlice).not.toContain("deletion_reason");
+  });
+
+  it("restores invalid owners as unassigned and does not reactivate cancelled CRM work", () => {
+    expect(restoreOwnerMigration).toContain("data_protection_lead_owner_eligible");
+    expect(restoreOwnerMigration).toContain("restored unassigned");
+    expect(restoreOwnerMigration).toContain("assigned_to_user_id = v_restore_owner");
+    expect(restoreOwnerMigration).toContain("next_follow_up_at = null");
+    expect(restoreOwnerMigration).toContain("deletion_reason = null");
+    expect(restoreOwnerMigration).toContain("Do not reactivate cancelled follow-ups/tasks");
+    expect(restoreOwnerMigration).not.toMatch(/update public\.admission_lead_followups[\s\S]*status = 'OPEN'/i);
+    expect(restoreOwnerMigration).not.toMatch(/update public\.admission_crm_tasks[\s\S]*status = 'OPEN'/i);
+    expect(restoreOwnerMigration).not.toMatch(/\bdelete from\b/i);
+    expect(restoreOwnerMigration).not.toMatch(/\btruncate\b/i);
+  });
+
+  it("excludes archived leads from operational work queues and KPIs", () => {
+    expect(followups).toContain('.is("admission_leads.deleted_at", null)');
+    expect(tasks).toContain("lead_id.is.null,admission_leads.deleted_at.is.null");
+    expect(calls).toContain('.is("admission_leads.deleted_at", null)');
+    expect(workQueue).toContain('.is("deleted_at", null)');
+    expect(reporting).toContain('.is("deleted_at", null)');
+    expect(actions).toContain('revalidatePath("/admissions/work")');
+  });
+
+  it("exposes single and bulk archive actions", () => {
     expect(actions).toContain("deleteLeadAction");
     expect(actions).toContain("bulkDeleteLeadsAction");
     expect(actions).toContain("/super-admin/deleted-leads");
+    expect(actions).toContain("Lead archived");
     expect(validation).toContain("admissionLeadBulkDeleteSchema");
   });
 
-  it("wires Command Desk multi-select Delete and Super Admin page", () => {
+  it("wires Command Desk Archive UI and Super Admin trash page", () => {
     expect(workspace).toContain("bulkDeleteLeadsAction");
     expect(workspace).toContain("handleBulkDelete");
-    expect(workspace).toContain("Delete");
+    expect(workspace).toContain("Archive");
     expect(moreMenu).toContain("deleteLeadAction");
+    expect(moreMenu).toContain("Archive this lead?");
+    expect(moreMenu).toContain("Archive");
     expect(gsaNav).toContain("/super-admin/data-protection/trash");
     expect(gsaPage).toContain("/super-admin/data-protection/trash");
-    // Phase 3: page -> listCentralizedTrash -> Phase 1 Admissions lead adapter
     expect(trashPage).toContain("listCentralizedTrash");
     expect(trashPage).toContain("guardCanonicalGlobalSuperAdminRoute");
     expect(trashPage).toContain("Trash & Recovery");
+    expect(trashWorkspace).toContain("Archived");
+    expect(trashWorkspace).toContain("deletionReason");
     expect(centralizedTrash).toContain("requireCanonicalGlobalSuperAdmin");
     expect(centralizedTrash).toContain("listDeletedLeadsForDataProtection");
     expect(centralizedTrash).toContain("isRecoverableTrashEntityType");

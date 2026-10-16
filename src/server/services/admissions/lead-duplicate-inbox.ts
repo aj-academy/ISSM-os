@@ -180,8 +180,8 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
         "id, lead_number, first_name, middle_name, last_name, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
       )
       .eq("institution_id", ctx.session.user.institution_id)
-      .in("id", leadIds);
-    if (leadError) throw new AppError("INTERNAL_ERROR");
+      .is("deleted_at", null)
+      .in("id", leadIds);    if (leadError) throw new AppError("INTERNAL_ERROR");
     for (const lead of leads ?? []) {
       const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
       leadMap.set(lead.id as string, {

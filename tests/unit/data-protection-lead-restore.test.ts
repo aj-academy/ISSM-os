@@ -13,6 +13,9 @@ function read(file: string) {
 const migration = read(
   "supabase/migrations/20261015133000_data_protection_admission_lead_restore.sql",
 );
+const restoreOwnerMigration = read(
+  "supabase/migrations/20261016130000_admissions_lead_restore_owner_validation.sql",
+);
 const authz = read("src/server/authz/require-user.ts");
 const guard = read("src/server/authz/guard-route.ts");
 const service = read("src/server/services/data-protection/lead-restore.ts");
@@ -111,9 +114,17 @@ describe("data protection lead restore contract", () => {
 
   it("does not replace the existing lead soft-delete path", () => {
     expect(deleteService).toContain("export async function deleteLeads");
-    expect(deleteService).toContain("admission_deleted_leads");
+    expect(deleteService).toContain('rpc("archive_admission_lead"');
     expect(deleteService).toContain("LEAD_DELETED");
-    expect(deleteService).toContain("Converted leads cannot be deleted.");
+  });
+
+  it("clears invalid restore owners to unassigned without resurrecting CRM work", () => {
+    expect(restoreOwnerMigration).toContain("create or replace function public.restore_admission_deleted_lead");
+    expect(restoreOwnerMigration).toContain("data_protection_lead_owner_eligible");
+    expect(restoreOwnerMigration).toContain("Previous owner inactive or ineligible; restored unassigned.");
+    expect(restoreOwnerMigration).toContain("ownerCleared");
+    expect(restoreOwnerMigration).toContain("is_canonical_global_super_admin");
+    expect(restoreOwnerMigration).not.toMatch(/status = 'OPEN'/i);
   });
 });
 

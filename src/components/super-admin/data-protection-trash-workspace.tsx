@@ -375,6 +375,7 @@ export function DataProtectionTrashWorkspace({
                   <th className="px-3 py-2.5 font-semibold">Campus</th>
                   <th className="px-3 py-2.5 font-semibold">Deleted by</th>
                   <th className="px-3 py-2.5 font-semibold">Deleted</th>
+                  <th className="px-3 py-2.5 font-semibold">Reason</th>
                   <th className="px-3 py-2.5 font-semibold">Recovery</th>
                 </tr>
               </thead>
@@ -382,6 +383,11 @@ export function DataProtectionTrashWorkspace({
                 {initial.items.map((row) => (
                   <tr key={`${row.entityType}-${row.recordId}`} className="border-b border-[var(--issm-line)]/70 last:border-b-0">
                     <td className="px-3 py-2.5">
+                      <div className="mb-1">
+                        <span className="inline-flex rounded border border-[var(--issm-line)] bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-navy)]">
+                          Archived
+                        </span>
+                      </div>
                       <button
                         type="button"
                         className="text-left font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
@@ -400,6 +406,9 @@ export function DataProtectionTrashWorkspace({
                     <td className="px-3 py-2.5">{row.deletedByName || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       {formatAdmissionDateTime(row.deletedAt)}
+                    </td>
+                    <td className="max-w-[12rem] truncate px-3 py-2.5 text-muted-foreground" title={row.deletionReason || undefined}>
+                      {row.deletionReason || "—"}
                     </td>
                     <td className={`px-3 py-2.5 font-medium ${statusClass(row.code)}`}>
                       {leadRestoreCodeLabel(row.code)}

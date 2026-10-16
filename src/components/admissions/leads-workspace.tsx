@@ -317,7 +317,7 @@ export function AdmissionsLeadsWorkspace({
     const ids = Array.from(selectedLeadIds);
     if (ids.length === 0) return;
     const confirmed = window.confirm(
-      `Delete ${ids.length} selected lead${ids.length === 1 ? "" : "s"} from active queues?\n\nDeleted leads are retained for Super Admin review.`,
+      `Archive ${ids.length} selected lead${ids.length === 1 ? "" : "s"}?\n\nThey will be removed from active Admissions views. A Super Admin can restore them later.`,
     );
     if (!confirmed) return;
     setBulkDeleteError(null);
@@ -325,6 +325,7 @@ export function AdmissionsLeadsWorkspace({
       const formData = new FormData();
       formData.set("institutionId", institutionId);
       formData.set("leadIds", ids.join(","));
+      formData.set("reason", "NO_LONGER_REQUIRED");
       const result = await bulkDeleteLeadsAction(formData);
       if (!result.ok) {
         setBulkDeleteError(result.message);
@@ -958,8 +959,9 @@ export function AdmissionsLeadsWorkspace({
                 className="border-red-300 text-red-700 hover:bg-red-50"
                 disabled={bulkDeletePending}
                 onClick={handleBulkDelete}
+                aria-label="Archive selected leads"
               >
-                {bulkDeletePending ? "Deleting…" : "Delete"}
+                {bulkDeletePending ? "Archiving…" : "Archive"}
               </Button>
             ) : null}
             <Button
