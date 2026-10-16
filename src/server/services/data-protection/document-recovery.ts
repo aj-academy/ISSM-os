@@ -319,27 +319,16 @@ export async function listDocumentRecovery(
 
   const supabase = await createAuthenticatedServerClient();
 
-  type FilterBuilder = {
-    eq: (column: string, value: string) => FilterBuilder;
-    gte: (column: string, value: string) => FilterBuilder;
-    lte: (column: string, value: string) => FilterBuilder;
-  };
-
-  function applyBase<T extends FilterBuilder>(builder: T): T {
-    let next: FilterBuilder = builder;
-    if (institutionId) next = next.eq("institution_id", institutionId);
-    if (query.initiatedFrom && DATE_PATTERN.test(query.initiatedFrom)) {
-      next = next.gte("initiated_at", `${query.initiatedFrom}T00:00:00.000Z`);
-    }
-    if (query.initiatedTo && DATE_PATTERN.test(query.initiatedTo)) {
-      next = next.lte("initiated_at", `${query.initiatedTo}T23:59:59.999Z`);
-    }
-    return next as T;
+  let listQuery = supabase
+    .from(TABLE)
+    .select("*, institutions ( id, name )", { count: "exact" });
+  if (institutionId) listQuery = listQuery.eq("institution_id", institutionId);
+  if (query.initiatedFrom && DATE_PATTERN.test(query.initiatedFrom)) {
+    listQuery = listQuery.gte("initiated_at", `${query.initiatedFrom}T00:00:00.000Z`);
   }
-
-  let listQuery = applyBase(
-    supabase.from(TABLE).select("*, institutions ( id, name )", { count: "exact" }),
-  );
+  if (query.initiatedTo && DATE_PATTERN.test(query.initiatedTo)) {
+    listQuery = listQuery.lte("initiated_at", `${query.initiatedTo}T23:59:59.999Z`);
+  }
   if (status !== "ALL") listQuery = listQuery.eq("operation_status", status);
   if (search) {
     if (UUID_PATTERN.test(search)) {
@@ -388,9 +377,15 @@ export async function listDocumentRecovery(
   }
 
   // Summary reflects institution/date scope but not status/search, so the strip stays stable.
-  const { data: statusRows } = await applyBase(
-    supabase.from(TABLE).select("operation_status"),
-  ).limit(SUMMARY_SCAN_LIMIT);
+  let summaryQuery = supabase.from(TABLE).select("operation_status");
+  if (institutionId) summaryQuery = summaryQuery.eq("institution_id", institutionId);
+  if (query.initiatedFrom && DATE_PATTERN.test(query.initiatedFrom)) {
+    summaryQuery = summaryQuery.gte("initiated_at", `${query.initiatedFrom}T00:00:00.000Z`);
+  }
+  if (query.initiatedTo && DATE_PATTERN.test(query.initiatedTo)) {
+    summaryQuery = summaryQuery.lte("initiated_at", `${query.initiatedTo}T23:59:59.999Z`);
+  }
+  const { data: statusRows } = await summaryQuery.limit(SUMMARY_SCAN_LIMIT);
   const summary = summarizeDocumentRecoveryStatuses(
     ((statusRows ?? []) as Array<{ operation_status: string }>).map((r) => r.operation_status),
   );
