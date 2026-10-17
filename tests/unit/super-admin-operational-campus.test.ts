@@ -127,10 +127,10 @@ describe("Super Admin operational campus oversight", () => {
     expect(page.items[0]?.id).toBe("200");
     expect(page.totalPages).toBe(10);
     expect(usersPage).toContain("listOperationalPlatformUsers");
-    expect(usersPage).not.toContain("listPlatformUsers(");
-    expect(accessPage).toContain("listOperationalPlatformUsers");
+    expect(usersPage).toContain("listPlatformUsers");
+    expect(accessPage).toContain('redirect("/super-admin/users?category=all")');
     expect(access).toContain("pageOperationalRows");
     expect(access).toContain("operationalPageBounds");
-    expect(adminsPage).toContain("listPlatformUsers(");
+    expect(adminsPage).toContain('redirect("/super-admin/users?category=module-admins")');
   });
 });

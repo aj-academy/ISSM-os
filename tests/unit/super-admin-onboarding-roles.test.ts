@@ -50,10 +50,11 @@ describe("Super Admin — Module Admin ownership model", () => {
   });
 
   it("review screen shows user, module access, and Module Admin choice", () => {
-    expect(inviteUi).toContain(">User</h3>");
-    expect(inviteUi).toContain(">Module access</h3>");
-    expect(inviteUi).toContain(">Module roles</h3>");
-    expect(inviteUi).toContain("Module Admin only");
+    expect(inviteUi).toContain(">Personal details</h3>");
+    expect(inviteUi).toContain(">Role</h3>");
+    expect(inviteUi).toContain(">Modules</h3>");
+    expect(inviteUi).toContain("Module Admin");
+    expect(inviteUi).toContain("Module access only");
     expect(describeModuleAccessState(true)).toBe("Enabled");
     expect(describeOnboardingRoleChoice("ADMISSIONS", null)).toBe("Configure in Admissions");
     expect(describeOnboardingRoleChoice("ACADEMICS", "MODULE_ADMIN")).toBe("Module Admin");

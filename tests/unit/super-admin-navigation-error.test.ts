@@ -52,8 +52,6 @@ function walk(node: ReactNode, visit: (element: ReactElement) => void) {
 const sidebarRoutes: Record<string, string> = {
   "/super-admin/dashboard": "dashboard",
   "/super-admin/users": "users",
-  "/super-admin/admins": "admins",
-  "/super-admin/module-access": "module-access",
   "/super-admin/campuses": "campuses",
   "/super-admin/data": "data",
   "/super-admin/data/admissions": "data-admissions",
@@ -78,20 +76,20 @@ describe("Super Admin navigation and error resilience", () => {
     );
   });
 
-  it("keeps Module Access as one destination in desktop and mobile nav", () => {
+  it("keeps Users as the single people destination in desktop and mobile nav", () => {
     const links = resolveSidebarLinks("Global Super Admin", "ACADEMICS");
-    expect(links.filter((link) => link.href === "/super-admin/module-access")).toHaveLength(1);
+    expect(links.filter((link) => link.href === "/super-admin/users")).toHaveLength(1);
+    expect(links.filter((link) => link.href === "/super-admin/module-access")).toHaveLength(0);
     const shell = read("src/components/layout/issm-app-shell.tsx");
     const navUses = shell.match(/<IssmSidebarNav/g) ?? [];
     expect(navUses.length).toBeGreaterThan(0);
     expect(shell.match(/links=\{sidebarLinks\}/g)?.length).toBe(navUses.length);
   });
 
-  it("loads Module Access in place and keeps the campus cookie path", () => {
+  it("redirects Module Access into Users and keeps the campus cookie path", () => {
     const page = read("src/app/(protected)/super-admin/module-access/page.tsx");
     const layout = read("src/app/(protected)/super-admin/layout.tsx");
-    expect(page).toContain("listOperationalPlatformUsers");
-    expect(page).not.toContain("redirect(");
+    expect(page).toContain('redirect("/super-admin/users?category=all")');
     expect(layout).toContain("guardGlobalSuperAdminRoute");
     expect(layout).not.toContain("module-access");
     expect(read("src/lib/campus/view-context.ts")).toContain('export const CAMPUS_COOKIE = "issm_campus_view"');
@@ -102,7 +100,9 @@ describe("Super Admin navigation and error resilience", () => {
     const redirects = pages.filter((file) => read(file).includes("redirect("));
     const destinations = pages.filter((file) => !read(file).includes("redirect("));
     expect(redirects.sort()).toEqual([
+      "src/app/(protected)/super-admin/admins/page.tsx",
       "src/app/(protected)/super-admin/deleted-leads/page.tsx",
+      "src/app/(protected)/super-admin/module-access/page.tsx",
       "src/app/(protected)/super-admin/page.tsx",
       "src/app/(protected)/super-admin/permissions/page.tsx",
       "src/app/(protected)/super-admin/settings/page.tsx",
