@@ -12,6 +12,7 @@ export async function updateCampusAction(input: {
 }): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
     await updateCampus(input);
+    revalidatePath("/super-admin/organization");
     revalidatePath("/super-admin/campuses");
     revalidatePath("/super-admin", "layout");
     return { ok: true };

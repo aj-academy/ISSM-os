@@ -41,6 +41,11 @@ const nextConfig: NextConfig = {
         destination: "/super-admin/users?category=module-admins",
         permanent: false,
       },
+      {
+        source: "/super-admin/campuses",
+        destination: "/super-admin/organization",
+        permanent: false,
+      },
       { source: "/academics/super-admin", destination: "/academics/admin", permanent: false },
       { source: "/academics/super-admin/:path*", destination: "/academics/admin/:path*", permanent: false },
       { source: "/academics-admin", destination: "/academics/admin", permanent: false },
