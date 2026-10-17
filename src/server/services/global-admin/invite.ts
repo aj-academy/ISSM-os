@@ -47,6 +47,10 @@ export type PlatformInviteResult = {
   moduleRoles: ModuleRoleSelection;
   nextSteps: string[];
   message: string;
+  /** True when identity succeeded but one or more module grants/roles failed. */
+  partial: boolean;
+  grantedModules: OsModule[];
+  failedModules: Array<{ module: OsModule; stage: "access" | "role"; message: string }>;
 };
 
 function normalizeModuleRoles(
@@ -201,23 +205,63 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     );
   }
 
-  for (const osModule of modules) {
-    await grantModuleAccessForUser({ userId: identity.id, module: osModule });
-  }
+  const grantedModules: OsModule[] = [];
+  const failedModules: Array<{ module: OsModule; stage: "access" | "role"; message: string }> = [];
 
   for (const osModule of modules) {
+    try {
+      await grantModuleAccessForUser({ userId: identity.id, module: osModule });
+      grantedModules.push(osModule);
+    } catch (error) {
+      failedModules.push({
+        module: osModule,
+        stage: "access",
+        message: error instanceof AppError ? error.safeMessage : "Module access could not be granted.",
+      });
+    }
+  }
+
+  for (const osModule of grantedModules) {
     const role = moduleRoles[osModule];
     if (!role) continue;
-    await assignOnboardingRole({
-      userId: identity.id,
-      actorUserId: session.user.id,
-      module: osModule,
-      role,
-      campusId,
-    });
+    try {
+      await assignOnboardingRole({
+        userId: identity.id,
+        actorUserId: session.user.id,
+        module: osModule,
+        role,
+        campusId,
+      });
+    } catch (error) {
+      failedModules.push({
+        module: osModule,
+        stage: "role",
+        message: error instanceof AppError ? error.safeMessage : "Module Admin could not be assigned.",
+      });
+    }
   }
 
-  const nextSteps = buildInviteNextSteps({ modules, roles: moduleRoles });
+  const appliedRoles: ModuleRoleSelection = {};
+  for (const osModule of grantedModules) {
+    if (moduleRoles[osModule] && !failedModules.some((item) => item.module === osModule && item.stage === "role")) {
+      appliedRoles[osModule] = moduleRoles[osModule];
+    }
+  }
+
+  const nextSteps = buildInviteNextSteps({ modules: grantedModules, roles: appliedRoles });
+  const partial = failedModules.length > 0;
+  const baseMessage = inviteSuccessMessage(
+    identity.delivery,
+    identity.reused,
+    grantedModules,
+    appliedRoles,
+    nextSteps,
+  );
+  const message = partial
+    ? `${baseMessage} Partial failure: ${failedModules
+        .map((item) => `${moduleAccessLabel(item.module)} (${item.stage}) — ${item.message}`)
+        .join("; ")}.`
+    : baseMessage;
 
   await writeAuditLog({
     institutionId: session.user.institution_id,
@@ -228,11 +272,13 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     entityId: identity.id,
     after: {
       email,
-      modules,
-      module_roles: moduleRoles,
+      modules: grantedModules,
+      module_roles: appliedRoles,
       delivery: identity.delivery,
       reused: identity.reused,
       provisioned: identity.provisioned,
+      partial,
+      failed_modules: failedModules,
     },
     metadata: {
       full_name: fullName,
@@ -247,15 +293,12 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     delivery: identity.delivery,
     reused: identity.reused,
     provisioned: identity.provisioned,
-    modules,
-    moduleRoles,
+    modules: grantedModules,
+    moduleRoles: appliedRoles,
     nextSteps,
-    message: inviteSuccessMessage(
-      identity.delivery,
-      identity.reused,
-      modules,
-      moduleRoles,
-      nextSteps,
-    ),
+    message,
+    partial,
+    grantedModules,
+    failedModules,
   };
 }
