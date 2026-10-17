@@ -15,8 +15,10 @@ import {
 } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import type { RoleCode } from "@/types/roles";
 import {
   currentPlacementJourneyIdentityId,
   journeyIdentityIdsMatchingSearch,
@@ -428,6 +430,8 @@ export async function listDriveCompanyFormOpenedStudentIds(driveId: string) {
 export async function applyCompanyFormPlacementDrive(driveId: string) {
   requireConfigured();
   assertDriveId(driveId);
+  const session = await requireRole(["STUDENT"]);
+  assertCanRespondToPlacementDrive(session.roles);
   const detail = await getStudentOpportunityDetail(driveId);
   if (detail.application_method !== "COMPANY_FORM") {
     throw new AppError("VALIDATION_ERROR", "This opportunity uses the ISSM application flow.");
@@ -444,6 +448,7 @@ export async function applyCompanyFormPlacementDrive(driveId: string) {
   }
 
   let openedAt = registration.company_form_opened_at ?? null;
+  let recordedOpen = false;
   if (!openedAt) {
     const service = createServiceRoleClient();
     const now = new Date().toISOString();
@@ -452,13 +457,37 @@ export async function applyCompanyFormPlacementDrive(driveId: string) {
       .update({ company_form_opened_at: now })
       .eq("id", registration.id)
       .is("company_form_opened_at", null)
-      .select("company_form_opened_at")
+      .select("company_form_opened_at, campus_code, student_id, drive_id, status")
       .maybeSingle();
     if (error) {
       logger.error("Company form opened timestamp update failed", { code: error.code });
       throw new AppError("INTERNAL_ERROR", "Could not record company form access.");
     }
     openedAt = data?.company_form_opened_at ? String(data.company_form_opened_at) : now;
+    recordedOpen = Boolean(data?.company_form_opened_at);
+    if (recordedOpen) {
+      await writeAuditLog({
+        institutionId: session.user.institution_id,
+        actorUserId: session.user.id,
+        actorRole: "STUDENT" as RoleCode,
+        action: "PLACEMENT_COMPANY_FORM_OPENED",
+        entityType: "PLACEMENT_REGISTRATION",
+        entityId: registration.id,
+        before: { company_form_opened_at: null },
+        after: {
+          company_form_opened_at: openedAt,
+          drive_id: data?.drive_id ?? driveId,
+          student_id: data?.student_id ?? registration.student_id,
+          status: data?.status ?? registration.status,
+          campus_code: data?.campus_code ?? null,
+        },
+        metadata: {
+          module: "PLACEMENTS",
+          drive_id: data?.drive_id ?? driveId,
+          campus_code: data?.campus_code ?? null,
+        },
+      });
+    }
   }
 
   return {
