@@ -13,27 +13,33 @@ import {
   pageOperationalRows,
 } from "@/lib/super-admin/operational-campus";
 import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
+import {
+  parseUserDirectoryCategory,
+  type UserDirectoryCategory,
+} from "@/lib/super-admin/user-categories";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { syncAppUserStatus } from "@/server/services/user-provisioning/provision";
-import type { AdmissionsStaffRole } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
 export type PlatformUserDirectoryRow = {
   id: string;
   email: string;
   full_name: string;
+  phone: string | null;
   status: string;
   institution_id: string;
   institution_name: string | null;
   platform_roles: string[];
   module_access: OsModule[];
   module_roles: Array<{ module: OsModule; role: string }>;
-  admissions_roles: AdmissionsStaffRole[];
+  /** Raw admissions_staff_memberships.role_code values (includes FINANCE_OFFICER). */
+  admissions_roles: string[];
   campus_id: string | null;
   campus_name: string | null;
+  created_at: string | null;
 };
 
 export type PlatformUserPage = {
@@ -49,7 +55,7 @@ export type PlatformUserDetail = PlatformUserDirectoryRow & {
     module: OsModule;
     access: boolean;
     roles: string[];
-    admissionsRoles: AdmissionsStaffRole[];
+    admissionsRoles: string[];
   }>;
   recentAccessActivity: Array<{
     id: string;
@@ -68,7 +74,10 @@ export type ModuleAdminRow = {
   role: string;
   campus_id: string | null;
   campus_name: string | null;
+  assigned_on: string | null;
 };
+
+export type UserDirectoryCategoryCount = Record<UserDirectoryCategory, number>;
 
 function asRoleCodes(rows: Array<{ status: string; roles: { code: string } | { code: string }[] | null }> | null) {
   if (!rows) return [] as string[];
@@ -150,7 +159,7 @@ export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirect
 
   const { data: users, error: usersError } = await supabase
     .from("users")
-    .select("id, email, full_name, status, institution_id")
+    .select("id, email, full_name, phone, status, institution_id, created_at")
     .eq("institution_id", institutionId)
     .order("full_name", { ascending: true })
     .limit(limit);
@@ -169,8 +178,10 @@ async function enrichDirectoryUsers(
     id: string;
     email: string;
     full_name: string;
+    phone?: string | null;
     status: string;
     institution_id: string;
+    created_at?: string | null;
   }>,
 ): Promise<PlatformUserDirectoryRow[]> {
   const supabase = await createAuthenticatedServerClient();
@@ -232,10 +243,12 @@ async function enrichDirectoryUsers(
     platformByUser.set(row.user_id, list);
   }
 
-  const admissionsByUser = new Map<string, AdmissionsStaffRole[]>();
+  const admissionsByUser = new Map<string, string[]>();
   for (const row of admissionsRows ?? []) {
     const list = admissionsByUser.get(row.user_id) ?? [];
-    const code = row.role_code as AdmissionsStaffRole;
+    const code = typeof row.role_code === "string" ? row.role_code : "";
+    if (!code) continue;
+    // Preserve exact stored codes (including FINANCE_OFFICER not in ADMISSIONS_STAFF_ROLES).
     if (!list.includes(code)) list.push(code);
     admissionsByUser.set(row.user_id, list);
   }
@@ -295,6 +308,7 @@ async function enrichDirectoryUsers(
       id: user.id,
       email: user.email,
       full_name: user.full_name,
+      phone: user.phone ?? null,
       status: user.status,
       institution_id: user.institution_id,
       institution_name: institution?.name ?? null,
@@ -304,6 +318,7 @@ async function enrichDirectoryUsers(
       admissions_roles: admissionsByUser.get(user.id) ?? [],
       campus_id: campus?.id ?? null,
       campus_name: campus?.name ?? null,
+      created_at: user.created_at ?? null,
     };
   });
 }
@@ -362,6 +377,259 @@ async function personCampusFacts(institutionId: string, userId: string) {
   };
 }
 
+async function collectRoleCodeIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  roleCodes: string[],
+): Promise<string[]> {
+  if (roleCodes.length === 0) return [];
+  const batches = await Promise.all(
+    roleCodes.map(async (roleFilter) => {
+      const [platformIds, moduleRoleIds, admissionsIds] = await Promise.all([
+        collectPagedIds(async (from, to) => {
+          const { data, error } = await supabase
+            .from("user_roles")
+            .select("user_id, roles!inner(code)")
+            .eq("status", "ACTIVE")
+            .eq("roles.code", roleFilter)
+            .order("user_id", { ascending: true })
+            .range(from, to);
+          return { ids: (data ?? []).map((row) => row.user_id), error };
+        }),
+        collectPagedIds(async (from, to) => {
+          const { data, error } = await supabase
+            .from("user_module_roles")
+            .select("user_id, roles!inner(code)")
+            .eq("institution_id", institutionId)
+            .eq("status", "ACTIVE")
+            .eq("roles.code", roleFilter)
+            .order("user_id", { ascending: true })
+            .range(from, to);
+          return { ids: (data ?? []).map((row) => row.user_id), error };
+        }),
+        collectPagedIds(async (from, to) => {
+          const { data, error } = await supabase
+            .from("admissions_staff_memberships")
+            .select("user_id")
+            .eq("institution_id", institutionId)
+            .eq("status", "ACTIVE")
+            .eq("role_code", roleFilter)
+            .order("user_id", { ascending: true })
+            .range(from, to);
+          return { ids: (data ?? []).map((row) => row.user_id), error };
+        }),
+      ]);
+      return mergeOperationalUserIds(platformIds, [...moduleRoleIds, ...admissionsIds]);
+    }),
+  );
+  return [...mergeOperationalUserIds([], batches.flatMap((set) => [...set]))];
+}
+
+async function collectModuleAccessIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  moduleCode: OsModule,
+): Promise<string[]> {
+  return collectPagedIds(async (from, to) => {
+    const { data, error } = await supabase
+      .from("user_module_access")
+      .select("user_id")
+      .eq("institution_id", institutionId)
+      .eq("module", moduleCode)
+      .eq("status", "ACTIVE")
+      .order("user_id", { ascending: true })
+      .range(from, to);
+    return { ids: (data ?? []).map((row) => row.user_id), error };
+  });
+}
+
+async function collectAnyAdmissionsMembershipIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+): Promise<string[]> {
+  return collectPagedIds(async (from, to) => {
+    const { data, error } = await supabase
+      .from("admissions_staff_memberships")
+      .select("user_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("user_id", { ascending: true })
+      .range(from, to);
+    return { ids: (data ?? []).map((row) => row.user_id), error };
+  });
+}
+
+async function collectInstitutionUserIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+): Promise<string[]> {
+  return collectPagedIds(async (from, to) => {
+    const { data, error } = await supabase
+      .from("users")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .order("id", { ascending: true })
+      .range(from, to);
+    return { ids: (data ?? []).map((row) => row.id), error };
+  });
+}
+
+async function resolveCategoryCandidateIds(input: {
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+  institutionId: string;
+  category: UserDirectoryCategory;
+  campusScopedIds: Set<string> | null;
+}): Promise<Set<string> | null> {
+  const { supabase, institutionId, category, campusScopedIds } = input;
+  if (category === "all") return campusScopedIds;
+
+  let categoryIds: Set<string>;
+  if (category === "gsa") {
+    categoryIds = mergeOperationalUserIds(
+      await collectRoleCodeIds(supabase, institutionId, ["GLOBAL_SUPER_ADMIN", "SUPER_ADMIN"]),
+      [],
+    );
+  } else if (category === "module-admins") {
+    categoryIds = mergeOperationalUserIds(
+      await collectRoleCodeIds(supabase, institutionId, ["MODULE_ADMIN"]),
+      [],
+    );
+  } else if (category === "admissions") {
+    const [membershipIds, accessIds] = await Promise.all([
+      collectAnyAdmissionsMembershipIds(supabase, institutionId),
+      collectModuleAccessIds(supabase, institutionId, "ADMISSIONS"),
+    ]);
+    categoryIds = mergeOperationalUserIds(membershipIds, accessIds);
+  } else if (category === "academics") {
+    categoryIds = mergeOperationalUserIds(
+      await collectModuleAccessIds(supabase, institutionId, "ACADEMICS"),
+      [],
+    );
+  } else if (category === "placement") {
+    const [accessIds, roleIds] = await Promise.all([
+      collectModuleAccessIds(supabase, institutionId, "PLACEMENTS"),
+      collectRoleCodeIds(supabase, institutionId, ["PLACEMENT_COORDINATOR"]),
+    ]);
+    categoryIds = mergeOperationalUserIds(accessIds, roleIds);
+  } else if (category === "faculty") {
+    categoryIds = mergeOperationalUserIds(
+      await collectRoleCodeIds(supabase, institutionId, ["FACULTY", "FACULTY_COORDINATOR"]),
+      [],
+    );
+  } else if (category === "students") {
+    categoryIds = mergeOperationalUserIds(
+      await collectRoleCodeIds(supabase, institutionId, ["STUDENT"]),
+      [],
+    );
+  } else {
+    const [allIds, gsa, admins, admissions, academics, placement, faculty, students] =
+      await Promise.all([
+        campusScopedIds
+          ? Promise.resolve([...campusScopedIds])
+          : collectInstitutionUserIds(supabase, institutionId),
+        collectRoleCodeIds(supabase, institutionId, ["GLOBAL_SUPER_ADMIN", "SUPER_ADMIN"]),
+        collectRoleCodeIds(supabase, institutionId, ["MODULE_ADMIN"]),
+        collectAnyAdmissionsMembershipIds(supabase, institutionId).then(async (ids) =>
+          mergeOperationalUserIds(ids, await collectModuleAccessIds(supabase, institutionId, "ADMISSIONS")),
+        ),
+        collectModuleAccessIds(supabase, institutionId, "ACADEMICS"),
+        Promise.all([
+          collectModuleAccessIds(supabase, institutionId, "PLACEMENTS"),
+          collectRoleCodeIds(supabase, institutionId, ["PLACEMENT_COORDINATOR"]),
+        ]).then(([a, b]) => mergeOperationalUserIds(a, b)),
+        collectRoleCodeIds(supabase, institutionId, ["FACULTY", "FACULTY_COORDINATOR"]),
+        collectRoleCodeIds(supabase, institutionId, ["STUDENT"]),
+      ]);
+    const excluded = new Set<string>([
+      ...gsa,
+      ...admins,
+      ...admissions,
+      ...academics,
+      ...placement,
+      ...faculty,
+      ...students,
+    ]);
+    categoryIds = new Set(allIds.filter((id) => !excluded.has(id)));
+  }
+
+  if (!campusScopedIds) return categoryIds;
+  return new Set([...categoryIds].filter((id) => campusScopedIds.has(id)));
+}
+
+export async function countOperationalUsersByCategory(): Promise<UserDirectoryCategoryCount> {
+  const session = await requireGlobalSuperAdmin();
+  const institutionId = session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedOperationalCampusId();
+
+  let campusScopedIds: Set<string> | null = null;
+  if (campusId) {
+    const [staffIds, studentIds] = await Promise.all([
+      collectPagedIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("user_campus_access")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .eq("campus_id", campusId)
+          .eq("status", "ACTIVE")
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      }),
+      collectPagedIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("student_profiles")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .eq("current_campus_id", campusId)
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      }),
+    ]);
+    campusScopedIds = mergeOperationalUserIds(staffIds, studentIds);
+  }
+
+  const categories: UserDirectoryCategory[] = [
+    "all",
+    "gsa",
+    "module-admins",
+    "admissions",
+    "academics",
+    "placement",
+    "faculty",
+    "students",
+    "other",
+  ];
+  const counts = {} as UserDirectoryCategoryCount;
+  for (const category of categories) {
+    if (category === "all") {
+      if (campusScopedIds) {
+        counts.all = campusScopedIds.size;
+      } else {
+        const { count, error } = await supabase
+          .from("users")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId);
+        if (error) {
+          logger.error("Failed to count platform users", { code: error.code });
+          throw new AppError("INTERNAL_ERROR");
+        }
+        counts.all = count ?? 0;
+      }
+      continue;
+    }
+    const ids = await resolveCategoryCandidateIds({
+      supabase,
+      institutionId,
+      category,
+      campusScopedIds,
+    });
+    counts[category] = ids?.size ?? 0;
+  }
+  return counts;
+}
+
 export async function listOperationalPlatformUsers(input?: {
   page?: number;
   pageSize?: number;
@@ -369,19 +637,23 @@ export async function listOperationalPlatformUsers(input?: {
   status?: string;
   module?: string;
   role?: string;
+  category?: string;
+  campusFilter?: string;
 }): Promise<PlatformUserPage> {
   const session = await requireGlobalSuperAdmin();
   const institutionId = session.user.institution_id;
   const pageSize = input?.pageSize ?? OPERATIONAL_USER_PAGE_SIZE;
   const requestedPage = input?.page ?? 1;
-  const searchOr = postgrestIlikeOr(["full_name", "email"], input?.q);
+  const searchOr = postgrestIlikeOr(["full_name", "email", "phone"], input?.q);
   const empty = pageOperationalRows<PlatformUserDirectoryRow>([], requestedPage, pageSize);
+  const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedOperationalCampusId();
   const status = input?.status?.trim();
   const moduleFilter = input?.module?.trim();
   const roleFilter = input?.role?.trim();
+  const campusFilter = input?.campusFilter?.trim();
 
   let candidateIds: Set<string> | null = null;
   if (campusId) {
@@ -430,41 +702,47 @@ export async function listOperationalPlatformUsers(input?: {
   }
 
   if (roleFilter && roleFilter !== "ALL") {
-    const [platformIds, moduleRoleIds, admissionsIds] = await Promise.all([
-      collectPagedIds(async (from, to) => {
-        const { data, error } = await supabase
-          .from("user_roles")
-          .select("user_id, roles!inner(code)")
-          .eq("status", "ACTIVE")
-          .eq("roles.code", roleFilter)
-          .order("user_id", { ascending: true })
-          .range(from, to);
-        return { ids: (data ?? []).map((row) => row.user_id), error };
-      }),
-      collectPagedIds(async (from, to) => {
-        const { data, error } = await supabase
-          .from("user_module_roles")
-          .select("user_id, roles!inner(code)")
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE")
-          .eq("roles.code", roleFilter)
-          .order("user_id", { ascending: true })
-          .range(from, to);
-        return { ids: (data ?? []).map((row) => row.user_id), error };
-      }),
-      collectPagedIds(async (from, to) => {
-        const { data, error } = await supabase
-          .from("admissions_staff_memberships")
-          .select("user_id")
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE")
-          .eq("role_code", roleFilter)
-          .order("user_id", { ascending: true })
-          .range(from, to);
-        return { ids: (data ?? []).map((row) => row.user_id), error };
-      }),
-    ]);
-    const allowed = mergeOperationalUserIds(platformIds, [...moduleRoleIds, ...admissionsIds]);
+    const allowed = mergeOperationalUserIds(
+      await collectRoleCodeIds(supabase, institutionId, [roleFilter]),
+      [],
+    );
+    if (!candidateIds) candidateIds = allowed;
+    else candidateIds = new Set([...candidateIds].filter((id) => allowed.has(id)));
+  }
+
+  if (category !== "all") {
+    const categoryIds = await resolveCategoryCandidateIds({
+      supabase,
+      institutionId,
+      category,
+      campusScopedIds: candidateIds,
+    });
+    candidateIds = categoryIds;
+  }
+
+  if (campusFilter && campusFilter !== "ALL") {
+    const campusUsers = await collectPagedIds(async (from, to) => {
+      const { data, error } = await supabase
+        .from("user_campus_access")
+        .select("user_id")
+        .eq("institution_id", institutionId)
+        .eq("campus_id", campusFilter)
+        .eq("status", "ACTIVE")
+        .order("user_id", { ascending: true })
+        .range(from, to);
+      return { ids: (data ?? []).map((row) => row.user_id), error };
+    });
+    const studentCampus = await collectPagedIds(async (from, to) => {
+      const { data, error } = await supabase
+        .from("student_profiles")
+        .select("user_id")
+        .eq("institution_id", institutionId)
+        .eq("current_campus_id", campusFilter)
+        .order("user_id", { ascending: true })
+        .range(from, to);
+      return { ids: (data ?? []).map((row) => row.user_id), error };
+    });
+    const allowed = mergeOperationalUserIds(campusUsers, studentCampus);
     if (!candidateIds) candidateIds = allowed;
     else candidateIds = new Set([...candidateIds].filter((id) => allowed.has(id)));
   }
@@ -475,7 +753,7 @@ export async function listOperationalPlatformUsers(input?: {
     const bounds = operationalPageBounds(requestedPage, pageSize);
     let query = supabase
       .from("users")
-      .select("id, email, full_name, status, institution_id", { count: "exact" })
+      .select("id, email, full_name, phone, status, institution_id, created_at", { count: "exact" })
       .eq("institution_id", institutionId)
       .order("full_name", { ascending: true })
       .order("id", { ascending: true });
@@ -502,14 +780,16 @@ export async function listOperationalPlatformUsers(input?: {
     id: string;
     email: string;
     full_name: string;
+    phone: string | null;
     status: string;
     institution_id: string;
+    created_at: string | null;
   }> = [];
   for (let index = 0; index < ids.length; index += DIRECTORY_IN_CHUNK) {
     const chunk = ids.slice(index, index + DIRECTORY_IN_CHUNK);
     let query = supabase
       .from("users")
-      .select("id, email, full_name, status, institution_id")
+      .select("id, email, full_name, phone, status, institution_id, created_at")
       .eq("institution_id", institutionId)
       .in("id", chunk);
     if (status && status !== "ALL") query = query.eq("status", status);
@@ -519,7 +799,13 @@ export async function listOperationalPlatformUsers(input?: {
       logger.error("Failed to load operational campus users", { code: error.code });
       throw new AppError("INTERNAL_ERROR");
     }
-    matched.push(...(data ?? []));
+    matched.push(
+      ...(data ?? []).map((row) => ({
+        ...row,
+        phone: row.phone ?? null,
+        created_at: row.created_at ?? null,
+      })),
+    );
   }
   matched.sort((a, b) => a.full_name.localeCompare(b.full_name) || a.id.localeCompare(b.id));
   const paged = pageOperationalRows(matched, requestedPage, pageSize);
@@ -546,7 +832,7 @@ export async function getPlatformUserDetail(userId: string): Promise<PlatformUse
   const supabase = await createAuthenticatedServerClient();
   const { data: user, error } = await supabase
     .from("users")
-    .select("id, email, full_name, status, institution_id")
+    .select("id, email, full_name, phone, status, institution_id, created_at")
     .eq("institution_id", session.user.institution_id)
     .eq("id", userId)
     .maybeSingle();
@@ -665,7 +951,7 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
   const { data, error } = await supabase
     .from("user_module_roles")
     .select(
-      "user_id, status, users!user_module_roles_user_id_fkey!inner(full_name, email, status, institution_id), modules!inner(code, status), roles!inner(code)",
+      "user_id, status, created_at, users!user_module_roles_user_id_fkey!inner(full_name, email, status, institution_id), modules!inner(code, status), roles!inner(code)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE");
@@ -692,6 +978,7 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
       role: role.code,
       campus_id: null,
       campus_name: null,
+      assigned_on: typeof row.created_at === "string" ? row.created_at : null,
     });
   }
 

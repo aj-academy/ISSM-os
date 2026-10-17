@@ -31,6 +31,16 @@ const nextConfig: NextConfig = {
     return [
       { source: "/super-admin", destination: "/super-admin/dashboard", permanent: false },
       { source: "/super-admin/settings", destination: "/super-admin/dashboard", permanent: false },
+      {
+        source: "/super-admin/module-access",
+        destination: "/super-admin/users?category=all",
+        permanent: false,
+      },
+      {
+        source: "/super-admin/admins",
+        destination: "/super-admin/users?category=module-admins",
+        permanent: false,
+      },
       { source: "/academics/super-admin", destination: "/academics/admin", permanent: false },
       { source: "/academics/super-admin/:path*", destination: "/academics/admin/:path*", permanent: false },
       { source: "/academics-admin", destination: "/academics/admin", permanent: false },

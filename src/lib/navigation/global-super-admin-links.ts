@@ -17,20 +17,6 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "Platform",
   },
   {
-    href: "/super-admin/module-access",
-    label: "Module Access",
-    key: "module-access",
-    icon: "KeyRound",
-    group: "Platform",
-  },
-  {
-    href: "/super-admin/admins",
-    label: "Module Administration",
-    key: "admins",
-    icon: "ShieldCheck",
-    group: "Platform",
-  },
-  {
     href: "/super-admin/campuses",
     label: "Campuses",
     key: "campuses",
