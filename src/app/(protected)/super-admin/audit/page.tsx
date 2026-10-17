@@ -2,9 +2,13 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { SuperAdminAuditWorkspace } from "@/components/super-admin/audit-workspace";
 import { isAppError } from "@/lib/errors/app-error";
-import { isPlatformAuditAction } from "@/lib/super-admin/kpi-definitions";
+import { isAuditCategory, type AuditCategory } from "@/lib/super-admin/audit-catalogue";
+import { isOsModule } from "@/lib/modules/catalog";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-import { listPlatformAuditLogs } from "@/server/services/global-admin/audit";
+import {
+  AUDIT_TRAIL_DEFAULT_PAGE_SIZE,
+  listPlatformAuditLogs,
+} from "@/server/services/global-admin/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +17,20 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 function first(value: string | string[] | undefined) {
   if (Array.isArray(value)) return value[0];
   return value;
+}
+
+function resolveCategory(
+  categoryRaw: string | undefined,
+  areaRaw: string | undefined,
+): AuditCategory {
+  if (categoryRaw && isAuditCategory(categoryRaw)) return categoryRaw;
+  if (areaRaw === "Platform" || areaRaw === "Super Admin") return "SUPER_ADMIN";
+  if (areaRaw === "Academics") return "ACADEMICS";
+  if (areaRaw === "Admissions") return "ADMISSIONS";
+  if (areaRaw === "Placements" || areaRaw === "Placement") return "PLACEMENT";
+  if (areaRaw === "Campus" || areaRaw === "Campus / Organization") return "CAMPUS";
+  if (areaRaw === "System") return "SYSTEM";
+  return "ALL";
 }
 
 export default async function GlobalSuperAdminAuditPage({
@@ -24,39 +42,41 @@ export default async function GlobalSuperAdminAuditPage({
   const params = await searchParams;
   const q = first(params.q)?.trim() || undefined;
   const actionRaw = first(params.action);
-  const areaRaw = first(params.area);
+  const category = resolveCategory(first(params.category), first(params.area));
   const actor = first(params.actor);
+  const role = first(params.role);
+  const campus = first(params.campus);
+  const moduleRaw = first(params.module);
   const fromDate = first(params.from);
   const toDate = first(params.to);
   const page = Number(first(params.page) ?? "1");
 
-  const area =
-    areaRaw === "Platform" ||
-    areaRaw === "Academics" ||
-    areaRaw === "Admissions" ||
-    areaRaw === "Placements"
-      ? areaRaw
-      : "ALL";
-
   let initial: Awaited<ReturnType<typeof listPlatformAuditLogs>> = {
     items: [],
     page: 1,
-    pageSize: 20,
+    pageSize: AUDIT_TRAIL_DEFAULT_PAGE_SIZE,
     total: 0,
     totalPages: 1,
+    timeZone: null,
     actors: [],
+    campuses: [],
+    filterActions: [],
+    roles: [],
   };
   let loadError: string | undefined;
   try {
     initial = await listPlatformAuditLogs({
       q,
-      action: actionRaw && isPlatformAuditAction(actionRaw) ? actionRaw : undefined,
-      area,
+      action: actionRaw && actionRaw !== "ALL" ? actionRaw : undefined,
+      category,
       actorUserId: actor && actor !== "ALL" ? actor : undefined,
+      role: role && role !== "ALL" ? role : undefined,
+      campusId: campus && campus !== "ALL" ? campus : undefined,
+      module: moduleRaw && moduleRaw !== "ALL" && isOsModule(moduleRaw) ? moduleRaw : undefined,
       from: fromDate ? `${fromDate}T00:00:00.000Z` : undefined,
       to: toDate ? `${toDate}T23:59:59.999Z` : undefined,
       page,
-      pageSize: 20,
+      pageSize: AUDIT_TRAIL_DEFAULT_PAGE_SIZE,
     });
   } catch (error) {
     loadError = isAppError(error) ? error.safeMessage : "Audit activity could not be loaded.";
@@ -65,9 +85,9 @@ export default async function GlobalSuperAdminAuditPage({
   return (
     <GlobalSuperAdminPageShell
       session={session}
-      title="Audit"
+      title="Audit Trail"
       sidebarCurrent="audit"
-      description="Platform governance history for module access, module admins, and user status changes."
+      description="Review important activity across ISSM OS, including who performed an action, where it occurred, what record was affected, and when."
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading audit…</p>}>
         <SuperAdminAuditWorkspace initial={initial} loadError={loadError} />
