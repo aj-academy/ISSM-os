@@ -15,6 +15,7 @@
  *   - signed URL rejection for quarantined documents
  * These need a Supabase branch/staging project with Storage and are reported as NOT VERIFIED.
  */
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -81,10 +82,32 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+/** PostgREST-shaped caller: SET ROLE authenticated (no EXECUTE after Gate A lockdown). */
 async function asUser(client, userId, fn) {
   await client.query("begin");
   try {
     await client.query("set local role authenticated");
+    await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [userId]);
+    const out = await fn();
+    await client.query("commit");
+    return out;
+  } catch (error) {
+    try {
+      await client.query("rollback");
+    } catch {
+      /* ignore */
+    }
+    throw error;
+  }
+}
+
+/**
+ * Owner/server role retains EXECUTE after Gate A revoke.
+ * JWT sub still drives auth.uid() inside SECURITY DEFINER bodies.
+ */
+async function asActor(client, userId, fn) {
+  await client.query("begin");
+  try {
     await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [userId]);
     const out = await fn();
     await client.query("commit");
@@ -322,30 +345,30 @@ async function main() {
 
     await check("begin rejects non-OTHER category", async () => {
       await expectError(
-        asUser(client, IDS.uploader, () => begin(IDS.docIdentity)),
+        asActor(client, IDS.uploader, () => begin(IDS.docIdentity)),
         "only OTHER category documents may be quarantined",
       );
     });
 
     await check("begin rejects non-eligible status", async () => {
       await expectError(
-        asUser(client, IDS.uploader, () => begin(IDS.docVerified)),
+        asActor(client, IDS.uploader, () => begin(IDS.docVerified)),
         "is not eligible",
       );
     });
 
     await check("begin rejects non-uploader without GSA", async () => {
       await expectError(
-        asUser(client, IDS.outsider, () => begin(IDS.docOther)),
+        asActor(client, IDS.outsider, () => begin(IDS.docOther)),
         "DATA_PROTECTION_FORBIDDEN",
       );
     });
 
     await check("begin accepts eligible OTHER document and is idempotent", async () => {
       const key = "idem-key-0001";
-      const first = await asUser(client, IDS.uploader, () => begin(IDS.docOther, "Duplicate upload removal", key));
+      const first = await asActor(client, IDS.uploader, () => begin(IDS.docOther, "Duplicate upload removal", key));
       assert(first.rows[0].operation_status === "COPYING", "expected COPYING");
-      const again = await asUser(client, IDS.uploader, () => begin(IDS.docOther, "Duplicate upload removal", key));
+      const again = await asActor(client, IDS.uploader, () => begin(IDS.docOther, "Duplicate upload removal", key));
       assert(again.rows[0].id === first.rows[0].id, "idempotent replay must return same row");
     });
 
@@ -393,16 +416,63 @@ async function main() {
       }
     });
 
-    await check("anon has no EXECUTE on Phase 4 RPCs", async () => {
+    await check("Gate A: PUBLIC/anon/authenticated lack EXECUTE on mutating RPCs", async () => {
+      const names = [
+        "data_protection_begin_document_quarantine",
+        "data_protection_finalize_document_quarantine",
+        "data_protection_finalize_document_restore",
+        "data_protection_mark_document_recovery_failed",
+      ];
       const { rows } = await client.query(
-        `select p.proname
+        `select p.proname,
+                has_function_privilege('public', p.oid, 'EXECUTE') as pub,
+                has_function_privilege('anon', p.oid, 'EXECUTE') as anon_exec,
+                has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth_exec
          from pg_proc p
          join pg_namespace n on n.oid = p.pronamespace
-         where n.nspname='public'
-           and p.proname like 'data_protection_%document%'
-           and has_function_privilege('anon', p.oid, 'EXECUTE')`,
+         where n.nspname='public' and p.proname = any($1::text[])`,
+        [names],
       );
-      assert(rows.length === 0, `anon execute leaks: ${rows.map((r) => r.proname).join(",")}`);
+      assert(rows.length === names.length, "expected four mutating RPCs");
+      for (const row of rows) {
+        assert(row.pub === false, `${row.proname}: PUBLIC EXECUTE must be false`);
+        assert(row.anon_exec === false, `${row.proname}: anon EXECUTE must be false`);
+        assert(row.auth_exec === false, `${row.proname}: authenticated EXECUTE must be false`);
+      }
+    });
+
+    await check("Gate A: authenticated JWT cannot execute mutating RPCs (effective)", async () => {
+      const attempts = [
+        () => begin(IDS.docOther, "Should be denied by privilege", "deny-key-0001"),
+        () =>
+          client.query(
+            `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
+            [randomUUID(), IDS.docOther, "corr-deny-restore"],
+          ),
+        () =>
+          client.query(
+            `select * from public.data_protection_mark_document_recovery_failed($1,'X','deny',false)`,
+            [randomUUID()],
+          ),
+        () =>
+          client.query(
+            `select * from public.data_protection_finalize_document_quarantine(
+               $1,$2,$3,1,'application/pdf',null,$4
+             )`,
+            [randomUUID(), `${IDS.inst}/recovery/x`, "e".repeat(64), "corr-deny-fin"],
+          ),
+      ];
+      for (const userId of [IDS.uploader, IDS.gsa, IDS.legacySa, IDS.outsider]) {
+        for (const attempt of attempts) {
+          await expectError(asUser(client, userId, attempt), "permission denied");
+        }
+      }
+      // No soft-hide as a side effect of denied execute attempts
+      const { rows } = await client.query(
+        `select count(*)::int as n from public.admission_application_documents
+         where quarantined_at is not null`,
+      );
+      assert(rows[0].n === 0, "no document may be soft-hidden via denied RPC calls");
     });
 
     await check("quarantine bucket inserted as private", async () => {
@@ -415,18 +485,18 @@ async function main() {
 
     await check("cross-institution quarantine denied", async () => {
       await expectError(
-        asUser(client, IDS.uploader, () => begin(IDS.docOtherB, "Cross institution attempt")),
+        asActor(client, IDS.uploader, () => begin(IDS.docOtherB, "Cross institution attempt")),
         "cross-institution quarantine denied",
       );
     });
 
     await check("legacy SUPER_ADMIN cannot restore", async () => {
       const key = "idem-key-legacy-restore";
-      const started = await asUser(client, IDS.uploader, () =>
+      const started = await asActor(client, IDS.uploader, () =>
         begin(IDS.docOtherRejected, "Rejected OTHER cleanup", key),
       );
       const recoveryId = started.rows[0].id;
-      await asUser(client, IDS.uploader, () =>
+      await asActor(client, IDS.uploader, () =>
         client.query(
           `select * from public.data_protection_finalize_document_quarantine(
              $1, $2, $3, 10, 'application/pdf', null, $4
@@ -440,7 +510,7 @@ async function main() {
         ),
       );
       await expectError(
-        asUser(client, IDS.legacySa, () =>
+        asActor(client, IDS.legacySa, () =>
           client.query(
             `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
             [recoveryId, IDS.docOtherRejected, "corr-legacy-restore-2"],
@@ -460,7 +530,7 @@ async function main() {
       );
       assert(rows.length === 1, "recovery row missing");
       await expectError(
-        asUser(client, IDS.outsider, () =>
+        asActor(client, IDS.outsider, () =>
           client.query(
             `select * from public.data_protection_mark_document_recovery_failed($1,'X','unauthorized mark',false)`,
             [rows[0].id],
@@ -482,13 +552,13 @@ async function main() {
          on conflict (id) do nothing`,
         [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/fresh`],
       );
-      const started = await asUser(client, IDS.uploader, () =>
+      const started = await asActor(client, IDS.uploader, () =>
         begin(docId, "Staff quarantine of OTHER file", key),
       );
       const recoveryId = started.rows[0].id;
       const checksum = "b".repeat(64);
       const path = `${IDS.inst}/recovery/${recoveryId}/copy`;
-      await asUser(client, IDS.uploader, () =>
+      await asActor(client, IDS.uploader, () =>
         client.query(
           `select * from public.data_protection_finalize_document_quarantine(
              $1,$2,$3,12,'application/pdf',null,$4
@@ -523,11 +593,11 @@ async function main() {
          values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',12,'UPLOADED')`,
         [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/restore-me`],
       );
-      const started = await asUser(client, IDS.uploader, () =>
+      const started = await asActor(client, IDS.uploader, () =>
         begin(docId, "Prepare for restore test", key),
       );
       const recoveryId = started.rows[0].id;
-      await asUser(client, IDS.uploader, () =>
+      await asActor(client, IDS.uploader, () =>
         client.query(
           `select * from public.data_protection_finalize_document_quarantine(
              $1,$2,$3,12,'application/pdf',null,$4
@@ -563,7 +633,7 @@ async function main() {
         ],
       );
       await expectError(
-        asUser(client, IDS.gsa, () =>
+        asActor(client, IDS.gsa, () =>
           client.query(
             `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
             [recoveryId, docId, "corr-r1-conflict"],
@@ -577,14 +647,14 @@ async function main() {
         `update public.admission_application_documents set is_current=false where id=$1`,
         [conflictDoc],
       );
-      const restored = await asUser(client, IDS.gsa, () =>
+      const restored = await asActor(client, IDS.gsa, () =>
         client.query(
           `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
           [recoveryId, docId, "corr-r1-ok"],
         ),
       );
       assert(restored.rows[0].operation_status === "RESTORED", "expected RESTORED");
-      const again = await asUser(client, IDS.gsa, () =>
+      const again = await asActor(client, IDS.gsa, () =>
         client.query(
           `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
           [recoveryId, docId, "corr-r1-ok-2"],
@@ -609,11 +679,11 @@ async function main() {
          values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',9,'UPLOADED')`,
         [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/concurrent`],
       );
-      const started = await asUser(client, IDS.uploader, () =>
+      const started = await asActor(client, IDS.uploader, () =>
         begin(docId, "Concurrent restore preparation", key),
       );
       const recoveryId = started.rows[0].id;
-      await asUser(client, IDS.uploader, () =>
+      await asActor(client, IDS.uploader, () =>
         client.query(
           `select * from public.data_protection_finalize_document_quarantine(
              $1,$2,$3,9,'application/pdf',null,$4
@@ -657,7 +727,7 @@ async function main() {
           await conn.query("begin");
           try {
             await conn.query("set local statement_timeout = '8s'");
-            await conn.query("set local role authenticated");
+            // Owner EXECUTE path with GSA JWT claim (Gate A: authenticated has no EXECUTE).
             await conn.query(`select set_config('request.jwt.claim.sub', $1, true)`, [IDS.gsa]);
             const out = await conn.query(
               `select * from public.data_protection_finalize_document_restore($1,$2,$3)`,
@@ -702,11 +772,11 @@ async function main() {
          values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',7,'UPLOADED')`,
         [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/recon`],
       );
-      const started = await asUser(client, IDS.uploader, () =>
+      const started = await asActor(client, IDS.uploader, () =>
         begin(docId, "Reconciliation scenario start", key),
       );
       const recoveryId = started.rows[0].id;
-      const marked = await asUser(client, IDS.uploader, () =>
+      const marked = await asActor(client, IDS.uploader, () =>
         client.query(
           `select * from public.data_protection_mark_document_recovery_failed(
              $1,'UPLOAD_FAILED','copy may exist',true

@@ -1,6 +1,12 @@
 -- Data Protection Phase 4: document quarantine & recovery (Admissions OTHER only).
 -- Does not purge Storage originals. Does not grant legacy SUPER_ADMIN recovery powers.
 -- Quarantine bucket is private; authenticated clients have no Storage policies on it.
+--
+-- Gate A (schema install): mutating RPCs are created but EXECUTE is revoked from
+-- PUBLIC / anon / authenticated so PostgREST JWTs cannot invoke them while the
+-- app feature flag is off. Gate B must add a DB-enforced activation latch and
+-- a least-privilege EXECUTE path before operational recovery is enabled.
+-- See scripts/data-protection/PHASE4_GATE_B_ACTIVATION.md.
 
 -- ---------------------------------------------------------------------------
 -- Soft-hide columns on admission application documents
@@ -338,12 +344,10 @@ begin
 end;
 $$;
 
+-- Gate A lockdown: no PostgREST EXECUTE for clients.
 revoke all on function public.data_protection_finalize_document_quarantine(
   uuid, text, text, bigint, text, text, text
 ) from public, anon, authenticated;
-grant execute on function public.data_protection_finalize_document_quarantine(
-  uuid, text, text, bigint, text, text, text
-) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Finalize restore metadata (after verified recovery copy + destination checks)
@@ -455,10 +459,9 @@ begin
 end;
 $$;
 
+-- Gate A lockdown: no PostgREST EXECUTE for clients.
 revoke all on function public.data_protection_finalize_document_restore(uuid, uuid, text)
   from public, anon, authenticated;
-grant execute on function public.data_protection_finalize_document_restore(uuid, uuid, text)
-  to authenticated;
 
 -- Mark failure / reconciliation without deleting Storage objects
 create or replace function public.data_protection_mark_document_recovery_failed(
@@ -523,10 +526,9 @@ begin
 end;
 $$;
 
+-- Gate A lockdown: no PostgREST EXECUTE for clients.
 revoke all on function public.data_protection_mark_document_recovery_failed(uuid, text, text, boolean)
   from public, anon, authenticated;
-grant execute on function public.data_protection_mark_document_recovery_failed(uuid, text, text, boolean)
-  to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Begin quarantine (durable pending row before Storage copy)
@@ -674,7 +676,6 @@ begin
 end;
 $$;
 
+-- Gate A lockdown: no PostgREST EXECUTE for clients.
 revoke all on function public.data_protection_begin_document_quarantine(uuid, text, text, text)
   from public, anon, authenticated;
-grant execute on function public.data_protection_begin_document_quarantine(uuid, text, text, text)
-  to authenticated;

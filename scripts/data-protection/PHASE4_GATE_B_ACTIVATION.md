@@ -1,0 +1,57 @@
+# Phase 4 Gate B — RPC activation (design only)
+
+**Status:** Design documentation for a future PR. Not implemented by Gate A.
+
+## Problem
+
+The application flag `ISSM_DOCUMENT_RECOVERY_ENABLED` is process-local. It does
+**not** stop PostgREST from executing database functions that hold
+`GRANT EXECUTE … TO authenticated`.
+
+Gate A therefore installs Phase 4 schema with mutating RPCs **revoked** from
+`PUBLIC`, `anon`, and `authenticated`.
+
+## Mutating RPCs (must stay locked until Gate B)
+
+- `data_protection_begin_document_quarantine(uuid, text, text, text)`
+- `data_protection_finalize_document_quarantine(uuid, text, text, bigint, text, text, text)`
+- `data_protection_finalize_document_restore(uuid, uuid, text)`
+- `data_protection_mark_document_recovery_failed(uuid, text, text, boolean)`
+
+## Preferred Gate B design (least privilege)
+
+1. **DB latch (default OFF)**  
+   Small settings row or GUC-backed table, e.g.
+   `public.data_protection_runtime_flags(document_recovery_mutations_enabled boolean not null default false)`.  
+   Each mutating RPC raises `DATA_PROTECTION_FORBIDDEN` when the latch is false.
+
+2. **Server-only EXECUTE path**  
+   Prefer calling mutating RPCs through the service-role / server-only client
+   **after** `assertDocumentRecoveryEnabled()` and role checks — **or** grant
+   EXECUTE only to a narrow DB role used exclusively by that server path.  
+   Do **not** re-grant EXECUTE to broad `authenticated` solely because the
+   Vercel flag is true.
+
+3. **Dual control**  
+   Latch ON **and** `ISSM_DOCUMENT_RECOVERY_ENABLED=true` required before any
+   live quarantine/restore. Either control alone is insufficient.
+
+4. **Activation order**  
+   Verified backup → enable latch via controlled migration/admin RPC → set
+   Vercel flag → smoke test on OTHER fixtures → monitor audits.
+
+5. **Deactivation**  
+   Flag OFF first, then latch OFF (or REVOKE EXECUTE again). Soft-hidden rows
+   remain recoverable after re-activation.
+
+## Explicitly out of scope for Gate A
+
+- Granting `authenticated` EXECUTE on mutating RPCs  
+- Implementing the latch table or activation RPCs  
+- Enabling production Document Recovery  
+
+## Read-only surfaces
+
+GSA `SELECT` on `data_protection_document_recovery` (RLS) and application
+preview/list paths that only read rows remain available when schema exists.
+They must not call mutating RPCs.
