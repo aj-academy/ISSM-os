@@ -53,6 +53,28 @@ describe("data protection document recovery contract (Phase 4)", () => {
     expect(migration).toContain("length(btrim(coalesce(p_correlation_id, ''))) >= 8");
   });
 
+  it("Gate A: mutating RPCs revoke EXECUTE from public/anon/authenticated (no PostgREST bypass)", () => {
+    const mutating = [
+      "data_protection_begin_document_quarantine",
+      "data_protection_finalize_document_quarantine",
+      "data_protection_finalize_document_restore",
+      "data_protection_mark_document_recovery_failed",
+    ];
+    for (const name of mutating) {
+      expect(migration).toMatch(
+        new RegExp(
+          `revoke all on function public\\.${name}[\\s\\S]*?from public, anon, authenticated`,
+          "i",
+        ),
+      );
+      expect(migration).not.toMatch(
+        new RegExp(`grant execute on function public\\.${name}[\\s\\S]*?to authenticated`, "i"),
+      );
+    }
+    expect(migration).toContain("Gate A lockdown");
+    expect(migration).toContain("PHASE4_GATE_B_ACTIVATION.md");
+  });
+
   it("storage service copies, verifies checksums, and never removes the original", () => {
     expect(storage).toContain('import "server-only"');
     expect(storage).toContain("createServiceRoleClient");
