@@ -1,31 +1,33 @@
 import { Suspense } from "react";
+import { DataWorkspaceNav, type DataScopeKind } from "@/components/data-table";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
   PlatformDataWorkspace,
   type PlatformDataColumn,
+  type PlatformDataTab,
 } from "@/components/super-admin/platform-data-workspace";
-import { MetricCard } from "@/components/dashboard/metric-card";
+import { prominentCampusName } from "@/lib/campus/view-context";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
+import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
-  getPlatformAcademicPerformance,
   getPlatformAcademicStructure,
+  listPlatformAssessments,
+  listPlatformAttendance,
+  listPlatformBatches,
+  listPlatformEnrolments,
   listPlatformFaculty,
+  listPlatformProgrammes,
+  listPlatformSections,
   listPlatformStudents,
+  PLATFORM_DATA_DEFAULT_PAGE_SIZE,
   type PlatformDataListResult,
 } from "@/server/services/global-admin/platform-data";
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-
-const TABS = [
-  { key: "students", label: "Students" },
-  { key: "faculty", label: "Faculty" },
-  { key: "structure", label: "Academic Structure" },
-  { key: "performance", label: "Performance" },
-] as const;
 
 function first(value: string | string[] | undefined) {
   if (Array.isArray(value)) return value[0];
@@ -35,47 +37,170 @@ function first(value: string | string[] | undefined) {
 const EMPTY_LIST: PlatformDataListResult<Record<string, unknown>> = {
   items: [],
   page: 1,
-  pageSize: 20,
+  pageSize: PLATFORM_DATA_DEFAULT_PAGE_SIZE,
   total: 0,
   totalPages: 1,
 };
 
+const ACTIVE_STATUS = [
+  { value: "ACTIVE", label: "Active" },
+  { value: "INACTIVE", label: "Inactive" },
+] as const;
+
 const STUDENT_COLUMNS: PlatformDataColumn[] = [
-  { key: "register_number", header: "Register no." },
-  { key: "full_name", header: "Name" },
-  { key: "status", header: "Status" },
-  { key: "created_at", header: "Created" },
+  { key: "full_name", header: "Student", sortKey: "name", priority: "primary" },
+  { key: "register_number", header: "ID / Code", priority: "primary" },
+  { key: "campus", header: "Campus" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [...ACTIVE_STATUS],
+    sortKey: "status",
+    priority: "primary",
+  },
+  { key: "created_at", header: "Created", sortKey: "created_at" },
 ];
 
 const FACULTY_COLUMNS: PlatformDataColumn[] = [
-  { key: "employee_id", header: "Employee ID" },
-  { key: "full_name", header: "Name" },
-  { key: "status", header: "Status" },
-  { key: "created_at", header: "Created" },
-];
-
-const PROGRAMME_COLUMNS: PlatformDataColumn[] = [
-  { key: "code", header: "Code" },
-  { key: "name", header: "Programme" },
-  { key: "status", header: "Status" },
+  { key: "full_name", header: "Faculty", sortKey: "name", priority: "primary" },
+  { key: "email", header: "Email", priority: "primary" },
+  { key: "department", header: "Department" },
+  { key: "campus", header: "Campus" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [...ACTIVE_STATUS],
+    sortKey: "status",
+    priority: "primary",
+  },
 ];
 
 const BATCH_COLUMNS: PlatformDataColumn[] = [
-  { key: "code", header: "Code" },
-  { key: "name", header: "Batch" },
-  { key: "status", header: "Status" },
+  { key: "name", header: "Batch", sortKey: "name", priority: "primary" },
+  { key: "code", header: "Code", sortKey: "code", priority: "primary" },
+  { key: "programme", header: "Programme" },
+  { key: "campus", header: "Campus" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [...ACTIVE_STATUS],
+    sortKey: "status",
+    priority: "primary",
+  },
 ];
 
 const SECTION_COLUMNS: PlatformDataColumn[] = [
-  { key: "code", header: "Code" },
-  { key: "name", header: "Section" },
-  { key: "status", header: "Status" },
+  { key: "name", header: "Section", sortKey: "name", priority: "primary" },
+  { key: "code", header: "Code", sortKey: "code" },
+  { key: "batch", header: "Batch", priority: "primary" },
+  { key: "campus", header: "Campus" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [...ACTIVE_STATUS],
+    sortKey: "status",
+    priority: "primary",
+  },
+];
+
+const ENROLMENT_COLUMNS: PlatformDataColumn[] = [
+  { key: "student", header: "Student", priority: "primary" },
+  { key: "programme", header: "Programme", priority: "primary" },
+  { key: "batch", header: "Batch" },
+  { key: "semester", header: "Semester" },
+  { key: "section", header: "Section" },
+  { key: "campus", header: "Campus" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [...ACTIVE_STATUS],
+    sortKey: "status",
+    priority: "primary",
+  },
+];
+
+const ATTENDANCE_COLUMNS: PlatformDataColumn[] = [
+  { key: "attendance_date", header: "Date", sortKey: "attendance_date", priority: "primary" },
+  { key: "section", header: "Section", priority: "primary" },
+  { key: "subject", header: "Subject" },
+  { key: "mode", header: "Mode" },
+  { key: "campus", header: "Campus" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [
+      { value: "DRAFT", label: "Draft" },
+      { value: "SUBMITTED", label: "Submitted" },
+      { value: "LOCKED", label: "Locked" },
+    ],
+    sortKey: "status",
+    priority: "primary",
+  },
 ];
 
 const ASSESSMENT_COLUMNS: PlatformDataColumn[] = [
-  { key: "title", header: "Assessment" },
+  { key: "title", header: "Assessment", sortKey: "title", priority: "primary" },
+  { key: "subject", header: "Subject", priority: "primary" },
+  { key: "section", header: "Section" },
+  { key: "campus", header: "Campus" },
+  { key: "assessment_type", header: "Type" },
+  { key: "created_at", header: "Date", sortKey: "created_at" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [
+      { value: "DRAFT", label: "Draft" },
+      { value: "SCHEDULED", label: "Scheduled" },
+      { value: "CLOSED", label: "Closed" },
+      { value: "CANCELLED", label: "Cancelled" },
+    ],
+    sortKey: "status",
+    priority: "primary",
+  },
+];
+
+const PROGRAMME_COLUMNS: PlatformDataColumn[] = [
+  { key: "code", header: "Code", sortKey: "code", priority: "primary" },
+  { key: "name", header: "Programme", sortKey: "name", priority: "primary" },
+  {
+    key: "status",
+    header: "Status",
+    filterParam: "status",
+    filterOptions: [...ACTIVE_STATUS],
+    sortKey: "status",
+    priority: "primary",
+  },
+];
+
+const YEAR_COLUMNS: PlatformDataColumn[] = [
+  { key: "code", header: "Code" },
+  { key: "name", header: "Academic year" },
   { key: "status", header: "Status" },
-  { key: "created_at", header: "Created" },
+];
+
+const SEMESTER_COLUMNS: PlatformDataColumn[] = [
+  { key: "name", header: "Semester" },
+  { key: "sequence_no", header: "Sequence" },
+  { key: "status", header: "Status" },
+];
+
+const SUBJECT_COLUMNS: PlatformDataColumn[] = [
+  { key: "code", header: "Code" },
+  { key: "name", header: "Subject" },
+  { key: "status", header: "Status" },
+];
+
+const SPECIALIZATION_COLUMNS: PlatformDataColumn[] = [
+  { key: "code", header: "Code" },
+  { key: "name", header: "Specialization" },
+  { key: "status", header: "Status" },
 ];
 
 export default async function GlobalSuperAdminAcademicsDataPage({
@@ -85,108 +210,166 @@ export default async function GlobalSuperAdminAcademicsDataPage({
 }) {
   const session = await guardGlobalSuperAdminRoute();
   const timeZone = await getInstitutionTimezone(session.user.institution_id);
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected
+    ? prominentCampusName(campusView.selected) ?? campusView.selected.name
+    : "Selected campus";
   const params = await searchParams;
-  const tab = first(params.tab) ?? "students";
+  const dataset = first(params.dataset) ?? first(params.tab) ?? "students";
   const q = first(params.q)?.trim() || undefined;
+  const status = first(params.status);
+  const sort = first(params.sort);
   const page = Math.max(1, Number(first(params.page) ?? "1") || 1);
+  const pageSize = Math.min(
+    100,
+    Math.max(
+      1,
+      Number(first(params.pageSize) ?? String(PLATFORM_DATA_DEFAULT_PAGE_SIZE)) ||
+        PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+    ),
+  );
+
+  const tabs: PlatformDataTab[] = [
+    { key: "students", label: "Students", scopeKind: "campus", scopeLabel: campusName },
+    { key: "faculty", label: "Faculty", scopeKind: "campus", scopeLabel: campusName },
+    { key: "batches", label: "Batches", scopeKind: "campus", scopeLabel: campusName },
+    { key: "sections", label: "Sections", scopeKind: "campus", scopeLabel: campusName },
+    { key: "enrolments", label: "Enrolments", scopeKind: "campus", scopeLabel: campusName },
+    { key: "attendance", label: "Attendance", scopeKind: "campus", scopeLabel: campusName },
+    { key: "assessments", label: "Assessments", scopeKind: "campus", scopeLabel: campusName },
+    {
+      key: "masters",
+      label: "Shared Masters",
+      scopeKind: "institution",
+      scopeLabel: "Institution-wide",
+    },
+  ];
 
   let listResult = EMPTY_LIST;
   let columns = STUDENT_COLUMNS;
   let loadError: string | undefined;
+  let scopeKind: DataScopeKind = "campus";
+  let emptyMessage = `No students found for ${campusName}.`;
   let staticPanels:
     | Parameters<typeof PlatformDataWorkspace>[0]["staticPanels"]
     | undefined;
-  let publishedMarks: number | undefined;
-  let attendanceSessions: number | undefined;
+
+  const activeKey = tabs.some((item) => item.key === dataset)
+    ? dataset
+    : dataset === "structure" || dataset === "performance"
+      ? "masters"
+      : "students";
 
   try {
-    if (tab === "faculty") {
-      listResult = await listPlatformFaculty({ q, page, pageSize: 20 });
+    if (activeKey === "faculty") {
+      listResult = await listPlatformFaculty({ q, status, sort, page, pageSize });
       columns = FACULTY_COLUMNS;
-    } else if (tab === "structure") {
-      const structure = await getPlatformAcademicStructure();
+      emptyMessage = `No faculty found for ${campusName}.`;
+    } else if (activeKey === "batches") {
+      listResult = await listPlatformBatches({ q, status, sort, page, pageSize });
+      columns = BATCH_COLUMNS;
+      emptyMessage = `No batches found for ${campusName}.`;
+    } else if (activeKey === "sections") {
+      listResult = await listPlatformSections({ q, status, sort, page, pageSize });
+      columns = SECTION_COLUMNS;
+      emptyMessage = `No sections found for ${campusName}.`;
+    } else if (activeKey === "enrolments") {
+      listResult = await listPlatformEnrolments({ q, status, sort, page, pageSize });
+      columns = ENROLMENT_COLUMNS;
+      emptyMessage = `No enrolments found for ${campusName}.`;
+    } else if (activeKey === "attendance") {
+      listResult = await listPlatformAttendance({ q, status, sort, page, pageSize });
+      columns = ATTENDANCE_COLUMNS;
+      emptyMessage = `No attendance sessions found for ${campusName}.`;
+    } else if (activeKey === "assessments") {
+      listResult = await listPlatformAssessments({ q, status, sort, page, pageSize });
+      columns = ASSESSMENT_COLUMNS;
+      emptyMessage = `No assessments found for ${campusName}.`;
+    } else if (activeKey === "masters") {
+      const [programmes, structure] = await Promise.all([
+        listPlatformProgrammes({ q, status, sort, page, pageSize }),
+        getPlatformAcademicStructure(),
+      ]);
+      listResult = programmes;
+      columns = PROGRAMME_COLUMNS;
+      scopeKind = "institution";
+      emptyMessage = "No programmes found.";
       staticPanels = {
-        structure: {
+        masters: {
           sections: [
             {
-              title: "Programmes · All campuses",
+              title: "Programmes",
               columns: PROGRAMME_COLUMNS,
-              rows: structure.programmes,
+              rows: programmes.items,
+              emptyMessage: "No programmes found.",
+              scopeKind: "institution",
+              scopeLabel: "Institution-wide",
             },
             {
-              title: "Batches · Selected campus",
-              columns: BATCH_COLUMNS,
-              rows: structure.batches,
+              title: "Academic years",
+              columns: YEAR_COLUMNS,
+              rows: structure.academicYears,
+              emptyMessage: "No academic years found.",
+              scopeKind: "institution",
+              scopeLabel: "Institution-wide",
             },
             {
-              title: "Sections · Selected campus",
-              columns: SECTION_COLUMNS,
-              rows: structure.sections,
+              title: "Semesters",
+              columns: SEMESTER_COLUMNS,
+              rows: structure.semesters,
+              emptyMessage: "No semesters found.",
+              scopeKind: "institution",
+              scopeLabel: "Institution-wide",
+            },
+            {
+              title: "Subjects",
+              columns: SUBJECT_COLUMNS,
+              rows: structure.subjects,
+              emptyMessage: "No subjects found.",
+              scopeKind: "institution",
+              scopeLabel: "Institution-wide",
+            },
+            {
+              title: "Specializations",
+              columns: SPECIALIZATION_COLUMNS,
+              rows: structure.specializations,
+              emptyMessage: "No specializations found.",
+              scopeKind: "institution",
+              scopeLabel: "Institution-wide",
             },
           ],
         },
-      };
-    } else if (tab === "performance") {
-      const performance = await getPlatformAcademicPerformance();
-      publishedMarks = performance.publishedMarks;
-      attendanceSessions = performance.attendanceSessions;
-      staticPanels = {
-        performance: {
-          sections: [
-            {
-              title: "Recent assessments · Selected campus",
-              columns: ASSESSMENT_COLUMNS,
-              rows: performance.assessments,
-            },
-          ],
-        },
-      };
-      listResult = {
-        items: [],
-        page: 1,
-        pageSize: 20,
-        total: 0,
-        totalPages: 1,
       };
     } else {
-      listResult = await listPlatformStudents({ q, page, pageSize: 20 });
+      listResult = await listPlatformStudents({ q, status, sort, page, pageSize });
       columns = STUDENT_COLUMNS;
+      emptyMessage = `No students found for ${campusName}.`;
     }
   } catch (error) {
     loadError = isAppError(error) ? error.safeMessage : "Academics data could not be loaded.";
   }
-
-  const activeTab = TABS.some((item) => item.key === tab) ? tab : "students";
 
   return (
     <GlobalSuperAdminPageShell
       session={session}
       title="Academics Data"
       sidebarCurrent="data-academics"
-      description="Students, faculty, batches, sections, assessments, and attendance follow the selected campus. Programmes stay shared."
+      description="Students, faculty, batches, sections, enrolments, attendance, and assessments follow the selected campus. Shared masters are institution-wide."
     >
-      {activeTab === "performance" && !loadError && publishedMarks != null ? (
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <MetricCard compact label="Assessments with published results" value={publishedMarks} />
-          <MetricCard compact label="Attendance sessions" value={attendanceSessions ?? 0} />
-        </div>
-      ) : null}
+      <div className="mb-4">
+        <DataWorkspaceNav />
+      </div>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
         <PlatformDataWorkspace
-          tabs={[...TABS]}
+          tabs={tabs}
           columns={columns}
           listResult={listResult}
           loadError={loadError}
           timeZone={timeZone}
           staticPanels={staticPanels}
-          statusOptions={
-            activeTab === "students" || activeTab === "faculty"
-              ? [
-                  { value: "ACTIVE", label: "Active" },
-                  { value: "INACTIVE", label: "Inactive" },
-                ]
-              : undefined
-          }
+          scopeKind={scopeKind}
+          scopeLabel={scopeKind === "institution" ? "Institution-wide" : campusName}
+          emptyMessage={emptyMessage}
         />
       </Suspense>
     </GlobalSuperAdminPageShell>

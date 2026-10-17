@@ -37,12 +37,30 @@ export type PlatformDataListResult<T> = {
   totalPages: number;
 };
 
+export const PLATFORM_DATA_DEFAULT_PAGE_SIZE = 25;
+
+type SortSpec = { column: string; ascending: boolean };
+
 function pageBounds(page: number, pageSize: number) {
   const safePage = Math.max(1, page);
-  const safeSize = Math.min(Math.max(pageSize, 1), 50);
+  const safeSize = Math.min(Math.max(pageSize, 1), 100);
   const from = (safePage - 1) * safeSize;
   const to = from + safeSize - 1;
   return { safePage, safeSize, from, to };
+}
+
+/** Parse `sort` / `-sort` against an allow-list. Always pair with secondary `id` order. */
+function parseListSort(
+  raw: string | undefined,
+  allowed: Record<string, string>,
+  fallback: SortSpec,
+): SortSpec {
+  if (!raw?.trim()) return fallback;
+  const desc = raw.startsWith("-");
+  const key = desc ? raw.slice(1) : raw;
+  const column = allowed[key];
+  if (!column) return fallback;
+  return { column, ascending: !desc };
 }
 
 function emptyList<T>(page: number, pageSize: number): PlatformDataListResult<T> {
@@ -242,11 +260,21 @@ export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto
 export async function listPlatformLeads(input: {
   q?: string;
   status?: string;
+  source?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", status: "status", name: "last_name" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   let query = supabase
     .from("admission_leads")
@@ -255,9 +283,11 @@ export async function listPlatformLeads(input: {
       { count: "exact" },
     )
     .is("deleted_at", null)
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  if (input.source && input.source !== "ALL") query = query.eq("source", input.source);
   query = applyIlikeOr(query, ["lead_number", "first_name", "last_name", "email", "mobile"], input.q);
   const { data, error, count } = await query;
   if (error) {
@@ -274,7 +304,7 @@ export async function listPlatformLeads(input: {
     status: row.status,
     source: row.source,
     programme_id: row.programme_id,
-    counsellor_user_id: row.assigned_to_user_id,
+    assigned_to: row.assigned_to_user_id,
     created_at: row.created_at,
   }));
   return {
@@ -289,20 +319,32 @@ export async function listPlatformLeads(input: {
 export async function listPlatformApplications(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", submitted_at: "submitted_at", status: "status" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
   let query = supabase
     .from("admission_applications")
     .select(
-      "id, application_number, status, application_channel, submitted_at, created_at, applicant_id, admission_program_offering_id",
+      "id, application_number, status, application_channel, submitted_at, created_at, applicant_id, admission_program_offering_id, campus_id, admission_applicants(first_name, middle_name, last_name, email)",
       { count: "exact" },
     )
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
@@ -313,15 +355,22 @@ export async function listPlatformApplications(input: {
     throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
   }
   const total = count ?? 0;
-  const items = (data ?? []).map((row) => ({
-    id: row.id,
-    application_number: row.application_number,
-    status: row.status,
-    channel: row.application_channel,
-    submitted_at: row.submitted_at,
-    created_at: row.created_at,
-    applicant_id: row.applicant_id,
-  }));
+  const items = (data ?? []).map((row) => {
+    const applicant = Array.isArray(row.admission_applicants)
+      ? row.admission_applicants[0]
+      : row.admission_applicants;
+    return {
+      id: row.id,
+      application_number: row.application_number,
+      applicant: applicant ? leadDisplayName(applicant) : null,
+      email: applicant?.email ?? null,
+      status: row.status,
+      channel: row.application_channel,
+      campus: campusName,
+      submitted_at: row.submitted_at,
+      created_at: row.created_at,
+    };
+  });
   return {
     items,
     page: safePage,
@@ -334,20 +383,32 @@ export async function listPlatformApplications(input: {
 export async function listPlatformConfirmations(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { confirmed_at: "confirmed_at", created_at: "created_at", status: "status" },
+    { column: "confirmed_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
   let query = supabase
     .from("admission_confirmations")
     .select(
       "id, admission_number, status, confirmed_at, created_at, snapshot_applicant_name, snapshot_programme_name, snapshot_application_number",
       { count: "exact" },
     )
-    .order("confirmed_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
+    .order("id", { ascending: true })
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
@@ -367,7 +428,8 @@ export async function listPlatformConfirmations(input: {
     admission_number: row.admission_number,
     student: row.snapshot_applicant_name,
     programme: row.snapshot_programme_name,
-    application_number: row.snapshot_application_number,
+    application: row.snapshot_application_number,
+    campus: campusName,
     status: row.status,
     confirmed_at: row.confirmed_at,
     created_at: row.created_at,
@@ -459,17 +521,29 @@ export async function listPlatformLeadSources(input: {
 export async function listPlatformStudents(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", name: "full_name", status: "status" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
   let query = supabase
     .from("student_profiles")
     .select("id, register_number, full_name, status, created_at, user_id", { count: "exact" })
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (campusId) query = query.eq("current_campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
@@ -480,8 +554,16 @@ export async function listPlatformStudents(input: {
     throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
   }
   const total = count ?? 0;
+  const items = (data ?? []).map((row) => ({
+    id: row.id,
+    full_name: row.full_name,
+    register_number: row.register_number,
+    campus: campusName,
+    status: row.status,
+    created_at: row.created_at,
+  }));
   return {
-    items: data ?? [],
+    items,
     page: safePage,
     pageSize: safeSize,
     total,
@@ -492,17 +574,32 @@ export async function listPlatformStudents(input: {
 export async function listPlatformFaculty(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", name: "full_name", status: "status" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
   let query = supabase
     .from("faculty_profiles")
-    .select("id, employee_id, full_name, status, created_at, user_id", { count: "exact" })
-    .order("created_at", { ascending: false })
+    .select(
+      "id, employee_id, full_name, official_email, department, status, created_at, user_id",
+      { count: "exact" },
+    )
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (campusId) {
     const ids = await collectIds(async (from, to) => {
@@ -519,15 +616,25 @@ export async function listPlatformFaculty(input: {
     query = query.in("user_id", ids);
   }
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  query = applyIlikeOr(query, ["full_name", "employee_id"], input.q);
+  query = applyIlikeOr(query, ["full_name", "employee_id", "official_email"], input.q);
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform faculty list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
   }
   const total = count ?? 0;
+  const items = (data ?? []).map((row) => ({
+    id: row.id,
+    full_name: row.full_name,
+    email: row.official_email,
+    department: row.department ?? null,
+    employee_id: row.employee_id,
+    campus: campusName,
+    status: row.status,
+    created_at: row.created_at,
+  }));
   return {
-    items: data ?? [],
+    items,
     page: safePage,
     pageSize: safeSize,
     total,
@@ -666,16 +773,26 @@ export async function getPlatformAcademicPerformance(): Promise<PlatformAcademic
 export async function listPlatformCompanies(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", name: "company_name", status: "status" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   let query = supabase
     .from("placement_companies")
     .select("id, company_code, company_name, industry, status, created_at", { count: "exact" })
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   query = applyIlikeOr(query, ["company_name", "company_code"], input.q);
@@ -705,11 +822,20 @@ export async function listPlatformCompanies(input: {
 export async function listPlatformDrives(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", status: "status", title: "title" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   let query = supabase
     .from("placement_drives")
@@ -717,7 +843,8 @@ export async function listPlatformDrives(input: {
       "id, drive_code, title, job_role, status, registration_opens_at, registration_deadline, created_at, company_id, placement_companies(company_name)",
       { count: "exact" },
     )
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   query = applyIlikeOr(query, ["drive_code", "title", "job_role"], input.q);
@@ -755,30 +882,45 @@ export async function listPlatformDrives(input: {
 export async function listPlatformCandidates(input: {
   q?: string;
   status?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
   await requireGlobalSuperAdmin();
-  const { safePage, safeSize, from, to } = pageBounds(input.page ?? 1, input.pageSize ?? 20);
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", status: "status" },
+    { column: "created_at", ascending: false },
+  );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
   let query = supabase
     .from("placement_registrations")
     .select(
-      "id, status, responded_at, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_drives(drive_code, title)",
+      "id, status, responded_at, created_at, drive_id, student_id, student_profiles!inner(full_name, register_number), placement_drives(drive_code, title)",
       { count: "exact" },
     )
-    .order("created_at", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(
+    query,
+    ["student_profiles.full_name", "student_profiles.register_number", "status"],
+    input.q,
+  );
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform candidates list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
   }
   const total = count ?? 0;
-  let items = (data ?? []).map((row) => {
+  const items = (data ?? []).map((row) => {
     const student = Array.isArray(row.student_profiles)
       ? row.student_profiles[0]
       : row.student_profiles;
@@ -794,21 +936,6 @@ export async function listPlatformCandidates(input: {
       created_at: row.created_at,
     };
   });
-  const q = input.q?.trim()?.toLowerCase();
-  if (q) {
-    items = items.filter(
-      (row) =>
-        String(row.student ?? "")
-          .toLowerCase()
-          .includes(q) ||
-        String(row.register_number ?? "")
-          .toLowerCase()
-          .includes(q) ||
-        String(row.drive_code ?? "")
-          .toLowerCase()
-          .includes(q),
-    );
-  }
   return {
     items,
     page: safePage,
@@ -866,5 +993,507 @@ export async function getPlatformPlacementOutcomes(): Promise<PlatformPlacementO
       acceptedOffers: offers.filter((row) => row.status === "ACCEPTED").length,
       joinedOffers: offers.filter((row) => row.status === "JOINED").length,
     },
+  };
+}
+
+export async function listPlatformHandovers(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", completed_at: "completed_at", status: "status" },
+    { column: "created_at", ascending: false },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
+  let query = supabase
+    .from("admission_student_handovers")
+    .select(
+      `id, status, completed_at, created_at, started_at, academic_enrollment_id,
+       student_academic_enrolments!inner(
+         status,
+         sections!inner(campus_id, name, code),
+         student_profiles(full_name, register_number),
+         programmes(name, code)
+       )`,
+      { count: "exact" },
+    )
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (campusId) {
+    query = query.eq("student_academic_enrolments.sections.campus_id", campusId);
+  }
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["status"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform handovers list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Admissions data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const enrolment = Array.isArray(row.student_academic_enrolments)
+      ? row.student_academic_enrolments[0]
+      : row.student_academic_enrolments;
+    const student = enrolment
+      ? Array.isArray(enrolment.student_profiles)
+        ? enrolment.student_profiles[0]
+        : enrolment.student_profiles
+      : null;
+    const programme = enrolment
+      ? Array.isArray(enrolment.programmes)
+        ? enrolment.programmes[0]
+        : enrolment.programmes
+      : null;
+    const section = enrolment
+      ? Array.isArray(enrolment.sections)
+        ? enrolment.sections[0]
+        : enrolment.sections
+      : null;
+    return {
+      id: row.id,
+      student: student?.full_name ?? null,
+      register_number: student?.register_number ?? null,
+      programme: programme?.name ?? programme?.code ?? null,
+      campus: campusName ?? section?.name ?? null,
+      academic_status: enrolment?.status ?? null,
+      handover_status: row.status,
+      completed_at: row.completed_at,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformOffers(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", offer_date: "offer_date", status: "status" },
+    { column: "created_at", ascending: false },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  let query = supabase
+    .from("placement_offers")
+    .select(
+      "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_companies(company_name)",
+      { count: "exact" },
+    )
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (campusId) query = query.eq("campus_id", campusId);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["offered_role", "status"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform offers list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const student = Array.isArray(row.student_profiles)
+      ? row.student_profiles[0]
+      : row.student_profiles;
+    const company = Array.isArray(row.placement_companies)
+      ? row.placement_companies[0]
+      : row.placement_companies;
+    return {
+      id: row.id,
+      student: student?.full_name ?? null,
+      register_number: student?.register_number ?? null,
+      company: company?.company_name ?? null,
+      offered_role: row.offered_role,
+      status: row.status,
+      offer_date: row.offer_date,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformBatches(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { name: "name", code: "code", status: "status" },
+    { column: "name", ascending: true },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
+  const batchCampus = academicDatasetCampusFilter("batches", campusId);
+  let query = supabase
+    .from("batches")
+    .select("id, code, name, status, programme_id, programmes(name, code)", { count: "exact" })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (batchCampus) query = query.eq(batchCampus.column, batchCampus.value);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["code", "name"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform batches list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const programme = Array.isArray(row.programmes) ? row.programmes[0] : row.programmes;
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      programme: programme?.name ?? programme?.code ?? null,
+      campus: campusName,
+      status: row.status,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformSections(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { name: "name", code: "code", status: "status" },
+    { column: "name", ascending: true },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
+  const sectionCampus = academicDatasetCampusFilter("sections", campusId);
+  let query = supabase
+    .from("sections")
+    .select("id, code, name, status, batch_id, batches(name, code)", { count: "exact" })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (sectionCampus) query = query.eq(sectionCampus.column, sectionCampus.value);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["code", "name"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform sections list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const batch = Array.isArray(row.batches) ? row.batches[0] : row.batches;
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      batch: batch?.name ?? batch?.code ?? null,
+      campus: campusName,
+      status: row.status,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformEnrolments(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", status: "status" },
+    { column: "created_at", ascending: false },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
+  let query = supabase
+    .from("student_academic_enrolments")
+    .select(
+      "id, status, created_at, student_profiles(full_name, register_number), programmes(name, code), batches(name, code), semesters(name), sections!inner(campus_id, name, code)",
+      { count: "exact" },
+    )
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (campusId) query = query.eq("sections.campus_id", campusId);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["status"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform enrolments list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const student = Array.isArray(row.student_profiles)
+      ? row.student_profiles[0]
+      : row.student_profiles;
+    const programme = Array.isArray(row.programmes) ? row.programmes[0] : row.programmes;
+    const batch = Array.isArray(row.batches) ? row.batches[0] : row.batches;
+    const semester = Array.isArray(row.semesters) ? row.semesters[0] : row.semesters;
+    const section = Array.isArray(row.sections) ? row.sections[0] : row.sections;
+    return {
+      id: row.id,
+      student: student?.full_name ?? null,
+      register_number: student?.register_number ?? null,
+      programme: programme?.name ?? programme?.code ?? null,
+      batch: batch?.name ?? batch?.code ?? null,
+      semester: semester?.name ?? null,
+      section: section?.name ?? section?.code ?? null,
+      campus: campusName,
+      status: row.status,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformAttendance(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { attendance_date: "attendance_date", created_at: "created_at", status: "status" },
+    { column: "attendance_date", ascending: false },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
+  const attendanceCampus = academicDatasetCampusFilter("attendance", campusId);
+  let query = supabase
+    .from("academic_attendance_sessions")
+    .select(
+      "id, attendance_date, status, mode, created_at, subject_id, section_id, subjects(name, code), sections!inner(campus_id, name, code)",
+      { count: "exact" },
+    )
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (attendanceCampus) query = query.eq(attendanceCampus.column, attendanceCampus.value);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["status", "mode"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform attendance list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const subject = Array.isArray(row.subjects) ? row.subjects[0] : row.subjects;
+    const section = Array.isArray(row.sections) ? row.sections[0] : row.sections;
+    return {
+      id: row.id,
+      attendance_date: row.attendance_date,
+      section: section?.name ?? section?.code ?? null,
+      subject: subject?.name ?? subject?.code ?? null,
+      mode: row.mode ?? null,
+      campus: campusName,
+      status: row.status,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformAssessments(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { created_at: "created_at", status: "status", title: "title" },
+    { column: "created_at", ascending: false },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await selectedCampusId();
+  const campusView = await loadSuperAdminCampusView();
+  const campusName = campusView?.selected?.name ?? null;
+  const assessmentCampus = academicDatasetCampusFilter("assessments", campusId);
+  let query = supabase
+    .from("academic_assessments")
+    .select(
+      "id, title, status, marks_status, assessment_type, created_at, subject_id, subjects(name, code), sections!inner(campus_id, name, code)",
+      { count: "exact" },
+    )
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (assessmentCampus) query = query.eq(assessmentCampus.column, assessmentCampus.value);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["title", "status"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform assessments list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  const items = (data ?? []).map((row) => {
+    const subject = Array.isArray(row.subjects) ? row.subjects[0] : row.subjects;
+    const section = Array.isArray(row.sections) ? row.sections[0] : row.sections;
+    return {
+      id: row.id,
+      title: row.title,
+      subject: subject?.name ?? subject?.code ?? null,
+      section: section?.name ?? section?.code ?? null,
+      campus: campusName,
+      assessment_type: row.assessment_type ?? null,
+      status: row.status,
+      marks_status: row.marks_status ?? null,
+      created_at: row.created_at,
+    };
+  });
+  return {
+    items,
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
+  };
+}
+
+export async function listPlatformProgrammes(input: {
+  q?: string;
+  status?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PlatformDataListResult<Record<string, unknown>>> {
+  await requireGlobalSuperAdmin();
+  const { safePage, safeSize, from, to } = pageBounds(
+    input.page ?? 1,
+    input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
+  );
+  const sort = parseListSort(
+    input.sort,
+    { code: "code", name: "name", status: "status" },
+    { column: "code", ascending: true },
+  );
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("programmes")
+    .select("id, code, name, status", { count: "exact" })
+    .order(sort.column, { ascending: sort.ascending })
+    .order("id", { ascending: true })
+    .range(from, to);
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  query = applyIlikeOr(query, ["code", "name"], input.q);
+  const { data, error, count } = await query;
+  if (error) {
+    logger.error("Platform programmes list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Academics data.");
+  }
+  const total = count ?? 0;
+  return {
+    items: data ?? [],
+    page: safePage,
+    pageSize: safeSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeSize)),
   };
 }
