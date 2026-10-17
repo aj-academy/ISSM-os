@@ -1,12 +1,20 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState, useTransition, type ReactNode } from "react"; // ReactNode used in PlatformDataColumn.render
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  ScopeBadge,
+  TableSortHeader,
+  type DataScopeKind,
+} from "@/components/data-table";
 import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
+import { TableHeaderFilter, type HeaderFilterOption } from "@/components/super-admin/table-header-filter";
 import { Button } from "@/components/ui/button";
 import type { PlatformDataListResult } from "@/server/services/global-admin/platform-data";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
@@ -15,12 +23,21 @@ import { cn } from "@/lib/utils";
 export type PlatformDataTab = {
   key: string;
   label: string;
+  /** Per-tab scope override; falls back to workspace scope. */
+  scopeKind?: DataScopeKind;
+  scopeLabel?: string;
 };
 
 export type PlatformDataColumn = {
   key: string;
   header: string;
   className?: string;
+  /** When set, column header becomes a TableHeaderFilter. */
+  filterParam?: string;
+  filterOptions?: HeaderFilterOption[];
+  /** When set, column header becomes sortable (URL `sort`). */
+  sortKey?: string;
+  priority?: "primary" | "secondary";
   render?: (row: Record<string, unknown>) => ReactNode;
 };
 
@@ -37,6 +54,9 @@ const TIMESTAMP_KEYS = new Set([
   "confirmed_at",
   "registration_deadline",
   "offer_date",
+  "completed_at",
+  "attendance_date",
+  "updated_at",
 ]);
 
 function formatCellValue(key: string, value: unknown, timeZone: string | null): string {
@@ -65,6 +85,9 @@ function detailEntries(row: Record<string, unknown>, timeZone: string | null) {
 function defaultRowTitle(row: Record<string, unknown>) {
   const name =
     row.full_name ??
+    row.display_name ??
+    row.student ??
+    row.applicant ??
     row.name ??
     row.title ??
     row.code ??
@@ -82,25 +105,31 @@ function defaultRowSubtitle(row: Record<string, unknown>, timeZone: string | nul
   return undefined;
 }
 
+function primaryColumns(columns: PlatformDataColumn[]) {
+  const marked = columns.filter((column) => column.priority === "primary");
+  if (marked.length > 0) return marked.slice(0, 3);
+  return columns.slice(0, 3);
+}
+
 export function PlatformDataWorkspace({
   tabs,
   columns,
   listResult,
   loadError,
-  statusOptions,
   emptyMessage = "No records match the current filters.",
   staticPanels,
   timeZone = null,
   detailTitle = defaultRowTitle,
   detailSubtitle,
+  scopeKind = "campus",
+  scopeLabel,
+  datasetParam = "dataset",
 }: {
   tabs: PlatformDataTab[];
   columns: PlatformDataColumn[];
   listResult: PlatformDataListResult<Record<string, unknown>>;
   loadError?: string;
-  statusOptions?: { value: string; label: string }[];
   emptyMessage?: string;
-  /** Read-only multi-section tables for non-paginated tabs */
   timeZone?: string | null;
   staticPanels?: Record<
     string,
@@ -110,26 +139,40 @@ export function PlatformDataWorkspace({
         columns: PlatformDataColumn[];
         rows: Record<string, unknown>[];
         emptyMessage?: string;
+        scopeKind?: DataScopeKind;
+        scopeLabel?: string;
       }>;
     }
   >;
   detailTitle?: (row: Record<string, unknown>) => string;
   detailSubtitle?: (row: Record<string, unknown>) => string | undefined;
+  scopeKind?: DataScopeKind;
+  scopeLabel?: string;
+  /** Query key for the active dataset tab. Accepts legacy `tab` as fallback. */
+  datasetParam?: string;
 }) {
-  const resolveSubtitle = detailSubtitle ?? ((row: Record<string, unknown>) => defaultRowSubtitle(row, timeZone));
+  const resolveSubtitle =
+    detailSubtitle ?? ((row: Record<string, unknown>) => defaultRowSubtitle(row, timeZone));
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
 
-  const activeTab = searchParams.get("tab") ?? tabs[0]?.key ?? "";
+  const datasetFromUrl =
+    searchParams.get(datasetParam) ?? searchParams.get("tab") ?? tabs[0]?.key ?? "";
   const q = searchParams.get("q") ?? "";
-  const status = searchParams.get("status") ?? "ALL";
+  const sort = searchParams.get("sort");
+  const pageSize = Number(searchParams.get("pageSize") ?? listResult.pageSize) || listResult.pageSize;
 
-  const activeTabDef = tabs.find((tab) => tab.key === activeTab) ?? tabs[0];
+  const activeTabDef = tabs.find((tab) => tab.key === datasetFromUrl) ?? tabs[0];
   const staticPanel = staticPanels?.[activeTabDef?.key ?? ""];
   const isTableTab = !staticPanel;
+  const activeScopeKind = activeTabDef?.scopeKind ?? scopeKind;
+  const activeScopeLabel =
+    activeTabDef?.scopeLabel ??
+    scopeLabel ??
+    (activeScopeKind === "institution" ? "Institution-wide" : "Selected campus");
 
   function updateParams(patch: Record<string, string>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -137,6 +180,7 @@ export function PlatformDataWorkspace({
       if (!value || value === "ALL") next.delete(key);
       else next.set(key, value);
     }
+    if (datasetParam !== "tab") next.delete("tab");
     if (!("page" in patch)) next.delete("page");
     startTransition(() => {
       router.replace(`${pathname}?${next.toString()}`);
@@ -144,15 +188,33 @@ export function PlatformDataWorkspace({
   }
 
   const tableRows = useMemo(() => listResult.items, [listResult.items]);
+  const mobileColumns = primaryColumns(columns);
 
   return (
     <div className="space-y-4">
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <ScopeBadge kind={activeScopeKind} label={activeScopeLabel} />
+        {pending ? (
+          <span className="text-xs text-muted-foreground" aria-live="polite">
+            Updating…
+          </span>
+        ) : null}
+      </div>
+
+      {loadError ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+          data-testid="data-error-state"
+        >
+          {loadError}
+        </div>
+      ) : null}
 
       <div
-        className="flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-1"
+        className="-mx-1 flex gap-1 overflow-x-auto pb-1"
         role="tablist"
-        aria-label="Data sections"
+        aria-label="Datasets"
       >
         {tabs.map((tab) => {
           const isActive = tab.key === activeTabDef?.key;
@@ -163,12 +225,16 @@ export function PlatformDataWorkspace({
               role="tab"
               aria-selected={isActive}
               className={cn(
-                "rounded-md px-3 py-1.5 text-sm transition-colors",
+                "shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
                 isActive
-                  ? "bg-secondary font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-secondary/50",
+                  ? "border-[var(--issm-brand-dark)] bg-[var(--issm-brand-dark)] text-white"
+                  : "border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-secondary/40",
               )}
-              onClick={() => updateParams({ tab: tab.key, page: "1" })}
+              onClick={() => {
+                startTransition(() => {
+                  router.replace(`${pathname}?${datasetParam}=${encodeURIComponent(tab.key)}`);
+                });
+              }}
             >
               {tab.label}
             </button>
@@ -178,141 +244,181 @@ export function PlatformDataWorkspace({
 
       {isTableTab ? (
         <>
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="text-sm">
-              <span className="mb-1 block text-muted-foreground">Search</span>
-              <input
-                key={`q-${activeTabDef?.key}`}
-                defaultValue={q}
-                placeholder="Search records…"
-                className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-                onBlur={(event) => updateParams({ q: event.target.value.trim() })}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    updateParams({ q: (event.target as HTMLInputElement).value.trim() });
-                  }
-                }}
-              />
-            </label>
-            {statusOptions && statusOptions.length > 0 ? (
-              <label className="text-sm">
-                <span className="mb-1 block text-muted-foreground">Status</span>
-                <select
-                  value={status}
-                  onChange={(event) => updateParams({ status: event.target.value })}
-                  className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-                >
-                  <option value="ALL">All statuses</option>
-                  {statusOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-          </div>
+          <DataTableSearch
+            key={`search-${activeTabDef?.key}`}
+            value={q}
+            loading={pending}
+            placeholder="Search this dataset…"
+            onChange={(value) => updateParams({ q: value, page: "1" })}
+          />
 
           {!loadError && tableRows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+            <p
+              className="rounded-md border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-sm text-muted-foreground"
+              data-testid="data-empty-state"
+            >
+              {emptyMessage}
+            </p>
           ) : null}
 
           {tableRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
-                    {columns.map((column) => (
-                      <th key={column.key} className={cn("py-2 pr-3 font-medium", column.className)}>
-                        {column.header}
-                      </th>
-                    ))}
-                    <th className="py-2 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableRows.map((row) => {
-                    const rowKey = String(row.id ?? JSON.stringify(row));
-                    return (
-                      <tr
-                        key={rowKey}
-                        className="border-b border-[var(--issm-line)]/70 align-top"
-                      >
-                        {columns.map((column) => (
-                          <td key={column.key} className={cn("py-2 pr-3", column.className)}>
-                            {column.render
-                              ? column.render(row)
-                              : formatCellValue(column.key, row[column.key], timeZone)}
-                          </td>
-                        ))}
-                        <td className="py-2">
-                          <SuperAdminIconActions>
-                            <SuperAdminIconAction
-                              label="View record details"
-                              icon="view"
-                              data-action="VIEW_PLATFORM_DATA"
-                              onClick={() => setSelected(row)}
+            <>
+              <div className="hidden overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white md:block">
+                <table className="w-full min-w-[720px] text-left text-sm">
+                  <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
+                    <tr className="border-b border-[var(--issm-line)]">
+                      {columns.map((column) => (
+                        <th
+                          key={column.key}
+                          className={cn("px-3 py-2.5 font-medium", column.className)}
+                        >
+                          {column.filterParam && column.filterOptions ? (
+                            <TableHeaderFilter
+                              label={column.header}
+                              value={searchParams.get(column.filterParam) ?? "ALL"}
+                              options={column.filterOptions}
+                              onChange={(value) =>
+                                updateParams({ [column.filterParam!]: value, page: "1" })
+                              }
                             />
-                          </SuperAdminIconActions>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          ) : column.sortKey ? (
+                            <TableSortHeader
+                              label={column.header}
+                              sortKey={column.sortKey}
+                              activeSort={sort}
+                              onSort={(next) => updateParams({ sort: next || "", page: "1" })}
+                            />
+                          ) : (
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              {column.header}
+                            </span>
+                          )}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableRows.map((row) => {
+                      const rowKey = String(row.id ?? JSON.stringify(row));
+                      return (
+                        <tr
+                          key={rowKey}
+                          className="border-b border-[var(--issm-line)]/70 align-top last:border-0"
+                        >
+                          {columns.map((column) => (
+                            <td key={column.key} className={cn("px-3 py-2.5", column.className)}>
+                              {column.render
+                                ? column.render(row)
+                                : formatCellValue(column.key, row[column.key], timeZone)}
+                            </td>
+                          ))}
+                          <td className="px-3 py-2.5">
+                            <SuperAdminIconActions>
+                              <SuperAdminIconAction
+                                label="View record details"
+                                icon="view"
+                                data-action="VIEW_PLATFORM_DATA"
+                                onClick={() => setSelected(row)}
+                              />
+                            </SuperAdminIconActions>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <ul className="space-y-3 md:hidden" data-testid="data-mobile-cards">
+                {tableRows.map((row) => {
+                  const rowKey = String(row.id ?? JSON.stringify(row));
+                  return (
+                    <li
+                      key={`m-${rowKey}`}
+                      className="rounded-md border border-[var(--issm-line)] bg-white p-3"
+                    >
+                      <div className="space-y-1">
+                        {mobileColumns.map((column) => (
+                          <p key={column.key} className="text-sm">
+                            <span className="text-muted-foreground">{column.header}: </span>
+                            <span className="font-medium">
+                              {column.render
+                                ? column.render(row)
+                                : formatCellValue(column.key, row[column.key], timeZone)}
+                            </span>
+                          </p>
+                        ))}
+                      </div>
+                      <div className="mt-3">
+                        <Button
+                          type="button"
+                          size="compact"
+                          variant="outline"
+                          onClick={() => setSelected(row)}
+                        >
+                          View
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p className="text-muted-foreground">
-              Page {listResult.page} of {listResult.totalPages} · {listResult.total} record(s)
-              {pending ? " · Updating…" : ""}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                disabled={pending || listResult.page <= 1}
-                onClick={() => updateParams({ page: String(listResult.page - 1) })}
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                disabled={pending || listResult.page >= listResult.totalPages}
-                onClick={() => updateParams({ page: String(listResult.page + 1) })}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          {!loadError ? (
+            <DataTablePagination
+              page={listResult.page}
+              totalPages={listResult.totalPages}
+              total={listResult.total}
+              pageSize={pageSize}
+              pending={pending}
+              onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
+              onPageSizeChange={(size) =>
+                updateParams({ pageSize: String(size), page: "1" })
+              }
+            />
+          ) : null}
         </>
       ) : staticPanel ? (
         <div className="space-y-6">
           {staticPanel.sections.map((section) => (
             <section key={section.title} className="space-y-2">
-              <h3 className="text-sm font-semibold">{section.title}</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold">{section.title}</h3>
+                {section.scopeKind ? (
+                  <ScopeBadge
+                    kind={section.scopeKind}
+                    label={
+                      section.scopeLabel ??
+                      (section.scopeKind === "institution"
+                        ? "Institution-wide"
+                        : "Selected campus")
+                    }
+                  />
+                ) : null}
+              </div>
               {section.rows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   {section.emptyMessage ?? "No records available."}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
                         {section.columns.map((column) => (
                           <th
                             key={column.key}
-                            className={cn("py-2 pr-3 font-medium", column.className)}
+                            className={cn("px-3 py-2 font-medium", column.className)}
                           >
                             {column.header}
                           </th>
                         ))}
-                        <th className="py-2 font-medium">Actions</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -326,14 +432,14 @@ export function PlatformDataWorkspace({
                             {section.columns.map((column) => (
                               <td
                                 key={column.key}
-                                className={cn("py-2 pr-3", column.className)}
+                                className={cn("px-3 py-2", column.className)}
                               >
                                 {column.render
                                   ? column.render(row)
                                   : formatCellValue(column.key, row[column.key], timeZone)}
                               </td>
                             ))}
-                            <td className="py-2">
+                            <td className="px-3 py-2">
                               <SuperAdminIconActions>
                                 <SuperAdminIconAction
                                   label="View record details"
