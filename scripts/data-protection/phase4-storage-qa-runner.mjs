@@ -156,7 +156,7 @@ async function signIn(env, email) {
   const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data, error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
+  const { error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
   if (error) throw error;
   return client;
 }
@@ -350,7 +350,6 @@ async function main() {
     const gsaClient = await signIn(env, `phase4-gsa-${qaRef.slice(0, 6)}@issm-qa.test`);
     const legacyClient = await signIn(env, `phase4-legacy-${qaRef.slice(0, 6)}@issm-qa.test`);
     const studentClient = await signIn(env, `phase4-student-${qaRef.slice(0, 6)}@issm-qa.test`);
-    const otherStaffClient = await signIn(env, `phase4-staff-b-${qaRef.slice(0, 6)}@issm-qa.test`);
 
     let recoveryUploaded = null;
     {
