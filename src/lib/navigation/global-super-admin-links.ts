@@ -73,13 +73,6 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "Governance",
   },
   {
-    href: "/super-admin/modules",
-    label: "Modules",
-    key: "modules",
-    icon: "Boxes",
-    group: "System",
-  },
-  {
     href: "/super-admin/data-protection/trash",
     label: "Trash & Recovery",
     key: "data-protection-trash",
