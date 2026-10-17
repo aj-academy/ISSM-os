@@ -1255,7 +1255,15 @@ export async function convertLead(input: unknown, clientInstitutionId: string) {
     p_date_of_birth: data.dateOfBirth || null,
   });
   if (error) mapRpcError(error);
-  return row as AdmissionLead;
+  const converted = row as AdmissionLead;
+  await audit(
+    ctx.session,
+    "LEAD_CONVERTED",
+    data.leadId,
+    admissionLeadAuditSnapshot(existing as AdmissionLead),
+    admissionLeadAuditSnapshot(converted),
+  );
+  return converted;
 }
 
 export async function getLeadStatusCounts() {

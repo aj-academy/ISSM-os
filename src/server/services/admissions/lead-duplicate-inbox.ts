@@ -6,6 +6,7 @@ import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
@@ -13,6 +14,7 @@ import {
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { admissionLeadDisplayName, admissionLeadSourceLabel } from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) throw new AppError("INTERNAL_ERROR");
@@ -273,6 +275,15 @@ export async function resolveDuplicateSubmission(input: {
   const ctx = await requireAdmissionsUser();
   assertCanViewDuplicateInbox(ctx);
   const supabase = await createAuthenticatedServerClient();
+  const { data: before, error: beforeError } = await supabase
+    .from("admission_lead_duplicate_submissions")
+    .select("id, status, existing_lead_id, duplicate_type, import_batch_id")
+    .eq("id", input.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (beforeError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Duplicate submission was not found.");
+
   const { error } = await supabase
     .from("admission_lead_duplicate_submissions")
     .update({
@@ -284,5 +295,30 @@ export async function resolveDuplicateSubmission(input: {
     .eq("id", input.id)
     .eq("institution_id", ctx.session.user.institution_id);
   if (error) throw new AppError("INTERNAL_ERROR");
+
+  await writeAuditLog({
+    institutionId: ctx.session.user.institution_id,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "LEAD_DUPLICATE_RESOLVED",
+    entityType: "ADMISSION_LEAD_DUPLICATE_SUBMISSION",
+    entityId: input.id,
+    before: {
+      status: before.status,
+      existing_lead_id: before.existing_lead_id,
+      duplicate_type: before.duplicate_type,
+    },
+    after: {
+      status: input.status,
+      existing_lead_id: before.existing_lead_id,
+      duplicate_type: before.duplicate_type,
+    },
+    reason: input.note?.trim() || null,
+    metadata: {
+      module: "ADMISSIONS",
+      existing_lead_id: before.existing_lead_id,
+      import_batch_id: before.import_batch_id,
+    },
+  });
   return { id: input.id, status: input.status };
 }
