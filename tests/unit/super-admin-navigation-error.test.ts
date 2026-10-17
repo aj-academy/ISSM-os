@@ -52,7 +52,7 @@ function walk(node: ReactNode, visit: (element: ReactElement) => void) {
 const sidebarRoutes: Record<string, string> = {
   "/super-admin/dashboard": "dashboard",
   "/super-admin/users": "users",
-  "/super-admin/campuses": "campuses",
+  "/super-admin/organization": "organization",
   "/super-admin/data": "data",
   "/super-admin/data/admissions": "data-admissions",
   "/super-admin/data/academics": "data-academics",
@@ -60,7 +60,6 @@ const sidebarRoutes: Record<string, string> = {
   "/super-admin/storage": "storage",
   "/super-admin/roles": "roles",
   "/super-admin/audit": "audit",
-  "/super-admin/modules": "modules",
   "/super-admin/data-protection/trash": "data-protection-trash",
   "/super-admin/data-protection/requests": "data-protection-requests",
   "/super-admin/data-protection/documents": "data-protection-documents",
@@ -101,12 +100,17 @@ describe("Super Admin navigation and error resilience", () => {
     const destinations = pages.filter((file) => !read(file).includes("redirect("));
     expect(redirects.sort()).toEqual([
       "src/app/(protected)/super-admin/admins/page.tsx",
+      "src/app/(protected)/super-admin/campuses/page.tsx",
       "src/app/(protected)/super-admin/deleted-leads/page.tsx",
       "src/app/(protected)/super-admin/module-access/page.tsx",
+      "src/app/(protected)/super-admin/modules/page.tsx",
       "src/app/(protected)/super-admin/page.tsx",
       "src/app/(protected)/super-admin/permissions/page.tsx",
       "src/app/(protected)/super-admin/settings/page.tsx",
     ]);
+    expect(read("src/app/(protected)/super-admin/campuses/page.tsx")).toContain(
+      'redirect("/super-admin/organization")',
+    );
     expect(read("src/app/(protected)/super-admin/page.tsx")).toContain('redirect("/super-admin/dashboard")');
     expect(read("src/app/(protected)/super-admin/settings/page.tsx")).toContain(
       'redirect("/super-admin/dashboard")',

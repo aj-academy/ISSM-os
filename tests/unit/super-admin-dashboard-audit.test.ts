@@ -54,14 +54,13 @@ describe("Super Admin Phase 2 — dashboard + audit", () => {
   it("audit viewer supports filters, pagination, and detail modal", () => {
     expect(auditPage).toContain("listPlatformAuditLogs");
     expect(auditPage).toContain("guardGlobalSuperAdminRoute");
-    expect(auditUi).toContain("Search");
+    expect(auditUi).toContain("DataTableSearch");
     expect(auditUi).toContain("Action");
-    expect(auditUi).toContain("Area");
     expect(auditUi).toContain("Actor");
+    expect(auditUi).toContain("Campus");
     expect(auditUi).toContain("From");
     expect(auditUi).toContain("To");
-    expect(auditUi).toContain("Previous");
-    expect(auditUi).toContain("Next");
+    expect(auditUi).toContain("DataTablePagination");
     expect(auditUi).toContain("AcademicsLargeModal");
     expect(auditUi).toContain('data-action="VIEW_AUDIT"');
     expect(auditSvc).toContain(".range(from, to)");
@@ -98,7 +97,7 @@ describe("Super Admin Phase 2 — dashboard + audit", () => {
         entityType: "user_module_access",
         metadata: { module: "PLACEMENTS" },
       }),
-    ).toBe("Placements");
+    ).toBe("Placement");
   });
 
   it("Phase 1 mutations remain audited for dashboard coverage", () => {
