@@ -9,7 +9,7 @@ import { isPlatformAuditAction } from "@/lib/super-admin/kpi-definitions";
 import { moduleAccessLabel, platformRoleLabel } from "@/lib/super-admin/role-labels";
 
 const SENSITIVE_KEY =
-  /password|token|authorization|cookie|service_role|api[_-]?key|secret|refresh|session|access[_-]?token|credential/i;
+  /password|token|authorization|cookie|service_role|api[_-]?key|secret|refresh|session|access[_-]?token|credential|\botp\b/i;
 
 export function sanitizeAuditRecord(
   value: Record<string, unknown> | null | undefined,

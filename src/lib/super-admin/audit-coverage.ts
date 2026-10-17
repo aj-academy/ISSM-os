@@ -1,6 +1,6 @@
 /**
- * Phase D audit coverage inventory — exposes what ISSM already records.
- * Does not add instrumentation. Gaps become the future hardening backlog.
+ * Phase D2 audit coverage inventory.
+ * Reflects app-layer writeAuditLog and SQL RPC audit writers that land in audit_logs.
  */
 
 export type AuditCoverageStatus = "AUDITED" | "PARTIALLY_AUDITED" | "NOT_AUDITED";
@@ -55,70 +55,73 @@ export const AUDIT_COVERAGE: AuditCoverageItem[] = [
   {
     domain: "ADMISSIONS",
     mutation: "lead create/update",
-    status: "PARTIALLY_AUDITED",
-    evidence: "source/discussion events; not every field update",
+    status: "AUDITED",
+    evidence: "LEAD_CREATED / LEAD_UPDATED / LEAD_STATUS_CHANGED / LEAD_CONVERTED",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ADMISSIONS",
     mutation: "assignment/reassignment",
-    status: "PARTIALLY_AUDITED",
-    evidence: "ADMISSIONS_STAFF_ASSIGNED / role events",
+    status: "AUDITED",
+    evidence: "LEAD_ASSIGNED / LEAD_REASSIGNED / LEAD_BULK_ASSIGNED (incl. engine claim)",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ADMISSIONS",
     mutation: "application state",
-    status: "PARTIALLY_AUDITED",
-    evidence: "invitation/document/MET events; not full state machine",
+    status: "AUDITED",
+    evidence: "APPLICATION_CREATED / UPDATED / SUBMITTED / CANCELLED",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ADMISSIONS",
     mutation: "confirmation",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "ADMISSION_CONFIRMED / ADMISSION_CONFIRMATION_CANCELLED",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ADMISSIONS",
     mutation: "imports",
     status: "AUDITED",
-    evidence: "LEAD_IMPORT_CONFIRMED / IMPORT_*",
+    evidence: "LEAD_IMPORT_CONFIRMED / LEAD_IMPORT_PREVIEWED",
     severityIfMissing: "MEDIUM",
   },
   {
     domain: "ADMISSIONS",
     mutation: "duplicate resolution",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "LEAD_DUPLICATE_RESOLVED",
     severityIfMissing: "MEDIUM",
   },
   {
     domain: "ADMISSIONS",
     mutation: "handover",
-    status: "PARTIALLY_AUDITED",
-    evidence: "STUDENT_HANDOVER_REVIEW_RESOLVED / STUDENT_INTAKE_*",
+    status: "AUDITED",
+    evidence:
+      "STUDENT_HANDOVER_REVIEW_RESOLVED + Academics STUDENT_INTAKE_ENROLLED/FAILED (completion owned by Academics)",
     severityIfMissing: "HIGH",
   },
   // Academics
   {
     domain: "ACADEMICS",
     mutation: "student allocation",
-    status: "PARTIALLY_AUDITED",
+    status: "AUDITED",
     evidence: "ENROLMENT_CREATED / STUDENT_INTAKE_ENROLLED",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ACADEMICS",
     mutation: "section allocation",
-    status: "PARTIALLY_AUDITED",
-    evidence: "enrolment/progress events",
+    status: "AUDITED",
+    evidence: "STUDENT_PROGRESSED / ENROLMENT_CLOSED (section_id in before/after)",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ACADEMICS",
     mutation: "house assignment",
-    status: "PARTIALLY_AUDITED",
-    evidence: "SQL house assignment RPCs write audit_logs",
+    status: "AUDITED",
+    evidence: "STUDENT_HOUSE_ASSIGNED / STUDENT_HOUSE_CLOSED (SQL RPC)",
     severityIfMissing: "MEDIUM",
   },
   {
@@ -132,7 +135,7 @@ export const AUDIT_COVERAGE: AuditCoverageItem[] = [
     domain: "ACADEMICS",
     mutation: "timetable changes",
     status: "AUDITED",
-    evidence: "TIMETABLE_CREATED / UPDATED / ARCHIVED",
+    evidence: "TIMETABLE_CREATED / UPDATED / PUBLISHED / ARCHIVED / CANCELLED / RESCHEDULED",
     severityIfMissing: "MEDIUM",
   },
   {
@@ -145,14 +148,15 @@ export const AUDIT_COVERAGE: AuditCoverageItem[] = [
   {
     domain: "ACADEMICS",
     mutation: "assessment",
-    status: "PARTIALLY_AUDITED",
-    evidence: "CREATE/SCHEDULE/COMPLETE/CANCEL — generic action codes",
+    status: "AUDITED",
+    evidence: "ASSESSMENT_CREATE / UPDATE / SCHEDULE / RESCHEDULE / COMPLETE / CANCEL (SQL)",
     severityIfMissing: "HIGH",
   },
   {
     domain: "ACADEMICS",
     mutation: "marks",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "MARKS_DRAFT_SAVE / SUBMIT / LOCK / PUBLISH / CORRECTION_* (SQL)",
     severityIfMissing: "HIGH",
   },
   {
@@ -166,7 +170,8 @@ export const AUDIT_COVERAGE: AuditCoverageItem[] = [
   {
     domain: "PLACEMENT",
     mutation: "candidate registration",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "PLACEMENT_DRIVE_REGISTERED / NOT_INTERESTED (SQL) + PLACEMENT_COMPANY_FORM_OPENED",
     severityIfMissing: "HIGH",
   },
   {
@@ -186,19 +191,22 @@ export const AUDIT_COVERAGE: AuditCoverageItem[] = [
   {
     domain: "PLACEMENT",
     mutation: "applications/registrations",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "PLACEMENT_DRIVE_REGISTERED / PLACEMENT_COMPANY_FORM_OPENED / selection decisions",
     severityIfMissing: "HIGH",
   },
   {
     domain: "PLACEMENT",
     mutation: "offers",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "PLACEMENT_OFFER_* (SQL RPC helpers)",
     severityIfMissing: "HIGH",
   },
   {
     domain: "PLACEMENT",
     mutation: "placement status",
-    status: "NOT_AUDITED",
+    status: "AUDITED",
+    evidence: "PLACEMENT_FINAL_SELECTION_* / PLACEMENT_JOINING_* (SQL)",
     severityIfMissing: "MEDIUM",
   },
 ];

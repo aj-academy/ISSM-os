@@ -1,9 +1,20 @@
 /**
  * Management-facing audit categories and known event catalogues.
- * Derived from actual writers (writeAuditLog + campus RPCs), not invented fields.
+ * Derived from actual writers (writeAuditLog + SQL RPCs), not invented fields.
  */
 
 import { PLATFORM_AUDIT_ACTIONS } from "@/lib/super-admin/kpi-definitions";
+import { ACADEMIC_ASSESSMENT_AUDIT_ACTIONS } from "@/types/academic-assessments";
+import { ACADEMIC_MARKS_AUDIT_ACTIONS } from "@/types/academic-marks";
+import {
+  PLACEMENT_COMPANY_AUDIT_ACTIONS,
+  PLACEMENT_DRIVE_AUDIT_ACTIONS,
+  PLACEMENT_FINAL_SELECTION_AUDIT_ACTIONS,
+  PLACEMENT_JOINING_AUDIT_ACTIONS,
+  PLACEMENT_OFFER_AUDIT_ACTIONS,
+  PLACEMENT_REGISTRATION_AUDIT_ACTIONS,
+  PLACEMENT_SELECTION_AUDIT_ACTIONS,
+} from "@/types/placement";
 
 export const AUDIT_CATEGORIES = [
   "ALL",
@@ -43,6 +54,7 @@ export const CAMPUS_AUDIT_ACTIONS = [
   "CAMPUS_UPDATED",
   "CAMPUS_STATUS_CHANGED",
   "STUDENT_CAMPUS_TRANSFER_REQUESTED",
+  "STUDENT_CAMPUS_TRANSFER_STARTED",
   "STUDENT_CAMPUS_TRANSFER_COMPLETED",
   "STUDENT_CAMPUS_TRANSFER_CANCELLED",
 ] as const;
@@ -67,14 +79,34 @@ export const ADMISSIONS_AUDIT_ACTIONS = [
   "ADMISSIONS_MODULE_ACCESS_GRANTED",
   "ADMISSIONS_MODULE_ACCESS_REVOKED",
   "ADMISSIONS_STAFF_PASSWORD_RESET_SENT",
+  "LEAD_CREATED",
+  "LEAD_UPDATED",
+  "LEAD_STATUS_CHANGED",
+  "LEAD_DELETED",
+  "LEAD_ASSIGNED",
+  "LEAD_REASSIGNED",
+  "LEAD_BULK_ASSIGNED",
+  "LEAD_CONVERTED",
   "LEAD_PRIMARY_SOURCE_CHANGED",
   "LEAD_CLOSING_SOURCE_SET",
+  "LEAD_IMPORT_PREVIEWED",
   "LEAD_IMPORT_CONFIRMED",
+  "LEAD_IMPORT_OPTIONALS_DISCARDED",
+  "LEAD_DUPLICATE_RESOLVED",
+  "LEAD_ASSIGNMENT_SETTINGS_UPDATED",
+  "LEAD_ASSIGNMENT_RULE_SAVED",
+  "LEAD_ASSIGNMENT_RULE_STATUS_CHANGED",
+  "APPLICATION_CREATED",
+  "APPLICATION_UPDATED",
+  "APPLICATION_SUBMITTED",
+  "APPLICATION_CANCELLED",
+  "APPLICATION_DOCUMENTS_REQUESTED",
+  "APPLICATION_INVITATION_CREATED",
+  "ADMISSION_CONFIRMED",
+  "ADMISSION_CONFIRMATION_CANCELLED",
   "FEE_DISCUSSION_SAVED",
   "COUNSELLOR_DISCUSSION_SAVED",
   "DOCUMENT_UPLOAD_LINK_CREATED",
-  "APPLICATION_DOCUMENTS_REQUESTED",
-  "APPLICATION_INVITATION_CREATED",
   "MET_ATTEMPT_CREATED",
   "MET_ATTEMPT_CANCELLED",
   "COMMUNICATION_JOB_QUEUED",
@@ -107,7 +139,10 @@ export const ACADEMICS_AUDIT_ACTIONS = [
   "STUDENT_INTAKE_IDENTITY_CONFLICT",
   "TIMETABLE_CREATED",
   "TIMETABLE_UPDATED",
+  "TIMETABLE_PUBLISHED",
   "TIMETABLE_ARCHIVED",
+  "TIMETABLE_CANCELLED",
+  "TIMETABLE_RESCHEDULED",
   "ATTENDANCE_SESSION_CREATED",
   "ATTENDANCE_SESSION_SUBMITTED",
   "ATTENDANCE_SESSION_CANCELLED",
@@ -125,22 +160,26 @@ export const ACADEMICS_AUDIT_ACTIONS = [
   "MASTER_REACTIVATED",
   "SUBJECT_SYLLABUS_CREATED",
   "SUBJECT_SYLLABUS_UPDATED",
-  "CREATE",
-  "UPDATE_DRAFT",
-  "SCHEDULE",
-  "COMPLETE",
-  "CANCEL",
-  "RESCHEDULE",
+  "STUDENT_HOUSE_ASSIGNED",
+  "STUDENT_HOUSE_CLOSED",
+  "ACADEMIC_HOUSE_CREATED",
+  "ACADEMIC_HOUSE_UPDATED",
+  "ACADEMIC_HOUSE_MENTOR_ASSIGNED",
+  "ACADEMIC_HOUSE_MENTOR_CLOSED",
+  ...ACADEMIC_ASSESSMENT_AUDIT_ACTIONS,
+  ...ACADEMIC_MARKS_AUDIT_ACTIONS,
 ] as const;
 
 export const PLACEMENT_AUDIT_ACTIONS = [
   "PLACEMENT_COORDINATOR_ASSIGNED",
   "PLACEMENT_COORDINATOR_REVOKED",
-  "PLACEMENT_DRIVE_CREATED",
-  "PLACEMENT_DRIVE_UPDATED",
-  "PLACEMENT_COMPANY_CREATED",
-  "PLACEMENT_COMPANY_UPDATED",
-  "PLACEMENT_COMPANY_STATUS_CHANGED",
+  ...PLACEMENT_COMPANY_AUDIT_ACTIONS,
+  ...PLACEMENT_DRIVE_AUDIT_ACTIONS,
+  ...PLACEMENT_REGISTRATION_AUDIT_ACTIONS,
+  ...PLACEMENT_OFFER_AUDIT_ACTIONS,
+  ...PLACEMENT_SELECTION_AUDIT_ACTIONS,
+  ...PLACEMENT_FINAL_SELECTION_AUDIT_ACTIONS,
+  ...PLACEMENT_JOINING_AUDIT_ACTIONS,
 ] as const;
 
 const CAMPUS_SET = new Set<string>(CAMPUS_AUDIT_ACTIONS);
@@ -192,6 +231,36 @@ export function categorizeAuditAction(input: {
   if (PLACEMENT_SET.has(input.action)) return "PLACEMENT";
   if (ACADEMICS_SET.has(input.action)) return "ACADEMICS";
 
+  const action = input.action;
+  if (
+    action.startsWith("LEAD_") ||
+    action.startsWith("APPLICATION_") ||
+    action.startsWith("ADMISSION_") ||
+    action.startsWith("MET_") ||
+    action.startsWith("COMMUNICATION_") ||
+    action.startsWith("ADMISSIONS_")
+  ) {
+    return "ADMISSIONS";
+  }
+  if (
+    action.startsWith("ASSESSMENT_") ||
+    action.startsWith("MARKS_") ||
+    action.startsWith("TIMETABLE_") ||
+    action.startsWith("ATTENDANCE_") ||
+    action.startsWith("ENROLMENT_") ||
+    action.startsWith("STUDENT_HOUSE_") ||
+    action.startsWith("ACADEMIC_HOUSE_") ||
+    action.startsWith("STUDENT_INTAKE_") ||
+    action.startsWith("FACULTY_") ||
+    action.startsWith("MASTER_")
+  ) {
+    return "ACADEMICS";
+  }
+  if (action.startsWith("PLACEMENT_")) return "PLACEMENT";
+  if (action.startsWith("USER_CAMPUS_") || action.startsWith("CAMPUS_") || action.startsWith("STUDENT_CAMPUS_")) {
+    return "CAMPUS";
+  }
+
   const entity = (input.entityType ?? "").toLowerCase();
   if (entity.includes("admission") || entity.includes("lead") || entity.includes("application")) {
     return "ADMISSIONS";
@@ -199,11 +268,7 @@ export function categorizeAuditAction(input: {
   if (entity.includes("placement") || entity.includes("drive") || entity.includes("company")) {
     return "PLACEMENT";
   }
-  if (
-    entity.includes("campus") ||
-    entity.includes("user_campus") ||
-    entity === "campuses"
-  ) {
+  if (entity.includes("campus") || entity.includes("user_campus") || entity === "campuses") {
     return "CAMPUS";
   }
   if (
@@ -212,7 +277,9 @@ export function categorizeAuditAction(input: {
     entity.includes("attendance") ||
     entity.includes("timetable") ||
     entity.includes("enrolment") ||
-    entity.includes("assessment")
+    entity.includes("assessment") ||
+    entity.includes("marks") ||
+    entity.includes("house")
   ) {
     return "ACADEMICS";
   }
@@ -220,7 +287,6 @@ export function categorizeAuditAction(input: {
     return "SYSTEM";
   }
 
-  // Unknown but present — keep visible under Super Admin oversight rather than hiding.
   return "SUPER_ADMIN";
 }
 
@@ -244,13 +310,65 @@ const ACTION_LABELS: Record<string, string> = {
   CAMPUS_UPDATED: "Campus updated",
   CAMPUS_STATUS_CHANGED: "Campus status changed",
   STUDENT_CAMPUS_TRANSFER_REQUESTED: "Campus transfer requested",
+  STUDENT_CAMPUS_TRANSFER_STARTED: "Campus transfer started",
   STUDENT_CAMPUS_TRANSFER_COMPLETED: "Campus transfer completed",
   STUDENT_CAMPUS_TRANSFER_CANCELLED: "Campus transfer cancelled",
   AUTH_LOGIN: "Signed in",
   AUTH_LOGOUT: "Signed out",
   ADMISSIONS_STAFF_INVITED: "Admissions staff invited",
+  LEAD_CREATED: "Lead created",
+  LEAD_UPDATED: "Lead updated",
+  LEAD_STATUS_CHANGED: "Lead status changed",
+  LEAD_ASSIGNED: "Lead assigned",
+  LEAD_REASSIGNED: "Lead reassigned",
+  LEAD_BULK_ASSIGNED: "Leads bulk assigned",
+  LEAD_CONVERTED: "Lead converted",
+  LEAD_DUPLICATE_RESOLVED: "Duplicate lead resolved",
   LEAD_IMPORT_CONFIRMED: "Lead import confirmed",
+  APPLICATION_CREATED: "Application created",
+  APPLICATION_UPDATED: "Application updated",
+  APPLICATION_SUBMITTED: "Application submitted",
+  APPLICATION_CANCELLED: "Application cancelled",
+  ADMISSION_CONFIRMED: "Admission confirmed",
+  ADMISSION_CONFIRMATION_CANCELLED: "Admission confirmation cancelled",
   STUDENT_HANDOVER_REVIEW_RESOLVED: "Handover review resolved",
+  STUDENT_INTAKE_ENROLLED: "Student intake enrolled",
+  ASSESSMENT_CREATE: "Assessment created",
+  ASSESSMENT_UPDATE: "Assessment updated",
+  ASSESSMENT_SCHEDULE: "Assessment scheduled",
+  ASSESSMENT_RESCHEDULE: "Assessment rescheduled",
+  ASSESSMENT_COMPLETE: "Assessment completed",
+  ASSESSMENT_CANCEL: "Assessment cancelled",
+  MARKS_DRAFT_SAVE: "Marks draft saved",
+  MARKS_SUBMIT: "Marks submitted",
+  MARKS_LOCK: "Marks locked",
+  MARKS_PUBLISH: "Marks published",
+  MARKS_CORRECTION_REQUEST: "Marks correction requested",
+  MARKS_CORRECTION_APPROVE: "Marks correction approved",
+  MARKS_CORRECTION_REJECT: "Marks correction rejected",
+  STUDENT_HOUSE_ASSIGNED: "House assigned",
+  STUDENT_HOUSE_CLOSED: "House assignment closed",
+  TIMETABLE_CREATED: "Timetable created",
+  TIMETABLE_UPDATED: "Timetable updated",
+  TIMETABLE_PUBLISHED: "Timetable published",
+  TIMETABLE_ARCHIVED: "Timetable archived",
+  TIMETABLE_CANCELLED: "Timetable entry cancelled",
+  TIMETABLE_RESCHEDULED: "Timetable entry rescheduled",
+  ENROLMENT_CREATED: "Enrolment created",
+  FACULTY_ASSIGNMENT_CREATED: "Faculty mapped to section",
+  FACULTY_ASSIGNMENT_ENDED: "Faculty mapping ended",
+  ATTENDANCE_MARKED: "Attendance marked",
+  ATTENDANCE_SESSION_CREATED: "Attendance session created",
+  ATTENDANCE_SESSION_SUBMITTED: "Attendance session submitted",
+  PLACEMENT_DRIVE_REGISTERED: "Candidate registered for drive",
+  PLACEMENT_DRIVE_NOT_INTERESTED: "Candidate marked not interested",
+  PLACEMENT_COMPANY_FORM_OPENED: "Company application form opened",
+  PLACEMENT_OFFER_CREATED: "Offer created",
+  PLACEMENT_OFFER_DRAFT_UPDATED: "Offer draft updated",
+  PLACEMENT_OFFER_PUBLISHED: "Offer published",
+  PLACEMENT_OFFER_ACCEPTED: "Offer accepted",
+  PLACEMENT_OFFER_DECLINED: "Offer declined",
+  PLACEMENT_OFFER_WITHDRAWN: "Offer withdrawn",
   PLACEMENT_DRIVE_CREATED: "Placement drive created",
   PLACEMENT_DRIVE_UPDATED: "Placement drive updated",
   PLACEMENT_COMPANY_CREATED: "Company created",
@@ -258,21 +376,6 @@ const ACTION_LABELS: Record<string, string> = {
   PLACEMENT_COMPANY_STATUS_CHANGED: "Company status changed",
   PLACEMENT_COORDINATOR_ASSIGNED: "Placement coordinator assigned",
   PLACEMENT_COORDINATOR_REVOKED: "Placement coordinator revoked",
-  STUDENT_CREATED: "Student created",
-  STUDENT_UPDATED: "Student updated",
-  STUDENT_STATUS_CHANGED: "Student status changed",
-  FACULTY_CREATED: "Faculty created",
-  FACULTY_UPDATED: "Faculty updated",
-  FACULTY_STATUS_CHANGED: "Faculty status changed",
-  TIMETABLE_CREATED: "Timetable created",
-  TIMETABLE_UPDATED: "Timetable updated",
-  TIMETABLE_ARCHIVED: "Timetable archived",
-  ATTENDANCE_MARKED: "Attendance marked",
-  ATTENDANCE_SESSION_CREATED: "Attendance session created",
-  ATTENDANCE_SESSION_SUBMITTED: "Attendance session submitted",
-  ENROLMENT_CREATED: "Enrolment created",
-  FACULTY_ASSIGNMENT_CREATED: "Faculty mapped to section",
-  FACULTY_ASSIGNMENT_ENDED: "Faculty mapping ended",
 };
 
 export function auditActionLabel(action: string): string {
@@ -281,18 +384,37 @@ export function auditActionLabel(action: string): string {
   return action.replaceAll("_", " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 }
 
-/** Filter dropdown: platform + campus + a few high-traffic module events. */
+/** Filter dropdown: platform + campus + high-traffic module events. */
 export const AUDIT_FILTER_ACTION_OPTIONS: readonly string[] = [
   ...PLATFORM_AUDIT_ACTIONS,
   ...CAMPUS_AUDIT_ACTIONS,
   "AUTH_LOGIN",
   "AUTH_LOGOUT",
+  "LEAD_CREATED",
+  "LEAD_UPDATED",
+  "LEAD_ASSIGNED",
+  "LEAD_REASSIGNED",
+  "LEAD_CONVERTED",
+  "LEAD_DUPLICATE_RESOLVED",
   "LEAD_IMPORT_CONFIRMED",
+  "APPLICATION_CREATED",
+  "APPLICATION_SUBMITTED",
+  "APPLICATION_CANCELLED",
+  "ADMISSION_CONFIRMED",
+  "ADMISSION_CONFIRMATION_CANCELLED",
   "STUDENT_HANDOVER_REVIEW_RESOLVED",
-  "PLACEMENT_DRIVE_CREATED",
-  "PLACEMENT_DRIVE_UPDATED",
-  "STUDENT_CREATED",
-  "FACULTY_ASSIGNMENT_CREATED",
-  "ATTENDANCE_MARKED",
+  "STUDENT_INTAKE_ENROLLED",
+  "ASSESSMENT_CREATE",
+  "ASSESSMENT_SCHEDULE",
+  "MARKS_SUBMIT",
+  "MARKS_PUBLISH",
+  "STUDENT_HOUSE_ASSIGNED",
   "TIMETABLE_UPDATED",
+  "ENROLMENT_CREATED",
+  "PLACEMENT_DRIVE_REGISTERED",
+  "PLACEMENT_COMPANY_FORM_OPENED",
+  "PLACEMENT_OFFER_CREATED",
+  "PLACEMENT_OFFER_PUBLISHED",
+  "PLACEMENT_OFFER_ACCEPTED",
+  "PLACEMENT_DRIVE_CREATED",
 ];
