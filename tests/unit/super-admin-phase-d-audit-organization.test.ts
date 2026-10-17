@@ -161,10 +161,11 @@ describe("Super Admin Phase D — Audit Trail + Organization", () => {
     expect(auditUi).toContain("initial.campuses.map");
   });
 
-  it("publishes coverage backlog without auto-instrumenting gaps", () => {
+  it("publishes coverage inventory and keeps Audit Trail read-only of writers", () => {
     expect(AUDIT_COVERAGE.length).toBeGreaterThan(10);
-    expect(highPriorityAuditGaps().some((item) => item.mutation.includes("marks"))).toBe(true);
-    expect(mediumPriorityAuditGaps().length).toBeGreaterThan(0);
+    // Phase D2 closes HIGH/MEDIUM gaps; inventory remains the source of truth.
+    expect(highPriorityAuditGaps()).toEqual([]);
+    expect(mediumPriorityAuditGaps()).toEqual([]);
     expect(auditSvc).not.toContain("writeAuditLog");
     expect(orgSvc).not.toContain("writeAuditLog");
   });
