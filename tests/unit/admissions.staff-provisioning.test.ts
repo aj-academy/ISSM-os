@@ -90,12 +90,13 @@ describe("admissions staff provisioning", () => {
     expect(memberships).toContain("assign_admissions_staff_membership");
   });
 
-  it("exposes Add Staff invite UI without password fields or delete", () => {
+  it("exposes Add Staff invite UI without password fields or global delete wording", () => {
     expect(workspace).toContain("+ Add Staff");
     expect(workspace).toContain("Send Invite");
     expect(workspace).toContain("inviteAdmissionsStaffAction");
     expect(workspace).toContain("Send password reset");
-    expect(workspace).toContain("View history");
+    expect(workspace).toContain("View Details");
+    expect(workspace).toContain("Remove from Admissions");
     expect(workspace).not.toMatch(/\bDelete\b/);
     expect(workspace).not.toMatch(/name=["']password["']/i);
     expect(workspace).not.toMatch(/\btemporary passwords?\b/i);

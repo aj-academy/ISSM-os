@@ -75,8 +75,12 @@ export const ADMISSIONS_STAFF_AUDIT_ACTIONS = [
   "ADMISSIONS_MODULE_ACCESS_GRANTED",
   "ADMISSIONS_MODULE_ACCESS_REVOKED",
   "ADMISSIONS_STAFF_PASSWORD_RESET_SENT",
+  "ADMISSIONS_MEMBERSHIP_REMOVED",
 ] as const;
 export type AdmissionsStaffAuditAction = (typeof ADMISSIONS_STAFF_AUDIT_ACTIONS)[number];
+
+/** Reason recorded on lead/task reassignment when clearing ownership before membership removal. */
+export const ADMISSIONS_STAFF_REMOVAL_REASON = "STAFF_REMOVAL" as const;
 
 export type AdmissionsStaffHistoryItem = {
   id: string;
@@ -105,7 +109,38 @@ export type AdmissionsStaffMembershipListItem = AdmissionsStaffMembership & {
   full_name: string;
   email: string;
   user_status: string;
+  /** Active workload leads (NEW/CONTACTED/FOLLOW_UP/QUALIFIED). Optional for compact team table. */
+  assigned_lead_count?: number;
 };
+
+export type AdmissionsStaffStatusCounts = {
+  total: number;
+  active: number;
+  suspended: number;
+  inactive: number;
+};
+
+export type AdmissionsStaffActiveWorkCounts = {
+  assignedLeads: number;
+  openFollowUps: number;
+  openTasks: number;
+  applications: number;
+  counsellingSessions: number;
+  feeDiscussions: number;
+  activePanelAssignments: number;
+};
+
+export function admissionsStaffActiveWorkTotal(counts: AdmissionsStaffActiveWorkCounts): number {
+  return (
+    counts.assignedLeads +
+    counts.openFollowUps +
+    counts.openTasks +
+    counts.applications +
+    counts.counsellingSessions +
+    counts.feeDiscussions +
+    counts.activePanelAssignments
+  );
+}
 
 export type AdmissionsEligibleUser = {
   id: string;

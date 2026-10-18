@@ -4,9 +4,18 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { admissionsListQuerySchema } from "@/lib/validation/admissions";
 import { guardAdmissionsSuperAdminRoute } from "@/server/authz/admissions";
-import { listAdmissionsStaffMemberships } from "@/server/services/admissions/memberships";
+import {
+  getAdmissionsStaffStatusCounts,
+  listAdmissionsStaffMemberships,
+} from "@/server/services/admissions/memberships";
+import { listAdmissionsStaffReassignmentTargets } from "@/server/services/admissions/staff-removal";
 import { searchAdmissionsEligibleUsers } from "@/server/services/admissions/users";
-import type { AdmissionsEligibleUser, AdmissionsStaffMembershipListItem } from "@/types/admissions";
+import type {
+  AdmissionLeadEligibleCounsellor,
+  AdmissionsEligibleUser,
+  AdmissionsStaffMembershipListItem,
+  AdmissionsStaffStatusCounts,
+} from "@/types/admissions";
 
 export const dynamic = "force-dynamic";
 
@@ -27,17 +36,23 @@ export default async function AdmissionsTeamPage({
   let rows: AdmissionsStaffMembershipListItem[] = [];
   let total = 0;
   let eligibleUsers: AdmissionsEligibleUser[] = [];
+  let reassignmentTargets: AdmissionLeadEligibleCounsellor[] = [];
+  let statusCounts: AdmissionsStaffStatusCounts | null = null;
   let loadError: string | undefined;
 
   if (configured) {
     try {
-      const [list, eligible] = await Promise.all([
+      const [list, eligible, counts, targets] = await Promise.all([
         listAdmissionsStaffMemberships(query),
         searchAdmissionsEligibleUsers({ page: 1, pageSize: 100, search: "" }),
+        getAdmissionsStaffStatusCounts(),
+        listAdmissionsStaffReassignmentTargets(),
       ]);
       rows = list.items;
       total = list.total;
       eligibleUsers = eligible.items;
+      statusCounts = counts;
+      reassignmentTargets = targets;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Admissions team could not be loaded.";
     }
@@ -45,12 +60,7 @@ export default async function AdmissionsTeamPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Team Access"
-        pageSubtitle="Staff memberships"
-      />
-
-
+      <ShellPageChrome pageTitle="Team Access" pageSubtitle="Staff memberships" />
       <AdmissionsTeamWorkspace
         rows={rows}
         total={total}
@@ -59,10 +69,11 @@ export default async function AdmissionsTeamPage({
         search={query.search}
         status={query.status}
         eligibleUsers={eligibleUsers}
+        reassignmentTargets={reassignmentTargets}
+        statusCounts={statusCounts}
         configured={configured}
         loadError={loadError}
       />
-    
     </>
   );
 }
