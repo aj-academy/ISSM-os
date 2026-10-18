@@ -84,6 +84,9 @@ describe("Super Admin Data workspace redesign — Phase B", () => {
     expect(workspace).toContain("TableSortHeader");
     expect(workspace).toContain("DataTablePagination");
     expect(workspace).toContain('datasetParam = "dataset"');
+    expect(workspace).toContain('from "next/link"');
+    expect(workspace).toContain("role=\"tab\"");
+    expect(workspace).toContain("scroll={false}");
     expect(workspace).toContain("data-mobile-cards");
     expect(workspace).toContain("data-error-state");
     expect(workspace).toContain("data-empty-state");
@@ -92,6 +95,9 @@ describe("Super Admin Data workspace redesign — Phase B", () => {
     expect(headerFilter).toContain("Escape");
     expect(dataSvc).toContain("PLATFORM_DATA_DEFAULT_PAGE_SIZE = 25");
     expect(dataSvc).toContain('order("id", { ascending: true })');
+    expect(dataSvc).toContain(
+      "admission_applicants!admission_applications_applicant_id_fkey",
+    );
   });
 
   it("shows scope badges and data workspace navigation", () => {

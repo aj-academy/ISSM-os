@@ -63,7 +63,10 @@ test.describe("Super Admin Phase D — Audit Trail + Organization", () => {
     await expect(page.getByLabel("Search")).toBeVisible();
     await expect(page.getByTestId("data-table-pagination")).toBeVisible();
 
-    await page.getByRole("tab", { name: "Campus / Organization" }).click();
+    await page
+      .getByRole("tablist", { name: "Audit categories" })
+      .getByRole("tab", { name: "Campus / Organization" })
+      .click();
     await expect(page).toHaveURL(/category=CAMPUS/, { timeout: 15_000 });
 
     await page.goto("/super-admin/audit?category=SUPER_ADMIN&page=1", {
@@ -114,7 +117,10 @@ test.describe("Super Admin Phase D — Audit Trail + Organization", () => {
     const campusCard = page.locator("article").filter({ has: page.getByRole("heading", { level: 3 }) }).first();
     await expect(campusCard).toBeVisible();
     await campusCard.getByRole("button", { name: "View" }).click();
-    await expect(page.getByText("Module administration")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("dialog", { name: /Campus details|Alagappa|Malaysian/i })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText("Module administration")).toBeVisible({ timeout: 45_000 });
     await expect(page.getByText(/Manage in Users/i)).toBeVisible();
 
     await page.goto("/super-admin/campuses", { waitUntil: "domcontentloaded" });

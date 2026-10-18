@@ -61,17 +61,19 @@ test.describe("Super Admin Data workspace redesign", () => {
     await expect(page.getByLabel("Search")).toBeVisible();
     await expect(page.getByTestId("data-table-pagination")).toBeVisible();
 
-    await page.getByRole("tab", { name: "Applications" }).click();
-    await expect(page).toHaveURL(/dataset=applications/);
+    const admissionsTabs = page.getByRole("tablist", { name: "Datasets" });
+    await admissionsTabs.getByRole("tab", { name: "Applications" }).click();
+    await expect(page).toHaveURL(/dataset=applications/, { timeout: 15_000 });
     await expect(page.getByTestId("data-scope-badge")).toBeVisible();
 
     await page.goto("/super-admin/data/academics?dataset=students", {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByRole("tab", { name: "Students" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Shared Masters" })).toBeVisible();
-    await page.getByRole("tab", { name: "Shared Masters" }).click();
-    await expect(page).toHaveURL(/dataset=masters/);
+    const academicsTabs = page.getByRole("tablist", { name: "Datasets" });
+    await expect(academicsTabs.getByRole("tab", { name: "Students" })).toBeVisible();
+    await expect(academicsTabs.getByRole("tab", { name: "Shared Masters" })).toBeVisible();
+    await academicsTabs.getByRole("tab", { name: "Shared Masters" }).click();
+    await expect(page).toHaveURL(/dataset=masters/, { timeout: 15_000 });
     await expect(page.getByText("Institution-wide").first()).toBeVisible();
 
     await page.goto("/super-admin/data/placements?dataset=companies", {

@@ -340,7 +340,7 @@ export async function listPlatformApplications(input: {
   let query = supabase
     .from("admission_applications")
     .select(
-      "id, application_number, status, application_channel, submitted_at, created_at, applicant_id, admission_program_offering_id, campus_id, admission_applicants(first_name, middle_name, last_name, email)",
+      "id, application_number, status, application_channel, submitted_at, created_at, applicant_id, admission_program_offering_id, campus_id, admission_applicants!admission_applications_applicant_id_fkey(first_name, middle_name, last_name, email)",
       { count: "exact" },
     )
     .order(sort.column, { ascending: sort.ascending })

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
@@ -138,21 +139,28 @@ export function SuperAdminAuditWorkspace({
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Audit categories">
         {CATEGORY_TABS.map((tab) => {
           const selected = activeCategory === tab.value;
+          const next = new URLSearchParams(searchParams.toString());
+          if (tab.value === "ALL") next.delete("category");
+          else next.set("category", tab.value);
+          next.delete("area");
+          next.delete("page");
+          const query = next.toString();
+          const href = query ? `${pathname}?${query}` : pathname;
           return (
-            <button
+            <Link
               key={tab.value}
-              type="button"
+              href={href}
               role="tab"
               aria-selected={selected}
+              scroll={false}
               className={
                 selected
                   ? "rounded-md bg-[var(--issm-brand)] px-3 py-1.5 text-sm font-medium text-white"
                   : "rounded-md border border-[var(--issm-line)] bg-white px-3 py-1.5 text-sm text-[var(--issm-ink)] hover:bg-secondary/50"
               }
-              onClick={() => updateParams({ category: tab.value })}
             >
               {tab.label}
-            </button>
+            </Link>
           );
         })}
       </div>

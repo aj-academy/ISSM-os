@@ -255,10 +255,17 @@ export function SuperAdminUsersWorkspace({
         {USER_DIRECTORY_CATEGORIES.map((key) => {
           const active = category === key;
           const count = categoryCounts[key] ?? 0;
+          const next = new URLSearchParams(searchParams.toString());
+          if (key === "all") next.delete("category");
+          else next.set("category", key);
+          next.delete("page");
+          const qs = next.toString();
+          const href = qs ? `${pathname}?${qs}` : pathname;
           return (
-            <button
+            <Link
               key={key}
-              type="button"
+              href={href}
+              scroll={false}
               role="tab"
               aria-selected={active}
               className={cn(
@@ -267,13 +274,12 @@ export function SuperAdminUsersWorkspace({
                   ? "border-[var(--issm-brand-dark)] bg-[var(--issm-brand-dark)] text-white"
                   : "border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-secondary/40",
               )}
-              onClick={() => updateParams({ category: key })}
             >
               {USER_DIRECTORY_CATEGORY_LABELS[key]}
               <span className={cn("ml-1.5 tabular-nums", active ? "text-white/80" : "text-muted-foreground")}>
                 {count}
               </span>
-            </button>
+            </Link>
           );
         })}
       </div>

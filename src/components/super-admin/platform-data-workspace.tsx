@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
@@ -218,26 +219,23 @@ export function PlatformDataWorkspace({
       >
         {tabs.map((tab) => {
           const isActive = tab.key === activeTabDef?.key;
+          const href = `${pathname}?${datasetParam}=${encodeURIComponent(tab.key)}`;
           return (
-            <button
+            <Link
               key={tab.key}
-              type="button"
+              href={href}
               role="tab"
               aria-selected={isActive}
+              scroll={false}
               className={cn(
                 "shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
                 isActive
                   ? "border-[var(--issm-brand-dark)] bg-[var(--issm-brand-dark)] text-white"
                   : "border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-secondary/40",
               )}
-              onClick={() => {
-                startTransition(() => {
-                  router.replace(`${pathname}?${datasetParam}=${encodeURIComponent(tab.key)}`);
-                });
-              }}
             >
               {tab.label}
-            </button>
+            </Link>
           );
         })}
       </div>

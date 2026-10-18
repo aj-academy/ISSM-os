@@ -26,15 +26,18 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(adminsPage).toContain("redirect(");
   });
 
-  it("groups Super Admin navigation into Platform / Governance / System", () => {
+  it("groups Super Admin navigation without standalone Module/Campuses/System items", () => {
     expect(links).toContain('group: "Platform"');
     expect(links).toContain('group: "Governance"');
-    expect(links).toContain('group: "System"');
+    expect(links).not.toContain('group: "System"');
     expect(links).toContain('group: "Data View"');
     expect(links).toContain('group: "Storage"');
     expect(links).toContain('label: "Users"');
+    expect(links).toContain('label: "Organization"');
+    expect(links).toContain('label: "Audit Trail"');
     expect(links).not.toContain('label: "Module Administration"');
     expect(links).not.toContain('label: "Module Access"');
+    expect(links).not.toContain('label: "Campuses"');
     expect(links).not.toContain("/super-admin/institutions");
   });
 
