@@ -284,7 +284,13 @@ export function SuperAdminModuleAdminsWorkspace({
                             {userStatusLabel(row.status)}
                           </span>
                           <span className="mt-1 block text-xs text-muted-foreground">
-                            {row.campus_name ?? "Campus Not Assigned"}
+                            Campus: {row.campus_name ?? "Campus Not Assigned"}
+                          </span>
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            Assigned on:{" "}
+                            {row.assigned_on
+                              ? new Date(row.assigned_on).toISOString().slice(0, 10)
+                              : "—"}
                           </span>
                         </p>
                       </div>

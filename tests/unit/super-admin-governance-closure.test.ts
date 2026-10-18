@@ -39,7 +39,8 @@ describe("Super Admin Phase 3 — governance closure", () => {
   it("keeps Trash & Recovery under Data Protection and redirects the old Deleted Leads URL", () => {
     expect(links).toContain("/super-admin/data-protection/trash");
     expect(links).toContain('group: "Data Protection"');
-    expect(links).toContain('group: "System"');
+    expect(links).not.toContain('group: "System"');
+    expect(links).not.toContain('key: "modules"');
     const deleted = read("src/app/(protected)/super-admin/deleted-leads/page.tsx");
     expect(deleted).toContain('redirect("/super-admin/data-protection/trash")');
   });
@@ -47,9 +48,8 @@ describe("Super Admin Phase 3 — governance closure", () => {
   it("roles page is a read-only governance catalogue with platform vs module clarity", () => {
     expect(rolesPage).toContain("listGovernanceRoles");
     expect(rolesPage).toContain("guardGlobalSuperAdminRoute");
-    expect(rolesUi).toContain("Platform role");
-    expect(rolesUi).toContain("Module role");
-    expect(rolesUi).toContain("Admissions membership");
+    expect(rolesUi).toContain("Category");
+    expect(rolesUi).toContain("Scope");
     expect(rolesUi).toContain("AcademicsLargeModal");
     expect(rolesUi).toContain('data-action="VIEW_ROLE"');
     expect(rolesUi).not.toContain("Coming soon");
@@ -77,7 +77,8 @@ describe("Super Admin Phase 3 — governance closure", () => {
   });
 
   it("modules catalogue shows access and admin counts with detail action", () => {
-    expect(modulesPage).toContain("listModuleCatalogue");
+    expect(modulesPage).toContain('redirect("/super-admin/roles?tab=modules")');
+    expect(rolesPage).toContain("listModuleCatalogue");
     expect(modulesUi).toContain("Users with access");
     expect(modulesUi).toContain("Module Admins");
     expect(modulesUi).toContain('data-action="VIEW_MODULE"');
@@ -89,8 +90,7 @@ describe("Super Admin Phase 3 — governance closure", () => {
     expect(usersUi).toContain('data-action="INVITE_USER"');
     expect(usersUi).toContain("InviteUserWizard");
     expect(inviteUi).toContain("Module access");
-    expect(inviteUi).toContain("Module roles");
-    expect(inviteUi).toContain("Create / Invite");
+    expect(inviteUi).toContain("Module role");
     expect(inviteUi).toContain("Passwords are never");
     expect(inviteSvc).toContain("ensureAuthAppUser");
     expect(inviteSvc).toContain("grantModuleAccessForUser");
@@ -101,10 +101,9 @@ describe("Super Admin Phase 3 — governance closure", () => {
   });
 
   it("user detail includes profile, platform, access, and recent access audit summary", () => {
-    expect(usersUi).toContain(">Profile</h3>");
-    expect(usersUi).toContain(">Platform</h3>");
-    expect(usersUi).toContain(">Module access</h3>");
-    expect(usersUi).toContain("Recent access changes");
+    expect(usersUi).toContain("Platform");
+    expect(usersUi).toContain("Module access");
+    expect(usersUi).toContain("recent access changes");
     expect(platformSvc).toContain("recentAccessActivity");
     expect(platformAuditActionLabel("PLATFORM_USER_INVITED")).toBe("User invited");
   });

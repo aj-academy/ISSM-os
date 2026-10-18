@@ -55,12 +55,14 @@ describe("Super Admin — Academics UI parity", () => {
     expect(links).toContain('icon: "LayoutDashboard"');
     expect(links).toContain('group: "Platform"');
     expect(links).toContain('group: "Governance"');
-    expect(links).toContain('group: "System"');
+    expect(links).toContain('group: "Storage"');
+    expect(links).not.toContain('group: "System"');
     expect(links).not.toContain('icon: "⌂"');
     expect(links).not.toContain('key: "settings"');
-    expect(iconMap).toContain("KeyRound");
+    expect(links).toContain('key: "organization"');
     expect(iconMap).toContain("ScrollText");
     expect(iconMap).toContain("Trash2");
+    expect(iconMap).toContain("Building2");
   });
 
   it("content loading is skeleton-only (shell stays mounted)", () => {

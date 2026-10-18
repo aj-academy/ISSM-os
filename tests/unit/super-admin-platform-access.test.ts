@@ -22,25 +22,27 @@ describe("Super Admin Phase 1 — platform access administration", () => {
   it("protects Super Admin routes with guardGlobalSuperAdminRoute", () => {
     expect(layout).toContain("guardGlobalSuperAdminRoute");
     expect(usersPage).toContain("guardGlobalSuperAdminRoute");
-    expect(accessPage).toContain("guardGlobalSuperAdminRoute");
-    expect(adminsPage).toContain("guardGlobalSuperAdminRoute");
+    expect(accessPage).toContain("redirect(");
+    expect(adminsPage).toContain("redirect(");
   });
 
-  it("groups Super Admin navigation into Platform / Governance / System", () => {
+  it("groups Super Admin navigation without standalone Module/Campuses/System items", () => {
     expect(links).toContain('group: "Platform"');
     expect(links).toContain('group: "Governance"');
-    expect(links).toContain('group: "System"');
+    expect(links).not.toContain('group: "System"');
     expect(links).toContain('group: "Data View"');
     expect(links).toContain('group: "Storage"');
     expect(links).toContain('label: "Users"');
-    expect(links).toContain('label: "Module Administration"');
-    expect(links).toContain('label: "Module Access"');
-    expect(links).toContain('href: "/super-admin/module-access"');
+    expect(links).toContain('label: "Organization"');
+    expect(links).toContain('label: "Audit Trail"');
+    expect(links).not.toContain('label: "Module Administration"');
+    expect(links).not.toContain('label: "Module Access"');
+    expect(links).not.toContain('label: "Campuses"');
     expect(links).not.toContain("/super-admin/institutions");
   });
 
   it("user directory renders searchable filters and action icons", () => {
-    expect(usersUi).toContain("Search");
+    expect(usersUi).toContain("Search people");
     expect(usersUi).toContain("Status");
     expect(usersUi).toContain("Module");
     expect(usersUi).toContain("Role");
@@ -48,16 +50,15 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(usersUi).toContain('data-action="MANAGE_ACCESS"');
     expect(usersUi).toContain('data-action="DEACTIVATE"');
     expect(usersUi).toContain("AcademicsLargeModal");
-    expect(usersUi).toContain("Platform role");
     expect(usersUi).toContain(">Module access</h3>");
   });
 
-  it("module access grant/revoke are independent and confirm revoke", () => {
-    expect(accessUi).toContain("Grant access");
-    expect(accessUi).toContain("Revoke access");
-    expect(accessUi).toContain("AcademicConfirmDialog");
-    expect(accessUi).toContain("grantModuleAccessAction");
-    expect(accessUi).toContain("revokeModuleAccessAction");
+  it("module access grant/revoke live in Users and keep confirm revoke", () => {
+    expect(usersUi).toContain("Grant access");
+    expect(usersUi).toContain("Revoke access");
+    expect(usersUi).toContain("AcademicConfirmDialog");
+    expect(usersUi).toContain("grantModuleAccessAction");
+    expect(usersUi).toContain("revokeModuleAccessAction");
     expect(accessUi).toContain("does not automatically grant Module Admin");
   });
 
@@ -95,7 +96,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(labels).toContain("Global Super Admin");
     expect(labels).toContain("Faculty Coordinator");
     expect(labels).toContain("ADMISSIONS_STAFF_ROLE_LABELS");
-    expect(usersUi).toContain("Admissions staff — managed in Admissions");
+    expect(labels).toContain("FINANCE_OFFICER");
     expect(adminsUi).toContain("does not create");
     expect(adminsUi).toContain("Lower operational roles are not");
   });

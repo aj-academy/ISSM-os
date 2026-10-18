@@ -66,7 +66,7 @@ export function SuperAdminDashboardView({
             compact
             label="Module admins"
             value={kpis.moduleAdmins}
-            href="/super-admin/admins"
+            href="/super-admin/users?category=module-admins"
             scope={campusScope}
           />
         </div>
@@ -82,21 +82,21 @@ export function SuperAdminDashboardView({
             compact
             label="Academics access"
             value={kpis.academicsAccess}
-            href="/super-admin/module-access"
+            href="/super-admin/users?category=all"
             scope={campusScope}
           />
           <MetricCard
             compact
             label="Admissions access"
             value={kpis.admissionsAccess}
-            href="/super-admin/module-access"
+            href="/super-admin/users?category=all"
             scope={campusScope}
           />
           <MetricCard
             compact
             label="Placements access"
             value={kpis.placementsAccess}
-            href="/super-admin/module-access"
+            href="/super-admin/users?category=all"
             scope={campusScope}
           />
         </div>
@@ -116,17 +116,17 @@ export function SuperAdminDashboardView({
             {
               label: "Academics",
               value: kpis.academicsAccess,
-              href: "/super-admin/module-access",
+              href: "/super-admin/users?category=all",
             },
             {
               label: "Admissions",
               value: kpis.admissionsAccess,
-              href: "/super-admin/module-access",
+              href: "/super-admin/users?category=all",
             },
             {
               label: "Placements",
               value: kpis.placementsAccess,
-              href: "/super-admin/module-access",
+              href: "/super-admin/users?category=all",
             },
           ]}
         />
@@ -144,7 +144,7 @@ export function SuperAdminDashboardView({
               compact
               label={moduleAccessLabel(osModule)}
               value={moduleAdminByModule[osModule]}
-              href="/super-admin/admins"
+              href="/super-admin/users?category=module-admins"
             />
           ))}
         </div>
@@ -245,7 +245,7 @@ export function SuperAdminDashboardView({
         <SectionHeader title="Quick actions" />
         <div className="flex flex-wrap gap-2">
           <QuickAction href="/super-admin/users" label="Manage Users" />
-          <QuickAction href="/super-admin/admins" label="Module Admins" variant="outline" />
+          <QuickAction href="/super-admin/users?category=module-admins" label="Module Admins" variant="outline" />
           <QuickAction href="/super-admin/data" label="Data View" variant="outline" />
           <QuickAction href="/super-admin/storage" label="Storage" variant="outline" />
           <QuickAction href="/super-admin/audit" label="View Audit" variant="outline" />

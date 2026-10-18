@@ -12,14 +12,14 @@ export function PlatformDataOverview({
 }) {
   const { admissions, academics, placements } = overview;
   const campusScope = campusName?.trim() || "Selected campus";
-  const sharedScope = "All campuses";
+  const sharedScope = "Institution-wide";
 
   return (
     <div className="space-y-5">
       <section className="space-y-2.5" aria-label="Admissions data">
         <SectionHeader
           title="Admissions"
-          description="Leads are shared. Applications and confirmations follow the selected campus."
+          description="Leads are institution-wide. Applications, confirmations, and handovers follow the selected campus."
         />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <MetricCard compact label="Total leads" value={admissions.leads} scope={sharedScope} />
@@ -38,7 +38,7 @@ export function PlatformDataOverview({
       <section className="space-y-2.5" aria-label="Academics data">
         <SectionHeader
           title="Academics"
-          description="Students, faculty, and enrolments follow the selected campus. Programmes are shared."
+          description="Students, faculty, batches, sections, enrolments, attendance, and assessments follow the selected campus. Programmes and other shared masters are institution-wide."
         />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <MetricCard compact label="Students" value={academics.students} scope={campusScope} />
@@ -57,7 +57,7 @@ export function PlatformDataOverview({
       <section className="space-y-2.5" aria-label="Placements data">
         <SectionHeader
           title="Placements"
-          description="Companies and drives are shared. Registrations and offers follow the selected campus."
+          description="Companies and drives are institution-wide. Registrations and offers follow the selected campus."
         />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <MetricCard compact label="Companies" value={placements.companies} scope={sharedScope} />

@@ -28,6 +28,7 @@ export function moduleRoleLabel(code: string | null | undefined): string {
   if (code === "FACULTY") return "Faculty";
   if (code === "STUDENT") return "Student";
   if (isAdmissionsStaffRole(code)) return ADMISSIONS_STAFF_ROLE_LABELS[code];
+  // FINANCE_OFFICER and any other DB-only admissions codes: show exact stored code.
   return PLATFORM_ROLE_LABELS[code] ?? code;
 }
 
@@ -42,9 +43,15 @@ export function moduleAccessLabel(code: OsModule): string {
   return MODULE_LABEL[code];
 }
 
+/**
+ * Header Role filter options.
+ * Includes FINANCE_OFFICER (DB-allowed on admissions_staff_memberships; absent from
+ * ADMISSIONS_STAFF_ROLES TypeScript catalogue — known follow-up, display-only).
+ */
 export const DIRECTORY_ROLE_FILTERS = [
   ...Object.keys(PLATFORM_ROLE_LABELS),
   ...ADMISSIONS_STAFF_ROLES,
+  "FINANCE_OFFICER",
 ].filter((code, index, all) => all.indexOf(code) === index);
 
 export function userStatusLabel(status: string): string {

@@ -27,6 +27,7 @@ import {
 } from "@/server/services/admissions/lead-assignment-core";
 import {
   ACTIVE_WORKLOAD_STATUSES,
+  admissionLeadAuditSnapshot,
   type AdmissionLead,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadAssignmentMode,
@@ -461,7 +462,13 @@ export async function applyAssignmentToLead(
       toValue: assigneeUserId,
       remarks: options.reason ?? `Assignment engine (${mode}).`,
     });
-    return row as AdmissionLead;
+    const claimed = row as AdmissionLead;
+    await audit(ctx.session, "LEAD_ASSIGNED", leadId, admissionLeadAuditSnapshot(lead as AdmissionLead), {
+      ...admissionLeadAuditSnapshot(claimed),
+      assignment_mode: mode,
+      engine: true,
+    });
+    return claimed;
   }
 
   if (assigneeUserId === lead.assigned_to_user_id) {
@@ -626,7 +633,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
       }
 
       if (!lead.assigned_to_user_id) {
-        const { error } = await supabase.rpc("admissions_claim_unassigned_lead", {
+        const { data: claimedRow, error } = await supabase.rpc("admissions_claim_unassigned_lead", {
           p_lead_id: leadId,
           p_assignee_user_id: assigneeUserId,
         });
@@ -641,6 +648,20 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
           reason: "Bulk assignment.",
           performed_by: ctx.session.user.id,
         });
+        const claimed = (Array.isArray(claimedRow) ? claimedRow[0] : claimedRow) as AdmissionLead | null;
+        await audit(
+          ctx.session,
+          "LEAD_ASSIGNED",
+          leadId,
+          admissionLeadAuditSnapshot(lead as AdmissionLead),
+          {
+            ...(claimed
+              ? admissionLeadAuditSnapshot(claimed)
+              : { assigned_to_user_id: assigneeUserId }),
+            assignment_mode: mode,
+            bulk: true,
+          },
+        );
         result.assigned += 1;
         continue;
       }

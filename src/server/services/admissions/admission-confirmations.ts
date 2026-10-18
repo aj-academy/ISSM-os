@@ -18,9 +18,11 @@ import {
   requireAdmissionsConfirmationManager,
   requireAdmissionsUser,
 } from "@/server/authz/admissions";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
+import type { RoleCode } from "@/types/roles";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import { getApplicationInterviewReadiness } from "@/server/services/admissions/interviews";
 import {
@@ -471,7 +473,27 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
     p_remarks: data.remarks ?? null,
   });
   if (error) mapWriteError(error);
-  return (Array.isArray(row) ? row[0] : row) as AdmissionConfirmation;
+  const confirmation = (Array.isArray(row) ? row[0] : row) as AdmissionConfirmation;
+  await writeAuditLog({
+    institutionId: ctx.session.user.institution_id,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "ADMISSION_CONFIRMED",
+    entityType: "ADMISSION_CONFIRMATION",
+    entityId: confirmation.id,
+    before: { status: "PENDING", application_id: data.applicationId },
+    after: {
+      status: confirmation.status,
+      application_id: confirmation.application_id ?? data.applicationId,
+      campus_id: campusId,
+    },
+    metadata: {
+      module: "ADMISSIONS",
+      campus_id: campusId,
+      application_id: confirmation.application_id ?? data.applicationId,
+    },
+  });
+  return confirmation;
 }
 
 export async function cancelAdmissionConfirmation(
@@ -489,6 +511,12 @@ export async function cancelAdmissionConfirmation(
     academicImpact: raw.academicImpact ?? raw.academic_impact ?? null,
   });
   const supabase = await createAuthenticatedServerClient();
+  const { data: beforeRow } = await supabase
+    .from("admission_confirmations")
+    .select("id, status, application_id, campus_id")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
   const { data: row, error } = await supabase.rpc("cancel_admission_confirmation", {
     p_confirmation_id: data.id,
     p_reason: data.reason,
@@ -496,7 +524,34 @@ export async function cancelAdmissionConfirmation(
     p_academic_impact: data.academicImpact ?? null,
   });
   if (error) mapWriteError(error);
-  return (Array.isArray(row) ? row[0] : row) as AdmissionConfirmation;
+  const confirmation = (Array.isArray(row) ? row[0] : row) as AdmissionConfirmation;
+  await writeAuditLog({
+    institutionId: ctx.session.user.institution_id,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "ADMISSION_CONFIRMATION_CANCELLED",
+    entityType: "ADMISSION_CONFIRMATION",
+    entityId: confirmation.id,
+    before: beforeRow
+      ? {
+          status: beforeRow.status,
+          application_id: beforeRow.application_id,
+          campus_id: beforeRow.campus_id,
+        }
+      : { status: "CONFIRMED" },
+    after: {
+      status: confirmation.status,
+      application_id: confirmation.application_id,
+      campus_id: beforeRow?.campus_id ?? null,
+    },
+    reason: data.reason,
+    metadata: {
+      module: "ADMISSIONS",
+      campus_id: beforeRow?.campus_id ?? null,
+      application_id: confirmation.application_id,
+    },
+  });
+  return confirmation;
 }
 
 export async function getAdmissionCancellationContext(

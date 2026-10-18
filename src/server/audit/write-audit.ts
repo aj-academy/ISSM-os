@@ -20,7 +20,7 @@ export type AuditWriteInput = {
 };
 
 const FORBIDDEN_AUDIT_KEYS =
-  /password|token|authorization|cookie|service_role|api_key|secret/i;
+  /password|token|authorization|cookie|service_role|api_key|secret|\botp\b|session/i;
 
 function stripSecrets(value: Record<string, unknown> | null | undefined) {
   if (!value) {

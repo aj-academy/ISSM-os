@@ -857,7 +857,19 @@ export async function createApplication(input: unknown, clientInstitutionId: str
   if (!stamped || stamped.campus_id !== campusId) {
     throw new AppError("VALIDATION_ERROR", "CAMPUS_REQUIRED");
   }
-  return { ...created, campus_id: campusId };
+  const createdWithCampus = { ...created, campus_id: campusId };
+  await audit(
+    ctx.session,
+    "APPLICATION_CREATED",
+    created.id,
+    null,
+    {
+      ...admissionApplicationAuditSnapshot(createdWithCampus as AdmissionApplication),
+      campus_id: campusId,
+      module: "ADMISSIONS",
+    },
+  );
+  return createdWithCampus;
 }
 
 export async function updateDraftApplication(input: unknown, clientInstitutionId: string) {
@@ -1008,7 +1020,22 @@ export async function submitApplication(input: unknown, clientInstitutionId: str
     p_application_id: data.id,
   });
   if (error) mapRpcError(error);
-  return row as AdmissionApplication;
+  const submitted = row as AdmissionApplication;
+  await audit(
+    ctx.session,
+    "APPLICATION_SUBMITTED",
+    data.id,
+    {
+      ...admissionApplicationAuditSnapshot(before as AdmissionApplication),
+      campus_id: campusId,
+    },
+    {
+      ...admissionApplicationAuditSnapshot(submitted),
+      campus_id: campusId,
+      module: "ADMISSIONS",
+    },
+  );
+  return submitted;
 }
 
 export async function cancelApplication(input: unknown, clientInstitutionId: string) {
@@ -1036,7 +1063,22 @@ export async function cancelApplication(input: unknown, clientInstitutionId: str
     p_application_id: data.id,
   });
   if (error) mapRpcError(error);
-  return row as AdmissionApplication;
+  const cancelled = row as AdmissionApplication;
+  await audit(
+    ctx.session,
+    "APPLICATION_CANCELLED",
+    data.id,
+    {
+      ...admissionApplicationAuditSnapshot(before as AdmissionApplication),
+      campus_id: campusId,
+    },
+    {
+      ...admissionApplicationAuditSnapshot(cancelled),
+      campus_id: campusId,
+      module: "ADMISSIONS",
+    },
+  );
+  return cancelled;
 }
 
 export async function getApplicationStatusCounts() {

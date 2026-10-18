@@ -96,10 +96,10 @@ describe("data protection lead restore contract", () => {
     );
   });
 
-  it("places Trash & Recovery in Data Protection and keeps the old URL", () => {
+  it("places Deleted Leads in Data Protection and keeps the old URL", () => {
     expect(nav).toContain('group: "Data Protection"');
     expect(nav).toContain('href: "/super-admin/data-protection/trash"');
-    expect(nav).toContain('label: "Trash & Recovery"');
+    expect(nav).toContain('label: "Deleted Leads"');
     expect(nav).not.toContain("/super-admin/deleted-leads");
     expect(legacyPage).toContain('redirect("/super-admin/data-protection/trash")');
     expect(workspace).toContain("In trash");

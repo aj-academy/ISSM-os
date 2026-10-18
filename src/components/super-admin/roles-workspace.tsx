@@ -1,12 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import { DataTableSearch } from "@/components/data-table";
 import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
+import { TableHeaderFilter } from "@/components/super-admin/table-header-filter";
 import { Button } from "@/components/ui/button";
+import { AUTH_SOURCE_LABELS } from "@/lib/super-admin/effective-permissions";
+import { ROLE_GROUP_ORDER, type GovernanceRoleGroup } from "@/lib/super-admin/governance-catalog";
 import type { GovernanceRoleRow } from "@/server/services/global-admin/governance";
 
 export function SuperAdminRolesWorkspace({
@@ -16,103 +21,199 @@ export function SuperAdminRolesWorkspace({
   roles: GovernanceRoleRow[];
   loadError?: string;
 }) {
-  const [kindFilter, setKindFilter] = useState<"ALL" | "PLATFORM" | "MODULE" | "ADMISSIONS">("ALL");
-  const [query, setQuery] = useState("");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [pending, startTransition] = useTransition();
   const [selected, setSelected] = useState<GovernanceRoleRow | null>(null);
 
+  const q = searchParams.get("q") ?? "";
+  const groupFilter = (searchParams.get("group") as GovernanceRoleGroup | "ALL") || "ALL";
+  const scopeFilter = searchParams.get("scope") ?? "ALL";
+
+  function updateParams(patch: Record<string, string>) {
+    const next = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value || value === "ALL") next.delete(key);
+      else next.set(key, value);
+    }
+    startTransition(() => {
+      router.replace(`${pathname}?${next.toString()}`);
+    });
+  }
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const query = q.trim().toLowerCase();
     return roles.filter((role) => {
-      if (kindFilter !== "ALL" && role.kind !== kindFilter) return false;
-      if (!q) return true;
+      if (groupFilter !== "ALL" && role.group !== groupFilter) return false;
+      if (scopeFilter !== "ALL" && role.accessScope !== scopeFilter) return false;
+      if (!query) return true;
       return (
-        role.label.toLowerCase().includes(q) ||
-        role.code.toLowerCase().includes(q) ||
-        role.purpose.toLowerCase().includes(q)
+        role.label.toLowerCase().includes(query) ||
+        role.code.toLowerCase().includes(query) ||
+        role.purpose.toLowerCase().includes(query) ||
+        (role.moduleLabel ?? "").toLowerCase().includes(query)
       );
     });
-  }, [kindFilter, query, roles]);
+  }, [groupFilter, q, roles, scopeFilter]);
+
+  const grouped = useMemo(() => {
+    return ROLE_GROUP_ORDER.map((group) => ({
+      group,
+      rows: filtered.filter((role) => role.group === group),
+    })).filter((section) => section.rows.length > 0);
+  }, [filtered]);
 
   return (
     <div className="space-y-4">
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {loadError ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {loadError}
+        </div>
+      ) : null}
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Search</span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Role name or purpose"
-            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Role type</span>
-          <select
-            value={kindFilter}
-            onChange={(event) => setKindFilter(event.target.value as typeof kindFilter)}
-            className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-          >
-            <option value="ALL">All</option>
-            <option value="PLATFORM">Platform role</option>
-            <option value="MODULE">Module role</option>
-            <option value="ADMISSIONS">Admissions membership</option>
-          </select>
-        </label>
+      <p className="text-sm text-muted-foreground">
+        Role definitions are institution-wide. Individual holders may still be campus-bound. Counts
+        are unique people with an active assignment for that role code.
+        {pending ? " Updating…" : ""}
+      </p>
+
+      <DataTableSearch
+        key="roles-search"
+        value={q}
+        loading={pending}
+        placeholder="Search role name, code, or purpose…"
+        onChange={(value) => updateParams({ q: value })}
+      />
+
+      <div className="flex flex-wrap gap-4">
+        <TableHeaderFilter
+          label="Category"
+          value={groupFilter}
+          options={ROLE_GROUP_ORDER.map((group) => ({ value: group, label: group }))}
+          onChange={(value) => updateParams({ group: value })}
+        />
+        <TableHeaderFilter
+          label="Scope"
+          value={scopeFilter}
+          options={[
+            { value: "FULL", label: "Institution-wide" },
+            { value: "CAMPUS", label: "Campus" },
+            { value: "ASSIGNED", label: "Assigned" },
+            { value: "SELF", label: "Self" },
+          ]}
+          onChange={(value) => updateParams({ scope: value })}
+        />
       </div>
 
       {!loadError && filtered.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No roles match the current filters.</p>
+        <p
+          className="rounded-md border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-sm text-muted-foreground"
+          data-testid="roles-empty-state"
+        >
+          No roles match the current filters.
+        </p>
       ) : null}
 
-      {filtered.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
-                <th className="py-2 pr-3 font-medium">Role</th>
-                <th className="py-2 pr-3 font-medium">Type</th>
-                <th className="py-2 pr-3 font-medium">Module</th>
-                <th className="py-2 pr-3 font-medium">Assigned users</th>
-                <th className="py-2 pr-3 font-medium">Status</th>
-                <th className="py-2 font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((role) => (
-                <tr key={`${role.kind}-${role.code}`} className="border-b border-[var(--issm-line)]/70 align-top">
-                  <td className="py-2 pr-3">
-                    <p className="font-medium">{role.label}</p>
-                    <p className="text-xs text-muted-foreground">{role.purpose}</p>
-                  </td>
-                  <td className="py-2 pr-3">{role.scopeLabel}</td>
-                  <td className="py-2 pr-3">{role.moduleLabel ?? "—"}</td>
-                  <td className="py-2 pr-3">
-                    {role.assignedUsers === null ? "—" : role.assignedUsers}
-                  </td>
-                  <td className="py-2 pr-3">{role.statusLabel}</td>
-                  <td className="py-2">
-                    <SuperAdminIconActions>
-                      <SuperAdminIconAction
-                        label="View role details"
-                        icon="view"
-                        data-action="VIEW_ROLE"
-                        onClick={() => setSelected(role)}
-                      />
-                    </SuperAdminIconActions>
-                  </td>
+      {grouped.map((section) => (
+        <section key={section.group} className="space-y-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {section.group}
+          </h3>
+
+          <div className="hidden overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white md:block">
+            <table className="w-full min-w-[960px] text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
+                <tr className="border-b border-[var(--issm-line)]">
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Role
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Code
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Module
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Scope
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Users
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Status
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Actions
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+              </thead>
+              <tbody>
+                {section.rows.map((role) => (
+                  <tr
+                    key={`${role.kind}-${role.code}`}
+                    className="border-b border-[var(--issm-line)]/70 align-top last:border-0"
+                  >
+                    <td className="px-3 py-2.5">
+                      <p className="font-medium">{role.label}</p>
+                      <p className="text-xs text-muted-foreground">{role.purpose}</p>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-xs">{role.code}</td>
+                    <td className="px-3 py-2.5">{role.moduleLabel ?? "—"}</td>
+                    <td className="px-3 py-2.5">{role.scopeLabel}</td>
+                    <td className="px-3 py-2.5 tabular-nums">{role.assignedUsers}</td>
+                    <td className="px-3 py-2.5">{role.statusLabel}</td>
+                    <td className="px-3 py-2.5">
+                      <SuperAdminIconActions>
+                        <SuperAdminIconAction
+                          label="View role details"
+                          icon="view"
+                          data-action="VIEW_ROLE"
+                          onClick={() => setSelected(role)}
+                        />
+                      </SuperAdminIconActions>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="space-y-3 md:hidden">
+            {section.rows.map((role) => (
+              <li
+                key={`m-${role.kind}-${role.code}`}
+                className="rounded-md border border-[var(--issm-line)] bg-white p-3"
+              >
+                <p className="font-semibold">{role.label}</p>
+                <p className="font-mono text-xs text-muted-foreground">{role.code}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{role.purpose}</p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {role.scopeLabel} · {role.assignedUsers} user
+                  {role.assignedUsers === 1 ? "" : "s"}
+                </p>
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  className="mt-3"
+                  onClick={() => setSelected(role)}
+                >
+                  View
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
 
       {selected ? (
         <AcademicsLargeModal
           title={selected.label}
-          subtitle={selected.scopeLabel}
+          subtitle={selected.code}
           onClose={() => setSelected(null)}
           footer={
             <Button type="button" size="compact" variant="outline" onClick={() => setSelected(null)}>
@@ -121,47 +222,68 @@ export function SuperAdminRolesWorkspace({
           }
         >
           <div className="grid gap-4 text-sm sm:grid-cols-2">
-            <p>
-              <span className="text-muted-foreground">Business label</span>
+            <p className="sm:col-span-2">
+              <span className="text-muted-foreground">Purpose</span>
               <br />
-              {selected.label}
+              {selected.purpose}
+            </p>
+            {selected.catalogueNote ? (
+              <p className="sm:col-span-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
+                {selected.catalogueNote}
+              </p>
+            ) : null}
+            <p>
+              <span className="text-muted-foreground">Module / area</span>
+              <br />
+              {selected.moduleLabel ?? selected.group}
             </p>
             <p>
-              <span className="text-muted-foreground">Reference code</span>
-              <br />
-              <span className="font-mono text-xs">{selected.code}</span>
-            </p>
-            <p>
-              <span className="text-muted-foreground">Type</span>
+              <span className="text-muted-foreground">Scope</span>
               <br />
               {selected.scopeLabel}
             </p>
             <p>
-              <span className="text-muted-foreground">Module</span>
+              <span className="text-muted-foreground">Active users</span>
               <br />
-              {selected.moduleLabel ?? "Platform-wide"}
-            </p>
-            <p>
-              <span className="text-muted-foreground">Assigned users</span>
-              <br />
-              {selected.assignedUsers ?? "—"}
+              {selected.assignedUsers}
             </p>
             <p>
               <span className="text-muted-foreground">Status</span>
               <br />
               {selected.statusLabel}
             </p>
-            <p className="sm:col-span-2">
-              <span className="text-muted-foreground">Purpose</span>
-              <br />
-              {selected.purpose}
-            </p>
-            {selected.kind === "ADMISSIONS" ? (
-              <p className="sm:col-span-2 text-muted-foreground">
-                Admissions memberships are managed in Admissions Team Access. Super Admin shows them
-                for governance visibility only.
-              </p>
+            {selected.campusDistribution.length > 0 ? (
+              <div className="sm:col-span-2">
+                <p className="text-muted-foreground">Campus distribution (staff campus grants)</p>
+                <ul className="mt-1 flex flex-wrap gap-2">
+                  {selected.campusDistribution.map((item) => (
+                    <li
+                      key={item.campusId}
+                      className="rounded-md border border-[var(--issm-line)] px-2 py-1 text-xs"
+                    >
+                      {item.campusName}: {item.count}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Students may not appear here — their campus comes from the student profile, not
+                  staff campus grants.
+                </p>
+              </div>
             ) : null}
+            <div className="sm:col-span-2 rounded-md border border-[var(--issm-line)] px-3 py-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                System details
+              </p>
+              <p className="mt-1">
+                Authorization source: {AUTH_SOURCE_LABELS[selected.authSource]}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Kind: {selected.kind}
+                {selected.deprecated ? " · Deprecated" : ""}
+                {selected.storedOnly ? " · Stored-only catalogue entry" : ""}
+              </p>
+            </div>
           </div>
         </AcademicsLargeModal>
       ) : null}

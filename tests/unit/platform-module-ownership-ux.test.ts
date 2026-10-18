@@ -21,10 +21,11 @@ describe("Platform module ownership UX", () => {
     expect(ONBOARDING_ROLES_BY_MODULE.PLACEMENTS).toEqual(["MODULE_ADMIN"]);
   });
 
-  it("Module Administration nav and business labels exist", () => {
+  it("Module Admin business labels remain and live under Users", () => {
     expect(globalSuperAdminNavLinks.some((link) => link.label === "Module Administration")).toBe(
-      true,
+      false,
     );
+    expect(globalSuperAdminNavLinks.some((link) => link.label === "Users")).toBe(true);
     expect(moduleAdminDisplayLabel("ACADEMICS")).toBe("Academics Admin");
     expect(moduleAdminDisplayLabel("ADMISSIONS")).toBe("Admissions Admin");
     expect(moduleAdminDisplayLabel("PLACEMENTS")).toBe("Placement Admin");

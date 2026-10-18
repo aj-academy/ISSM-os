@@ -36,31 +36,31 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "Super Admin",
       "Platform",
       "Data View",
-      "Storage",
       "Governance",
-      "System",
+      "Storage",
       "Data Protection",
     ]);
     expect(links.map((l) => l.key)).toEqual([
       "dashboard",
       "users",
-      "module-access",
-      "admins",
-      "campuses",
       "data",
       "data-admissions",
       "data-academics",
       "data-placements",
-      "storage",
       "roles",
       "audit",
-      "modules",
+      "organization",
+      "storage",
       "data-protection-trash",
       "data-protection-requests",
       "data-protection-documents",
     ]);
-    expect(links).toHaveLength(16);
-    expect(links.find((l) => l.key === "module-access")?.href).toBe("/super-admin/module-access");
+    expect(links).toHaveLength(13);
+    expect(links.some((l) => l.key === "modules")).toBe(false);
+    expect(links.some((l) => l.key === "module-access")).toBe(false);
+    expect(links.some((l) => l.key === "campuses")).toBe(false);
+    expect(links.some((l) => l.key === "organization")).toBe(true);
+    expect(links.some((l) => l.key === "admins")).toBe(false);
     expect(links.some((l) => l.key === "permissions")).toBe(false);
     expect(links.some((l) => l.key === "settings")).toBe(false);
   });
