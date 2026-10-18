@@ -109,6 +109,24 @@ export const admissionsMembershipStatusSchema = z
   })
   .strict();
 
+export const admissionsStaffRemoveSchema = z
+  .object({
+    id: z.string().uuid("Select a valid membership."),
+    reassignToUserId: z
+      .string()
+      .uuid("Select a valid staff member.")
+      .optional()
+      .nullable()
+      .transform((value) => value || null),
+  })
+  .strict();
+
+export const admissionsStaffActiveWorkSchema = z
+  .object({
+    id: z.string().uuid("Select a valid membership."),
+  })
+  .strict();
+
 export const admissionsStaffInviteSchema = z
   .object({
     fullName: requiredTrimmed(MAX_PERSON_NAME, "Full name"),

@@ -19,9 +19,12 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { mapAdmissionsMembershipLifecycleError } from "@/server/services/admissions/staff-removal";
 import {
+  ACTIVE_WORKLOAD_STATUSES,
   ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionsStaffMembershipListItem,
+  type AdmissionsStaffStatusCounts,
 } from "@/types/admissions";
 
 function requireConfigured() {
@@ -37,6 +40,13 @@ async function requireManager() {
 
 function mapMembershipError(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
+  if (
+    message.includes("ADMISSIONS_SELF_REMOVE") ||
+    message.includes("ADMISSIONS_SELF_STATUS") ||
+    message.includes("ADMISSIONS_LAST_ADMIN")
+  ) {
+    mapAdmissionsMembershipLifecycleError(error);
+  }
   if (message.includes("ADMISSIONS_CONFLICT") || error?.code === "23505") {
     throw new AppError("CONFLICT", "This user already has an Admissions membership.");
   }
@@ -92,6 +102,8 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
   const query = admissionsListQuerySchema.parse(input);
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
+  // Prefer ACTIVE first (ACTIVE < INACTIVE < SUSPENDED alphabetically is not ideal).
+  // Use status ascending then name: ACTIVE sorts before INACTIVE/SUSPENDED in ASCII.
   let request = supabase
     .from("admissions_staff_memberships")
     .select(
@@ -99,7 +111,8 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
       { count: "exact" },
     )
     .eq("institution_id", session.session.user.institution_id)
-    .order("updated_at", { ascending: false })
+    .order("status", { ascending: true })
+    .order("full_name", { ascending: true, referencedTable: "users" })
     .range(from, from + query.pageSize - 1);
 
   if (query.status !== "ALL") {
@@ -107,7 +120,9 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`full_name.ilike.%${term}%,email.ilike.%${term}%`, { referencedTable: "users" });
+    request = request.or(`full_name.ilike.%${term}%,email.ilike.%${term}%`, {
+      referencedTable: "users",
+    });
   }
 
   const { data, error, count } = await request;
@@ -115,10 +130,78 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
     logger.error("Admissions membership list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+
+  const items = ((data ?? []) as MembershipJoinRow[]).map(mapMembershipRow);
+  const userIds = items.map((row) => row.user_id);
+  const leadCounts = new Map<string, number>();
+  if (userIds.length > 0) {
+    const { data: leadRows, error: leadError } = await supabase
+      .from("admission_leads")
+      .select("assigned_to_user_id")
+      .eq("institution_id", session.session.user.institution_id)
+      .in("assigned_to_user_id", userIds)
+      .is("deleted_at", null)
+      .in("status", ACTIVE_WORKLOAD_STATUSES);
+    if (leadError) {
+      logger.error("Admissions team assigned-work count failed", { code: leadError.code });
+    } else {
+      for (const row of leadRows ?? []) {
+        const owner = row.assigned_to_user_id as string | null;
+        if (!owner) continue;
+        leadCounts.set(owner, (leadCounts.get(owner) ?? 0) + 1);
+      }
+    }
+  }
+
   return {
-    items: ((data ?? []) as MembershipJoinRow[]).map(mapMembershipRow),
+    items: items.map((row) => ({
+      ...row,
+      assigned_lead_count: leadCounts.get(row.user_id) ?? 0,
+    })),
     total: count ?? 0,
     query,
+  };
+}
+
+export async function getAdmissionsStaffStatusCounts(): Promise<AdmissionsStaffStatusCounts> {
+  const session = await requireManager();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.session.user.institution_id;
+
+  const [totalRes, activeRes, suspendedRes, inactiveRes] = await Promise.all([
+    supabase
+      .from("admissions_staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "SUSPENDED"),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "INACTIVE"),
+  ]);
+
+  for (const result of [totalRes, activeRes, suspendedRes, inactiveRes]) {
+    if (result.error) {
+      logger.error("Admissions membership status counts failed", { code: result.error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+  }
+
+  return {
+    total: totalRes.count ?? 0,
+    active: activeRes.count ?? 0,
+    suspended: suspendedRes.count ?? 0,
+    inactive: inactiveRes.count ?? 0,
   };
 }
 

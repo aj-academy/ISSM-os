@@ -6,6 +6,7 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   assignAdmissionsStaffRole,
+  getAdmissionsStaffStatusCounts,
   listAdmissionsStaffMemberships,
   setAdmissionsStaffMembershipStatus,
   updateAdmissionsStaffRole,
@@ -15,6 +16,10 @@ import {
   listAdmissionsStaffHistory,
   sendAdmissionsStaffPasswordReset,
 } from "@/server/services/admissions/staff-invite";
+import {
+  getAdmissionsStaffActiveWork,
+  removeAdmissionsStaffMembership,
+} from "@/server/services/admissions/staff-removal";
 import { searchAdmissionsEligibleUsers } from "@/server/services/admissions/users";
 
 export type AdmissionsActionResult =
@@ -66,12 +71,86 @@ export async function updateAdmissionsRoleAction(formData: FormData) {
 }
 
 export async function setAdmissionsMembershipStatusAction(formData: FormData) {
-  return run("Admissions membership status updated.", () =>
+  const status = String(formData.get("status") ?? "");
+  const label =
+    status === "ACTIVE"
+      ? "Staff member activated."
+      : status === "SUSPENDED"
+        ? "Staff member suspended."
+        : status === "INACTIVE"
+          ? "Staff member deactivated."
+          : "Admissions membership status updated.";
+  return run(label, () =>
     setAdmissionsStaffMembershipStatus(
       formObject(formData),
       String(formData.get("institutionId") ?? ""),
     ),
   );
+}
+
+export async function previewAdmissionsStaffRemovalAction(input: {
+  membershipId: string;
+}): Promise<
+  | {
+      ok: true;
+      canRemove: boolean;
+      work: Awaited<ReturnType<typeof getAdmissionsStaffActiveWork>>;
+      message?: string;
+    }
+  | { ok: false; message: string }
+> {
+  try {
+    const work = await getAdmissionsStaffActiveWork({ id: input.membershipId });
+    const blockers = work.assignedLeads + work.openFollowUps + work.openTasks;
+    if (blockers > 0) {
+      return {
+        ok: true,
+        canRemove: false,
+        work,
+        message:
+          "Unable to remove this staff member because they still own active Admissions work.",
+      };
+    }
+    return { ok: true, canRemove: true, work };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function removeAdmissionsStaffAction(formData: FormData): Promise<AdmissionsActionResult> {
+  try {
+    const result = await removeAdmissionsStaffMembership(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    revalidatePath(TEAM_PATH);
+    revalidatePath("/admissions/dashboard");
+    const parts: string[] = [];
+    if (result.reassigned.leads > 0) parts.push(`${result.reassigned.leads} leads`);
+    if (result.reassigned.tasks > 0) parts.push(`${result.reassigned.tasks} tasks`);
+    const followUps = result.workBefore.openFollowUps;
+    if (followUps > 0 && result.reassigned.leads > 0) {
+      parts.push(`${followUps} follow-ups`);
+    }
+    if (parts.length > 0) {
+      return {
+        ok: true,
+        message: `${parts.join(" and ")} reassigned; staff member removed from Admissions.`,
+      };
+    }
+    return { ok: true, message: "Staff member removed from Admissions." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions action failed", { label: "removeAdmissionsStaff" });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function listAdmissionsStaffStatusCountsAction() {
+  return getAdmissionsStaffStatusCounts();
 }
 
 export async function inviteAdmissionsStaffAction(formData: FormData): Promise<AdmissionsActionResult> {

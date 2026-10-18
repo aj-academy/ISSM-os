@@ -22,7 +22,7 @@ describe("admissions Group F premium operations chrome", () => {
     expect(team).toContain("AdmissionsDataTable");
     expect(team).toContain("AdmissionsEmptyState");
     expect(team).toContain("AdmissionsErrorState");
-    expect(team).toContain("No Admissions memberships match this filter");
+    expect(team).toContain("No staff match these filters.");
     expect(team).not.toMatch(/from ["']@\/components\/ui\/card["']/);
   });
 

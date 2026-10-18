@@ -40,16 +40,20 @@ describe("admissions UI and routing", () => {
     );
   });
 
-  it("does not expose hard delete, applicant creation, or other-module permission controls", () => {
+  it("does not expose global hard delete, applicant creation, or other-module permission controls", () => {
     expect(workspace).not.toMatch(/\bDelete\b/);
+    expect(workspace).toContain("Remove from Admissions");
     expect(workspace).not.toContain("createUser");
     expect(workspace).not.toContain("inviteUserByEmail");
     expect(workspace).toContain("inviteAdmissionsStaffAction");
     expect(workspace).toContain("+ Add Staff");
     expect(workspace).not.toContain("ACADEMICS");
     expect(workspace).not.toContain("PLACEMENTS");
-    expect(workspace).toContain("window.confirm");
-    expect(workspace).toContain("No Admissions memberships match this filter");
+    expect(workspace).toContain("Change Admissions Role");
+    expect(workspace).toContain("No staff match these filters.");
+    expect(workspace).toContain(
+      "This removes the staff member from Admissions only. Their user account and other module access will remain.",
+    );
   });
 
   it("does not regress Academics or Placements shells", () => {
