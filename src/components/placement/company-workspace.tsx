@@ -1,9 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, Globe, Mail, Pencil, Plus, Search } from "lucide-react";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
@@ -21,8 +26,6 @@ import {
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
-  PlacementTablePagination,
-  PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
@@ -33,7 +36,6 @@ import {
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   createPlacementCompanyAction,
   setPlacementCompanyStatusAction,
@@ -72,10 +74,15 @@ export function CompanyWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; row: Row } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const statusFilterOptions = PLACEMENT_COMPANY_STATUSES.map((item) => ({
+    value: item,
+    label: PLACEMENT_COMPANY_STATUS_LABELS[item],
+  }));
 
   function hrefFor(next: { page?: number; search?: string; status?: string }) {
     const params = new URLSearchParams();
@@ -84,6 +91,12 @@ export function CompanyWorkspace({
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
     return `${basePath}?${params.toString()}`;
+  }
+
+  function navigate(next: { page?: number; search?: string; status?: string }) {
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
   }
 
   return (
@@ -123,49 +136,16 @@ export function CompanyWorkspace({
           }
         />
         {notice ? <PlacementFeedback ok message={notice} /> : null}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                page: 1,
-                search: String(form.get("search") ?? ""),
-                status: String(form.get("status") ?? "ACTIVE"),
-              }),
-            );
-          }}
-        >
-          <PlacementToolbar className="sm:grid sm:grid-cols-[1fr_160px_auto] sm:items-center">
-            <div className="relative min-w-0 flex-1">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
-                aria-hidden
-              />
-              <Input
-                name="search"
-                defaultValue={search}
-                placeholder="Search company name or code"
-                className="h-10 rounded-[10px] border-[#E5E7EB] bg-white pl-9"
-              />
-            </div>
-            <select
-              name="status"
-              defaultValue={status}
-              className={`${PLACEMENT_FILTER_SELECT} h-10 rounded-[10px] border-[#E5E7EB] bg-white`}
-            >
-              {PLACEMENT_COMPANY_STATUSES.map((item) => (
-                <option key={item} value={item}>
-                  {PLACEMENT_COMPANY_STATUS_LABELS[item]}
-                </option>
-              ))}
-              <option value="ALL">All</option>
-            </select>
-            <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
-              Apply
-            </Button>
-          </PlacementToolbar>
-        </form>
+        <PlacementToolbar>
+          <DataTableSearch
+            key={`company-search-${search}-${status}`}
+            value={search}
+            loading={pending}
+            label="Search companies"
+            placeholder="Search company name or code"
+            onChange={(value) => navigate({ page: 1, search: value, status })}
+          />
+        </PlacementToolbar>
 
         {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
           <PlacementEmptyState
@@ -201,7 +181,14 @@ export function CompanyWorkspace({
                 <th className={PLACEMENT_TH}>Company</th>
                 <th className={PLACEMENT_TH}>Code</th>
                 <th className={PLACEMENT_TH}>Industry</th>
-                <th className={PLACEMENT_TH}>Status</th>
+                <th className={PLACEMENT_TH}>
+                  <TableHeaderFilter
+                    label="Status"
+                    value={status}
+                    options={statusFilterOptions}
+                    onChange={(value) => navigate({ page: 1, search, status: value })}
+                  />
+                </th>
                 <th className={PLACEMENT_TH}>Contact</th>
                 <th className={PLACEMENT_TH_LAST}>Actions</th>
               </tr>
@@ -255,12 +242,12 @@ export function CompanyWorkspace({
           </PlacementTable>
         ) : null}
 
-        <PlacementTablePagination
-          total={total}
+        <DataTablePagination
           page={page}
-          pageCount={pageCount}
-          prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-          nextHref={hrefFor({ page: page + 1 })}
+          totalPages={pageCount}
+          total={total}
+          pending={pending}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
         />
       </PlacementStaffSurface>
 

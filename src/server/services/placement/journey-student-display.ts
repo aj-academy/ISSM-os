@@ -1,5 +1,6 @@
 import "server-only";
 
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import type { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
 type Authed = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
@@ -198,11 +199,14 @@ export async function journeyIdentityIdsMatchingSearch(
   if (!error && Array.isArray(data)) {
     return data.map((id) => String(id));
   }
-  const { data: profiles } = await supabase
-    .from("student_profiles")
-    .select("id")
-    .eq("institution_id", institutionId)
-    .or(`register_number.ilike.%${term}%,full_name.ilike.%${term}%`);
+  const profileFilters = postgrestIlikeOr(["register_number", "full_name"], term);
+  const { data: profiles } = profileFilters
+    ? await supabase
+        .from("student_profiles")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .or(profileFilters)
+    : { data: [] };
   return (profiles ?? []).map((row) => String(row.id));
 }
 

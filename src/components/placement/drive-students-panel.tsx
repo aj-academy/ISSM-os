@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { DriveAttendanceMark } from "@/components/placement/drive-attendance-mark";
 import {
@@ -23,7 +28,6 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
   PlacementTable,
-  PlacementTablePagination,
 } from "@/components/placement/placement-table";
 import {
   CheckCircle2,
@@ -143,6 +147,13 @@ export function DriveStudentsPanel({
   basePath?: string;
 }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const participationFilterOptions = DRIVE_STUDENT_FILTERS.filter((item) => item !== "ALL").map(
+    (item) => ({
+      value: item,
+      label: DRIVE_STUDENT_FILTER_LABELS[item],
+    }),
+  );
   const [adding, setAdding] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [selection, setSelection] = useState<{ driveId: string; ids: string[] }>({
@@ -266,8 +277,20 @@ export function DriveStudentsPanel({
     studentsHref(driveId, basePath, {
       filter: next.filter ?? filter,
       q: next.q ?? search,
-      page: next.page ?? 1,
+      page: next.page ?? page,
     });
+
+  function navigate(next: Partial<{ filter: DriveStudentFilter; q: string; page: number }>) {
+    startTransition(() => {
+      router.push(
+        studentsHref(driveId, basePath, {
+          filter: next.filter ?? filter,
+          q: next.q ?? search,
+          page: next.page ?? 1,
+        }),
+      );
+    });
+  }
 
   return (
     <section className="space-y-4">
@@ -331,87 +354,49 @@ export function DriveStudentsPanel({
       {actionNotice ? <PlacementFeedback ok={actionNotice.ok} message={actionNotice.message} /> : null}
 
       <PlacementStaffSurface className="space-y-4">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                page: 1,
-                q: String(form.get("studentsQ") ?? ""),
-                filter: String(form.get("studentsFilter") ?? "ALL") as DriveStudentFilter,
-              }),
-            );
-          }}
-        >
-          <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(7rem,1fr)_minmax(8rem,1.2fr)_minmax(9rem,1.2fr)_auto] lg:items-end">
-            <label className="relative min-w-0 block">
-              <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Search</span>
-              <Search
-                className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 text-[var(--issm-muted)]"
-                aria-hidden
-              />
-              <input
-                name="studentsQ"
-                defaultValue={search}
-                placeholder="Search students..."
-                className="h-10 w-full rounded-[10px] border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm"
-              />
-            </label>
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Campus</span>
-              <select
-                className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-                value={rosterCampus}
-                onChange={(event) => setRosterCampus(event.target.value)}
-              >
-                <option value="">All</option>
-                {PLACEMENT_CAMPUSES.map((campus) => (
-                  <option key={campus} value={campus}>
-                    {campus}
-                  </option>
-                ))}
-                <option value="NOT_SET">Not Set</option>
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
-                Specialization
-              </span>
-              <select
-                className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-                value={rosterSpec}
-                onChange={(event) => setRosterSpec(event.target.value)}
-              >
-                <option value="">All</option>
-                {PLACEMENT_SPECIALIZATIONS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
-                Participation
-              </span>
-              <select
-                name="studentsFilter"
-                defaultValue={filter}
-                className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-              >
-                {DRIVE_STUDENT_FILTERS.map((item) => (
-                  <option key={item} value={item}>
-                    {DRIVE_STUDENT_FILTER_LABELS[item]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
-              Apply
-            </Button>
-          </PlacementToolbar>
-        </form>
+        <DataTableSearch
+          key={`drive-students-search-${search}-${filter}`}
+          value={search}
+          loading={pending}
+          label="Search students"
+          placeholder="Search students…"
+          onChange={(value) => navigate({ page: 1, q: value, filter })}
+        />
+        <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.2fr)] lg:items-end">
+          <label className="block min-w-0">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Campus</span>
+            <select
+              className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+              value={rosterCampus}
+              onChange={(event) => setRosterCampus(event.target.value)}
+            >
+              <option value="">All</option>
+              {PLACEMENT_CAMPUSES.map((campus) => (
+                <option key={campus} value={campus}>
+                  {campus}
+                </option>
+              ))}
+              <option value="NOT_SET">Not Set</option>
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+              Specialization
+            </span>
+            <select
+              className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+              value={rosterSpec}
+              onChange={(event) => setRosterSpec(event.target.value)}
+            >
+              <option value="">All</option>
+              {PLACEMENT_SPECIALIZATIONS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+        </PlacementToolbar>
 
         {loadError ? (
           <PlacementEmptyState icon={Users} title="Unable to load students" description={loadError} />
@@ -454,7 +439,16 @@ export function DriveStudentsPanel({
                     <th className={PLACEMENT_TH}>Campus</th>
                     <th className={PLACEMENT_TH}>Year</th>
                     <th className={PLACEMENT_TH}>Specialization</th>
-                    <th className={PLACEMENT_TH}>Participation</th>
+                    <th className={PLACEMENT_TH}>
+                      <TableHeaderFilter
+                        label="Participation"
+                        value={filter}
+                        options={participationFilterOptions}
+                        onChange={(value) =>
+                          navigate({ page: 1, q: search, filter: value as DriveStudentFilter })
+                        }
+                      />
+                    </th>
                     <th className={PLACEMENT_TH}>Attendance</th>
                     <th className={PLACEMENT_TH}>Final Result</th>
                     <th className={`${PLACEMENT_TH} text-right`}>Actions</th>
@@ -648,12 +642,12 @@ export function DriveStudentsPanel({
           </>
         ) : null}
 
-        <PlacementTablePagination
-          total={total}
+        <DataTablePagination
           page={page}
-          pageCount={pageCount}
-          prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-          nextHref={hrefFor({ page: page + 1 })}
+          totalPages={pageCount}
+          total={total}
+          pending={pending}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
         />
       </PlacementStaffSurface>
 

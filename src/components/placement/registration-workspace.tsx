@@ -1,6 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import { CandidatePicker } from "@/components/placement/candidate-picker";
 import { Users } from "lucide-react";
 import {
@@ -17,8 +23,6 @@ import {
 } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
-  PlacementTablePagination,
-  PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -26,8 +30,6 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { PlacementRegistrationStatus } from "@/types/placement";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
 
@@ -68,8 +70,13 @@ export function RegistrationWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const driveId = String(drive.id);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const responseFilterOptions = [
+    { value: "REGISTERED", label: "Participating" },
+    { value: "NOT_INTERESTED", label: "Not Interested" },
+  ];
 
   const registeredOnPage = rows.filter((row) => row.status === "REGISTERED").length;
   const notInterestedOnPage = rows.filter((row) => row.status === "NOT_INTERESTED").length;
@@ -81,6 +88,12 @@ export function RegistrationWorkspace({
     params.set("search", next.search ?? search);
     params.set("filter", next.filter ?? filter);
     return `${basePath}/${driveId}/registrations?${params.toString()}`;
+  }
+
+  function navigate(next: { page?: number; search?: string; filter?: string }) {
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
   }
 
   const summaryItems = [
@@ -116,40 +129,16 @@ export function RegistrationWorkspace({
         <PlacementPageHeader title="Participation" />
         <PlacementSectionHeading title="Participating roster" />
         {configured ? <CandidatePicker driveId={String(drive.id)} mode="participant" /> : null}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                page: 1,
-                search: String(form.get("search") ?? ""),
-                filter: String(form.get("filter") ?? "ALL"),
-              }),
-            );
-          }}
-        >
-          <PlacementToolbar className="sm:grid sm:grid-cols-[1fr_180px_auto] sm:items-center">
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder="Search student name or register number"
-              className="h-10 rounded-[10px] border-[#E5E7EB] bg-white"
-            />
-            <select
-              name="filter"
-              defaultValue={filter}
-              className={`${PLACEMENT_FILTER_SELECT} h-10 rounded-[10px] border-[#E5E7EB] bg-white`}
-            >
-              <option value="ALL">All</option>
-              <option value="REGISTERED">Participating</option>
-              <option value="NOT_INTERESTED">Not Interested</option>
-            </select>
-            <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
-              Apply
-            </Button>
-          </PlacementToolbar>
-        </form>
+        <PlacementToolbar>
+          <DataTableSearch
+            key={`registration-search-${search}-${filter}`}
+            value={search}
+            loading={pending}
+            label="Search roster"
+            placeholder="Search student name or register number"
+            onChange={(value) => navigate({ page: 1, search: value, filter })}
+          />
+        </PlacementToolbar>
 
         {configured && rows.length === 0 && !loadError ? (
           <PlacementEmptyState
@@ -173,7 +162,14 @@ export function RegistrationWorkspace({
               <tr className={PLACEMENT_TR_HEAD}>
                 <th className={PLACEMENT_TH}>Register no.</th>
                 <th className={PLACEMENT_TH}>Student</th>
-                <th className={PLACEMENT_TH}>Response</th>
+                <th className={PLACEMENT_TH}>
+                  <TableHeaderFilter
+                    label="Response"
+                    value={filter}
+                    options={responseFilterOptions}
+                    onChange={(value) => navigate({ page: 1, search, filter: value })}
+                  />
+                </th>
                 <th className={PLACEMENT_TH_LAST}>Responded at</th>
               </tr>
             </thead>
@@ -202,12 +198,12 @@ export function RegistrationWorkspace({
           </PlacementTable>
         ) : null}
 
-        <PlacementTablePagination
-          total={total}
+        <DataTablePagination
           page={page}
-          pageCount={pageCount}
-          prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-          nextHref={hrefFor({ page: page + 1 })}
+          totalPages={pageCount}
+          total={total}
+          pending={pending}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
         />
       </PlacementStaffSurface>
     </div>

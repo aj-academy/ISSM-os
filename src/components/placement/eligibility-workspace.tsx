@@ -1,8 +1,13 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import { CandidatePicker } from "@/components/placement/candidate-picker";
 import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { CandidatePoolTable, type CandidatePoolRow } from "@/components/placement/candidate-pool-table";
@@ -18,8 +23,6 @@ import {
 import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
-  PlacementTablePagination,
-  PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,
@@ -28,7 +31,6 @@ import {
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Card,
   CardContent,
@@ -152,7 +154,12 @@ export function EligibilityWorkspace({
       .map((student) => student.studentId);
   }, [dataset, qualificationFilter]);
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const driveId = String(drive.id);
+  const eligibilityFilterOptions = [
+    { value: "ELIGIBLE", label: "Eligible" },
+    { value: "NOT_ELIGIBLE", label: "Not eligible" },
+  ];
   const status = String(drive.status) as PlacementDriveStatus;
   const readOnly = status !== "DRAFT";
   const canGenerate = Boolean(rule) && !generation && !readOnly;
@@ -182,6 +189,12 @@ export function EligibilityWorkspace({
     params.set("search", next.search ?? search);
     params.set("filter", next.filter ?? filter);
     return `${basePath}/${driveId}/eligibility?${params.toString()}`;
+  }
+
+  function navigate(next: { page?: number; search?: string; filter?: string }) {
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
   }
 
   const summary = {
@@ -447,38 +460,14 @@ export function EligibilityWorkspace({
             />
           ) : (
           <>
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  filter: String(form.get("filter") ?? "ALL"),
-                }),
-              );
-            }}
-          >
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder="Search student name or register number"
-            />
-            <select
-              name="filter"
-              defaultValue={filter}
-              className={PLACEMENT_FILTER_SELECT}
-            >
-              <option value="ALL">All</option>
-              <option value="ELIGIBLE">Eligible</option>
-              <option value="NOT_ELIGIBLE">Not eligible</option>
-            </select>
-            <Button type="submit" variant="secondary">
-              Apply
-            </Button>
-          </form>
+          <DataTableSearch
+            key={`eligibility-search-${search}-${filter}`}
+            value={search}
+            loading={pending}
+            label="Search results"
+            placeholder="Search student name or register number"
+            onChange={(value) => navigate({ page: 1, search: value, filter })}
+          />
 
           {!generation ? (
             <PlacementEmptyState title="No students found yet." />
@@ -499,7 +488,14 @@ export function EligibilityWorkspace({
                   <th className={PLACEMENT_TH}>Batch</th>
                   <th className={PLACEMENT_TH}>Semester</th>
                   <th className={PLACEMENT_TH}>Section</th>
-                  <th className={PLACEMENT_TH}>Eligibility</th>
+                  <th className={PLACEMENT_TH}>
+                    <TableHeaderFilter
+                      label="Eligibility"
+                      value={filter}
+                      options={eligibilityFilterOptions}
+                      onChange={(value) => navigate({ page: 1, search, filter: value })}
+                    />
+                  </th>
                   <th className={PLACEMENT_TH_LAST}>Reason</th>
                 </tr>
               </thead>
@@ -535,12 +531,12 @@ export function EligibilityWorkspace({
             </PlacementTable>
           )}
 
-          <PlacementTablePagination
-            total={total}
+          <DataTablePagination
             page={page}
-            pageCount={pageCount}
-            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-            nextHref={hrefFor({ page: page + 1 })}
+            totalPages={pageCount}
+            total={total}
+            pending={pending}
+            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
           />
           </>
           )}

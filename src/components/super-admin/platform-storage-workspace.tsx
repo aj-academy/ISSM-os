@@ -8,6 +8,7 @@ import {
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { formatStorageBytes } from "@/lib/super-admin/format-storage-bytes";
 import { cn } from "@/lib/utils";
@@ -240,20 +241,15 @@ export function PlatformStorageWorkspace({
 
       {activeTab === "files" ? (
         <>
-          <label className="block max-w-md text-sm">
-            <span className="mb-1 block text-muted-foreground">Search files</span>
-            <input
-              defaultValue={q}
-              placeholder="File name or category…"
-              className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-              onBlur={(event) => updateParams({ q: event.target.value.trim() })}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  updateParams({ q: (event.target as HTMLInputElement).value.trim() });
-                }
-              }}
-            />
-          </label>
+          <DataTableSearch
+            key={`storage-files-search-${q}`}
+            value={q}
+            loading={pending}
+            label="Search files"
+            placeholder="File name or category…"
+            className="max-w-md"
+            onChange={(value) => updateParams({ q: value, page: "1" })}
+          />
 
           {!loadError && files.items.length === 0 ? (
             <p className="text-sm text-muted-foreground">No files match the current search.</p>
@@ -329,32 +325,13 @@ export function PlatformStorageWorkspace({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p className="text-muted-foreground">
-              Page {files.page} of {files.totalPages} · {files.total} file(s)
-              {pending ? " · Updating…" : ""}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                disabled={pending || files.page <= 1}
-                onClick={() => updateParams({ page: String(files.page - 1) })}
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                disabled={pending || files.page >= files.totalPages}
-                onClick={() => updateParams({ page: String(files.page + 1) })}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <DataTablePagination
+            page={files.page}
+            totalPages={files.totalPages}
+            total={files.total}
+            pending={pending}
+            onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
+          />
         </>
       ) : null}
 
