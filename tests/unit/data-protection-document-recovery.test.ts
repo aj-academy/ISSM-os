@@ -100,12 +100,15 @@ describe("data protection document recovery contract (Phase 4)", () => {
     expect(copy).toBeGreaterThan(begin);
     expect(finalize).toBeGreaterThan(copy);
     expect(service).toContain("data_protection_mark_document_recovery_failed");
-    expect(service).toContain("p_needs_reconciliation");
     expect(service).toContain("data_protection_finalize_document_restore");
     expect(service).toContain("requireAdmissionsDocumentsUploader");
     expect(service).toContain("requireCanonicalGlobalSuperAdmin");
     expect(service).toContain("assertDocumentRecoveryEnabled");
     expect(service).toContain("mapDocumentRecoveryRpcError");
+    expect(service).toContain("callDocumentRecoveryRpc");
+    expect(service).not.toMatch(
+      /createAuthenticatedServerClient\(\)[\s\S]{0,120}\.rpc\(\s*["']data_protection_/,
+    );
     expect(service).toContain(".from(TABLE)");
     expect(service).toContain("institutions ( id, name )");
   });
@@ -113,7 +116,7 @@ describe("data protection document recovery contract (Phase 4)", () => {
   it("restore verifies the quarantine copy and original before finalize", () => {
     const verify = service.indexOf("verifyQuarantineCopy({");
     const original = service.indexOf("ensureOriginalObjectMatches({");
-    const finalize = service.indexOf('"data_protection_finalize_document_restore"');
+    const finalize = service.indexOf("data_protection_finalize_document_restore");
     expect(verify).toBeGreaterThan(-1);
     expect(original).toBeGreaterThan(verify);
     expect(finalize).toBeGreaterThan(original);

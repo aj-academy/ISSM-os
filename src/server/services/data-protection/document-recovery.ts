@@ -30,6 +30,7 @@ import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsDocumentsUploader } from "@/server/authz/admissions";
 import { requireCanonicalGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { callDocumentRecoveryRpc } from "@/server/db/document-recovery-executor";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   copyAdmissionDocumentToQuarantine,
@@ -103,19 +104,18 @@ function rowStatus(row: RecoveryRow) {
 
 /** Records a failure. Never throws; the original Storage object is never touched. */
 async function markRecoveryFailed(
+  actorUserId: string,
   recoveryId: string,
   code: string,
   reason: string,
   needsReconciliation: boolean,
 ) {
   try {
-    const supabase = await createAuthenticatedServerClient();
-    const { error } = await supabase.rpc("data_protection_mark_document_recovery_failed", {
-      p_recovery_id: recoveryId,
-      p_failure_code: code,
-      p_failure_reason: reason,
-      p_needs_reconciliation: needsReconciliation,
-    });
+    const { error } = await callDocumentRecoveryRpc(
+      actorUserId,
+      `select * from public.data_protection_mark_document_recovery_failed($1, $2, $3, $4)`,
+      [recoveryId, code, reason, needsReconciliation],
+    );
     if (error) {
       logger.error("Document recovery mark-failed RPC failed", { code: error.code ?? "UNKNOWN" });
     }
@@ -156,7 +156,8 @@ export async function quarantineAdmissionApplicationDocument(input: {
 }): Promise<DocumentQuarantineResult> {
   requireConfigured();
   assertDocumentRecoveryEnabled();
-  await requireAdmissionsDocumentsUploader();
+  const access = await requireAdmissionsDocumentsUploader();
+  const actorUserId = access.session.user.id;
   assertUuid(input.documentId, "Document");
   const reason = input.reason.trim();
   if (reason.length < DOCUMENT_RECOVERY_MIN_REASON_LENGTH) {
@@ -174,15 +175,10 @@ export async function quarantineAdmissionApplicationDocument(input: {
     throw new AppError("VALIDATION_ERROR", "Request correlation id is not valid.");
   }
 
-  const supabase = await createAuthenticatedServerClient();
-  const { data: beginData, error: beginError } = await supabase.rpc(
-    "data_protection_begin_document_quarantine",
-    {
-      p_document_id: input.documentId,
-      p_quarantine_reason: reason,
-      p_idempotency_key: idempotencyKey,
-      p_correlation_id: correlationId,
-    },
+  const { data: beginData, error: beginError } = await callDocumentRecoveryRpc(
+    actorUserId,
+    `select * from public.data_protection_begin_document_quarantine($1, $2, $3, $4)`,
+    [input.documentId, reason, idempotencyKey, correlationId],
   );
   if (beginError) throwRpcError(beginError, "Document quarantine begin");
 
@@ -222,6 +218,7 @@ export async function quarantineAdmissionApplicationDocument(input: {
       partial,
     });
     await markRecoveryFailed(
+      actorUserId,
       recoveryId,
       storageError?.kind ?? "STORAGE_COPY_FAILED",
       storageError ? storageFailureMessage(storageError) : "Document storage operation failed.",
@@ -233,21 +230,23 @@ export async function quarantineAdmissionApplicationDocument(input: {
     );
   }
 
-  const { data: finalData, error: finalError } = await supabase.rpc(
-    "data_protection_finalize_document_quarantine",
-    {
-      p_recovery_id: recoveryId,
-      p_recovery_object_path: copy.recoveryPath,
-      p_content_checksum_sha256: copy.checksum,
-      p_file_size_bytes: copy.fileSize,
-      p_content_type: copy.contentType,
-      p_original_object_etag: copy.etag,
-      p_correlation_id: correlationId,
-    },
+  const { data: finalData, error: finalError } = await callDocumentRecoveryRpc(
+    actorUserId,
+    `select * from public.data_protection_finalize_document_quarantine($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      recoveryId,
+      copy.recoveryPath,
+      copy.checksum,
+      copy.fileSize,
+      copy.contentType,
+      copy.etag,
+      correlationId,
+    ],
   );
   if (finalError) {
     // The verified copy exists but metadata was not finalized.
     await markRecoveryFailed(
+      actorUserId,
       recoveryId,
       "FINALIZE_FAILED",
       "Quarantine copy exists but metadata finalization failed.",
@@ -509,7 +508,8 @@ export async function restoreDocumentRecovery(input: {
 }): Promise<DocumentRestoreResult> {
   requireConfigured();
   assertDocumentRecoveryEnabled();
-  await requireCanonicalGlobalSuperAdmin();
+  const session = await requireCanonicalGlobalSuperAdmin();
+  const actorUserId = session.user.id;
   assertUuid(input.recoveryId, "Recovery");
   assertUuid(input.confirmDocumentId, "Document");
   const correlationId = input.correlationId?.trim() || randomUUID();
@@ -574,6 +574,7 @@ export async function restoreDocumentRecovery(input: {
       (storageError.kind === "CHECKSUM_MISMATCH" || storageError.kind === "ORIGINAL_CHANGED")
     ) {
       await markRecoveryFailed(
+        actorUserId,
         input.recoveryId,
         storageError.kind,
         storageFailureMessage(storageError),
@@ -586,12 +587,11 @@ export async function restoreDocumentRecovery(input: {
     );
   }
 
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("data_protection_finalize_document_restore", {
-    p_recovery_id: input.recoveryId,
-    p_confirm_document_id: input.confirmDocumentId,
-    p_correlation_id: correlationId,
-  });
+  const { data, error } = await callDocumentRecoveryRpc(
+    actorUserId,
+    `select * from public.data_protection_finalize_document_restore($1, $2, $3)`,
+    [input.recoveryId, input.confirmDocumentId, correlationId],
+  );
   if (error) throwRpcError(error, "Document restore finalize");
 
   const finalized = unwrapRow(data);
