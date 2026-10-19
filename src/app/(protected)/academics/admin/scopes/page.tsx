@@ -13,13 +13,28 @@ export default async function CoordinatorScopesPage() {
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let members: AcademicsTeamMember[] = [];
-  const options = await listAcademicSelectOptions();
+  let options = {
+    programmes: [] as Awaited<ReturnType<typeof listAcademicSelectOptions>>["programmes"],
+    academicYears: [] as Awaited<ReturnType<typeof listAcademicSelectOptions>>["academicYears"],
+    batches: [] as Awaited<ReturnType<typeof listAcademicSelectOptions>>["batches"],
+    semesters: [] as Awaited<ReturnType<typeof listAcademicSelectOptions>>["semesters"],
+    sections: [] as Awaited<ReturnType<typeof listAcademicSelectOptions>>["sections"],
+  };
 
   if (configured) {
     try {
+      const loaded = await listAcademicSelectOptions();
+      options = {
+        programmes: loaded.programmes,
+        academicYears: loaded.academicYears,
+        batches: loaded.batches,
+        semesters: loaded.semesters,
+        sections: loaded.sections,
+      };
       members = await listAcademicsTeam();
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Staff access could not be loaded.";
+      members = [];
     }
   } else {
     loadError = "Database is not configured.";
@@ -29,13 +44,7 @@ export default async function CoordinatorScopesPage() {
     <AcademicsTeamWorkspace
       members={members}
       loadError={loadError}
-      options={{
-        programmes: options.programmes,
-        academicYears: options.academicYears,
-        batches: options.batches,
-        semesters: options.semesters,
-        sections: options.sections,
-      }}
+      options={options}
     />
   );
 }

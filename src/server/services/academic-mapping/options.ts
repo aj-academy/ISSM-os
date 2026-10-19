@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { requireMappingManager } from "@/server/authz/academic-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listFacultyMappingOptions } from "@/server/services/academic-mapping/faculty-selector";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
 import type { MasterOption } from "@/types/academic-masters";
 
 export async function listAcademicSelectOptions() {
@@ -15,13 +16,14 @@ export async function listAcademicSelectOptions() {
   const session = await requireMappingManager();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
+  const campusId = await resolveActorCampusId();
   const [programmes, years, batches, semesters, sections, subjects, specializations, faculty] =
     await Promise.all([
       supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
       supabase.from("academic_years").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("starts_on", { ascending: false }).limit(200),
-      supabase.from("batches").select("id, name, programme_id, academic_year_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
+      supabase.from("batches").select("id, name, programme_id, academic_year_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(200),
       supabase.from("semesters").select("id, name, programme_id, sequence_no").eq("institution_id", institutionId).eq("status", "ACTIVE").order("sequence_no").limit(200),
-      supabase.from("sections").select("id, name, batch_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400),
+      supabase.from("sections").select("id, name, batch_id, semester_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(400),
       supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400),
       supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
       listFacultyMappingOptions(),

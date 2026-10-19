@@ -7,6 +7,10 @@ import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
+import {
+  journeyIdentityIdsMatchingSearch,
+  loadPlacementJourneyStudentDisplays,
+} from "@/server/services/placement/journey-student-display";
 
 export type PlatformDataOverviewDto = {
   admissions: {
@@ -117,6 +121,27 @@ async function collectIds(
 async function selectedCampusId() {
   const view = await loadSuperAdminCampusView();
   return view?.selected?.id ?? null;
+}
+
+async function companyNameByIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  companyIds: string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(companyIds.filter(Boolean))];
+  const map = new Map<string, string>();
+  if (!ids.length) return map;
+  const { data, error } = await supabase
+    .from("placement_companies")
+    .select("id, company_name")
+    .in("id", ids);
+  if (error) {
+    logger.error("Platform company name lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
+  }
+  for (const row of data ?? []) {
+    if (row.id) map.set(row.id, row.company_name);
+  }
+  return map;
 }
 
 export async function getPlatformDataOverview(): Promise<PlatformDataOverviewDto> {
@@ -840,7 +865,7 @@ export async function listPlatformDrives(input: {
   let query = supabase
     .from("placement_drives")
     .select(
-      "id, drive_code, title, job_role, status, registration_opens_at, registration_deadline, created_at, company_id, placement_companies(company_name)",
+      "id, drive_code, title, job_role, status, registration_opens_at, registration_deadline, created_at, company_id, placement_companies!placement_drives_company_id_fkey(company_name)",
       { count: "exact" },
     )
     .order(sort.column, { ascending: sort.ascending })
@@ -886,7 +911,7 @@ export async function listPlatformCandidates(input: {
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
-  await requireGlobalSuperAdmin();
+  const session = await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(
     input.page ?? 1,
     input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
@@ -898,10 +923,11 @@ export async function listPlatformCandidates(input: {
   );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
+  const institutionId = session.user.institution_id;
   let query = supabase
     .from("placement_registrations")
     .select(
-      "id, status, responded_at, created_at, drive_id, student_id, student_profiles!inner(full_name, register_number), placement_drives(drive_code, title)",
+      "id, status, responded_at, created_at, drive_id, student_id, placement_drives!placement_registrations_drive_id_fkey(drive_code, title)",
       { count: "exact" },
     )
     .order(sort.column, { ascending: sort.ascending })
@@ -909,26 +935,36 @@ export async function listPlatformCandidates(input: {
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  query = applyIlikeOr(
-    query,
-    ["student_profiles.full_name", "student_profiles.register_number", "status"],
-    input.q,
-  );
+  const term = input.q?.trim();
+  if (term) {
+    const identityIds = await journeyIdentityIdsMatchingSearch(supabase, institutionId, term);
+    const statusFilter = postgrestIlikeOr(["status"], term);
+    const parts: string[] = [];
+    if (identityIds.length) parts.push(`student_id.in.(${identityIds.join(",")})`);
+    if (statusFilter) parts.push(statusFilter);
+    if (!parts.length) {
+      return emptyList(safePage, safeSize);
+    }
+    query = query.or(parts.join(","));
+  }
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform candidates list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    institutionId,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
   const total = count ?? 0;
   const items = (data ?? []).map((row) => {
-    const student = Array.isArray(row.student_profiles)
-      ? row.student_profiles[0]
-      : row.student_profiles;
+    const display = displays.get(String(row.student_id));
     const drive = Array.isArray(row.placement_drives) ? row.placement_drives[0] : row.placement_drives;
     return {
       id: row.id,
-      student: student?.full_name ?? null,
-      register_number: student?.register_number ?? null,
+      student: display?.name ?? null,
+      register_number: display?.registerNumber ?? null,
       drive_code: drive?.drive_code ?? null,
       drive_title: drive?.title ?? null,
       status: row.status,
@@ -951,13 +987,13 @@ export type PlatformPlacementOutcomesDto = {
 };
 
 export async function getPlatformPlacementOutcomes(): Promise<PlatformPlacementOutcomesDto> {
-  await requireGlobalSuperAdmin();
+  const session = await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
   let request = supabase
     .from("placement_offers")
     .select(
-      "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_companies(company_name)",
+      "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, company_id",
     )
     .order("created_at", { ascending: false })
     .limit(200);
@@ -967,18 +1003,22 @@ export async function getPlatformPlacementOutcomes(): Promise<PlatformPlacementO
     logger.error("Platform placement outcomes failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    session.user.institution_id,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
+  const companies = await companyNameByIds(
+    supabase,
+    (data ?? []).map((row) => String(row.company_id ?? "")),
+  );
   const offers = (data ?? []).map((row) => {
-    const student = Array.isArray(row.student_profiles)
-      ? row.student_profiles[0]
-      : row.student_profiles;
-    const company = Array.isArray(row.placement_companies)
-      ? row.placement_companies[0]
-      : row.placement_companies;
+    const display = displays.get(String(row.student_id));
     return {
       id: row.id,
-      student: student?.full_name ?? null,
-      register_number: student?.register_number ?? null,
-      company: company?.company_name ?? null,
+      student: display?.name ?? null,
+      register_number: display?.registerNumber ?? null,
+      company: row.company_id ? companies.get(String(row.company_id)) ?? null : null,
       offered_role: row.offered_role,
       status: row.status,
       offer_date: row.offer_date,
@@ -1090,7 +1130,7 @@ export async function listPlatformOffers(input: {
   page?: number;
   pageSize?: number;
 }): Promise<PlatformDataListResult<Record<string, unknown>>> {
-  await requireGlobalSuperAdmin();
+  const session = await requireGlobalSuperAdmin();
   const { safePage, safeSize, from, to } = pageBounds(
     input.page ?? 1,
     input.pageSize ?? PLATFORM_DATA_DEFAULT_PAGE_SIZE,
@@ -1102,10 +1142,11 @@ export async function listPlatformOffers(input: {
   );
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedCampusId();
+  const institutionId = session.user.institution_id;
   let query = supabase
     .from("placement_offers")
     .select(
-      "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, student_profiles(full_name, register_number), placement_companies(company_name)",
+      "id, status, offered_role, offer_date, expected_joining_date, created_at, drive_id, student_id, company_id",
       { count: "exact" },
     )
     .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
@@ -1113,25 +1154,40 @@ export async function listPlatformOffers(input: {
     .range(from, to);
   if (campusId) query = query.eq("campus_id", campusId);
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-  query = applyIlikeOr(query, ["offered_role", "status"], input.q);
+  const term = input.q?.trim();
+  if (term) {
+    const identityIds = await journeyIdentityIdsMatchingSearch(supabase, institutionId, term);
+    const columnFilter = postgrestIlikeOr(["offered_role", "status"], term);
+    const parts: string[] = [];
+    if (identityIds.length) parts.push(`student_id.in.(${identityIds.join(",")})`);
+    if (columnFilter) parts.push(columnFilter);
+    if (!parts.length) {
+      return emptyList(safePage, safeSize);
+    }
+    query = query.or(parts.join(","));
+  }
   const { data, error, count } = await query;
   if (error) {
     logger.error("Platform offers list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Unable to load Placement data.");
   }
+  const displays = await loadPlacementJourneyStudentDisplays(
+    supabase,
+    institutionId,
+    (data ?? []).map((row) => String(row.student_id)),
+  );
+  const companies = await companyNameByIds(
+    supabase,
+    (data ?? []).map((row) => String(row.company_id ?? "")),
+  );
   const total = count ?? 0;
   const items = (data ?? []).map((row) => {
-    const student = Array.isArray(row.student_profiles)
-      ? row.student_profiles[0]
-      : row.student_profiles;
-    const company = Array.isArray(row.placement_companies)
-      ? row.placement_companies[0]
-      : row.placement_companies;
+    const display = displays.get(String(row.student_id));
     return {
       id: row.id,
-      student: student?.full_name ?? null,
-      register_number: student?.register_number ?? null,
-      company: company?.company_name ?? null,
+      student: display?.name ?? null,
+      register_number: display?.registerNumber ?? null,
+      company: row.company_id ? companies.get(String(row.company_id)) ?? null : null,
       offered_role: row.offered_role,
       status: row.status,
       offer_date: row.offer_date,
