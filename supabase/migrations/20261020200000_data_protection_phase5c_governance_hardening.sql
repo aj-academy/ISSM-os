@@ -149,6 +149,8 @@ begin
     raise exception 'DATA_PROTECTION_VALIDATION: decision reason must be at least 10 characters';
   end if;
 
+  perform pg_advisory_xact_lock(hashtext('dp-lh-release:' || p_hold_id::text));
+
   select * into v_row
   from public.data_protection_legal_holds
   where id = p_hold_id
@@ -1133,6 +1135,434 @@ revoke all on function public.list_data_protection_legal_holds(uuid, text)
 grant execute on function public.list_data_protection_legal_holds(uuid, text)
   to authenticated;
 
+-- ---------------------------------------------------------------------------
+-- Security harden: PENDING_RELEASE must appear in every protective hold count
+-- ---------------------------------------------------------------------------
+create or replace function public.data_protection_count_protective_legal_holds(
+  p_institution_id uuid,
+  p_record_category text,
+  p_record_id uuid
+)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer := 0;
+begin
+  if p_institution_id is null or p_record_category is null then
+    return 0;
+  end if;
+
+  select count(*)::int into v_count
+  from public.data_protection_legal_holds h
+  where h.institution_id = p_institution_id
+    and h.status in ('ACTIVE', 'PENDING_RELEASE')
+    and (
+      h.scope_type = 'INSTITUTION'
+      or (
+        h.scope_type = 'RECORD_CATEGORY'
+        and h.record_category = p_record_category
+      )
+      or (
+        h.scope_type = 'RECORD_IDS'
+        and h.record_category = p_record_category
+        and p_record_id is not null
+        and exists (
+          select 1
+          from public.data_protection_legal_hold_targets t
+          where t.hold_id = h.id
+            and t.record_id = p_record_id
+        )
+      )
+    );
+
+  return coalesce(v_count, 0);
+end;
+$$;
+
+revoke all on function public.data_protection_count_protective_legal_holds(uuid, text, uuid)
+  from public, anon, authenticated, service_role;
+
+create or replace function public.evaluate_data_protection_deletion_eligibility(
+  p_institution_id uuid,
+  p_record_category text,
+  p_record_id uuid,
+  p_record_status text default null,
+  p_anchor_at timestamptz default null,
+  p_deletion_request_status text default null
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_reasons text[] := array[]::text[];
+  v_result text := 'ELIGIBLE';
+  v_policy public.data_protection_retention_policies%rowtype;
+  v_expires_at timestamptz;
+  v_anchor timestamptz;
+  v_hold_count integer := 0;
+  v_restore_capable boolean := false;
+  v_lead_deleted boolean := false;
+  v_verified_status text := null;
+  v_verified_anchor timestamptz := null;
+  v_verified_deletion_status text := null;
+  v_inputs_trusted boolean := false;
+begin
+  if v_actor is null or not public.is_canonical_global_super_admin() then
+    raise exception 'DATA_PROTECTION_FORBIDDEN: canonical GLOBAL_SUPER_ADMIN required';
+  end if;
+
+  if p_institution_id is null or p_record_category is null or p_record_id is null then
+    raise exception 'DATA_PROTECTION_VALIDATION: institution, category, and record id are required';
+  end if;
+
+  v_reasons := array_append(v_reasons, 'Physical purge is not available in Phase 5A.');
+
+  if p_record_category = 'STUDENT_RECORD' then
+    v_result := 'BLOCKED';
+    v_reasons := array_append(v_reasons, 'Student records are protected and are not purge-eligible.');
+  end if;
+
+  if public.data_protection_record_has_active_legal_hold(
+    p_institution_id, p_record_category, p_record_id
+  ) then
+    v_result := 'BLOCKED';
+    v_hold_count := public.data_protection_count_protective_legal_holds(
+      p_institution_id, p_record_category, p_record_id
+    );
+    v_reasons := array_append(
+      v_reasons,
+      format('Active legal hold(s) protect this record (%s).', v_hold_count)
+    );
+  end if;
+
+  if p_record_category = 'ADMISSIONS_LEAD' then
+    select
+      case when l.deleted_at is not null then 'DELETED' else coalesce(l.status, 'ACTIVE') end,
+      coalesce(l.deleted_at, l.created_at),
+      (l.deleted_at is not null)
+    into v_verified_status, v_verified_anchor, v_lead_deleted
+    from public.admission_leads l
+    where l.id = p_record_id
+      and l.institution_id = p_institution_id;
+    if found then
+      v_inputs_trusted := true;
+      v_restore_capable := v_lead_deleted
+        and exists (
+          select 1 from public.admission_deleted_leads a where a.lead_id = p_record_id
+        );
+      select dr.status
+      into v_verified_deletion_status
+      from public.data_protection_deletion_requests dr
+      where dr.target_lead_id = p_record_id
+        and dr.institution_id = p_institution_id
+        and dr.status = 'APPROVED'
+      order by dr.reviewed_at desc nulls last, dr.requested_at desc
+      limit 1;
+    else
+      if v_result <> 'BLOCKED' then
+        v_result := 'REVIEW_REQUIRED';
+      end if;
+      v_reasons := array_append(v_reasons, 'Lead record was not found in the institution scope.');
+    end if;
+  elsif p_record_category in (
+    'ADMISSIONS_APPLICATION',
+    'ADMISSIONS_DOCUMENT',
+    'ACADEMIC_RECORD',
+    'PLACEMENT_RECORD',
+    'DELETION_REQUEST'
+  ) then
+    if v_result <> 'BLOCKED' then
+      v_result := 'REVIEW_REQUIRED';
+    end if;
+    v_reasons := array_append(
+      v_reasons,
+      'Record ownership and status were not fully verified from canonical tables for this category.'
+    );
+  end if;
+
+  select * into v_policy
+  from public.data_protection_retention_policies p
+  where p.institution_id = p_institution_id
+    and p.record_category = p_record_category
+    and p.policy_status = 'ACTIVE'
+  limit 1;
+
+  if not found then
+    if v_result <> 'BLOCKED' then
+      v_result := 'REVIEW_REQUIRED';
+    end if;
+    v_reasons := array_append(v_reasons, 'No active retention policy is configured for this category.');
+  else
+    if coalesce(array_length(v_policy.applicable_statuses, 1), 0) > 0 then
+      if v_verified_status is null then
+        if v_result <> 'BLOCKED' then
+          v_result := 'REVIEW_REQUIRED';
+        end if;
+        v_reasons := array_append(
+          v_reasons,
+          'Applicable status could not be verified from the database; caller status is ignored.'
+        );
+      elsif not (v_verified_status = any (v_policy.applicable_statuses)) then
+        if v_result <> 'BLOCKED' then
+          v_result := 'REVIEW_REQUIRED';
+        end if;
+        v_reasons := array_append(
+          v_reasons,
+          format('Record status %s is outside the active policy applicable statuses.', v_verified_status)
+        );
+      end if;
+    end if;
+
+    v_anchor := coalesce(v_verified_anchor, case when v_inputs_trusted then p_anchor_at else null end);
+    if v_anchor is null then
+      if v_result <> 'BLOCKED' then
+        v_result := 'REVIEW_REQUIRED';
+      end if;
+      v_reasons := array_append(
+        v_reasons,
+        'Retention start timestamp could not be verified from the database; caller anchor is ignored.'
+      );
+    else
+      v_expires_at := v_anchor + make_interval(days => v_policy.retention_duration_days);
+      if v_expires_at > now() then
+        v_result := 'BLOCKED';
+        v_reasons := array_append(
+          v_reasons,
+          format(
+            'Retention period has not expired (expires %s, start event %s).',
+            v_expires_at::text,
+            v_policy.retention_start_event
+          )
+        );
+      end if;
+    end if;
+
+    if v_policy.requires_approval
+       and coalesce(v_verified_deletion_status, '') is distinct from 'APPROVED' then
+      if v_result <> 'BLOCKED' then
+        v_result := 'REVIEW_REQUIRED';
+      end if;
+      v_reasons := array_append(
+        v_reasons,
+        'Active policy requires a database-verified approved deletion request before eligibility.'
+      );
+    end if;
+  end if;
+
+  if v_restore_capable then
+    v_reasons := array_append(
+      v_reasons,
+      'Record remains restore-capable via centralized Trash; purge is not authorized.'
+    );
+    if v_result = 'ELIGIBLE' then
+      v_result := 'REVIEW_REQUIRED';
+    end if;
+  end if;
+
+  if v_result = 'ELIGIBLE' then
+    v_result := 'REVIEW_REQUIRED';
+    v_reasons := array_append(
+      v_reasons,
+      'Governance review required: Phase 5A returns no physical deletion authorization.'
+    );
+  end if;
+
+  return jsonb_build_object(
+    'result', v_result,
+    'reason', coalesce(v_reasons[1], 'No blockers identified.'),
+    'reasons', to_jsonb(v_reasons),
+    'institutionId', p_institution_id,
+    'recordCategory', p_record_category,
+    'recordId', p_record_id,
+    'activeLegalHoldCount', v_hold_count,
+    'policyId', v_policy.id,
+    'policyVersion', v_policy.policy_version,
+    'retentionExpiresAt', v_expires_at,
+    'requiresApproval', coalesce(v_policy.requires_approval, true),
+    'restoreCapable', v_restore_capable,
+    'physicalPurgeAuthorized', false
+  );
+end;
+$$;
+
+revoke all on function public.evaluate_data_protection_deletion_eligibility(
+  uuid, text, uuid, text, timestamptz, text
+) from public, anon, service_role;
+grant execute on function public.evaluate_data_protection_deletion_eligibility(
+  uuid, text, uuid, text, timestamptz, text
+) to authenticated;
+
+create or replace function public.data_protection_build_deletion_retention_summary(
+  p_institution_id uuid,
+  p_lead_id uuid,
+  p_deletion_request_status text
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_policy public.data_protection_retention_policies%rowtype;
+  v_hold_count integer := 0;
+  v_anchor timestamptz;
+  v_expires_at timestamptz;
+  v_soft text;
+  v_reasons text[] := array[]::text[];
+  v_eligibility_result text := 'REVIEW_REQUIRED';
+  v_note text;
+begin
+  if to_regclass('public.data_protection_retention_policies') is null then
+    return jsonb_build_object(
+      'available', false,
+      'failClosed', true,
+      'recordCategory', 'ADMISSIONS_LEAD',
+      'eligibilityStatus', 'REVIEW_REQUIRED',
+      'softStatus', 'REVIEW_REQUIRED',
+      'retentionNote', 'Retention governance is unavailable until Phase 5A SQL is applied. Fail closed: no purge.',
+      'activeHold', false,
+      'activeHoldCount', 0,
+      'physicalPurgeAuthorized', false
+    );
+  end if;
+
+  v_soft := public.data_protection_soft_governance_status(
+    p_institution_id, 'ADMISSIONS_LEAD', p_lead_id
+  );
+
+  v_hold_count := public.data_protection_count_protective_legal_holds(
+    p_institution_id, 'ADMISSIONS_LEAD', p_lead_id
+  );
+
+  select * into v_policy
+  from public.data_protection_retention_policies p
+  where p.institution_id = p_institution_id
+    and p.record_category = 'ADMISSIONS_LEAD'
+    and p.policy_status = 'ACTIVE'
+  limit 1;
+
+  select coalesce(l.deleted_at, l.created_at)
+  into v_anchor
+  from public.admission_leads l
+  where l.id = p_lead_id
+    and l.institution_id = p_institution_id;
+
+  if v_hold_count > 0 or v_soft = 'LEGAL_HOLD_ACTIVE' then
+    v_eligibility_result := 'BLOCKED';
+    v_reasons := array_append(
+      v_reasons,
+      format('Active legal hold(s) protect this record (%s).', greatest(v_hold_count, 1))
+    );
+  end if;
+
+  if v_anchor is null then
+    if v_eligibility_result <> 'BLOCKED' then
+      v_eligibility_result := 'REVIEW_REQUIRED';
+    end if;
+    v_reasons := array_append(v_reasons, 'Lead was not found in institution scope.');
+  end if;
+
+  if v_policy.id is null then
+    if v_eligibility_result <> 'BLOCKED' then
+      v_eligibility_result := 'REVIEW_REQUIRED';
+    end if;
+    v_reasons := array_append(v_reasons, 'No active retention policy is configured for ADMISSIONS_LEAD.');
+  elsif v_anchor is not null then
+    v_expires_at := v_anchor + make_interval(days => v_policy.retention_duration_days);
+    if v_expires_at > now() then
+      v_eligibility_result := 'BLOCKED';
+      v_reasons := array_append(
+        v_reasons,
+        format('Retention period has not expired (expires %s).', v_expires_at::text)
+      );
+    end if;
+
+    if v_policy.requires_approval
+       and coalesce(p_deletion_request_status, '') is distinct from 'APPROVED' then
+      if v_eligibility_result <> 'BLOCKED' then
+        v_eligibility_result := 'REVIEW_REQUIRED';
+      end if;
+      v_reasons := array_append(
+        v_reasons,
+        'Active policy requires an approved deletion request before eligibility.'
+      );
+    end if;
+  end if;
+
+  v_reasons := array_append(v_reasons, 'Physical purge is not available. Approval never authorizes permanent deletion.');
+
+  if v_eligibility_result = 'ELIGIBLE' then
+    v_eligibility_result := 'REVIEW_REQUIRED';
+    v_reasons := array_append(v_reasons, 'Governance review required: no physical deletion authorization.');
+  end if;
+
+  v_note := format(
+    'Category ADMISSIONS_LEAD · status %s · soft %s · policy %s · holds %s · purge never authorized.',
+    v_eligibility_result,
+    v_soft,
+    case when v_policy.id is null then 'NONE' else format('v%s ACTIVE', v_policy.policy_version) end,
+    v_hold_count
+  );
+
+  return jsonb_build_object(
+    'available', true,
+    'failClosed', false,
+    'recordCategory', 'ADMISSIONS_LEAD',
+    'eligibilityStatus', v_eligibility_result,
+    'softStatus', v_soft,
+    'policyId', v_policy.id,
+    'policyVersion', v_policy.policy_version,
+    'policyStatus', v_policy.policy_status,
+    'retentionDurationDays', v_policy.retention_duration_days,
+    'retentionStartEvent', v_policy.retention_start_event,
+    'retentionExpiresAt', v_expires_at,
+    'requiresApproval', coalesce(v_policy.requires_approval, true),
+    'deletionRequestStatus', p_deletion_request_status,
+    'activeHold', v_hold_count > 0 or v_soft = 'LEGAL_HOLD_ACTIVE',
+    'activeHoldCount', v_hold_count,
+    'blockingReasons', to_jsonb(v_reasons),
+    'retentionNote', v_note,
+    'physicalPurgeAuthorized', false
+  );
+end;
+$$;
+
+revoke all on function public.data_protection_build_deletion_retention_summary(uuid, uuid, text)
+  from public, anon, authenticated, service_role;
+
+-- Defense-in-depth: mutation RPCs are not executable via service_role JWT.
+revoke all on function public.request_data_protection_legal_hold_release(uuid, text)
+  from service_role;
+revoke all on function public.approve_data_protection_legal_hold_release(uuid, text)
+  from service_role;
+revoke all on function public.reject_data_protection_legal_hold_release(uuid, text)
+  from service_role;
+revoke all on function public.release_data_protection_legal_hold(uuid, text)
+  from service_role;
+revoke all on function public.create_data_protection_retention_policy_draft(
+  uuid, text, integer, text, text[], boolean, date, text, text
+) from service_role;
+revoke all on function public.activate_data_protection_retention_policy(uuid, text)
+  from service_role;
+revoke all on function public.deactivate_data_protection_retention_policy(uuid, text)
+  from service_role;
+revoke all on function public.create_data_protection_legal_hold(
+  uuid, text, text, text, text, uuid, date, uuid[]
+) from service_role;
+revoke all on function public.approve_data_protection_legal_hold(uuid, text)
+  from service_role;
+revoke all on function public.reject_data_protection_legal_hold(uuid, text)
+  from service_role;
+
 comment on function public.data_protection_assert_retention_mutations_enabled() is
   'Phase 5C: fails closed unless retention_governance_mutations_enabled is true. App flag alone is not a DB gate.';
 comment on function public.request_data_protection_legal_hold_release(uuid, text) is
@@ -1141,3 +1571,5 @@ comment on function public.approve_data_protection_legal_hold_release(uuid, text
   'Phase 5C: second control. Requester cannot approve. Never auto-releases.';
 comment on function public.list_data_protection_lead_governance_indicators(uuid[]) is
   'Phase 5C: soft trash indicators only. No confidential hold reasons.';
+comment on function public.data_protection_count_protective_legal_holds(uuid, text, uuid) is
+  'Phase 5C: counts ACTIVE and PENDING_RELEASE holds that still protect a record.';

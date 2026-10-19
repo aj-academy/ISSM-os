@@ -26,11 +26,15 @@ describe("Phase 5C governance hardening", () => {
     expect(migration).toContain("reject_data_protection_legal_hold_release");
     expect(migration).toContain("requester cannot approve their own hold release");
     expect(migration).toContain("status in ('ACTIVE', 'PENDING_RELEASE')");
+    expect(migration).toContain("data_protection_count_protective_legal_holds");
+    expect(migration).toContain("data_protection_build_deletion_retention_summary");
+    expect(migration).toContain("evaluate_data_protection_deletion_eligibility");
     expect(migration).toContain("list_data_protection_lead_governance_indicators");
     expect(migration).toContain("pendingReleaseApprovals");
     expect(migration).toContain("policiesAwaitingApproval");
     expect(migration).toContain("physicalPurgeAuthorized");
     expect(migration).toContain("default false");
+    expect(migration).toContain("from service_role");
     expect(migration).not.toMatch(/delete from public\.admission_leads/i);
     expect(migration).not.toMatch(/\btruncate\b/i);
     expect(migration).not.toMatch(/retention_governance_mutations_enabled\s*=\s*true/i);
