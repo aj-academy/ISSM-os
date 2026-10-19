@@ -21,6 +21,7 @@ export const DELETION_REQUEST_CODES = [
   "LEAD_NOT_DELETED",
   "LEAD_RESTORED",
   "ARCHIVE_MISSING",
+  "LEGAL_HOLD_ACTIVE",
   "INVALID_STATE",
   "SELF_APPROVAL_DENIED",
   "SELF_DECISION_DENIED",
@@ -30,6 +31,37 @@ export const DELETION_REQUEST_CODES = [
   "ALREADY_CANCELLED",
   "UNAVAILABLE",
 ] as const;
+
+/** Soft staff/GSA indicator codes — never include confidential hold reasons. */
+export const GOVERNANCE_SOFT_STATUSES = [
+  "RETENTION_ACTIVE",
+  "LEGAL_HOLD_ACTIVE",
+  "REVIEW_REQUIRED",
+  "DELETION_BLOCKED",
+] as const;
+
+export type GovernanceSoftStatus = (typeof GOVERNANCE_SOFT_STATUSES)[number];
+
+export type RetentionGovernanceSummary = {
+  available: boolean;
+  failClosed: boolean;
+  recordCategory: string | null;
+  eligibilityStatus: string | null;
+  softStatus: GovernanceSoftStatus | string | null;
+  policyId: string | null;
+  policyVersion: number | null;
+  policyStatus: string | null;
+  retentionDurationDays: number | null;
+  retentionStartEvent: string | null;
+  retentionExpiresAt: string | null;
+  requiresApproval: boolean;
+  deletionRequestStatus: string | null;
+  activeHold: boolean;
+  activeHoldCount: number;
+  blockingReasons: string[];
+  retentionNote: string;
+  physicalPurgeAuthorized: false;
+};
 
 export type DeletionRequestCode = (typeof DELETION_REQUEST_CODES)[number];
 
@@ -114,6 +146,7 @@ export type DeletionRequestPreview = {
   canApprove: boolean;
   canReject: boolean;
   retentionNote: string;
+  retentionGovernance: RetentionGovernanceSummary | null;
   purgeAuthorized: false;
   dependencies: {
     applications: number;
@@ -358,6 +391,69 @@ export function deriveDeletionBatchStatus(counts: {
   return "COMPLETED_MIXED";
 }
 
+export function governanceSoftStatusLabel(status: string | null | undefined): string {
+  switch (status) {
+    case "LEGAL_HOLD_ACTIVE":
+      return "LEGAL HOLD ACTIVE";
+    case "RETENTION_ACTIVE":
+      return "RETENTION ACTIVE";
+    case "DELETION_BLOCKED":
+      return "DELETION BLOCKED";
+    case "REVIEW_REQUIRED":
+      return "REVIEW REQUIRED";
+    default:
+      return "REVIEW REQUIRED";
+  }
+}
+
+/** Maps deletion-request eligibility codes to soft staff-safe labels. */
+export function softGovernanceLabelFromEligibility(eligibility: string | null | undefined): string {
+  switch (eligibility) {
+    case "LEGAL_HOLD_ACTIVE":
+      return governanceSoftStatusLabel("LEGAL_HOLD_ACTIVE");
+    case "ELIGIBLE":
+      return governanceSoftStatusLabel("RETENTION_ACTIVE");
+    case "LEAD_RESTORED":
+    case "ARCHIVE_MISSING":
+    case "NOT_FOUND":
+      return governanceSoftStatusLabel("DELETION_BLOCKED");
+    default:
+      return governanceSoftStatusLabel("REVIEW_REQUIRED");
+  }
+}
+
+function parseRetentionGovernanceSummary(value: unknown): RetentionGovernanceSummary | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const reasons = Array.isArray(record.blockingReasons)
+    ? record.blockingReasons.filter((item): item is string => typeof item === "string")
+    : [];
+  return {
+    available: record.available === true,
+    failClosed: record.failClosed === true || record.available !== true,
+    recordCategory: asString(record.recordCategory),
+    eligibilityStatus: asString(record.eligibilityStatus),
+    softStatus: asString(record.softStatus),
+    policyId: asString(record.policyId),
+    policyVersion:
+      typeof record.policyVersion === "number" ? record.policyVersion : null,
+    policyStatus: asString(record.policyStatus),
+    retentionDurationDays:
+      typeof record.retentionDurationDays === "number" ? record.retentionDurationDays : null,
+    retentionStartEvent: asString(record.retentionStartEvent),
+    retentionExpiresAt: asString(record.retentionExpiresAt),
+    requiresApproval: record.requiresApproval !== false,
+    deletionRequestStatus: asString(record.deletionRequestStatus),
+    activeHold: record.activeHold === true,
+    activeHoldCount: asNumber(record.activeHoldCount),
+    blockingReasons: reasons,
+    retentionNote:
+      asString(record.retentionNote) ??
+      "Retention governance unavailable. Fail closed: no purge.",
+    physicalPurgeAuthorized: false,
+  };
+}
+
 export function deletionRequestCodeLabel(code: DeletionRequestCode) {
   switch (code) {
     case "OK":
@@ -386,6 +482,8 @@ export function deletionRequestCodeLabel(code: DeletionRequestCode) {
       return "Lead was restored";
     case "ARCHIVE_MISSING":
       return "Deletion archive missing";
+    case "LEGAL_HOLD_ACTIVE":
+      return "Legal hold active";
     case "INVALID_STATE":
       return "Request is no longer pending";
     case "SELF_APPROVAL_DENIED":
@@ -571,7 +669,10 @@ export function parseDeletionRequestPreview(value: unknown): DeletionRequestPrev
     canCancel: !hide && record?.canCancel === true,
     canApprove: !hide && record?.canApprove === true,
     canReject: !hide && record?.canReject === true,
-    retentionNote: asString(record?.retentionNote) ?? "Retention policy not configured.",
+    retentionNote:
+      asString(record?.retentionNote) ??
+      "Retention governance unavailable. Fail closed: no purge.",
+    retentionGovernance: hide ? null : parseRetentionGovernanceSummary(record?.retentionGovernance),
     purgeAuthorized: false,
     dependencies: hide
       ? EMPTY_DEPENDENCIES

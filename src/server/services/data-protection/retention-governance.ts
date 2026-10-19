@@ -1,6 +1,10 @@
 import "server-only";
 
 import {
+  parseGovernanceReport,
+  type GovernanceReport,
+} from "@/lib/data-protection/governance-report";
+import {
   parseDeletionEligibilityEvaluation,
   parseLegalHoldList,
   parseRetentionPolicyList,
@@ -284,4 +288,26 @@ export async function evaluateDeletionEligibility(input: {
   const parsed = parseDeletionEligibilityEvaluation(data);
   if (!parsed) throw new AppError("INTERNAL_ERROR");
   return parsed;
+}
+
+/** Phase 5B institution-scoped governance aggregates. Never deletes. */
+export async function listGovernanceReport(input?: {
+  institutionId?: string | null;
+}): Promise<GovernanceReport> {
+  requireConfigured();
+  await requireRetentionGovernanceAccess();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_data_protection_governance_report", {
+    p_institution_id: input?.institutionId || null,
+  });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") {
+      return parseGovernanceReport({
+        code: "UNAVAILABLE",
+        message: "Governance reporting requires the Phase 5B migration.",
+      });
+    }
+    mapRpcError(error, "listGovernanceReport");
+  }
+  return parseGovernanceReport(data);
 }
