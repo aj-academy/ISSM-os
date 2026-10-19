@@ -75,109 +75,117 @@ export function AcademicsTeamWorkspace({
         </div>
       </div>
 
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {loadError ? (
+        <p className="text-sm text-destructive" data-error-state>
+          {loadError}
+        </p>
+      ) : null}
 
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-[180px] flex-1 text-sm">
-          <span className="mb-1 block text-muted-foreground">Search</span>
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Name or email"
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Role</span>
-          <select
-            value={roleFilter}
-            onChange={(event) => setRoleFilter(event.target.value)}
-            className="h-10 cursor-pointer rounded-[10px] border border-input bg-white px-3 text-sm"
-          >
-            <option value="ALL">All</option>
-            <option value="FACULTY_COORDINATOR">Faculty Coordinator</option>
-            <option value="FACULTY">Faculty</option>
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-muted-foreground">Status</span>
-          <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            className="h-10 cursor-pointer rounded-[10px] border border-input bg-white px-3 text-sm"
-          >
-            <option value="ALL">All</option>
-            <option value="Pending Invitation">Pending Invitation</option>
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-          </select>
-        </label>
-      </div>
+      {!loadError ? (
+        <>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-[180px] flex-1 text-sm">
+              <span className="mb-1 block text-muted-foreground">Search</span>
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Name or email"
+              />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1 block text-muted-foreground">Role</span>
+              <select
+                value={roleFilter}
+                onChange={(event) => setRoleFilter(event.target.value)}
+                className="h-10 cursor-pointer rounded-[10px] border border-input bg-white px-3 text-sm"
+              >
+                <option value="ALL">All</option>
+                <option value="FACULTY_COORDINATOR">Faculty Coordinator</option>
+                <option value="FACULTY">Faculty</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="mb-1 block text-muted-foreground">Status</span>
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                className="h-10 cursor-pointer rounded-[10px] border border-input bg-white px-3 text-sm"
+              >
+                <option value="ALL">All</option>
+                <option value="Pending Invitation">Pending Invitation</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </label>
+          </div>
 
-      <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-[var(--issm-line)] bg-[#f7f8fb] text-[12px] text-muted-foreground">
-            <tr>
-              <th className="px-3 py-2 font-semibold">Name</th>
-              <th className="px-3 py-2 font-semibold">Email</th>
-              <th className="px-3 py-2 font-semibold">Role</th>
-              <th className="px-3 py-2 font-semibold">Programme</th>
-              <th className="px-3 py-2 font-semibold">Semester</th>
-              <th className="px-3 py-2 font-semibold">Section</th>
-              <th className="px-3 py-2 font-semibold">Status</th>
-              <th className="px-3 py-2 font-semibold">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-3 py-6 text-muted-foreground">
-                  No team members yet. Use Add User to create an invitation.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((row) => {
-                const primary = row.scopes[0];
-                return (
-                  <tr key={`${row.userId}:${row.role}`} className="border-b border-[var(--issm-line)]/70">
-                    <td className="px-3 py-2 font-medium">{row.fullName}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
-                    <td className="px-3 py-2">{ACADEMICS_STAFF_ROLE_LABELS[row.role]}</td>
-                    <td className="px-3 py-2">
-                      {row.scopes.length > 1
-                        ? `${row.scopes.length} assigned scopes`
-                        : primary?.programmeLabel ?? (row.role === "FACULTY" ? "Faculty Mapping" : "—")}
-                    </td>
-                    <td className="px-3 py-2">{primary?.semesterLabel ?? "—"}</td>
-                    <td className="px-3 py-2">{primary?.sectionLabel ?? "—"}</td>
-                    <td className="px-3 py-2">{row.invitationStatus}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap gap-1">
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
-                          onClick={() => setViewMember(row)}
-                        >
-                          View
-                        </Button>
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() => setStatusTarget(row)}
-                        >
-                          {row.accountStatus === "ACTIVE" ? "Deactivate" : "Activate"}
-                        </Button>
-                      </div>
+          <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+            <table className="min-w-full text-left text-sm">
+              <thead className="border-b border-[var(--issm-line)] bg-[#f7f8fb] text-[12px] text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">Name</th>
+                  <th className="px-3 py-2 font-semibold">Email</th>
+                  <th className="px-3 py-2 font-semibold">Role</th>
+                  <th className="px-3 py-2 font-semibold">Programme</th>
+                  <th className="px-3 py-2 font-semibold">Semester</th>
+                  <th className="px-3 py-2 font-semibold">Section</th>
+                  <th className="px-3 py-2 font-semibold">Status</th>
+                  <th className="px-3 py-2 font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr data-empty-state>
+                    <td colSpan={8} className="px-3 py-6 text-muted-foreground">
+                      No team members yet. Use Add User to create an invitation.
                     </td>
                   </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                ) : (
+                  filtered.map((row) => {
+                    const primary = row.scopes[0];
+                    return (
+                      <tr key={`${row.userId}:${row.role}`} className="border-b border-[var(--issm-line)]/70">
+                        <td className="px-3 py-2 font-medium">{row.fullName}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
+                        <td className="px-3 py-2">{ACADEMICS_STAFF_ROLE_LABELS[row.role]}</td>
+                        <td className="px-3 py-2">
+                          {row.scopes.length > 1
+                            ? `${row.scopes.length} assigned scopes`
+                            : primary?.programmeLabel ?? (row.role === "FACULTY" ? "Faculty Mapping" : "—")}
+                        </td>
+                        <td className="px-3 py-2">{primary?.semesterLabel ?? "—"}</td>
+                        <td className="px-3 py-2">{primary?.sectionLabel ?? "—"}</td>
+                        <td className="px-3 py-2">{row.invitationStatus}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex flex-wrap gap-1">
+                            <Button
+                              type="button"
+                              size="row"
+                              variant="outline"
+                              onClick={() => setViewMember(row)}
+                            >
+                              View
+                            </Button>
+                            <Button
+                              type="button"
+                              size="row"
+                              variant="outline"
+                              disabled={pending}
+                              onClick={() => setStatusTarget(row)}
+                            >
+                              {row.accountStatus === "ACTIVE" ? "Deactivate" : "Activate"}
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
 
       {viewMember ? (
         <AcademicsLargeModal

@@ -460,7 +460,9 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
 
   const { data: userRoles, error } = await supabase
     .from("user_roles")
-    .select("id, user_id, role_id, status, users!inner(id, full_name, email, status, institution_id)")
+    .select(
+      "id, user_id, role_id, status, users!user_roles_user_id_fkey!inner(id, full_name, email, status, institution_id)",
+    )
     .in("role_id", roleIds)
     .eq("status", "ACTIVE");
   if (error) throw new AppError("INTERNAL_ERROR");

@@ -62,18 +62,20 @@ export function DataTablePagination({
           size="compact"
           variant="outline"
           disabled={pending || page <= 1}
+          aria-label="Previous page"
           onClick={() => onPageChange(page - 1)}
         >
-          Previous
+          ‹ Previous
         </Button>
         <Button
           type="button"
           size="compact"
           variant="outline"
           disabled={pending || page >= totalPages}
+          aria-label="Next page"
           onClick={() => onPageChange(page + 1)}
         >
-          Next
+          Next ›
         </Button>
       </div>
     </div>
