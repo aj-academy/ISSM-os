@@ -31,7 +31,8 @@ describe("Academics E2 table UX closure", () => {
     expect(assessments).toContain("DataTablePagination");
     expect(assessments).not.toContain("AcademicPagination");
     expect(assessmentReports).toContain("DataTablePagination");
-    expect(assessmentReports).toContain("getPageHref");
+    expect(assessmentReports).toContain("previousHref");
+    expect(assessmentReports).toContain("nextHref");
   });
 
   it("attendance reports convert without touching marking UI", () => {
