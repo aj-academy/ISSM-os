@@ -1,18 +1,21 @@
 import { DocumentsWorkspace } from "@/components/academic-documents/documents-workspace";
+import { parseDocumentsListQuery } from "@/lib/academic/documents-list-query";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadDocumentsListPage } from "@/server/services/academic-documents/workspace";
 
 export const dynamic = "force-dynamic";
 
-export default async function FacultyDocumentsPage() {
+const LIST_BASE = "/academics/faculty/documents";
+
+export default async function FacultyDocumentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await guardRoleRoute(["FACULTY"]);
-  const data = await loadDocumentsListPage(session, "FACULTY");
+  const params = await searchParams;
+  const query = parseDocumentsListQuery(params);
+  const data = await loadDocumentsListPage(session, "FACULTY", query, LIST_BASE);
 
-  return (
-    <>
-
-      <DocumentsWorkspace {...data} />
-    
-    </>
-  );
+  return <DocumentsWorkspace {...data} />;
 }

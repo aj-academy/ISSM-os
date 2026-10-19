@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import type {
   AcademicHouseRecord,
   CampusFacultyOption,
@@ -680,10 +681,8 @@ export async function listCampusSections(query: ListQuery): Promise<{
     request = request.eq("status", query.status);
   }
   if (query.search) {
-    const filters = ["name", "code"]
-      .map((column) => `${column}.ilike.%${query.search.replaceAll("%", "\\%")}%`)
-      .join(",");
-    request = request.or(filters);
+    const filters = postgrestIlikeOr(["name", "code"], query.search);
+    if (filters) request = request.or(filters);
   }
   const { data, error, count } = await request;
   if (error) {

@@ -7,6 +7,7 @@ import {
 } from "@/lib/academic/announcements-service-contract";
 import { mapAcademicAnnouncementsDbError } from "@/lib/academic/announcements-db-errors";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { validateAcademicAnnouncementCreateInput } from "@/lib/validation/academic-announcements";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type {
@@ -171,10 +172,8 @@ export function getAcademicAnnouncementsService(): AcademicAnnouncementsService 
 
       if (filters?.status) query = query.eq("status", filters.status);
       if (filters?.audience) query = query.eq("audience_type", filters.audience);
-      if (filters?.q?.trim()) {
-        const q = filters.q.trim().replace(/[%_]/g, "");
-        query = query.or(`title.ilike.%${q}%,body.ilike.%${q}%`);
-      }
+      const searchFilters = postgrestIlikeOr(["title", "body"], filters?.q);
+      if (searchFilters) query = query.or(searchFilters);
 
       const { data, error } = await query;
       if (error) {

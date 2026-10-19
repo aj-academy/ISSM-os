@@ -1,5 +1,5 @@
 import { MappingCreateDialog } from "@/components/academic-mapping/mapping-create-dialog";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
+import { DataTablePagination } from "@/components/data-table";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
 import { Button } from "@/components/ui/button";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -38,10 +38,10 @@ export default async function FacultyMappingsPage({
   const pageCount = Math.max(1, Math.ceil(total / query.pageSize));
   const groups = groupAssignments(items);
 
-  function hrefFor(page: number) {
+  function hrefFor(patch: { page?: number; pageSize?: number }) {
     const next = new URLSearchParams();
-    next.set("page", String(page));
-    next.set("pageSize", String(query.pageSize));
+    next.set("page", String(patch.page ?? query.page));
+    next.set("pageSize", String(patch.pageSize ?? query.pageSize));
     next.set("status", query.status);
     if (query.programmeId) next.set("programmeId", query.programmeId);
     if (query.facultyProfileId) next.set("facultyProfileId", query.facultyProfileId);
@@ -74,43 +74,56 @@ export default async function FacultyMappingsPage({
       ) : null}
 
       <div className="space-y-3">
-        <form className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_auto]">
-          <select
-            name="status"
-            defaultValue={query.status}
-            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
-          >
-            <option value="ACTIVE">Active</option>
-            <option value="ENDED">Ended</option>
-            <option value="ALL">All</option>
-          </select>
-          <select
-            name="programmeId"
-            defaultValue={query.programmeId ?? ""}
-            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
-          >
-            <option value="">All programmes</option>
-            {options.programmes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          <select
-            name="facultyProfileId"
-            defaultValue={query.facultyProfileId ?? ""}
-            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
-          >
-            <option value="">All faculty</option>
-            {options.faculty.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          <Button type="submit" size="compact" variant="secondary">
-            Apply
-          </Button>
+        <form method="get" className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_auto]">
+          <label className="grid gap-1 text-[13px]">
+            <span className="text-muted-foreground">Assignment status</span>
+            <select
+              name="status"
+              defaultValue={query.status}
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
+            >
+              <option value="ACTIVE">Active</option>
+              <option value="ENDED">Ended</option>
+              <option value="ALL">All</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[13px]">
+            <span className="text-muted-foreground">Programme</span>
+            <select
+              name="programmeId"
+              defaultValue={query.programmeId ?? ""}
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
+            >
+              <option value="">All programmes</option>
+              {options.programmes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-[13px]">
+            <span className="text-muted-foreground">Faculty</span>
+            <select
+              name="facultyProfileId"
+              defaultValue={query.facultyProfileId ?? ""}
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
+            >
+              <option value="">All faculty</option>
+              {options.faculty.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <input type="hidden" name="page" value="1" />
+          <input type="hidden" name="pageSize" value={String(query.pageSize)} />
+          <div className="flex items-end">
+            <Button type="submit" size="compact" variant="secondary">
+              Apply filters
+            </Button>
+          </div>
         </form>
 
         {configured && items.length === 0 && !loadError ? (
@@ -146,12 +159,13 @@ export default async function FacultyMappingsPage({
           </div>
         ) : null}
 
-        <AcademicPagination
-          total={total}
+        <DataTablePagination
           page={query.page}
-          pageCount={pageCount}
-          previousHref={hrefFor(Math.max(1, query.page - 1))}
-          nextHref={hrefFor(query.page + 1)}
+          totalPages={pageCount}
+          total={total}
+          pageSize={query.pageSize}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
         />
       </div>
 

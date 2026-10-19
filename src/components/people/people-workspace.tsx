@@ -8,7 +8,11 @@ import {
   AcademicIconAction,
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -20,7 +24,6 @@ import {
 } from "@/components/academic/people-action-modals";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   createFacultyAction,
   setFacultyStatusAction,
@@ -89,12 +92,22 @@ export function PeopleWorkspace({
   const rowIds = useMemo(() => rows.map((row) => String(row.id)), [rows]);
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selected.includes(id));
 
-  function hrefFor(next: { page?: number; search?: string; status?: string }) {
+  function hrefFor(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: string;
+  }) {
     const params = new URLSearchParams();
     params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
-    params.set("search", next.search ?? search);
-    params.set("status", next.status ?? status);
+    params.set("pageSize", String(next.pageSize ?? pageSize));
+    if ((next.search ?? search).trim()) {
+      params.set("search", (next.search ?? search).trim());
+    }
+    const nextStatus = next.status ?? status;
+    if (nextStatus !== "ACTIVE") {
+      params.set("status", nextStatus);
+    }
     return `${base}?${params.toString()}`;
   }
 
@@ -194,50 +207,22 @@ export function PeopleWorkspace({
       ) : null}
 
       <div className="space-y-3">
-        <form
-          className="academic-filter-row"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                page: 1,
-                search: String(form.get("search") ?? ""),
-                status: String(form.get("status") ?? "ACTIVE"),
-              }),
-            );
-          }}
-        >
-          <Input
-            name="search"
-            defaultValue={search}
-            className="h-[34px] text-[13px]"
-            placeholder={
-              kind === "students"
-                ? "Search register number, name, or email"
-                : "Search employee ID, name, or email"
-            }
-          />
-          <select
-            name="status"
-            defaultValue={status}
-            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
-          >
-            {statuses.map((item) => (
-              <option key={item} value={item}>
-                {kind === "students"
-                  ? STUDENT_STATUS_LABELS[item as StudentStatus]
-                  : item === "ACTIVE"
-                    ? "Active"
-                    : "Inactive"}
-              </option>
-            ))}
-            <option value="ALL">All</option>
-          </select>
-          <Button type="submit" size="compact" variant="secondary">
-            Apply
-          </Button>
-        </form>
+        <DataTableSearch
+          key={search}
+          value={search}
+          label={
+            kind === "students"
+              ? "Search students"
+              : "Search faculty"
+          }
+          placeholder={
+            kind === "students"
+              ? "Register number, name, or email"
+              : "Employee ID, name, or email"
+          }
+          onChange={(next) => router.push(hrefFor({ page: 1, search: next }))}
+          className="max-w-lg"
+        />
 
         {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
           <p className="py-6 text-muted-foreground">No {title.toLowerCase()} have been added yet.</p>
@@ -264,7 +249,26 @@ export function PeopleWorkspace({
                   </th>
                   <th>Name</th>
                   <th>Official email</th>
-                  <th className="w-[110px]">Status</th>
+                  <th className="w-[110px]">
+                    <TableHeaderFilter
+                      label="Status"
+                      value={status}
+                      allValue="ACTIVE"
+                      options={[
+                        ...statuses.map((item) => ({
+                          value: item,
+                          label:
+                            kind === "students"
+                              ? STUDENT_STATUS_LABELS[item as StudentStatus]
+                              : item === "ACTIVE"
+                                ? "Active"
+                                : "Inactive",
+                        })),
+                        { value: "ALL", label: "All statuses" },
+                      ]}
+                      onChange={(value) => router.push(hrefFor({ page: 1, status: value }))}
+                    />
+                  </th>
                   <th className="academic-col-actions w-[300px]">Actions</th>
                 </tr>
               </thead>
@@ -331,12 +335,13 @@ export function PeopleWorkspace({
           </div>
         ) : null}
 
-        <AcademicPagination
-          total={total}
+        <DataTablePagination
           page={page}
-          pageCount={pageCount}
-          previousHref={hrefFor({ page: Math.max(1, page - 1) })}
-          nextHref={hrefFor({ page: page + 1 })}
+          totalPages={pageCount}
+          total={total}
+          pageSize={pageSize}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
         />
       </div>
 

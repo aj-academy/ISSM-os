@@ -10,7 +10,7 @@ export type ListQuery = {
   status: "ACTIVE" | "ARCHIVED" | "ALL" | "INACTIVE" | "COMPLETED" | "DISCONTINUED";
 };
 
-function toPositiveInt(value: unknown, fallback: number) {
+export function toPositiveInt(value: unknown, fallback: number) {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) {
     return fallback;

@@ -2,10 +2,20 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AcademicIconAction,
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
+import {
+  documentsListHref,
+  type DocumentsListQuery,
+} from "@/lib/academic/documents-list-query";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import {
@@ -14,6 +24,10 @@ import {
 } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import type { DocumentsPageData } from "@/server/services/academic-documents/workspace";
+import {
+  ACADEMIC_DOCUMENT_OWNER_TYPES,
+  ACADEMIC_DOCUMENT_STATUSES,
+} from "@/types/academic-documents";
 import {
   ACADEMIC_DOCUMENT_CATEGORY_LABELS,
   ACADEMIC_DOCUMENT_STATUS_LABELS,
@@ -31,8 +45,29 @@ export function DocumentsWorkspace(
     initialOwnerKey?: string;
   },
 ) {
+  const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
+  const listQuery: DocumentsListQuery = {
+    page: data.page,
+    pageSize: data.pageSize,
+    q: data.q,
+    category: data.category,
+    status: data.status,
+    ownerType: data.ownerType,
+    ownerKey: data.ownerKey,
+  };
+  const pageCount = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const hasListFilters =
+    Boolean(data.q) ||
+    data.category !== "ALL" ||
+    data.status !== "ALL" ||
+    data.ownerType !== "ALL" ||
+    Boolean(data.ownerKey);
+
+  function hrefFor(patch: Partial<DocumentsListQuery>) {
+    return documentsListHref(data.listBasePath, listQuery, patch);
+  }
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
   const [viewItem, setViewItem] = useState<DocumentsPageData["items"][number] | null>(null);
@@ -48,7 +83,14 @@ export function DocumentsWorkspace(
 
   return (
     <div className="space-y-4">
-      {data.message ? (
+      {data.loadError ? (
+        <div className="rounded-md border border-destructive/30 bg-white px-3 py-3">
+          <p className="text-[13px] font-semibold text-destructive">Unable to load documents</p>
+          <p className="mt-1 text-[13px] text-muted-foreground">{data.loadError}</p>
+        </div>
+      ) : null}
+
+      {data.message && !data.loadError ? (
         <div
           role="status"
           data-persistence={data.persistence}
@@ -180,37 +222,99 @@ export function DocumentsWorkspace(
         </p>
       )}
 
+      {!data.loadError ? (
+        <DataTableSearch
+          key={data.q}
+          value={data.q}
+          label="Search documents"
+          placeholder="Title or file name"
+          onChange={(next) => router.push(hrefFor({ q: next, page: 1 }))}
+          loading={pending}
+          className="max-w-md"
+        />
+      ) : null}
+
+      {!data.loadError && data.items.length === 0 ? (
+        <p className="py-6 text-[13px] text-muted-foreground" data-empty-state="none">
+          {hasListFilters
+            ? "No documents match this search or filter."
+            : data.uploadEnabled
+              ? selfUpload
+                ? "No documents yet. Upload a document above for your profile."
+                : "No documents yet. Upload a document above for the selected owner."
+              : "No academic documents in your scope yet."}
+        </p>
+      ) : null}
+
+      {!data.loadError && data.items.length > 0 ? (
       <div className="academic-table-wrap overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
         <table className="academic-table w-full min-w-[720px] text-left text-[13px]">
           <thead>
             <tr className="border-b border-[var(--issm-line)] bg-white">
               <th className="px-3 py-2 font-semibold">Title</th>
-              <th className="px-3 py-2 font-semibold">Category</th>
-              <th className="px-3 py-2 font-semibold">Owner</th>
-              <th className="px-3 py-2 font-semibold">Status</th>
+              <th className="px-3 py-2 font-semibold">
+                <TableHeaderFilter
+                  label="Category"
+                  value={data.category}
+                  options={data.categories.map((category) => ({
+                    value: category.value,
+                    label: category.label,
+                  }))}
+                  onChange={(value) => {
+                    router.push(
+                      hrefFor({
+                        category: value as DocumentsListQuery["category"],
+                        page: 1,
+                      }),
+                    );
+                  }}
+                />
+              </th>
+              <th className="px-3 py-2 font-semibold">
+                {data.role === "ACADEMIC_ADMIN" || data.role === "FACULTY_COORDINATOR" ? (
+                  <TableHeaderFilter
+                    label="Owner type"
+                    value={data.ownerType}
+                    options={ACADEMIC_DOCUMENT_OWNER_TYPES.map((value) => ({
+                      value,
+                      label: value === "STUDENT" ? "Student" : "Faculty",
+                    }))}
+                    onChange={(value) => {
+                      router.push(
+                        hrefFor({
+                          ownerType: value as DocumentsListQuery["ownerType"],
+                          page: 1,
+                        }),
+                      );
+                    }}
+                  />
+                ) : (
+                  "Owner"
+                )}
+              </th>
+              <th className="px-3 py-2 font-semibold">
+                <TableHeaderFilter
+                  label="Status"
+                  value={data.status}
+                  options={ACADEMIC_DOCUMENT_STATUSES.map((value) => ({
+                    value,
+                    label: ACADEMIC_DOCUMENT_STATUS_LABELS[value],
+                  }))}
+                  onChange={(value) => {
+                    router.push(
+                      hrefFor({
+                        status: value as DocumentsListQuery["status"],
+                        page: 1,
+                      }),
+                    );
+                  }}
+                />
+              </th>
               <th className="px-3 py-2 font-semibold text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {data.items.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-3 py-8" data-empty-state="none">
-                  <div className="mx-auto max-w-md text-center">
-                    <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
-                      No academic documents yet
-                    </p>
-                    <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-                      {data.uploadEnabled
-                        ? selfUpload
-                          ? "Upload a document above for your profile."
-                          : "Upload a document above for the selected owner."
-                        : "Documents in your scope will appear here when available."}
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              data.items.map((item) => (
+              {data.items.map((item) => (
                 <tr key={item.id} className="border-b border-[var(--issm-line)]">
                   <td className="px-3 py-2">{item.title}</td>
                   <td className="px-3 py-2">
@@ -258,11 +362,23 @@ export function DocumentsWorkspace(
                     </AcademicIconActions>
                   </td>
                 </tr>
-              ))
-            )}
+              ))}
           </tbody>
         </table>
       </div>
+      ) : null}
+
+      {!data.loadError ? (
+        <DataTablePagination
+          page={data.page}
+          totalPages={pageCount}
+          total={data.total}
+          pageSize={data.pageSize}
+          pending={pending}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+        />
+      ) : null}
 
       <details className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2 text-[13px]">
         <summary className="cursor-pointer font-medium text-[var(--issm-ink)]">Supported categories</summary>

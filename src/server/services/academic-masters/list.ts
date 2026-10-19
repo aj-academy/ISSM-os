@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { assertCanReadAcademicMasters } from "@/server/authz/academic-masters";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -61,10 +62,8 @@ export async function listAcademicMasters<T>(tab: AcademicTab, query: ListQuery)
   }
 
   if (query.search) {
-    const filters = SEARCH_COLUMNS[tab]
-      .map((column) => `${column}.ilike.%${query.search.replaceAll("%", "\\%")}%`)
-      .join(",");
-    request = request.or(filters);
+    const filters = postgrestIlikeOr(SEARCH_COLUMNS[tab], query.search);
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request;

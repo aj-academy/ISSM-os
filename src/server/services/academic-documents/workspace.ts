@@ -1,13 +1,19 @@
 import "server-only";
 
-import type { SessionUser } from "@/server/authz/require-user";
-import type { AcademicDocumentAccessRole, AcademicDocumentMetadata } from "@/types/academic-documents";
-import { getAcademicDocumentsService } from "@/server/services/academic-documents/service";
+import type { DocumentsListQuery } from "@/lib/academic/documents-list-query";
+import { isAppError } from "@/lib/errors/app-error";
 import type { AcademicDocumentsPersistence } from "@/lib/academic/documents-service-contract";
 import {
   canArchiveAcademicDocuments,
   canUploadAcademicDocuments,
 } from "@/lib/academic/documents-service-contract";
+import type { SessionUser } from "@/server/authz/require-user";
+import { getAcademicDocumentsService } from "@/server/services/academic-documents/service";
+import type {
+  AcademicDocumentAccessRole,
+  AcademicDocumentMetadata,
+  AcademicDocumentListFilters,
+} from "@/types/academic-documents";
 import { ACADEMIC_DOCUMENT_CATEGORY_LABELS, ACADEMIC_DOCUMENT_CATEGORIES } from "@/types/academic-documents";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
@@ -27,7 +33,17 @@ export type DocumentsPageData = {
   role: AcademicDocumentAccessRole;
   persistence: AcademicDocumentsPersistence;
   items: AcademicDocumentMetadata[];
+  total: number;
+  page: number;
+  pageSize: number;
+  q: string;
+  category: DocumentsListQuery["category"];
+  status: DocumentsListQuery["status"];
+  ownerType: DocumentsListQuery["ownerType"];
+  ownerKey: string;
+  listBasePath: string;
   message: string | null;
+  loadError?: string;
   canUpload: boolean;
   canArchive: boolean;
   uploadEnabled: boolean;
@@ -37,6 +53,25 @@ export type DocumentsPageData = {
   /** Admin/coordinator selectable owners (labeled — no raw UUID typing). */
   ownerOptions: DocumentsOwnerOption[];
 };
+
+function listFiltersFromQuery(query: DocumentsListQuery): AcademicDocumentListFilters {
+  const filters: AcademicDocumentListFilters = {
+    page: query.page,
+    pageSize: query.pageSize,
+    q: query.q || undefined,
+  };
+  if (query.category !== "ALL") filters.category = query.category;
+  if (query.status !== "ALL") filters.status = query.status;
+  if (query.ownerType !== "ALL") filters.ownerType = query.ownerType;
+  if (query.ownerKey) {
+    const [type, profileId] = query.ownerKey.split(":");
+    if (type === "STUDENT" || type === "FACULTY") {
+      filters.ownerType = type;
+      filters.ownerProfileId = profileId;
+    }
+  }
+  return filters;
+}
 
 async function resolveSelfDocumentOwner(
   session: SessionUser,
@@ -104,21 +139,52 @@ async function loadOwnerOptions(role: AcademicDocumentAccessRole): Promise<Docum
 export async function loadDocumentsListPage(
   session: SessionUser,
   role: AcademicDocumentAccessRole,
+  query: DocumentsListQuery,
+  listBasePath: string,
 ): Promise<DocumentsPageData> {
   const service = getAcademicDocumentsService();
-  const listed = await service.listDocuments(role);
   const canUpload = canUploadAcademicDocuments(role);
   const canArchive = canArchiveAcademicDocuments(role);
   const selfOwner = await resolveSelfDocumentOwner(session, role);
   const ownerOptions = await loadOwnerOptions(role);
+  let listed = {
+    persistence: "NOT_CONFIGURED" as AcademicDocumentsPersistence,
+    items: [] as AcademicDocumentMetadata[],
+    total: 0,
+    message: "Documents is unavailable until Supabase is configured.",
+  };
+  let loadError: string | undefined;
+
+  try {
+    listed = await service.listDocuments(role, listFiltersFromQuery(query));
+  } catch (error) {
+    loadError = isAppError(error) ? error.safeMessage : "Documents could not be loaded.";
+    listed = {
+      persistence: service.persistence(),
+      items: [],
+      total: 0,
+      message: null,
+    };
+  }
+
   return {
     role,
     persistence: listed.persistence,
     items: listed.items,
-    message: listed.message,
+    total: listed.total,
+    page: query.page,
+    pageSize: query.pageSize,
+    q: query.q,
+    category: query.category,
+    status: query.status,
+    ownerType: query.ownerType,
+    ownerKey: query.ownerKey,
+    listBasePath,
+    message: loadError ? null : listed.message,
+    loadError,
     canUpload,
     canArchive,
-    uploadEnabled: listed.persistence === "READY" && canUpload,
+    uploadEnabled: listed.persistence === "READY" && canUpload && !loadError,
     categories: ACADEMIC_DOCUMENT_CATEGORIES.map((value) => ({
       value,
       label: ACADEMIC_DOCUMENT_CATEGORY_LABELS[value],
