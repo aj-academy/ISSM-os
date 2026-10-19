@@ -1184,6 +1184,43 @@ comment on function public.evaluate_data_protection_deletion_eligibility(uuid, t
   'Phase 5A read-only eligibility engine. Never deletes. Never authorizes physical purge.';
 
 -- ---------------------------------------------------------------------------
+-- Institution picker for GSA retention UI (bypasses table RLS safely).
+-- ---------------------------------------------------------------------------
+create or replace function public.list_data_protection_governance_institutions()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_items jsonb;
+begin
+  if auth.uid() is null or not public.is_canonical_global_super_admin() then
+    raise exception 'DATA_PROTECTION_FORBIDDEN: canonical GLOBAL_SUPER_ADMIN required';
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object('id', i.id, 'name', i.name)
+      order by i.name
+    ),
+    '[]'::jsonb
+  )
+  into v_items
+  from public.institutions i
+  where coalesce(i.status, 'ACTIVE') = 'ACTIVE';
+
+  return jsonb_build_object('code', 'OK', 'items', v_items);
+end;
+$$;
+
+revoke all on function public.list_data_protection_governance_institutions()
+  from public, anon;
+grant execute on function public.list_data_protection_governance_institutions()
+  to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Wire active legal holds into deletion-request approval eligibility.
 -- Soft-delete / archive checks remain; ACTIVE holds block approval.
 -- ---------------------------------------------------------------------------

@@ -59,6 +59,26 @@ function mapRpcError(error: { message?: string | null; code?: string | null }, c
   throw new AppError("INTERNAL_ERROR");
 }
 
+export async function listGovernanceInstitutions(): Promise<Array<{ id: string; name: string }>> {
+  requireConfigured();
+  await requireRetentionGovernanceAccess();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_data_protection_governance_institutions");
+  if (error) {
+    // Older DBs may not have this helper yet; callers fall back to other sources.
+    if (error.code === "PGRST202" || error.code === "42883") return [];
+    mapRpcError(error, "listGovernanceInstitutions");
+  }
+  const payload = data as { items?: Array<{ id?: unknown; name?: unknown }> } | null;
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  return items
+    .map((row) => ({
+      id: String(row.id ?? ""),
+      name: String(row.name ?? row.id ?? ""),
+    }))
+    .filter((row) => row.id.length > 0);
+}
+
 export async function listRetentionPolicies(input?: {
   institutionId?: string | null;
   includeInactive?: boolean;
