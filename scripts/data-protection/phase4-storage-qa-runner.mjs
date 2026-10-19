@@ -200,18 +200,30 @@ async function main() {
   await withDb(env, async (db) => {
     record("DATABASE CONNECTION", true);
 
-    // Bootstrap + Phase 4 migration (QA only)
+    // Bootstrap + Phase 4 migration (QA only; skip Gate A SQL if already present)
     const bootstrap = fs.readFileSync(
       path.join(ROOT, "scripts/data-protection/phase4-storage-qa-bootstrap.sql"),
       "utf8",
     );
     await db.query(bootstrap);
-    const phase4 = fs.readFileSync(
-      path.join(ROOT, "supabase/migrations/20261016190000_data_protection_document_recovery.sql"),
-      "utf8",
+    const { rows: phase4Present } = await db.query(
+      `select exists (
+         select 1 from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public'
+           and p.proname = 'data_protection_begin_document_quarantine'
+       ) as ok`,
     );
-    await db.query(phase4);
-    record("QA MIGRATIONS", true, "bootstrap + 20261016190000");
+    if (!phase4Present[0]?.ok) {
+      const phase4 = fs.readFileSync(
+        path.join(ROOT, "supabase/migrations/20261016190000_data_protection_document_recovery.sql"),
+        "utf8",
+      );
+      await db.query(phase4);
+      record("QA MIGRATIONS", true, "bootstrap + applied 20261016190000");
+    } else {
+      record("QA MIGRATIONS", true, "bootstrap + 20261016190000 already present (skipped)");
+    }
 
     // Buckets via Storage API (and DB row already inserted by migration)
     for (const bucket of [ORIGINAL_BUCKET, QUARANTINE_BUCKET]) {
@@ -546,9 +558,13 @@ async function main() {
         collision.error?.message?.slice(0, 80) || "no error",
       );
 
-      await db.query(`update public.admission_application_documents set is_current=false where id=$1`, [
-        conflictDoc,
-      ]);
+      // Clear collision occupant plus any leftover QA current OTHER docs on this app/type
+      await db.query(
+        `update public.admission_application_documents set is_current=false
+         where application_id=$1 and document_type_id=$2 and id<>$3
+           and is_current and quarantined_at is null`,
+        [IDS.appA, IDS.typeOtherA, recoveryUploaded.documentId],
+      );
 
       // Verify quarantine bytes still match before restore finalize
       const qBytes = await downloadBytes(service, QUARANTINE_BUCKET, recoveryUploaded.recoveryPath);
