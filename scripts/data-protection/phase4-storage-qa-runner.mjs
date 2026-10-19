@@ -200,18 +200,30 @@ async function main() {
   await withDb(env, async (db) => {
     record("DATABASE CONNECTION", true);
 
-    // Bootstrap + Phase 4 migration (QA only)
+    // Bootstrap + Phase 4 migration (QA only; skip Gate A SQL if already present)
     const bootstrap = fs.readFileSync(
       path.join(ROOT, "scripts/data-protection/phase4-storage-qa-bootstrap.sql"),
       "utf8",
     );
     await db.query(bootstrap);
-    const phase4 = fs.readFileSync(
-      path.join(ROOT, "supabase/migrations/20261016190000_data_protection_document_recovery.sql"),
-      "utf8",
+    const { rows: phase4Present } = await db.query(
+      `select exists (
+         select 1 from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public'
+           and p.proname = 'data_protection_begin_document_quarantine'
+       ) as ok`,
     );
-    await db.query(phase4);
-    record("QA MIGRATIONS", true, "bootstrap + 20261016190000");
+    if (!phase4Present[0]?.ok) {
+      const phase4 = fs.readFileSync(
+        path.join(ROOT, "supabase/migrations/20261016190000_data_protection_document_recovery.sql"),
+        "utf8",
+      );
+      await db.query(phase4);
+      record("QA MIGRATIONS", true, "bootstrap + applied 20261016190000");
+    } else {
+      record("QA MIGRATIONS", true, "bootstrap + 20261016190000 already present (skipped)");
+    }
 
     // Buckets via Storage API (and DB row already inserted by migration)
     for (const bucket of [ORIGINAL_BUCKET, QUARANTINE_BUCKET]) {
@@ -546,9 +558,13 @@ async function main() {
         collision.error?.message?.slice(0, 80) || "no error",
       );
 
-      await db.query(`update public.admission_application_documents set is_current=false where id=$1`, [
-        conflictDoc,
-      ]);
+      // Clear collision occupant plus any leftover QA current OTHER docs on this app/type
+      await db.query(
+        `update public.admission_application_documents set is_current=false
+         where application_id=$1 and document_type_id=$2 and id<>$3
+           and is_current and quarantined_at is null`,
+        [IDS.appA, IDS.typeOtherA, recoveryUploaded.documentId],
+      );
 
       // Verify quarantine bytes still match before restore finalize
       const qBytes = await downloadBytes(service, QUARANTINE_BUCKET, recoveryUploaded.recoveryPath);
@@ -714,6 +730,138 @@ async function main() {
         "MISSING QUARANTINE COPY DETECTED",
         Boolean(badDl.error),
         badDl.error?.message?.slice(0, 80) || "unexpected success",
+      );
+    }
+
+    // Interrupted quarantine: Storage byte copy succeeds, DB finalize never runs
+    {
+      const docId = randomUUID();
+      const originalPath = `${IDS.instA}/applications/${IDS.appA}/${docId}-interrupt.pdf`;
+      const payload = Buffer.from(`qa-interrupt-${docId}`);
+      const checksum = sha256Hex(payload);
+      const up = await service.storage.from(ORIGINAL_BUCKET).upload(originalPath, payload, {
+        contentType: "application/pdf",
+        upsert: false,
+      });
+      assert(!up.error, up.error?.message || "upload original failed");
+      createdStoragePaths.push({ bucket: ORIGINAL_BUCKET, path: originalPath });
+      await db.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status, is_current)
+         values ($1,$2,$3,$4,$5,$6,'application/pdf',$7,'UPLOADED',true)`,
+        [docId, IDS.instA, IDS.appA, IDS.typeOtherA, ORIGINAL_BUCKET, originalPath, payload.length],
+      );
+
+      const interruptKey = "qa-int-" + randomUUID().slice(0, 8);
+      const begin = await staffClient.rpc("data_protection_begin_document_quarantine", {
+        p_document_id: docId,
+        p_quarantine_reason: "QA interrupted finalize after real Storage copy",
+        p_idempotency_key: interruptKey,
+        p_correlation_id: "qa-intc-" + randomUUID().slice(0, 8),
+      });
+      assert(!begin.error, begin.error?.message || "begin failed");
+      const brow = Array.isArray(begin.data) ? begin.data[0] : begin.data;
+      assert(brow?.operation_status === "COPYING" || brow?.operation_status === "PENDING", "expected COPYING");
+
+      const recoveryPath = `${IDS.instA}/recovery/${brow.id}/${randomUUID()}.pdf`;
+      const copyUp = await service.storage.from(QUARANTINE_BUCKET).upload(recoveryPath, payload, {
+        contentType: "application/pdf",
+        upsert: false,
+      });
+      assert(!copyUp.error, copyUp.error?.message || "quarantine copy upload failed");
+      createdStoragePaths.push({ bucket: QUARANTINE_BUCKET, path: recoveryPath });
+
+      // Intentionally skip finalize — simulate crash after Storage success
+      const { rows: mid } = await db.query(
+        `select r.operation_status, d.quarantined_at, d.is_current, d.quarantine_recovery_id
+         from public.data_protection_document_recovery r
+         join public.admission_application_documents d on d.id = $2
+         where r.id = $1`,
+        [brow.id, docId],
+      );
+      const midOk =
+        mid[0].operation_status === "COPYING" &&
+        mid[0].quarantined_at === null &&
+        mid[0].is_current === true &&
+        mid[0].quarantine_recovery_id == null;
+      record(
+        "INTERRUPT: COPYING WITHOUT SOFT-HIDE",
+        midOk,
+        `status=${mid[0].operation_status} hide=${mid[0].quarantined_at}`,
+      );
+
+      const qObj = await service.storage.from(QUARANTINE_BUCKET).download(recoveryPath);
+      const qBytes = qObj.data ? Buffer.from(await qObj.data.arrayBuffer()) : null;
+      record(
+        "INTERRUPT: QUARANTINE OBJECT PRESERVED",
+        Boolean(qBytes) && sha256Hex(qBytes) === checksum,
+        qObj.error?.message?.slice(0, 60) || `bytes=${qBytes?.length ?? 0}`,
+      );
+
+      const auditsBefore = await db.query(
+        `select count(*)::int as n from public.audit_logs
+         where entity_id = $1 and action = 'DOCUMENT_QUARANTINED'`,
+        [brow.id],
+      );
+
+      // Safe retry: same idempotency key returns same row; then finalize completes once
+      const again = await staffClient.rpc("data_protection_begin_document_quarantine", {
+        p_document_id: docId,
+        p_quarantine_reason: "QA interrupted finalize after real Storage copy",
+        p_idempotency_key: interruptKey,
+        p_correlation_id: "qa-int-retry-" + randomUUID().slice(0, 8),
+      });
+      const arow = Array.isArray(again.data) ? again.data[0] : again.data;
+      record(
+        "INTERRUPT: IDEMPOTENT BEGIN RETRY",
+        !again.error && arow?.id === brow.id && arow?.operation_status === "COPYING",
+        again.error?.message?.slice(0, 80) || arow?.operation_status,
+      );
+
+      const fin = await staffClient.rpc("data_protection_finalize_document_quarantine", {
+        p_recovery_id: brow.id,
+        p_recovery_object_path: recoveryPath,
+        p_content_checksum_sha256: checksum,
+        p_file_size_bytes: payload.length,
+        p_content_type: "application/pdf",
+        p_original_object_etag: null,
+        p_correlation_id: "qa-int-fin-" + randomUUID().slice(0, 8),
+      });
+      const frow = Array.isArray(fin.data) ? fin.data[0] : fin.data;
+      record(
+        "INTERRUPT: SAFE FINALIZE AFTER RETRY",
+        !fin.error && frow?.operation_status === "QUARANTINED",
+        fin.error?.message?.slice(0, 80) || frow?.operation_status,
+      );
+
+      const { rows: after } = await db.query(
+        `select quarantined_at, quarantine_recovery_id from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      record(
+        "INTERRUPT: SINGLE SOFT-HIDE AFTER FINALIZE",
+        after[0].quarantined_at !== null && after[0].quarantine_recovery_id === brow.id,
+      );
+
+      const auditsAfter = await db.query(
+        `select count(*)::int as n from public.audit_logs
+         where entity_id = $1 and action = 'DOCUMENT_QUARANTINED'`,
+        [brow.id],
+      );
+      record(
+        "INTERRUPT: NO DUPLICATE QUARANTINE AUDIT",
+        auditsAfter.rows[0].n === auditsBefore.rows[0].n + 1,
+        `before=${auditsBefore.rows[0].n} after=${auditsAfter.rows[0].n}`,
+      );
+
+      const { rows: instCheck } = await db.query(
+        `select institution_id from public.data_protection_document_recovery where id=$1`,
+        [brow.id],
+      );
+      record(
+        "INTERRUPT: INSTITUTION SCOPED",
+        instCheck[0].institution_id === IDS.instA,
       );
     }
 

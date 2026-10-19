@@ -1,6 +1,10 @@
-# Phase 4 Gate B — RPC activation (design only)
+# Phase 4 Gate B — RPC activation (design + isolated harness)
 
-**Status:** Design documentation for a future PR. Not implemented by Gate A.
+**Status:** Design documentation + **isolated** bootstrap SQL for a future PR.
+Not implemented by Gate A. **Not authorized for production.**
+
+**Harness artifact:** `scripts/data-protection/gate-b-latch-bootstrap.sql`
+(applied only inside `phase4-isolated-db-harness.mjs` Gate B checks).
 
 ## Problem
 
