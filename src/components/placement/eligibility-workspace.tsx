@@ -23,6 +23,7 @@ import {
 import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
+  PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
   PLACEMENT_TH,

@@ -2,7 +2,10 @@ import "server-only";
 
 import type { DocumentsListQuery } from "@/lib/academic/documents-list-query";
 import { isAppError } from "@/lib/errors/app-error";
-import type { AcademicDocumentsPersistence } from "@/lib/academic/documents-service-contract";
+import type {
+  AcademicDocumentsListResult,
+  AcademicDocumentsPersistence,
+} from "@/lib/academic/documents-service-contract";
 import {
   canArchiveAcademicDocuments,
   canUploadAcademicDocuments,
@@ -147,9 +150,9 @@ export async function loadDocumentsListPage(
   const canArchive = canArchiveAcademicDocuments(role);
   const selfOwner = await resolveSelfDocumentOwner(session, role);
   const ownerOptions = await loadOwnerOptions(role);
-  let listed = {
-    persistence: "NOT_CONFIGURED" as AcademicDocumentsPersistence,
-    items: [] as AcademicDocumentMetadata[],
+  let listed: AcademicDocumentsListResult = {
+    persistence: "NOT_CONFIGURED",
+    items: [],
     total: 0,
     message: "Documents is unavailable until Supabase is configured.",
   };

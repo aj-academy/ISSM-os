@@ -118,12 +118,13 @@ export function AcademicsAdmissionsHandoverWorkspace({
 
   function hrefFor(next: {
     page?: number;
+    pageSize?: number;
     search?: string;
     status?: AcademicsHandoverWorkspaceStatus;
   }) {
     const params = new URLSearchParams();
     params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
+    params.set("pageSize", String(next.pageSize ?? pageSize));
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? workspaceStatus);
     return `/academics/admin/students/handover?${params.toString()}`;
