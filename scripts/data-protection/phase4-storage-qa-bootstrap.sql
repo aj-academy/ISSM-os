@@ -20,9 +20,19 @@ create table if not exists public.users (
   institution_id uuid not null references public.institutions (id),
   email text not null,
   full_name text not null,
+  phone text,
   status text not null default 'ACTIVE',
-  created_at timestamptz not null default now()
+  disabled_at timestamptz,
+  last_login_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
+
+-- Align existing QA DBs created before phone/disabled_at/last_login_at/updated_at existed.
+alter table public.users add column if not exists phone text;
+alter table public.users add column if not exists disabled_at timestamptz;
+alter table public.users add column if not exists last_login_at timestamptz;
+alter table public.users add column if not exists updated_at timestamptz not null default now();
 
 create table if not exists public.roles (
   id uuid primary key default gen_random_uuid(),

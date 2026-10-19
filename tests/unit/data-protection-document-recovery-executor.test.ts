@@ -65,4 +65,36 @@ describe("document recovery Gate B executor wiring", () => {
     }
     expect(service).not.toMatch(/\.rpc\(\s*["']data_protection_/);
   });
+
+  it("scopes JWT GUCs to the transaction and fails closed without a DB URL", () => {
+    const executor = read("src/server/db/document-recovery-executor.ts");
+    expect(executor).toContain('await client.query("begin")');
+    expect(executor).toContain('await client.query("commit")');
+    expect(executor).toContain('await client.query("rollback")');
+    expect(executor).toContain("set_config('request.jwt.claim.sub', $1, true)");
+    expect(executor).toContain("set_config('request.jwt.claims', $1, true)");
+    expect(executor).toContain("escapeIdentifier(DOCUMENT_RECOVERY_EXECUTOR_ROLE)");
+    expect(executor).toContain("Document recovery executor is not configured");
+    expect(executor).not.toContain("createServiceRoleClient().rpc");
+    expect(executor).not.toMatch(/supabase\.rpc/);
+  });
+
+  it("binds actorUserId from verified session helpers only", () => {
+    const service = read("src/server/services/data-protection/document-recovery.ts");
+    expect(service).toContain("access.session.user.id");
+    expect(service).toContain("session.user.id");
+    expect(service).toContain("requireAdmissionsDocumentsUploader");
+    expect(service).toContain("requireCanonicalGlobalSuperAdmin");
+    // Mutating entry points must assert the app flag before any executor call.
+    const quarantine = service.indexOf("export async function quarantineAdmissionApplicationDocument");
+    const restore = service.indexOf("export async function restoreDocumentRecovery");
+    expect(service.indexOf("assertDocumentRecoveryEnabled()", quarantine)).toBeGreaterThan(quarantine);
+    expect(service.indexOf("assertDocumentRecoveryEnabled()", quarantine)).toBeLessThan(
+      service.indexOf("callDocumentRecoveryRpc", quarantine),
+    );
+    expect(service.indexOf("assertDocumentRecoveryEnabled()", restore)).toBeGreaterThan(restore);
+    expect(service.indexOf("assertDocumentRecoveryEnabled()", restore)).toBeLessThan(
+      service.indexOf("callDocumentRecoveryRpc", restore),
+    );
+  });
 });

@@ -72,7 +72,11 @@ export async function withDocumentRecoveryExecutor<T>(
     try {
       await client.query("set local statement_timeout = '60s'");
       // Membership must be granted by ops: GRANT issm_document_recovery_executor TO <login>;
-      await client.query(`set local role ${DOCUMENT_RECOVERY_EXECUTOR_ROLE}`);
+      // Role name is a fixed constant; escapeIdentifier keeps SET ROLE identifier-safe.
+      await client.query(
+        `set local role ${client.escapeIdentifier(DOCUMENT_RECOVERY_EXECUTOR_ROLE)}`,
+      );
+      // Third set_config arg `true` => transaction-local GUC (cleared on commit/rollback).
       await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [actorUserId]);
       await client.query(`select set_config('request.jwt.claim.role', $1, true)`, ["authenticated"]);
       await client.query(`select set_config('request.jwt.claims', $1, true)`, [
