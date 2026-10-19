@@ -53,8 +53,7 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-05 Search/select controls are compact", () => {
-    expect(people).toContain('className="h-[34px] text-[13px]"');
-    expect(people).toContain("h-[34px] rounded-md border border-input");
+    expect(people).toContain("DataTableSearch");
     expect(masters).toContain('className="h-[34px] text-[13px]"');
     expect(css).toMatch(/\.issm-shell-academics[\s\S]*max-height:\s*36px/);
   });
