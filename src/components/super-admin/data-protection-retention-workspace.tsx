@@ -39,11 +39,14 @@ export function DataProtectionRetentionWorkspace({
   holds,
   institutions,
   loadError,
+  enabled = false,
 }: {
   policies: RetentionPolicyItem[];
   holds: LegalHoldItem[];
   institutions: InstitutionOption[];
   loadError?: string;
+  /** Server-evaluated ISSM_RETENTION_GOVERNANCE_ENABLED. Default off. */
+  enabled?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("policies");
   const [message, setMessage] = useState<string | null>(null);
@@ -67,6 +70,17 @@ export function DataProtectionRetentionWorkspace({
       const result = await fn();
       setMessage(result.ok ? `${label} succeeded.` : result.message || `${label} failed.`);
     });
+  }
+
+  if (!enabled) {
+    return (
+      <div className="space-y-4">
+        <DataProtectionEmptyState
+          title="Retention governance not yet enabled"
+          description="Retention policies, legal holds, and eligibility checks stay unavailable while the rollout gate is off. Phase 1–4 features are unaffected. Physical purge is not available."
+        />
+      </div>
+    );
   }
 
   return (

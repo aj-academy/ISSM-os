@@ -16,11 +16,17 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireCanonicalGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { assertRetentionGovernanceEnabled } from "@/server/services/data-protection/retention-governance-gate";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
+}
+
+async function requireRetentionGovernanceAccess() {
+  assertRetentionGovernanceEnabled();
+  await requireCanonicalGlobalSuperAdmin();
 }
 
 function mapRpcError(error: { message?: string | null; code?: string | null }, context: string): never {
@@ -58,7 +64,7 @@ export async function listRetentionPolicies(input?: {
   includeInactive?: boolean;
 }): Promise<RetentionPolicyItem[]> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_data_protection_retention_policies", {
     p_institution_id: input?.institutionId || null,
@@ -80,7 +86,7 @@ export async function createRetentionPolicyDraft(input: {
   changeReason: string;
 }): Promise<RetentionPolicyItem> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("create_data_protection_retention_policy_draft", {
     p_institution_id: input.institutionId,
@@ -104,7 +110,7 @@ export async function createRetentionPolicyDraft(input: {
 
 export async function activateRetentionPolicy(policyId: string, changeReason: string) {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("activate_data_protection_retention_policy", {
     p_policy_id: policyId,
@@ -121,7 +127,7 @@ export async function activateRetentionPolicy(policyId: string, changeReason: st
 
 export async function deactivateRetentionPolicy(policyId: string, changeReason: string) {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("deactivate_data_protection_retention_policy", {
     p_policy_id: policyId,
@@ -141,7 +147,7 @@ export async function listLegalHolds(input?: {
   status?: string | null;
 }): Promise<LegalHoldItem[]> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_data_protection_legal_holds", {
     p_institution_id: input?.institutionId || null,
@@ -162,7 +168,7 @@ export async function createLegalHold(input: {
   targetRecordIds?: string[];
 }): Promise<LegalHoldItem> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("create_data_protection_legal_hold", {
     p_institution_id: input.institutionId,
@@ -185,7 +191,7 @@ export async function createLegalHold(input: {
 
 export async function approveLegalHold(holdId: string, decisionReason: string) {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("approve_data_protection_legal_hold", {
     p_hold_id: holdId,
@@ -202,7 +208,7 @@ export async function approveLegalHold(holdId: string, decisionReason: string) {
 
 export async function rejectLegalHold(holdId: string, decisionReason: string) {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("reject_data_protection_legal_hold", {
     p_hold_id: holdId,
@@ -219,7 +225,7 @@ export async function rejectLegalHold(holdId: string, decisionReason: string) {
 
 export async function releaseLegalHold(holdId: string, decisionReason: string) {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("release_data_protection_legal_hold", {
     p_hold_id: holdId,
@@ -244,7 +250,7 @@ export async function evaluateDeletionEligibility(input: {
   deletionRequestStatus?: string | null;
 }): Promise<DeletionEligibilityEvaluation> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("evaluate_data_protection_deletion_eligibility", {
     p_institution_id: input.institutionId,

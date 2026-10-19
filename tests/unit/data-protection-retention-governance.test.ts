@@ -143,10 +143,12 @@ describe("Phase 5A retention governance", () => {
     const page = read("src/app/(protected)/super-admin/data-protection/retention/page.tsx");
     expect(page).toContain("guardCanonicalGlobalSuperAdminRoute");
     expect(page).toContain("DataProtectionRetentionWorkspace");
+    expect(page).toContain("isRetentionGovernanceEnabled");
 
     const service = read("src/server/services/data-protection/retention-governance.ts");
     expect(service).toContain('import "server-only"');
     expect(service).toContain("requireCanonicalGlobalSuperAdmin");
+    expect(service).toContain("assertRetentionGovernanceEnabled");
     expect(service).toContain("evaluate_data_protection_deletion_eligibility");
     expect(service).not.toMatch(/\.delete\(/);
     expect(service).not.toMatch(/storage\.from/);
@@ -154,11 +156,13 @@ describe("Phase 5A retention governance", () => {
     const actions = read("src/server/actions/data-protection-retention.ts");
     expect(actions).toContain('"use server"');
     expect(actions).toContain("requireCanonicalGlobalSuperAdmin");
+    expect(actions).toContain("assertRetentionGovernanceEnabled");
     expect(actions).toContain("evaluateDeletionEligibilityAction");
 
     const ui = read("src/components/super-admin/data-protection-retention-workspace.tsx");
     expect(ui).toContain("Physical purge is not available");
     expect(ui).toContain("Evaluate (read-only)");
+    expect(ui).toContain("Retention governance not yet enabled");
   });
 
   it("SQL eligibility blocks student records and active legal holds", () => {

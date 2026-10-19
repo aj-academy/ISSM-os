@@ -22,6 +22,7 @@ import {
   rejectLegalHold,
   releaseLegalHold,
 } from "@/server/services/data-protection/retention-governance";
+import { assertRetentionGovernanceEnabled } from "@/server/services/data-protection/retention-governance-gate";
 
 const PATH = "/super-admin/data-protection/retention";
 
@@ -29,7 +30,8 @@ function revalidate() {
   revalidatePath(PATH);
 }
 
-async function assertGsa() {
+async function assertRetentionAccess() {
+  assertRetentionGovernanceEnabled();
   await requireCanonicalGlobalSuperAdmin();
 }
 
@@ -49,7 +51,7 @@ export async function createRetentionPolicyDraftAction(input: {
   changeReason: string;
 }): Promise<RetentionActionResult<RetentionPolicyItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await createRetentionPolicyDraft(input);
     revalidate();
     return { ok: true, result };
@@ -65,7 +67,7 @@ export async function activateRetentionPolicyAction(
   changeReason: string,
 ): Promise<RetentionActionResult<RetentionPolicyItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await activateRetentionPolicy(policyId, changeReason);
     revalidate();
     return { ok: true, result };
@@ -80,7 +82,7 @@ export async function deactivateRetentionPolicyAction(
   changeReason: string,
 ): Promise<RetentionActionResult<RetentionPolicyItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await deactivateRetentionPolicy(policyId, changeReason);
     revalidate();
     return { ok: true, result };
@@ -101,7 +103,7 @@ export async function createLegalHoldAction(input: {
   targetRecordIds?: string[];
 }): Promise<RetentionActionResult<LegalHoldItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await createLegalHold(input);
     revalidate();
     return { ok: true, result };
@@ -116,7 +118,7 @@ export async function approveLegalHoldAction(
   decisionReason: string,
 ): Promise<RetentionActionResult<LegalHoldItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await approveLegalHold(holdId, decisionReason);
     revalidate();
     return { ok: true, result };
@@ -131,7 +133,7 @@ export async function rejectLegalHoldAction(
   decisionReason: string,
 ): Promise<RetentionActionResult<LegalHoldItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await rejectLegalHold(holdId, decisionReason);
     revalidate();
     return { ok: true, result };
@@ -146,7 +148,7 @@ export async function releaseLegalHoldAction(
   decisionReason: string,
 ): Promise<RetentionActionResult<LegalHoldItem>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await releaseLegalHold(holdId, decisionReason);
     revalidate();
     return { ok: true, result };
@@ -165,7 +167,7 @@ export async function evaluateDeletionEligibilityAction(input: {
   deletionRequestStatus?: string | null;
 }): Promise<RetentionActionResult<DeletionEligibilityEvaluation>> {
   try {
-    await assertGsa();
+    await assertRetentionAccess();
     const result = await evaluateDeletionEligibility(input);
     return { ok: true, result };
   } catch (error) {

@@ -8,6 +8,7 @@ import {
   listLegalHolds,
   listRetentionPolicies,
 } from "@/server/services/data-protection/retention-governance";
+import { isRetentionGovernanceEnabled } from "@/server/services/data-protection/retention-governance-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -27,21 +28,24 @@ async function listInstitutionsForGovernance() {
 
 export default async function DataProtectionRetentionPage() {
   const session = await guardCanonicalGlobalSuperAdminRoute();
+  const enabled = isRetentionGovernanceEnabled();
   let policies: Awaited<ReturnType<typeof listRetentionPolicies>> = [];
   let holds: Awaited<ReturnType<typeof listLegalHolds>> = [];
   let institutions: Array<{ id: string; name: string }> = [];
   let loadError: string | undefined;
 
-  try {
-    [policies, holds, institutions] = await Promise.all([
-      listRetentionPolicies({ includeInactive: true }),
-      listLegalHolds({}),
-      listInstitutionsForGovernance(),
-    ]);
-  } catch (error) {
-    loadError = isAppError(error)
-      ? error.safeMessage
-      : "Retention governance could not be loaded. Apply the Phase 5A migration first.";
+  if (enabled) {
+    try {
+      [policies, holds, institutions] = await Promise.all([
+        listRetentionPolicies({ includeInactive: true }),
+        listLegalHolds({}),
+        listInstitutionsForGovernance(),
+      ]);
+    } catch (error) {
+      loadError = isAppError(error)
+        ? error.safeMessage
+        : "Retention governance could not be loaded. Apply the Phase 5A migration first.";
+    }
   }
 
   return (
@@ -63,6 +67,7 @@ export default async function DataProtectionRetentionPage() {
           holds={holds}
           institutions={institutions}
           loadError={loadError}
+          enabled={enabled}
         />
       </Suspense>
     </GlobalSuperAdminPageShell>

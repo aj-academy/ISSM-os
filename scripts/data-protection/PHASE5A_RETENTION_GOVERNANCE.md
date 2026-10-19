@@ -26,6 +26,7 @@
 - Mutating and evaluation RPCs require `is_canonical_global_super_admin()`
 - Tables: ENABLE + FORCE RLS; REVOKE ALL from `public`/`anon`/`authenticated`/`service_role`
 - App layer: `requireCanonicalGlobalSuperAdmin()` on services **and** server actions / route guard
+- Deploy safety: `ISSM_RETENTION_GOVERNANCE_ENABLED` defaults **OFF** (nav hidden, route shell, actions blocked)
 - Institution FK isolation on all governance rows
 - `RECORD_IDS` hold targets validated for `ADMISSIONS_LEAD` / `DELETION_REQUEST` ownership
 - Eligibility prefers DB-verified status/anchor/approval; caller inputs are not authoritative
