@@ -164,8 +164,8 @@ export default async function FacultyMappingsPage({
           totalPages={pageCount}
           total={total}
           pageSize={query.pageSize}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+          previousHref={hrefFor({ page: Math.max(1, query.page - 1) })}
+          nextHref={hrefFor({ page: query.page + 1 })}
         />
       </div>
 

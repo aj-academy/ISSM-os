@@ -197,9 +197,12 @@ export function AssessmentReportsWorkspace({
                 totalPages={reportPageCount}
                 total={allRows.length}
                 pageSize={reportPageSize}
-                getPageHref={(nextPage) =>
-                  assessmentReportHref(role, report.filters, { page: nextPage })
-                }
+                previousHref={assessmentReportHref(role, report.filters, {
+                  page: Math.max(1, safeReportPage - 1),
+                })}
+                nextHref={assessmentReportHref(role, report.filters, {
+                  page: safeReportPage + 1,
+                })}
               />
             </div>
           )}

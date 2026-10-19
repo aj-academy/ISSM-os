@@ -14,9 +14,15 @@ type DataTablePaginationProps = {
   /** Callback mode (client router). Required unless getPageHref is set. */
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
-  /** Link mode (server URL state). When set, Previous/Next use hrefs. */
+  /**
+   * Link mode (client parents). Do not pass from Server Components —
+   * use previousHref/nextHref instead (serializable).
+   */
   getPageHref?: (page: number) => string;
   getPageSizeHref?: (pageSize: number) => string;
+  /** RSC-safe link mode: precomputed href strings. */
+  previousHref?: string;
+  nextHref?: string;
   pageSizeOptions?: number[];
   className?: string;
   /** When false, hide pagination if only one page (Link-heavy desks). Default true. */
@@ -33,6 +39,8 @@ export function DataTablePagination({
   onPageSizeChange,
   getPageHref,
   getPageSizeHref,
+  previousHref,
+  nextHref,
   pageSizeOptions = [25, 50, 100],
   className,
   alwaysShow = true,
@@ -46,6 +54,11 @@ export function DataTablePagination({
 
   const prevDisabled = pending || atFirst;
   const nextDisabled = pending || atLast;
+  const resolvedPrevHref =
+    previousHref ?? (getPageHref && !prevDisabled ? getPageHref(page - 1) : undefined);
+  const resolvedNextHref =
+    nextHref ?? (getPageHref && !nextDisabled ? getPageHref(page + 1) : undefined);
+  const linkMode = Boolean(previousHref || nextHref || getPageHref);
 
   const pageSizeControl =
     pageSize != null && (onPageSizeChange || getPageSizeHref) ? (
@@ -102,9 +115,9 @@ export function DataTablePagination({
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {pageSizeControl}
-        {getPageHref ? (
+        {linkMode ? (
           <>
-            {prevDisabled ? (
+            {prevDisabled || !resolvedPrevHref ? (
               <Button
                 type="button"
                 size="compact"
@@ -124,10 +137,10 @@ export function DataTablePagination({
                 aria-label="Previous page"
                 className="min-h-9 min-w-[7.5rem]"
               >
-                <Link href={getPageHref(page - 1)}>‹ Previous</Link>
+                <Link href={resolvedPrevHref}>‹ Previous</Link>
               </Button>
             )}
-            {nextDisabled ? (
+            {nextDisabled || !resolvedNextHref ? (
               <Button
                 type="button"
                 size="compact"
@@ -147,7 +160,7 @@ export function DataTablePagination({
                 aria-label="Next page"
                 className="min-h-9 min-w-[6.5rem]"
               >
-                <Link href={getPageHref(page + 1)}>Next ›</Link>
+                <Link href={resolvedNextHref}>Next ›</Link>
               </Button>
             )}
           </>

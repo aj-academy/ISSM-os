@@ -238,9 +238,12 @@ export function AssessmentListView({
                 totalPages={list.pageCount}
                 total={list.total}
                 pageSize={DEFAULT_PAGE_SIZE}
-                getPageHref={(nextPage) =>
-                  assessmentListHref(basePath, filters, { page: nextPage })
-                }
+                previousHref={assessmentListHref(basePath, filters, {
+                  page: Math.max(1, list.page - 1),
+                })}
+                nextHref={assessmentListHref(basePath, filters, {
+                  page: list.page + 1,
+                })}
               />
             </div>
           )}
