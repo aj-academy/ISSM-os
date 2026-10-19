@@ -22,6 +22,7 @@ const forbiddenNames = [
   "ADMISSIONS_SECRETS_ENCRYPTION_KEY",
   "SMTP_PASSWORD",
   "SMTP_USER",
+  "ISSM_DOCUMENT_RECOVERY_DATABASE_URL",
 ];
 const forbiddenValues = [
   process.env.SUPABASE_SECRET_KEY,
@@ -32,6 +33,7 @@ const forbiddenValues = [
   process.env.ADMISSIONS_SECRETS_ENCRYPTION_KEY,
   process.env.SMTP_PASSWORD,
   process.env.SMTP_USER,
+  process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
 ].filter((value) => typeof value === "string" && value.length > 8);
 
 function walk(dir) {
