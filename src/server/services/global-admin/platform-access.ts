@@ -12,7 +12,7 @@ import {
   operationalPersonIncluded,
   pageOperationalRows,
 } from "@/lib/super-admin/operational-campus";
-import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,

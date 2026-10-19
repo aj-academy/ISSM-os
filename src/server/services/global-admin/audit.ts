@@ -20,7 +20,7 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
-import { postgrestIlikeOr } from "@/lib/super-admin/postgrest-search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";

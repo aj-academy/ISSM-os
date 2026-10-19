@@ -1,5 +1,6 @@
 export const DEFAULT_PAGE = 1;
-export const DEFAULT_PAGE_SIZE = 20;
+/** Application-wide default for growing operational datasets. */
+export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
 
 export type ListQuery = {

@@ -12,7 +12,7 @@ import {
 } from "@/components/super-admin/super-admin-icon-action";
 import { InviteUserWizard } from "@/components/super-admin/invite-user-wizard";
 import { SuperAdminModuleAdminsWorkspace } from "@/components/super-admin/module-admins-workspace";
-import { TableHeaderFilter } from "@/components/super-admin/table-header-filter";
+import { TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
