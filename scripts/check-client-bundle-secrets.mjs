@@ -23,6 +23,10 @@ const forbiddenNames = [
   "SMTP_PASSWORD",
   "SMTP_USER",
   "ISSM_DOCUMENT_RECOVERY_DATABASE_URL",
+  "ISSM_BACKUP_ENCRYPTION_KEY",
+  "ISSM_BACKUP_DATABASE_URL",
+  "ISSM_BACKUP_S3_SECRET_ACCESS_KEY",
+  "ISSM_BACKUP_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON",
 ];
 const forbiddenValues = [
   process.env.SUPABASE_SECRET_KEY,
@@ -34,6 +38,10 @@ const forbiddenValues = [
   process.env.SMTP_PASSWORD,
   process.env.SMTP_USER,
   process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
+  process.env.ISSM_BACKUP_ENCRYPTION_KEY,
+  process.env.ISSM_BACKUP_DATABASE_URL,
+  process.env.ISSM_BACKUP_S3_SECRET_ACCESS_KEY,
+  process.env.ISSM_BACKUP_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON,
 ].filter((value) => typeof value === "string" && value.length > 8);
 
 function walk(dir) {

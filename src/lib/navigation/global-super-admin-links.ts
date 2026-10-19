@@ -100,4 +100,11 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     icon: "ShieldCheck",
     group: "Data Protection",
   },
+  {
+    href: "/super-admin/data-protection/disaster-recovery",
+    label: "Disaster Recovery",
+    key: "data-protection-disaster-recovery",
+    icon: "HardDrive",
+    group: "Data Protection",
+  },
 ];

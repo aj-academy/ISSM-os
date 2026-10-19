@@ -13,6 +13,7 @@ import { requireActiveUser } from "@/server/authz/require-user";
 import type { CampusView } from "@/lib/campus/view-context";
 import { loadDashboardCampusView } from "@/server/services/campuses/access";
 import { isRetentionGovernanceEnabled } from "@/server/services/data-protection/retention-governance-gate";
+import { isDrCenterEnabled } from "@/server/services/disaster-recovery/dr-center-gate";
 
 export async function DashboardShell({
   title,
@@ -69,9 +70,12 @@ export async function DashboardShell({
   }
 
   const retentionEnabled = isRetentionGovernanceEnabled();
+  const drCenterEnabled = isDrCenterEnabled();
   const sidebarLinks = resolveSidebarLinks(roleLabel, module).filter((link) => {
     // Default-OFF Phase 5A: hide Retention nav until env flag is explicitly enabled.
     if (link.key === "data-protection-retention" && !retentionEnabled) return false;
+    // Default-OFF Phase 6A: hide Disaster Recovery nav until env flag is explicitly enabled.
+    if (link.key === "data-protection-disaster-recovery" && !drCenterEnabled) return false;
     return true;
   });
   const showNotifications = module === "ACADEMICS" && roleLabel !== "Global Super Admin";

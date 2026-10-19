@@ -1,0 +1,45 @@
+# Phase 6A — Disaster Recovery backup worker scaffold.
+# Default: DISABLED. workflow_dispatch only. No production cron.
+#
+# Does NOT run against production unless secrets are explicitly configured
+# AND ISSM_BACKUP_SCHEDULE_ENABLED / worker activation is separately authorized.
+#
+# Required (future activation) repository secrets — do not set for Phase 6A merge:
+#   ISSM_BACKUP_ENCRYPTION_KEY
+#   ISSM_BACKUP_DATABASE_URL (non-production / authorized only)
+#   Optional offsite provider credentials
+name: Disaster Recovery backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type RUN_BACKUP to acknowledge this is not an automatic production job"
+        required: true
+        type: string
+
+jobs:
+  backup-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail closed unless explicitly confirmed and schedule flag set
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          SCHEDULE_FLAG: ${{ secrets.ISSM_BACKUP_SCHEDULE_ENABLED }}
+          ENCRYPTION_KEY: ${{ secrets.ISSM_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          if [ "$CONFIRM" != "RUN_BACKUP" ]; then
+            echo "Refusing: confirmation phrase RUN_BACKUP required."
+            exit 1
+          fi
+          if [ -z "$SCHEDULE_FLAG" ] || [ "$SCHEDULE_FLAG" != "true" ]; then
+            echo "Refusing: ISSM_BACKUP_SCHEDULE_ENABLED secret is not true (default OFF)."
+            exit 1
+          fi
+          if [ -z "$ENCRYPTION_KEY" ]; then
+            echo "Refusing: ISSM_BACKUP_ENCRYPTION_KEY is NOT CONFIGURED."
+            exit 1
+          fi
+          echo "Phase 6A scaffold only — dedicated backup worker execution ships in Phase 6B."
+          exit 1
