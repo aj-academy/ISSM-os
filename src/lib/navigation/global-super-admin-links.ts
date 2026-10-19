@@ -93,4 +93,11 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     icon: "FileArchive",
     group: "Data Protection",
   },
+  {
+    href: "/super-admin/data-protection/retention",
+    label: "Retention & Holds",
+    key: "data-protection-retention",
+    icon: "ShieldCheck",
+    group: "Data Protection",
+  },
 ];
