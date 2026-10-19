@@ -22,6 +22,7 @@ export const DELETION_REQUEST_CODES = [
   "LEAD_RESTORED",
   "ARCHIVE_MISSING",
   "LEGAL_HOLD_ACTIVE",
+  "RETENTION_BLOCKED",
   "INVALID_STATE",
   "SELF_APPROVAL_DENIED",
   "SELF_DECISION_DENIED",
@@ -484,6 +485,8 @@ export function deletionRequestCodeLabel(code: DeletionRequestCode) {
       return "Deletion archive missing";
     case "LEGAL_HOLD_ACTIVE":
       return "Legal hold active";
+    case "RETENTION_BLOCKED":
+      return "Retention period not expired";
     case "INVALID_STATE":
       return "Request is no longer pending";
     case "SELF_APPROVAL_DENIED":

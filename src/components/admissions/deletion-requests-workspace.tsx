@@ -46,6 +46,7 @@ function ineligibleReason(row: StaffDeletedLeadForRequest) {
   if (row.eligibility !== "ELIGIBLE") {
     // Soft staff-safe labels only — never surface confidential hold reasons.
     if (row.eligibility === "LEGAL_HOLD_ACTIVE") return "LEGAL HOLD ACTIVE";
+    if (row.eligibility === "RETENTION_BLOCKED") return "DELETION BLOCKED";
     if (row.eligibility === "LEAD_RESTORED") return "DELETION BLOCKED";
     if (row.eligibility === "ARCHIVE_MISSING") return "DELETION BLOCKED";
     if (row.eligibility === "NOT_FOUND") return "REVIEW REQUIRED";

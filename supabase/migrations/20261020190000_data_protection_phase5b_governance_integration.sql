@@ -298,6 +298,34 @@ begin
 
   v_retention_note := coalesce(v_retention ->> 'retentionNote', 'Retention governance unavailable. Fail closed.');
 
+  -- Institution staff receive soft status only — never hold counts, reasons, or policy internals.
+  if not public.is_canonical_global_super_admin() then
+    v_retention := jsonb_build_object(
+      'available', coalesce((v_retention ->> 'available')::boolean, false),
+      'failClosed', coalesce((v_retention ->> 'failClosed')::boolean, true),
+      'recordCategory', 'ADMISSIONS_LEAD',
+      'eligibilityStatus', coalesce(v_retention ->> 'eligibilityStatus', 'REVIEW_REQUIRED'),
+      'softStatus', coalesce(v_retention ->> 'softStatus', 'REVIEW_REQUIRED'),
+      'policyId', null,
+      'policyVersion', null,
+      'policyStatus', null,
+      'retentionDurationDays', null,
+      'retentionStartEvent', null,
+      'retentionExpiresAt', null,
+      'requiresApproval', true,
+      'deletionRequestStatus', v_row.status,
+      'activeHold', false,
+      'activeHoldCount', 0,
+      'blockingReasons', '[]'::jsonb,
+      'retentionNote', format(
+        'Governance status: %s. Physical purge is not available.',
+        coalesce(v_retention ->> 'softStatus', 'REVIEW_REQUIRED')
+      ),
+      'physicalPurgeAuthorized', false
+    );
+    v_retention_note := v_retention ->> 'retentionNote';
+  end if;
+
   if v_row.status = 'PENDING'
      and v_eligibility = 'ELIGIBLE'
      and public.is_canonical_global_super_admin()
@@ -308,7 +336,7 @@ begin
   -- Active legal hold / blocked retention never allows decision eligibility.
   if coalesce(v_retention ->> 'activeHold', 'false') = 'true'
      or coalesce(v_retention ->> 'eligibilityStatus', '') = 'BLOCKED'
-     or v_eligibility = 'LEGAL_HOLD_ACTIVE' then
+     or v_eligibility in ('LEGAL_HOLD_ACTIVE', 'RETENTION_BLOCKED') then
     v_decision_eligible := false;
   end if;
 
@@ -321,6 +349,12 @@ begin
   if v_eligibility = 'LEGAL_HOLD_ACTIVE' then
     v_warnings := jsonb_build_array(
       'An active legal hold blocks approval of this deletion request.'
+    ) || v_warnings;
+  end if;
+
+  if v_eligibility = 'RETENTION_BLOCKED' then
+    v_warnings := jsonb_build_array(
+      'Retention policy blocks approval until the retention period expires.'
     ) || v_warnings;
   end if;
 
@@ -951,3 +985,82 @@ comment on function public.list_data_protection_governance_report(uuid) is
   'Phase 5B GSA governance aggregates. Never deletes. Never authorizes purge.';
 comment on function public.get_data_protection_record_governance_indicator(uuid, text, uuid) is
   'Phase 5B soft status indicator. No confidential hold reasons.';
+
+-- ---------------------------------------------------------------------------
+-- Align approve + batch approve with retention/hold blocks (single source of truth).
+-- Extends deletion-request eligibility used by approve RPCs — not preview-only.
+-- ---------------------------------------------------------------------------
+create or replace function public.data_protection_deletion_request_eligibility(
+  p_lead_id uuid
+)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_lead public.admission_leads%rowtype;
+  v_policy public.data_protection_retention_policies%rowtype;
+  v_anchor timestamptz;
+  v_expires_at timestamptz;
+begin
+  if p_lead_id is null then
+    return 'NOT_FOUND';
+  end if;
+
+  select * into v_lead
+  from public.admission_leads
+  where id = p_lead_id;
+
+  if not found then
+    return 'NOT_FOUND';
+  end if;
+
+  if v_lead.deleted_at is null then
+    return 'LEAD_RESTORED';
+  end if;
+
+  if not exists (
+    select 1
+    from public.admission_deleted_leads a
+    where a.lead_id = p_lead_id
+  ) then
+    return 'ARCHIVE_MISSING';
+  end if;
+
+  if to_regclass('public.data_protection_legal_holds') is not null
+     and public.data_protection_record_has_active_legal_hold(
+       v_lead.institution_id,
+       'ADMISSIONS_LEAD',
+       p_lead_id
+     ) then
+    return 'LEGAL_HOLD_ACTIVE';
+  end if;
+
+  -- Retention unexpired blocks approval (same gate preview uses for BLOCKED).
+  if to_regclass('public.data_protection_retention_policies') is not null then
+    select * into v_policy
+    from public.data_protection_retention_policies p
+    where p.institution_id = v_lead.institution_id
+      and p.record_category = 'ADMISSIONS_LEAD'
+      and p.policy_status = 'ACTIVE'
+    limit 1;
+
+    if found then
+      v_anchor := coalesce(v_lead.deleted_at, v_lead.created_at);
+      if v_anchor is not null then
+        v_expires_at := v_anchor + make_interval(days => v_policy.retention_duration_days);
+        if v_expires_at > now() then
+          return 'RETENTION_BLOCKED';
+        end if;
+      end if;
+    end if;
+  end if;
+
+  return 'ELIGIBLE';
+end;
+$$;
+
+revoke all on function public.data_protection_deletion_request_eligibility(uuid)
+  from public, anon, authenticated;

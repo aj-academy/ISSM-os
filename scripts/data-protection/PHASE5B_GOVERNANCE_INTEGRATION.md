@@ -6,7 +6,9 @@
 ## Scope
 
 - Live `retentionGovernance` + `retentionNote` on deletion-request preview (fail closed)
+- Staff preview redaction: soft status only (no hold counts/reasons/policy internals)
 - Soft staff indicators (`LEGAL HOLD ACTIVE`, `RETENTION ACTIVE`, …) without confidential hold reasons
+- Approve/batch eligibility returns `RETENTION_BLOCKED` when active retention window is unexpired
 - GSA governance reporting tab (real aggregates)
 - Separation of duties: hold requester cannot approve/reject own hold; policy creator cannot activate when `requires_approval`
 - No physical purge / no Gate A/B / no Storage mutations

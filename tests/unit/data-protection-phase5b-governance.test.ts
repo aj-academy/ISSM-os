@@ -25,6 +25,8 @@ describe("Phase 5B governance integration", () => {
     expect(migration).toContain("get_data_protection_record_governance_indicator");
     expect(migration).toContain("requester cannot approve their own legal hold");
     expect(migration).toContain("policy creator cannot activate a policy that requires approval");
+    expect(migration).toContain("RETENTION_BLOCKED");
+    expect(migration).toContain("Institution staff receive soft status only");
     expect(migration).toContain("physicalPurgeAuthorized");
     expect(migration).toContain("false");
     expect(migration).not.toMatch(/delete from public\.admission_leads/i);
