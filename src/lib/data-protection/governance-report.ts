@@ -4,9 +4,12 @@ export type GovernanceReport = {
   policies: Array<Record<string, unknown>>;
   coverage: Array<Record<string, unknown>>;
   activeHolds: Array<Record<string, unknown>>;
+  pendingHolds: Array<Record<string, unknown>>;
   pendingHoldReviews: Array<Record<string, unknown>>;
   blockedDeletionRequests: Array<Record<string, unknown>>;
   expiringRetention: Array<Record<string, unknown>>;
+  pendingReleaseApprovals: Array<Record<string, unknown>>;
+  policiesAwaitingApproval: Array<Record<string, unknown>>;
   physicalPurgeAuthorized: false;
 };
 
@@ -34,9 +37,12 @@ export function parseGovernanceReport(value: unknown): GovernanceReport {
     policies: code === "OK" ? asRows(record?.policies) : [],
     coverage: code === "OK" ? asRows(record?.coverage) : [],
     activeHolds: code === "OK" ? asRows(record?.activeHolds) : [],
+    pendingHolds: code === "OK" ? asRows(record?.pendingHolds) : [],
     pendingHoldReviews: code === "OK" ? asRows(record?.pendingHoldReviews) : [],
     blockedDeletionRequests: code === "OK" ? asRows(record?.blockedDeletionRequests) : [],
     expiringRetention: code === "OK" ? asRows(record?.expiringRetention) : [],
+    pendingReleaseApprovals: code === "OK" ? asRows(record?.pendingReleaseApprovals) : [],
+    policiesAwaitingApproval: code === "OK" ? asRows(record?.policiesAwaitingApproval) : [],
     physicalPurgeAuthorized: false,
   };
 }

@@ -35,6 +35,12 @@ async function requireRetentionGovernanceAccess() {
 
 function mapRpcError(error: { message?: string | null; code?: string | null }, context: string): never {
   const message = error.message ?? "";
+  if (message.includes("retention governance mutations disabled")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Retention governance mutations are disabled until the database latch is enabled.",
+    );
+  }
   if (message.includes("DATA_PROTECTION_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
@@ -247,15 +253,55 @@ export async function rejectLegalHold(holdId: string, decisionReason: string) {
   return hold;
 }
 
-export async function releaseLegalHold(holdId: string, decisionReason: string) {
+/** Phase 5C: request release only — hold stays protective until independent approval. */
+export async function requestLegalHoldRelease(holdId: string, decisionReason: string) {
   requireConfigured();
   await requireRetentionGovernanceAccess();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("release_data_protection_legal_hold", {
+  const { data, error } = await supabase.rpc("request_data_protection_legal_hold_release", {
     p_hold_id: holdId,
     p_decision_reason: decisionReason,
   });
-  if (error) mapRpcError(error, "releaseLegalHold");
+  if (error) mapRpcError(error, "requestLegalHoldRelease");
+  const hold = parseLegalHoldList({
+    code: "OK",
+    items: [(data as { hold?: unknown })?.hold ?? data],
+  }).items[0];
+  if (!hold) throw new AppError("INTERNAL_ERROR");
+  return hold;
+}
+
+/** @deprecated Prefer requestLegalHoldRelease — legacy RPC now aliases to request-only. */
+export async function releaseLegalHold(holdId: string, decisionReason: string) {
+  return requestLegalHoldRelease(holdId, decisionReason);
+}
+
+export async function approveLegalHoldRelease(holdId: string, decisionReason: string) {
+  requireConfigured();
+  await requireRetentionGovernanceAccess();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("approve_data_protection_legal_hold_release", {
+    p_hold_id: holdId,
+    p_decision_reason: decisionReason,
+  });
+  if (error) mapRpcError(error, "approveLegalHoldRelease");
+  const hold = parseLegalHoldList({
+    code: "OK",
+    items: [(data as { hold?: unknown })?.hold ?? data],
+  }).items[0];
+  if (!hold) throw new AppError("INTERNAL_ERROR");
+  return hold;
+}
+
+export async function rejectLegalHoldRelease(holdId: string, decisionReason: string) {
+  requireConfigured();
+  await requireRetentionGovernanceAccess();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("reject_data_protection_legal_hold_release", {
+    p_hold_id: holdId,
+    p_decision_reason: decisionReason,
+  });
+  if (error) mapRpcError(error, "rejectLegalHoldRelease");
   const hold = parseLegalHoldList({
     code: "OK",
     items: [(data as { hold?: unknown })?.hold ?? data],

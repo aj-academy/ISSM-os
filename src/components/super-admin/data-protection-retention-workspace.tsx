@@ -16,12 +16,14 @@ import {
 import {
   activateRetentionPolicyAction,
   approveLegalHoldAction,
+  approveLegalHoldReleaseAction,
   createLegalHoldAction,
   createRetentionPolicyDraftAction,
   deactivateRetentionPolicyAction,
   evaluateDeletionEligibilityAction,
   rejectLegalHoldAction,
-  releaseLegalHoldAction,
+  rejectLegalHoldReleaseAction,
+  requestLegalHoldReleaseAction,
 } from "@/server/actions/data-protection-retention";
 import {
   DataProtectionEmptyState,
@@ -61,8 +63,15 @@ export function DataProtectionRetentionWorkspace({
       { label: "Policies", value: policies.length },
       { label: "Active policies", value: policies.filter((p) => p.policyStatus === "ACTIVE").length },
       { label: "Legal holds", value: holds.length },
-      { label: "Active holds", value: holds.filter((h) => h.status === "ACTIVE").length },
+      {
+        label: "Active holds",
+        value: holds.filter((h) => h.status === "ACTIVE" || h.status === "PENDING_RELEASE").length,
+      },
       { label: "Pending holds", value: holds.filter((h) => h.status === "PENDING_APPROVAL").length },
+      {
+        label: "Pending release",
+        value: holds.filter((h) => h.status === "PENDING_RELEASE").length,
+      },
     ],
     [policies, holds],
   );
@@ -97,8 +106,8 @@ export function DataProtectionRetentionWorkspace({
       ) : null}
 
       <p className="m-0 text-sm text-muted-foreground">
-        Phase 5B integrates retention, legal holds, and deletion-request governance.
-        Draft retention defaults require owner/legal approval. Physical purge is not available.
+        Phase 5C adds dual-control hold release and DB mutation latch safety. Hold release
+        requires an independent approver. Physical purge is not available.
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -157,8 +166,14 @@ export function DataProtectionRetentionWorkspace({
           onReject={(id, reason) =>
             run("Reject hold", async () => rejectLegalHoldAction(id, reason))
           }
-          onRelease={(id, reason) =>
-            run("Release hold", async () => releaseLegalHoldAction(id, reason))
+          onRequestRelease={(id, reason) =>
+            run("Request hold release", async () => requestLegalHoldReleaseAction(id, reason))
+          }
+          onApproveRelease={(id, reason) =>
+            run("Approve hold release", async () => approveLegalHoldReleaseAction(id, reason))
+          }
+          onRejectRelease={(id, reason) =>
+            run("Reject hold release", async () => rejectLegalHoldReleaseAction(id, reason))
           }
         />
       ) : null}
@@ -220,8 +235,11 @@ function ReportingPanel({ report }: { report: GovernanceReport | null }) {
           { label: "Policies", value: report.policies.length },
           { label: "Coverage gaps", value: coverageGaps.length },
           { label: "Active holds", value: report.activeHolds.length },
+          { label: "Pending holds", value: report.pendingHolds.length },
+          { label: "Pending release", value: report.pendingReleaseApprovals.length },
           { label: "Hold reviews due", value: report.pendingHoldReviews.length },
           { label: "Blocked requests", value: report.blockedDeletionRequests.length },
+          { label: "Policies awaiting", value: report.policiesAwaitingApproval.length },
           { label: "Expiring (30d)", value: report.expiringRetention.length },
         ]}
       />
@@ -230,11 +248,35 @@ function ReportingPanel({ report }: { report: GovernanceReport | null }) {
       </p>
 
       <ReportSection
-        title="Active holds"
+        title="Active / pending-release holds"
         empty="No active legal holds."
         rows={report.activeHolds}
         render={(row) =>
-          `${String(row.hold_reference ?? row.id)} · ${String(row.institution_name ?? "")} · ${String(row.scope_type ?? "")}`
+          `${String(row.hold_reference ?? row.id)} · ${String(row.status ?? "")} · ${String(row.institution_name ?? "")} · ${String(row.scope_type ?? "")}`
+        }
+      />
+      <ReportSection
+        title="Pending hold approvals"
+        empty="No holds awaiting activation approval."
+        rows={report.pendingHolds}
+        render={(row) =>
+          `${String(row.hold_reference ?? row.id)} · ${String(row.institution_name ?? "")} · ${String(row.title ?? "")}`
+        }
+      />
+      <ReportSection
+        title="Pending release approvals"
+        empty="No hold releases awaiting independent approval."
+        rows={report.pendingReleaseApprovals}
+        render={(row) =>
+          `${String(row.hold_reference ?? row.id)} · ${String(row.institution_name ?? "")} · requested ${String(row.release_requested_at ?? "—")}`
+        }
+      />
+      <ReportSection
+        title="Policies awaiting approval"
+        empty="No draft policies requiring approval."
+        rows={report.policiesAwaitingApproval}
+        render={(row) =>
+          `${String(row.institution_name ?? "")} · ${String(row.record_category ?? "")} · draft v${String(row.policy_version ?? "")}`
         }
       />
       <ReportSection
@@ -460,7 +502,9 @@ function HoldsPanel({
   onCreate,
   onApprove,
   onReject,
-  onRelease,
+  onRequestRelease,
+  onApproveRelease,
+  onRejectRelease,
 }: {
   holds: LegalHoldItem[];
   institutions: InstitutionOption[];
@@ -475,7 +519,9 @@ function HoldsPanel({
   }) => void;
   onApprove: (id: string, reason: string) => void;
   onReject: (id: string, reason: string) => void;
-  onRelease: (id: string, reason: string) => void;
+  onRequestRelease: (id: string, reason: string) => void;
+  onApproveRelease: (id: string, reason: string) => void;
+  onRejectRelease: (id: string, reason: string) => void;
 }) {
   const [institutionId, setInstitutionId] = useState(institutions[0]?.id ?? "");
   const [title, setTitle] = useState("Institution legal hold");
@@ -534,7 +580,7 @@ function HoldsPanel({
       {holds.length === 0 ? (
         <DataProtectionEmptyState
           title="No legal holds"
-          description="Create a hold, then approve it. Active holds block deletion eligibility for covered records."
+          description="Create a hold, then approve it. Release requires a separate independent approval. Holds stay protective until RELEASED."
         />
       ) : (
         <div className="overflow-x-auto rounded-[12px] border border-[var(--issm-line)] bg-white">
@@ -595,11 +641,46 @@ function HoldsPanel({
                           variant="outline"
                           disabled={pending}
                           onClick={() =>
-                            onRelease(h.id, "Released after authorized counsel review.")
+                            onRequestRelease(
+                              h.id,
+                              "Release requested after authorized counsel review.",
+                            )
                           }
                         >
-                          Release
+                          Request release
                         </Button>
+                      ) : null}
+                      {h.status === "PENDING_RELEASE" ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              onApproveRelease(
+                                h.id,
+                                "Independent approval of hold release after dual-control review.",
+                              )
+                            }
+                          >
+                            Approve release
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              onRejectRelease(
+                                h.id,
+                                "Release rejected — hold remains active pending further review.",
+                              )
+                            }
+                          >
+                            Reject release
+                          </Button>
+                        </>
                       ) : null}
                     </div>
                   </td>
