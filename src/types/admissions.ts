@@ -3150,7 +3150,12 @@ export const ADMISSION_COMMUNICATION_RECIPIENT_TYPES = [
 export type AdmissionCommunicationRecipientType =
   (typeof ADMISSION_COMMUNICATION_RECIPIENT_TYPES)[number];
 
-export const ADMISSION_COMMUNICATION_TRIGGER_SOURCES = ["AUTOMATION", "MANUAL", "REMINDER"] as const;
+export const ADMISSION_COMMUNICATION_TRIGGER_SOURCES = [
+  "AUTOMATION",
+  "MANUAL",
+  "REMINDER",
+  "DIAGNOSTIC",
+] as const;
 export type AdmissionCommunicationTriggerSource =
   (typeof ADMISSION_COMMUNICATION_TRIGGER_SOURCES)[number];
 
@@ -3215,6 +3220,8 @@ export type AdmissionCommunicationJob = {
   idempotency_key: string;
   attempt_count: number;
   retry_attempt_base: number;
+  /** Null = worker global default (6). Diagnostic QA jobs use 1. */
+  max_attempts: number | null;
   claim_token: string | null;
   next_attempt_at: string | null;
   provider_message_id: string | null;

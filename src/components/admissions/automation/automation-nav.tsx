@@ -9,6 +9,7 @@ const TABS = [
   { href: "/admissions/automation/templates", label: "Templates", key: "templates" },
   { href: "/admissions/automation/channels", label: "Channels", key: "channels" },
   { href: "/admissions/automation/operations", label: "Operations", key: "operations" },
+  { href: "/admissions/automation/diagnostics", label: "Diagnostics", key: "diagnostics" },
 ] as const;
 
 export function AutomationNav({ current }: { current: (typeof TABS)[number]["key"] }) {
@@ -59,6 +60,14 @@ export function AutomationOverviewCards() {
       <AdmissionsSectionCard title="Operations" description="Inspect outbound job history, filter failures, and retry.">
         <Link href="/admissions/automation/operations" className="text-sm font-medium text-[var(--issm-primary)]">
           View operations →
+        </Link>
+      </AdmissionsSectionCard>
+      <AdmissionsSectionCard
+        title="Email diagnostics"
+        description="Send one allowlisted internal SMTP acceptance test. Never contacts applicants."
+      >
+        <Link href="/admissions/automation/diagnostics" className="text-sm font-medium text-[var(--issm-primary)]">
+          Open diagnostics →
         </Link>
       </AdmissionsSectionCard>
     </div>

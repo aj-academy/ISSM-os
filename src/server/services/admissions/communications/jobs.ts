@@ -13,6 +13,7 @@ import {
   type AdmissionCommunicationChannel,
   type AdmissionCommunicationRecipientType,
 } from "@/lib/admissions/communications/policy";
+import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -71,17 +72,21 @@ export function createAdmissionCommunicationJobQueue(client: RpcClient = createS
     },
 
     async fail(
-      job: Pick<AdmissionCommunicationJob, "id" | "claim_token">,
+      job: Pick<AdmissionCommunicationJob, "id" | "claim_token" | "max_attempts">,
       failure: { retryable: boolean; category: string; message: string },
     ) {
       if (!job.claim_token) return false;
+      const perJob =
+        typeof job.max_attempts === "number" && Number.isFinite(job.max_attempts) && job.max_attempts >= 1
+          ? Math.floor(job.max_attempts)
+          : ADMISSION_COMMUNICATION_MAX_ATTEMPTS;
       const { data, error } = await client.rpc("admissions_fail_communication_job", {
         p_job_id: job.id,
         p_claim_token: job.claim_token,
         p_retryable: failure.retryable,
         p_error_category: failure.category,
         p_error_message: failure.message,
-        p_max_attempts: ADMISSION_COMMUNICATION_MAX_ATTEMPTS,
+        p_max_attempts: perJob,
       });
       if (error) throw new Error(`COMMUNICATION_JOB_FAIL_FAILED:${error.code ?? "UNKNOWN"}`);
       return data === true;
@@ -324,6 +329,12 @@ export async function retryCommunicationJob(jobId: string): Promise<AdmissionCom
   if (!existing) throw new AppError("NOT_FOUND", "Job was not found.");
   if (!["FAILED", "CANCELLED"].includes(existing.status)) {
     throw new AppError("CONFLICT", "Only failed or cancelled jobs can be retried.");
+  }
+  if (isDiagnosticCommunicationJob(existing as AdmissionCommunicationJob)) {
+    throw new AppError(
+      "CONFLICT",
+      "Diagnostic QA jobs cannot be retried. Create a new diagnostic operation instead.",
+    );
   }
 
   const now = new Date().toISOString();

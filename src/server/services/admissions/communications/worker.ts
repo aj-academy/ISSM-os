@@ -8,6 +8,7 @@ import {
   renderTemplate,
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
+import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { sendCommunicationEmail } from "@/server/services/admissions/communications/email-adapter";
 import {
@@ -26,6 +27,7 @@ import { listMissingRequiredDocuments } from "@/server/services/admissions/docum
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+type JobQueue = ReturnType<typeof createAdmissionCommunicationJobQueue>;
 
 export type CommunicationWorkerSummary = {
   claimed: number;
@@ -33,6 +35,16 @@ export type CommunicationWorkerSummary = {
   failed: number;
   skipped: number;
 };
+
+/** Diagnostic QA jobs never schedule automatic retries (max_attempts=1 + force terminal). */
+async function failJob(
+  queue: JobQueue,
+  job: AdmissionCommunicationJobClaimed,
+  failure: { retryable: boolean; category: string; message: string },
+) {
+  const retryable = isDiagnosticCommunicationJob(job) ? false : failure.retryable;
+  return queue.fail(job, { ...failure, retryable });
+}
 
 async function loadTemplate(
   institutionId: string,
@@ -500,7 +512,7 @@ async function failPermanently(
     errorCategory: category,
     errorSummary: message,
   });
-  await queue.fail(job, { retryable: false, category, message });
+  await failJob(queue, job, { retryable: false, category, message });
   await maybeAlertTerminalCommunicationFailure(job, { retryable: false, category });
   return "failed" as const;
 }
@@ -544,7 +556,7 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
 
   if (job.channel === "WHATSAPP") {
     if (!template.whatsapp_template_name) {
-      await queue.fail(job, {
+      await failJob(queue, job, {
         retryable: false,
         category: "CONFIG_ERROR",
         message: "WhatsApp template name is not set",
@@ -583,13 +595,13 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     const waRetryable =
       isRetryableCommunicationFailure(result.category) &&
       !isPermanentCommunicationFailure(result.category);
-    await queue.fail(job, {
+    await failJob(queue, job, {
       retryable: waRetryable,
       category: result.category,
       message: safeCommunicationErrorMessage(result.message),
     });
     await maybeAlertTerminalCommunicationFailure(job, {
-      retryable: waRetryable,
+      retryable: isDiagnosticCommunicationJob(job) ? false : waRetryable,
       category: result.category,
     });
     return "failed" as const;
@@ -623,13 +635,13 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
   const emailRetryable =
     isRetryableCommunicationFailure(result.category) &&
     !isPermanentCommunicationFailure(result.category);
-  await queue.fail(job, {
+  await failJob(queue, job, {
     retryable: emailRetryable,
     category: result.category,
     message: safeCommunicationErrorMessage(result.message),
   });
   await maybeAlertTerminalCommunicationFailure(job, {
-    retryable: emailRetryable,
+    retryable: isDiagnosticCommunicationJob(job) ? false : emailRetryable,
     category: result.category,
   });
   return "failed" as const;
@@ -649,13 +661,13 @@ export async function processClaimedJobs(options: { limit?: number } = {}): Prom
       else failed += 1;
     } catch (error) {
       failed += 1;
-      await queue.fail(job, {
+      await failJob(queue, job, {
         retryable: true,
         category: "INTERNAL_ERROR",
         message: safeCommunicationErrorMessage(error instanceof Error ? error.message : "Worker error"),
       });
       await maybeAlertTerminalCommunicationFailure(job, {
-        retryable: true,
+        retryable: isDiagnosticCommunicationJob(job) ? false : true,
         category: "INTERNAL_ERROR",
       });
     }
