@@ -98,7 +98,7 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
   it("removes Modules from primary navigation while keeping Roles & Permissions", () => {
     expect(globalSuperAdminNavLinks.some((link) => link.key === "modules")).toBe(false);
     expect(globalSuperAdminNavLinks.some((link) => link.key === "roles")).toBe(true);
-    expect(globalSuperAdminNavLinks).toHaveLength(13);
+    expect(globalSuperAdminNavLinks).toHaveLength(14);
     expect(globalSuperAdminNavLinks.map((link) => link.group)).not.toContain("System");
   });
 
