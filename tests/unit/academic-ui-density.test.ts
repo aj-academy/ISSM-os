@@ -11,7 +11,6 @@ describe("Academics UI density standardization contracts", () => {
   const shell = read("src/components/layout/issm-app-shell.tsx");
   const people = read("src/components/people/people-workspace.tsx");
   const masters = read("src/components/academic/academic-workspace.tsx");
-  const pagination = read("src/components/academic/academic-pagination.tsx");
   const button = read("src/components/ui/button.tsx");
   const adminDash = read("src/app/(protected)/academics/admin/page.tsx");
   const admissionsTeam = read("src/components/admissions/team-workspace.tsx");

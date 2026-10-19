@@ -15,7 +15,6 @@ import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { useAcademicToast } from "@/components/academic/academic-toast";
 import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   academicsHandoverStatusLabel,
   academicsSetupStatusLabel,
