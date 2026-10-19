@@ -793,6 +793,254 @@ async function main() {
       assert(docs[0].quarantined_at === null, "no silent hide on failed copy");
       assert(docs[0].is_current === true, "original remains current");
     });
+
+    // --- Critical failure / retry scenarios (Phase 4 remaining QA) ---
+
+    await check("interrupted quarantine: COPYING with no soft-hide", async () => {
+      const docId = "e1000000-0000-4000-8000-000000000100";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',11,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/interrupt`],
+      );
+      const started = await asActor(client, IDS.uploader, () =>
+        begin(docId, "Interrupted after begin (copy simulated outside DB)", "idem-interrupt-1"),
+      );
+      assert(started.rows[0].operation_status === "COPYING", "must stay COPYING until finalize");
+      const { rows: docs } = await client.query(
+        `select quarantined_at, quarantine_recovery_id, is_current
+         from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].quarantined_at === null, "interrupt must not soft-hide");
+      assert(docs[0].quarantine_recovery_id === null, "interrupt must not attach recovery id");
+      assert(docs[0].is_current === true, "document remains current after interrupt");
+    });
+
+    await check("finalize rejects invalid checksum (DB update aborted, no soft-hide)", async () => {
+      const docId = "e1000000-0000-4000-8000-000000000101";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',13,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/bad-checksum`],
+      );
+      const started = await asActor(client, IDS.uploader, () =>
+        begin(docId, "Checksum gate before soft-hide", "idem-bad-checksum"),
+      );
+      const recoveryId = started.rows[0].id;
+      await expectError(
+        asActor(client, IDS.uploader, () =>
+          client.query(
+            `select * from public.data_protection_finalize_document_quarantine(
+               $1,$2,$3,13,'application/pdf',null,$4
+             )`,
+            [recoveryId, `${IDS.inst}/recovery/${recoveryId}/x`, "not-a-valid-sha256", "corr-bad-ck"],
+          ),
+        ),
+        "checksum",
+      );
+      const { rows: docs } = await client.query(
+        `select quarantined_at from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].quarantined_at === null, "invalid checksum must not soft-hide");
+      const { rows: rec } = await client.query(
+        `select operation_status from public.data_protection_document_recovery where id=$1`,
+        [recoveryId],
+      );
+      assert(rec[0].operation_status === "COPYING", "row remains COPYING after rejected finalize");
+    });
+
+    await check("audit failure during finalize rolls back soft-hide", async () => {
+      const docId = "e1000000-0000-4000-8000-000000000102";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',17,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/audit-fail`],
+      );
+      const started = await asActor(client, IDS.uploader, () =>
+        begin(docId, "Audit failure atomicity", "idem-audit-fail"),
+      );
+      const recoveryId = started.rows[0].id;
+      const checksum = "a".repeat(64);
+      await client.query(`
+        create or replace function public.data_protection_write_document_audit(
+          p_institution_id uuid, p_actor_user_id uuid, p_actor_role text, p_action text,
+          p_entity_id uuid, p_after jsonb, p_reason text, p_request_id text
+        ) returns void language plpgsql security definer set search_path = public as $$
+        begin
+          raise exception 'FORCED_DOCUMENT_AUDIT_FAILURE';
+        end;
+        $$;
+      `);
+      let failed = false;
+      try {
+        await asActor(client, IDS.uploader, () =>
+          client.query(
+            `select * from public.data_protection_finalize_document_quarantine(
+               $1,$2,$3,17,'application/pdf',null,$4
+             )`,
+            [recoveryId, `${IDS.inst}/recovery/${recoveryId}/a`, checksum, "corr-audit-fail"],
+          ),
+        );
+      } catch {
+        failed = true;
+      }
+      assert(failed, "finalize must fail when audit raises");
+      const { rows: docs } = await client.query(
+        `select quarantined_at from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].quarantined_at === null, "audit failure must roll back soft-hide");
+      const { rows: rec } = await client.query(
+        `select operation_status from public.data_protection_document_recovery where id=$1`,
+        [recoveryId],
+      );
+      assert(rec[0].operation_status === "COPYING", "recovery status rolled back to COPYING");
+      // Restore audit helper from Gate A migration for remaining tests
+      const mig = readSql(
+        "supabase/migrations/20261016190000_data_protection_document_recovery.sql",
+      );
+      const auditFrag = mig.match(
+        /create or replace function public\.data_protection_write_document_audit\([\s\S]*?revoke all on function public\.data_protection_write_document_audit[\s\S]*?;/,
+      )?.[0];
+      assert(Boolean(auditFrag), "could not restore audit function from migration");
+      await client.query(auditFrag);
+    });
+
+    await check("safe retry after interrupt: idempotent begin then finalize", async () => {
+      const docId = "e1000000-0000-4000-8000-000000000103";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',19,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/retry`],
+      );
+      const key = "idem-safe-retry";
+      const first = await asActor(client, IDS.uploader, () =>
+        begin(docId, "Retry after interrupted copy", key),
+      );
+      const again = await asActor(client, IDS.uploader, () =>
+        begin(docId, "Retry after interrupted copy", key),
+      );
+      assert(again.rows[0].id === first.rows[0].id, "retry begin must reuse recovery row");
+      assert(again.rows[0].operation_status === "COPYING", "still COPYING before finalize");
+      const recoveryId = first.rows[0].id;
+      const checksum = "b".repeat(64);
+      const finalized = await asActor(client, IDS.uploader, () =>
+        client.query(
+          `select * from public.data_protection_finalize_document_quarantine(
+             $1,$2,$3,19,'application/pdf',null,$4
+           )`,
+          [recoveryId, `${IDS.inst}/recovery/${recoveryId}/retry`, checksum, "corr-retry"],
+        ),
+      );
+      assert(finalized.rows[0].operation_status === "QUARANTINED", "retry finalize must quarantine");
+      const { rows: docs } = await client.query(
+        `select quarantined_at, quarantine_recovery_id from public.admission_application_documents where id=$1`,
+        [docId],
+      );
+      assert(docs[0].quarantined_at !== null, "soft-hide after successful retry finalize");
+      assert(docs[0].quarantine_recovery_id === recoveryId, "recovery id attached once");
+    });
+
+    // --- Gate B latch design (isolated only; not production activation) ---
+    await check("Gate B latch bootstrap: wrappers + least-privilege role", async () => {
+      const latchSql = readSql("scripts/data-protection/gate-b-latch-bootstrap.sql");
+      await client.query(latchSql);
+      const { rows: flags } = await client.query(
+        `select document_recovery_mutations_enabled from public.data_protection_runtime_flags where id=1`,
+      );
+      assert(flags[0].document_recovery_mutations_enabled === false, "latch defaults OFF");
+    });
+
+    await check("Gate B: executor with latch OFF cannot mutate", async () => {
+      await client.query("begin");
+      try {
+        await client.query("set local role issm_document_recovery_executor");
+        await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [IDS.uploader]);
+        let blocked = false;
+        try {
+          await client.query(
+            `select * from public.data_protection_begin_document_quarantine($1,$2,$3,$4)`,
+            [
+              "e1000000-0000-4000-8000-000000000001",
+              "should be blocked by latch",
+              "idem-gateb-off",
+              "corr-gateb-off",
+            ],
+          );
+        } catch (error) {
+          blocked = String(error?.message ?? error).includes("DATA_PROTECTION_FORBIDDEN");
+          assert(blocked, `expected latch FORBIDDEN, got: ${error?.message ?? error}`);
+        }
+        assert(blocked, "executor must be blocked while latch OFF");
+      } finally {
+        try {
+          await client.query("rollback");
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+
+    await check("Gate B: authenticated still lacks EXECUTE when latch ON", async () => {
+      await client.query(
+        `update public.data_protection_runtime_flags
+         set document_recovery_mutations_enabled = true, updated_at = now()
+         where id = 1`,
+      );
+      await expectError(
+        asUser(client, IDS.uploader, () =>
+          begin("e1000000-0000-4000-8000-000000000004", "auth bypass attempt", "idem-gateb-auth"),
+        ),
+        "permission denied",
+      );
+    });
+
+    await check("Gate B: executor with latch ON can begin (app flag still separate)", async () => {
+      const docId = "e1000000-0000-4000-8000-00000000009a";
+      await client.query(
+        `insert into public.admission_application_documents
+           (id, institution_id, application_id, document_type_id, storage_bucket, storage_path,
+            mime_type, file_size_bytes, document_status)
+         values ($1,$2,$3,$4,'admission-documents',$5,'application/pdf',23,'UPLOADED')`,
+        [docId, IDS.inst, IDS.app, IDS.typeOther, `${IDS.inst}/applications/${IDS.app}/gateb`],
+      );
+      await client.query("begin");
+      let row;
+      try {
+        await client.query("set local role issm_document_recovery_executor");
+        await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [IDS.uploader]);
+        const out = await client.query(
+          `select * from public.data_protection_begin_document_quarantine($1,$2,$3,$4)`,
+          [docId, "Gate B executor path", "idem-gateb-on", "corr-gateb-on"],
+        );
+        row = out.rows[0];
+        await client.query("commit");
+      } catch (error) {
+        try {
+          await client.query("rollback");
+        } catch {
+          /* ignore */
+        }
+        throw error;
+      }
+      assert(row.operation_status === "COPYING", "executor+latch ON must allow begin");
+      // Leave latch OFF after design verification (no production activation)
+      await client.query(
+        `update public.data_protection_runtime_flags
+         set document_recovery_mutations_enabled = false, updated_at = now()
+         where id = 1`,
+      );
+    });
   } finally {
     await client.end().catch(() => {});
     await pg.stop().catch(() => {});
