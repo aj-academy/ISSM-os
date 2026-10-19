@@ -4,6 +4,7 @@ import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Filter, Inbox, Search } from "lucide-react";
+import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -1056,7 +1057,19 @@ export function AdmissionsApplicationsWorkspace({
                     <th className="hidden lg:table-cell">Awarding University</th>
                     <th className="hidden xl:table-cell">Owner</th>
                     <th>Current Round</th>
-                    <th className="hidden sm:table-cell">Round Status</th>
+                    <th className="hidden sm:table-cell">
+                      <TableHeaderFilter
+                        label="Round Status"
+                        value={filters.roundStatus}
+                        options={BUSINESS_ROUND_STATUS_FILTERS.map((status) => ({
+                          value: status,
+                          label: status,
+                        }))}
+                        onChange={(value) => {
+                          router.push(hrefFor({ roundStatus: value, page: 1 }));
+                        }}
+                      />
+                    </th>
                     <th className="hidden lg:table-cell">Next Action</th>
                     <th className="hidden lg:table-cell">Last Activity</th>
                     <th>Actions</th>
@@ -1128,20 +1141,14 @@ export function AdmissionsApplicationsWorkspace({
                 </tbody>
               </AdmissionsDataTable>
             )}
-            {totalPages > 1 ? (
-              <div className="mt-3 flex gap-2">
-                {page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
-                  </Button>
-                ) : null}
-                {page < totalPages ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
+            <DataTablePagination
+              className="mt-3"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+              alwaysShow
+            />
           </AdmissionsSectionCard>
         </>
       ) : null}

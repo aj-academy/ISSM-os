@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { admissionsListOffset, admissionsUserSearchSchema } from "@/lib/validation/admissions";
 import { requireAdmissionsSuperAdmin } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -44,7 +45,8 @@ export async function searchAdmissionsEligibleUsers(input: unknown) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`full_name.ilike.%${term}%,email.ilike.%${term}%`);
+    const filters = postgrestIlikeOr(["full_name", "email"], term);
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request.range(from, from + query.pageSize - 1);

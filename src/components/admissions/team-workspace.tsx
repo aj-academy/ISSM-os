@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
+import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -225,10 +226,15 @@ export function AdmissionsTeamWorkspace({
     resetResult;
   const hasActiveFilters = Boolean(search.trim()) || (status && status !== "ALL");
 
-  function hrefFor(next: { page?: number; search?: string; status?: string }) {
+  function hrefFor(next: {
+    page?: number;
+    search?: string;
+    status?: string;
+    pageSize?: number;
+  }) {
     const params = new URLSearchParams();
     params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
+    params.set("pageSize", String(next.pageSize ?? pageSize));
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? status);
     return `${BASE}?${params.toString()}`;
@@ -470,7 +476,19 @@ export function AdmissionsTeamWorkspace({
                       <th>Staff</th>
                       <th>Email</th>
                       <th>Admissions Role</th>
-                      <th>Status</th>
+                      <th>
+                        <TableHeaderFilter
+                          label="Status"
+                          value={status}
+                          options={ADMISSIONS_MEMBERSHIP_STATUSES.map((value) => ({
+                            value,
+                            label: ADMISSIONS_MEMBERSHIP_STATUS_LABELS[value],
+                          }))}
+                          onChange={(value) => {
+                            router.push(hrefFor({ status: value, page: 1 }));
+                          }}
+                        />
+                      </th>
                       <th>Assigned Work</th>
                       <th className="w-[1%] whitespace-nowrap">Actions</th>
                     </tr>
@@ -572,31 +590,17 @@ export function AdmissionsTeamWorkspace({
             </>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-3 text-sm">
-            <p className="m-0 text-[var(--issm-muted)]">
-              Page {page} of {pageCount}
-            </p>
-            <div className="flex gap-2">
-              {page <= 1 ? (
-                <Button type="button" variant="outline" size="sm" disabled>
-                  Previous
-                </Button>
-              ) : (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={hrefFor({ page: Math.max(1, page - 1) })}>Previous</Link>
-                </Button>
-              )}
-              {page >= pageCount ? (
-                <Button type="button" variant="outline" size="sm" disabled>
-                  Next
-                </Button>
-              ) : (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={hrefFor({ page: Math.min(pageCount, page + 1) })}>Next</Link>
-                </Button>
-              )}
-            </div>
-          </div>
+          <DataTablePagination
+            className="border-t border-[var(--issm-line)] pt-3"
+            page={page}
+            totalPages={pageCount}
+            total={total}
+            pageSize={pageSize}
+            pending={pending}
+            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+            getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+            alwaysShow
+          />
         </div>
       </AdmissionsSectionCard>
 

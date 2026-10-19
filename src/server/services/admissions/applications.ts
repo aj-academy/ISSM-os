@@ -11,6 +11,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionApplicationCreateSchema,
   admissionApplicationDraftUpdateSchema,
@@ -367,7 +368,11 @@ export async function listApplications(input: unknown) {
   const searchTerm = query.search ? sanitizeSearchTerm(query.search) : "";
   const searchApplicantIds = query.search
     ? await (async () => {
-        const applicantOr = `first_name.ilike.%${searchTerm}%,middle_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%,email.ilike.%${searchTerm}%,mobile.ilike.%${searchTerm}%`;
+        const applicantOr = postgrestIlikeOr(
+          ["first_name", "middle_name", "last_name", "email", "mobile"],
+          searchTerm,
+        );
+        if (!applicantOr) return [];
         const { count, error: countError } = await supabase
           .from("admission_applicants")
           .select("id", { count: "exact", head: true })
@@ -475,9 +480,10 @@ export async function listApplications(input: unknown) {
   }
 
   async function fetchSearchMatches() {
-    const byNumber = await fetchBoundedApplications((request) =>
-      request.ilike("application_number", `%${searchTerm}%`),
-    );
+    const applicationNumberFilter = postgrestIlikeOr(["application_number"], searchTerm);
+    const byNumber = applicationNumberFilter
+      ? await fetchBoundedApplications((request) => request.or(applicationNumberFilter))
+      : [];
     const byApplicant = [];
     for (const ids of chunkIds(searchApplicantIds ?? [], APPLICATION_SEARCH_ID_CHUNK)) {
       byApplicant.push(

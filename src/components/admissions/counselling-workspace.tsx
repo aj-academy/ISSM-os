@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Filter } from "lucide-react";
+import { DataTablePagination } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -436,48 +437,16 @@ export function AdmissionsCounsellingWorkspace({
         </AdmissionsDataTable>
       ) : null}
 
-      {total > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--issm-muted)]">
-          <p className="m-0">
-            Showing {(filters.page - 1) * filters.pageSize + 1}–
-            {Math.min(filters.page * filters.pageSize, total)} of {total}
-          </p>
-          <div className="flex gap-2">
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              disabled={filters.page <= 1}
-            >
-              <Link
-                href={hrefFor({ page: Math.max(1, filters.page - 1) })}
-                aria-disabled={filters.page <= 1}
-                className={filters.page <= 1 ? "pointer-events-none opacity-50" : undefined}
-              >
-                Previous
-              </Link>
-            </Button>
-            <span className="inline-flex items-center px-1">
-              Page {filters.page} / {totalPages}
-            </span>
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              disabled={filters.page >= totalPages}
-            >
-              <Link
-                href={hrefFor({ page: Math.min(totalPages, filters.page + 1) })}
-                aria-disabled={filters.page >= totalPages}
-                className={
-                  filters.page >= totalPages ? "pointer-events-none opacity-50" : undefined
-                }
-              >
-                Next
-              </Link>
-            </Button>
-          </div>
-        </div>
+      {configured && !loadError ? (
+        <DataTablePagination
+          page={filters.page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={filters.pageSize}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+          alwaysShow
+        />
       ) : null}
 
       <AdmissionsModal

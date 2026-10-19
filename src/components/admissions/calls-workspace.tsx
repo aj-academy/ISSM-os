@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { Phone } from "lucide-react";
+import { DataTablePagination } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { CallsMultiSelect } from "@/components/admissions/calls-multi-select";
 import {
@@ -709,34 +710,17 @@ export function AdmissionsCallsWorkspace({
               })}
             </div>
 
-            {totalPages > 1 ? (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                <p className="m-0 text-xs text-[var(--issm-muted)]">
-                  Showing {(filters.page - 1) * filters.pageSize + 1}–
-                  {Math.min(filters.page * filters.pageSize, total)} of {total}
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={filters.page <= 1}
-                    onClick={() => navigate({ page: Math.max(1, filters.page - 1) })}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={filters.page >= totalPages}
-                    onClick={() => navigate({ page: Math.min(totalPages, filters.page + 1) })}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            ) : null}
+            <DataTablePagination
+              className="mt-4"
+              page={filters.page}
+              totalPages={totalPages}
+              total={total}
+              pageSize={filters.pageSize}
+              pending={pending}
+              getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+              getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+              alwaysShow
+            />
           </>
         )}
       </AdmissionsSectionCard>
