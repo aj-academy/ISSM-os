@@ -15,12 +15,14 @@ import { requireCanonicalGlobalSuperAdmin } from "@/server/authz/require-user";
 import {
   activateRetentionPolicy,
   approveLegalHold,
+  approveLegalHoldRelease,
   createLegalHold,
   createRetentionPolicyDraft,
   deactivateRetentionPolicy,
   evaluateDeletionEligibility,
   rejectLegalHold,
-  releaseLegalHold,
+  rejectLegalHoldRelease,
+  requestLegalHoldRelease,
 } from "@/server/services/data-protection/retention-governance";
 import { assertRetentionGovernanceEnabled } from "@/server/services/data-protection/retention-governance-gate";
 
@@ -143,13 +145,52 @@ export async function rejectLegalHoldAction(
   }
 }
 
-export async function releaseLegalHoldAction(
+/** Phase 5C: request release (first control). Hold stays active until approval. */
+export async function requestLegalHoldReleaseAction(
   holdId: string,
   decisionReason: string,
 ): Promise<RetentionActionResult<LegalHoldItem>> {
   try {
     await assertRetentionAccess();
-    const result = await releaseLegalHold(holdId, decisionReason);
+    const result = await requestLegalHoldRelease(holdId, decisionReason);
+    revalidate();
+    return { ok: true, result };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, code: safe.code };
+  }
+}
+
+/** @deprecated Prefer requestLegalHoldReleaseAction */
+export async function releaseLegalHoldAction(
+  holdId: string,
+  decisionReason: string,
+): Promise<RetentionActionResult<LegalHoldItem>> {
+  return requestLegalHoldReleaseAction(holdId, decisionReason);
+}
+
+export async function approveLegalHoldReleaseAction(
+  holdId: string,
+  decisionReason: string,
+): Promise<RetentionActionResult<LegalHoldItem>> {
+  try {
+    await assertRetentionAccess();
+    const result = await approveLegalHoldRelease(holdId, decisionReason);
+    revalidate();
+    return { ok: true, result };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, code: safe.code };
+  }
+}
+
+export async function rejectLegalHoldReleaseAction(
+  holdId: string,
+  decisionReason: string,
+): Promise<RetentionActionResult<LegalHoldItem>> {
+  try {
+    await assertRetentionAccess();
+    const result = await rejectLegalHoldRelease(holdId, decisionReason);
     revalidate();
     return { ok: true, result };
   } catch (error) {

@@ -222,6 +222,9 @@ export type CentralizedTrashItem = {
   deletionReason: string | null;
   recoveryStatus: string;
   source: string | null;
+  /** Phase 5C soft indicator — never confidential hold reason text. */
+  governanceSoftStatus?: string | null;
+  governanceSoftLabel?: string | null;
 };
 
 export type CentralizedTrashModuleFilter = "ALL" | "ADMISSIONS";

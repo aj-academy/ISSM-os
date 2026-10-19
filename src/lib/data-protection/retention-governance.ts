@@ -33,6 +33,7 @@ export type RetentionPolicyStatus = (typeof RETENTION_POLICY_STATUSES)[number];
 export const LEGAL_HOLD_STATUSES = [
   "PENDING_APPROVAL",
   "ACTIVE",
+  "PENDING_RELEASE",
   "REJECTED",
   "RELEASED",
   "CANCELLED",
@@ -138,6 +139,7 @@ export type LegalHoldItem = {
   status: LegalHoldStatus;
   authorizedOwnerUserId: string;
   requestedByUserId: string;
+  releaseRequestedByUserId: string | null;
   startAt: string | null;
   reviewAt: string | null;
   releasedAt: string | null;
@@ -272,6 +274,9 @@ export function parseLegalHoldList(payload: unknown): { code: string; items: Leg
         asString(row.authorized_owner_user_id) ?? asString(row.authorizedOwnerUserId) ?? "",
       requestedByUserId:
         asString(row.requested_by_user_id) ?? asString(row.requestedByUserId) ?? "",
+      releaseRequestedByUserId:
+        asString(row.release_requested_by_user_id) ??
+        asString(row.releaseRequestedByUserId),
       startAt: asString(row.start_at) ?? asString(row.startAt),
       reviewAt: asString(row.review_at) ?? asString(row.reviewAt),
       releasedAt: asString(row.released_at) ?? asString(row.releasedAt),

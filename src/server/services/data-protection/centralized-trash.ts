@@ -1,6 +1,9 @@
 import "server-only";
 
 import {
+  governanceSoftStatusLabel,
+} from "@/lib/data-protection/deletion-requests";
+import {
   isCentralizedTrashModuleFilter,
   isRecoverableTrashEntityType,
   type CentralizedTrashItem,
@@ -14,6 +17,7 @@ import {
 } from "@/lib/data-protection/lead-restore";
 import { AppError } from "@/lib/errors/app-error";
 import { requireCanonicalGlobalSuperAdmin } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   listDeletedLeadsForDataProtection,
   previewAdmissionLeadRestore,
@@ -25,7 +29,10 @@ export type CentralizedTrashList = CentralizedTrashListPayload & {
   items: Array<DeletedLeadListItem & CentralizedTrashItem>;
 };
 
-function mapLeadItem(row: DeletedLeadListItem): DeletedLeadListItem & CentralizedTrashItem {
+function mapLeadItem(
+  row: DeletedLeadListItem,
+  soft?: { softStatus: string | null; label: string | null },
+): DeletedLeadListItem & CentralizedTrashItem {
   return {
     ...row,
     entityType: "ADMISSIONS_LEAD",
@@ -36,7 +43,48 @@ function mapLeadItem(row: DeletedLeadListItem): DeletedLeadListItem & Centralize
     campusName: null,
     deletionReason: row.deletionReason,
     recoveryStatus: row.code,
+    governanceSoftStatus: soft?.softStatus ?? null,
+    governanceSoftLabel:
+      soft?.label ??
+      (soft?.softStatus ? governanceSoftStatusLabel(soft.softStatus) : null),
   };
+}
+
+async function loadLeadGovernanceIndicators(
+  leadIds: string[],
+): Promise<Map<string, { softStatus: string | null; label: string | null }>> {
+  const map = new Map<string, { softStatus: string | null; label: string | null }>();
+  if (leadIds.length === 0) return map;
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase.rpc(
+      "list_data_protection_lead_governance_indicators",
+      { p_lead_ids: leadIds },
+    );
+    if (error) return map;
+    const payload = data as { items?: Array<Record<string, unknown>> } | null;
+    const items = Array.isArray(payload?.items) ? payload.items : [];
+    for (const item of items) {
+      const leadId = String(item.leadId ?? item.lead_id ?? "");
+      if (!leadId) continue;
+      const softStatus =
+        typeof item.softStatus === "string"
+          ? item.softStatus
+          : typeof item.soft_status === "string"
+            ? item.soft_status
+            : null;
+      const label =
+        typeof item.label === "string"
+          ? item.label
+          : softStatus
+            ? governanceSoftStatusLabel(softStatus)
+            : null;
+      map.set(leadId, { softStatus, label });
+    }
+  } catch {
+    // Soft indicators are optional until Phase 5C SQL is applied.
+  }
+  return map;
 }
 
 function rejectUnsupportedEntity(entityType: string): never {
@@ -81,10 +129,12 @@ export async function listCentralizedTrash(query: {
     offset: query.offset,
   });
 
+  const indicators = await loadLeadGovernanceIndicators(leadList.items.map((row) => row.leadId));
+
   return {
     ...leadList,
     moduleFilter,
-    items: leadList.items.map(mapLeadItem),
+    items: leadList.items.map((row) => mapLeadItem(row, indicators.get(row.leadId))),
     supportedModules: ["ALL", "ADMISSIONS"],
     coverageNote:
       "Recoverable coverage is limited to Admissions leads. Academics, Placements, students, and fees remain unsupported or protected.",
