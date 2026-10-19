@@ -45,13 +45,16 @@ describe("Phase 5A retention governance", () => {
     expect(migration).toContain("force row level security");
     expect(migration).toMatch(/revoke all on table public\.data_protection_retention_policies/i);
     expect(migration).toMatch(/revoke all on table public\.data_protection_legal_holds/i);
+    expect(migration).toMatch(/from public, anon, authenticated, service_role/i);
+    expect(migration).toContain("LEGAL_HOLD_ACTIVE");
+    expect(migration).toContain("data_protection_deletion_request_eligibility");
+    expect(migration).toContain("pg_advisory_xact_lock");
     expect(migration).toContain("physicalPurgeAuthorized");
     expect(migration).toContain("false");
     expect(migration).not.toMatch(/delete from public\.admission_leads/i);
     expect(migration).not.toMatch(/truncate /i);
     expect(migration).not.toMatch(/storage\.objects/i);
     expect(migration).toContain("set search_path = public");
-    expect(migration).toContain("SECURITY DEFINER".toLowerCase() === "security definer" || true);
     expect(migration.toLowerCase()).toContain("security definer");
   });
 
@@ -150,6 +153,7 @@ describe("Phase 5A retention governance", () => {
 
     const actions = read("src/server/actions/data-protection-retention.ts");
     expect(actions).toContain('"use server"');
+    expect(actions).toContain("requireCanonicalGlobalSuperAdmin");
     expect(actions).toContain("evaluateDeletionEligibilityAction");
 
     const ui = read("src/components/super-admin/data-protection-retention-workspace.tsx");

@@ -24,9 +24,19 @@
 ## Security
 
 - Mutating and evaluation RPCs require `is_canonical_global_super_admin()`
-- Tables: ENABLE + FORCE RLS; REVOKE ALL from `public`/`anon`/`authenticated`
-- App layer: `requireCanonicalGlobalSuperAdmin()` / route guard
+- Tables: ENABLE + FORCE RLS; REVOKE ALL from `public`/`anon`/`authenticated`/`service_role`
+- App layer: `requireCanonicalGlobalSuperAdmin()` on services **and** server actions / route guard
 - Institution FK isolation on all governance rows
+- `RECORD_IDS` hold targets validated for `ADMISSIONS_LEAD` / `DELETION_REQUEST` ownership
+- Eligibility prefers DB-verified status/anchor/approval; caller inputs are not authoritative
+- Active legal holds return `LEGAL_HOLD_ACTIVE` from `data_protection_deletion_request_eligibility`
+- Activation uses `pg_advisory_xact_lock` per institution/category
+- Phase 5A eligibility never sets `physicalPurgeAuthorized: true`
+
+## Isolated QA
+
+- Bootstrap: `scripts/data-protection/phase5a-retention-qa-bootstrap.sql` (QA only)
+- Runner: `scripts/data-protection/phase5a-retention-rpc-qa.mjs` (loads `.env.storage-qa.local`, refuses production)
 
 ## Phase 5B (recommended next)
 
