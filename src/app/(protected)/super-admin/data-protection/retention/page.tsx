@@ -4,8 +4,10 @@ import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admi
 import { isAppError } from "@/lib/errors/app-error";
 import { guardCanonicalGlobalSuperAdminRoute } from "@/server/authz/guard-route";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type { GovernanceReport } from "@/lib/data-protection/governance-report";
 import {
   listGovernanceInstitutions,
+  listGovernanceReport,
   listLegalHolds,
   listRetentionPolicies,
 } from "@/server/services/data-protection/retention-governance";
@@ -61,24 +63,27 @@ export default async function DataProtectionRetentionPage() {
   let policies: Awaited<ReturnType<typeof listRetentionPolicies>> = [];
   let holds: Awaited<ReturnType<typeof listLegalHolds>> = [];
   let institutions: Array<{ id: string; name: string }> = [];
+  let report: GovernanceReport | null = null;
   let loadError: string | undefined;
 
   if (enabled) {
     try {
-      const [policyRows, holdRows, institutionRows] = await Promise.all([
+      const [policyRows, holdRows, institutionRows, reportRow] = await Promise.all([
         listRetentionPolicies({ includeInactive: true }),
         listLegalHolds({}),
         listInstitutionsForGovernance(),
+        listGovernanceReport({}).catch(() => null),
       ]);
       policies = policyRows;
       holds = holdRows;
+      report = reportRow;
       // Prefer direct institution reads; fall back to SECURITY DEFINER policy/hold payloads
       // when PostgREST RLS hides the institutions table from the session client.
       institutions = mergeInstitutionOptions(institutionRows, policyRows, holdRows);
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
-        : "Retention governance could not be loaded. Apply the Phase 5A migration first.";
+        : "Retention governance could not be loaded. Apply the Phase 5A/5B migrations first.";
     }
   }
 
@@ -100,6 +105,7 @@ export default async function DataProtectionRetentionPage() {
           policies={policies}
           holds={holds}
           institutions={institutions}
+          report={report}
           loadError={loadError}
           enabled={enabled}
         />

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import type { GovernanceReport } from "@/lib/data-protection/governance-report";
 import {
   RETENTION_DRAFT_DEFAULTS,
   RETENTION_RECORD_CATEGORIES,
@@ -32,18 +33,20 @@ import { Button } from "@/components/ui/button";
 
 type InstitutionOption = { id: string; name: string };
 
-type Tab = "policies" | "holds" | "eligibility";
+type Tab = "policies" | "holds" | "eligibility" | "reporting";
 
 export function DataProtectionRetentionWorkspace({
   policies,
   holds,
   institutions,
+  report = null,
   loadError,
   enabled = false,
 }: {
   policies: RetentionPolicyItem[];
   holds: LegalHoldItem[];
   institutions: InstitutionOption[];
+  report?: GovernanceReport | null;
   loadError?: string;
   /** Server-evaluated ISSM_RETENTION_GOVERNANCE_ENABLED. Default off. */
   enabled?: boolean;
@@ -94,8 +97,8 @@ export function DataProtectionRetentionWorkspace({
       ) : null}
 
       <p className="m-0 text-sm text-muted-foreground">
-        Phase 5A is governance-only. Draft retention defaults require owner/legal approval.
-        Active legal holds block deletion eligibility. Physical purge is not available.
+        Phase 5B integrates retention, legal holds, and deletion-request governance.
+        Draft retention defaults require owner/legal approval. Physical purge is not available.
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -104,6 +107,7 @@ export function DataProtectionRetentionWorkspace({
             ["policies", "Retention policies"],
             ["holds", "Legal holds"],
             ["eligibility", "Eligibility check"],
+            ["reporting", "Governance report"],
           ] as const
         ).map(([key, label]) => (
           <Button
@@ -179,7 +183,122 @@ export function DataProtectionRetentionWorkspace({
           }}
         />
       ) : null}
+
+      {tab === "reporting" ? <ReportingPanel report={report} /> : null}
     </div>
+  );
+}
+
+function ReportingPanel({ report }: { report: GovernanceReport | null }) {
+  if (!report) {
+    return (
+      <DataProtectionEmptyState
+        title="Governance report unavailable"
+        description="Reporting requires Phase 5B SQL. Fail closed until the migration is applied. Physical purge is not available."
+      />
+    );
+  }
+  if (report.code === "UNAVAILABLE" || report.code === "NOT_AUTHORIZED") {
+    return (
+      <DataProtectionEmptyState
+        title="Governance report unavailable"
+        description={
+          report.message ||
+          "Reporting could not be loaded. Fail closed until database dependencies are installed."
+        }
+      />
+    );
+  }
+
+  const coverageGaps = report.coverage.filter((row) => row.has_active_policy !== true);
+
+  return (
+    <div className="space-y-4">
+      <DataProtectionSummaryStrip
+        ariaLabel="Governance report summary"
+        items={[
+          { label: "Policies", value: report.policies.length },
+          { label: "Coverage gaps", value: coverageGaps.length },
+          { label: "Active holds", value: report.activeHolds.length },
+          { label: "Hold reviews due", value: report.pendingHoldReviews.length },
+          { label: "Blocked requests", value: report.blockedDeletionRequests.length },
+          { label: "Expiring (30d)", value: report.expiringRetention.length },
+        ]}
+      />
+      <p className="m-0 text-sm text-muted-foreground">
+        Aggregates are institution-scoped from live database reads. Physical purge authorized: No.
+      </p>
+
+      <ReportSection
+        title="Active holds"
+        empty="No active legal holds."
+        rows={report.activeHolds}
+        render={(row) =>
+          `${String(row.hold_reference ?? row.id)} · ${String(row.institution_name ?? "")} · ${String(row.scope_type ?? "")}`
+        }
+      />
+      <ReportSection
+        title="Pending hold reviews (≤30 days)"
+        empty="No upcoming hold reviews."
+        rows={report.pendingHoldReviews}
+        render={(row) =>
+          `${String(row.hold_reference ?? row.id)} · review ${String(row.review_at ?? "—")} · ${String(row.institution_name ?? "")}`
+        }
+      />
+      <ReportSection
+        title="Blocked deletion requests"
+        empty="No blocked pending deletion requests."
+        rows={report.blockedDeletionRequests}
+        render={(row) =>
+          `${String(row.request_reference ?? row.id)} · ${String(row.eligibility ?? "")} · ${String(row.institution_name ?? "")}`
+        }
+      />
+      <ReportSection
+        title="Expiring retention (next 30 days)"
+        empty="No verified expiring retention windows."
+        rows={report.expiringRetention}
+        render={(row) =>
+          `Lead ${String(row.lead_id ?? "").slice(0, 8)}… · expires ${String(row.retention_expires_at ?? "—")} · ${String(row.institution_name ?? "")}`
+        }
+      />
+      <ReportSection
+        title="Policy coverage gaps"
+        empty="All categories have an active policy for listed institutions."
+        rows={coverageGaps}
+        render={(row) =>
+          `${String(row.institution_name ?? "")} · ${String(row.record_category ?? "")}`
+        }
+      />
+    </div>
+  );
+}
+
+function ReportSection({
+  title,
+  empty,
+  rows,
+  render,
+}: {
+  title: string;
+  empty: string;
+  rows: Array<Record<string, unknown>>;
+  render: (row: Record<string, unknown>) => string;
+}) {
+  return (
+    <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
+      <h3 className="m-0 text-sm font-semibold">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="mt-2 space-y-1 text-sm">
+          {rows.slice(0, 50).map((row, index) => (
+            <li key={`${title}-${index}`} className="text-muted-foreground">
+              {render(row)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
