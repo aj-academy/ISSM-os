@@ -16,9 +16,9 @@ import {
   PlacementStatusBadge,
 } from "@/components/placement/placement-status-badge";
 import { PlacementModal } from "@/components/placement/placement-modal";
+import { DataTablePagination } from "@/components/data-table";
 import {
   PlacementTable,
-  PlacementTablePagination,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
@@ -155,6 +155,19 @@ export function ReportsWorkspace({
     });
   }
 
+  function pageSizeHref(nextPageSize: number) {
+    return placementReportsHref({
+      basePath,
+      report,
+      page: 1,
+      pageSize: nextPageSize,
+      filters: query,
+      period,
+      week,
+      month,
+    });
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -282,12 +295,13 @@ export function ReportsWorkspace({
       ) : null}
 
       {canRender ? (
-        <PlacementTablePagination
-          total={total}
+        <DataTablePagination
           page={page}
-          pageCount={pageCount}
-          prevHref={pageHref(Math.max(1, page - 1))}
-          nextHref={pageHref(page + 1)}
+          totalPages={pageCount}
+          total={total}
+          pageSize={pageSize}
+          getPageHref={pageHref}
+          getPageSizeHref={pageSizeHref}
         />
       ) : null}
 

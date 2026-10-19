@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
+import { DataTablePagination } from "@/components/data-table";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";
 import {
   AssessmentCalendarPanel,
@@ -232,14 +233,14 @@ export function AssessmentListView({
                 role={role}
                 timeZone={timeZone}
               />
-              <AcademicPagination
-                total={list.total}
+              <DataTablePagination
                 page={list.page}
-                pageCount={list.pageCount}
-                previousHref={assessmentListHref(basePath, filters, { page: Math.max(1, list.page - 1) })}
-                nextHref={assessmentListHref(basePath, filters, {
-                  page: Math.min(list.pageCount, list.page + 1),
-                })}
+                totalPages={list.pageCount}
+                total={list.total}
+                pageSize={DEFAULT_PAGE_SIZE}
+                getPageHref={(nextPage) =>
+                  assessmentListHref(basePath, filters, { page: nextPage })
+                }
               />
             </div>
           )}

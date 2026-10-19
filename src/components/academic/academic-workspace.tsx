@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
@@ -10,6 +10,11 @@ import {
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -80,6 +85,18 @@ const EMPTY_MESSAGES: Record<AcademicTab, string> = {
 };
 
 const SETUP_BLURB = "Configure your programme structure from Academic Year through Subjects.";
+
+/** Operational masters that grow with cohorts and catalogue size (programmes/semesters stay P3). */
+const GROWING_MASTER_TABS: readonly AcademicTab[] = [
+  "academic-years",
+  "sections",
+  "subjects",
+  "specializations",
+];
+
+function isGrowingMasterTab(tab: AcademicTab) {
+  return (GROWING_MASTER_TABS as readonly string[]).includes(tab);
+}
 
 const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
   programmes: "ISSM currently offers MBA and PGPM.",
@@ -211,6 +228,7 @@ export function AcademicWorkspace({
   };
 }) {
   const router = useRouter();
+  const [navPending, startNav] = useTransition();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
   const [syllabusSubject, setSyllabusSubject] = useState<Row | null>(null);
@@ -220,16 +238,26 @@ export function AcademicWorkspace({
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activeCount = status === "ACTIVE" ? total : null;
 
-  function hrefFor(next: { page?: number; tab?: AcademicSetupView; search?: string; status?: string }) {
+  function hrefFor(next: {
+    page?: number;
+    pageSize?: number;
+    tab?: AcademicSetupView;
+    search?: string;
+    status?: string;
+  }) {
     const params = new URLSearchParams();
     params.set("tab", next.tab ?? tab);
     params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
-    params.set("search", next.search ?? search);
-    params.set("status", next.status ?? status);
+    params.set("pageSize", String(next.pageSize ?? pageSize));
+    const nextSearch = (next.search ?? search).trim();
+    if (nextSearch) params.set("search", nextSearch);
+    const nextStatus = next.status ?? status;
+    if (nextStatus !== "ACTIVE") params.set("status", nextStatus);
     if (campusQueryId) params.set("campus", campusQueryId);
     return `/academics/admin/academic?${params.toString()}`;
   }
+
+  const growingMaster = masterTab ? isGrowingMasterTab(masterTab) : false;
 
   function closeForm() {
     setMode("list");
@@ -321,39 +349,53 @@ export function AcademicWorkspace({
 
       {masterTab ? (
       <div className="space-y-3">
-        <form
-          className="academic-filter-row"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                page: 1,
-                search: String(form.get("search") ?? ""),
-                status: String(form.get("status") ?? "ACTIVE"),
-              }),
-            );
-          }}
-        >
-          <Input
-            name="search"
-            defaultValue={search}
+        {growingMaster ? (
+          <DataTableSearch
+            key={search}
+            value={search}
+            label="Search masters"
             placeholder="Search code or name"
-            className="h-[34px] text-[13px]"
+            loading={navPending}
+            onChange={(next) => {
+              startNav(() => router.push(hrefFor({ page: 1, search: next })));
+            }}
+            className="max-w-md"
           />
-          <select
-            name="status"
-            defaultValue={status}
-            className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
+        ) : (
+          <form
+            className="academic-filter-row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              router.push(
+                hrefFor({
+                  page: 1,
+                  search: String(form.get("search") ?? ""),
+                  status: String(form.get("status") ?? "ACTIVE"),
+                }),
+              );
+            }}
           >
-            <option value="ACTIVE">Active</option>
-            <option value="ARCHIVED">Archived</option>
-            <option value="ALL">All</option>
-          </select>
-          <Button type="submit" variant="secondary" size="compact">
-            Apply
-          </Button>
-        </form>
+            <Input
+              name="search"
+              defaultValue={search}
+              placeholder="Search code or name"
+              className="h-[34px] text-[13px]"
+            />
+            <select
+              name="status"
+              defaultValue={status}
+              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
+            >
+              <option value="ACTIVE">Active</option>
+              <option value="ARCHIVED">Archived</option>
+              <option value="ALL">All</option>
+            </select>
+            <Button type="submit" variant="secondary" size="compact">
+              Apply
+            </Button>
+          </form>
+        )}
 
         {configured && rows.length === 0 && !loadError ? (
           <p className="py-6 text-sm text-muted-foreground">
@@ -367,8 +409,27 @@ export function AcademicWorkspace({
               <thead>
                 <tr>
                   {tabHeaders(masterTab).map((header) => (
-                    <th key={header} className={header === "Actions" ? "academic-col-actions w-[200px]" : undefined}>
-                      {header}
+                    <th
+                      key={header}
+                      className={header === "Actions" ? "academic-col-actions w-[200px]" : undefined}
+                    >
+                      {growingMaster && header === "Status" ? (
+                        <TableHeaderFilter
+                          label="Status"
+                          value={status}
+                          allValue="ACTIVE"
+                          options={[
+                            { value: "ACTIVE", label: "Active" },
+                            { value: "ARCHIVED", label: "Archived" },
+                            { value: "ALL", label: "All" },
+                          ]}
+                          onChange={(value) => {
+                            startNav(() => router.push(hrefFor({ page: 1, status: value })));
+                          }}
+                        />
+                      ) : (
+                        header
+                      )}
                     </th>
                   ))}
                 </tr>
@@ -419,13 +480,25 @@ export function AcademicWorkspace({
           </div>
         ) : null}
 
-        <AcademicPagination
-          total={total}
-          page={page}
-          pageCount={pageCount}
-          previousHref={hrefFor({ page: Math.max(1, page - 1) })}
-          nextHref={hrefFor({ page: page + 1 })}
-        />
+        {growingMaster ? (
+          <DataTablePagination
+            page={page}
+            totalPages={pageCount}
+            total={total}
+            pageSize={pageSize}
+            pending={navPending}
+            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+            getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+          />
+        ) : (
+          <AcademicPagination
+            total={total}
+            page={page}
+            pageCount={pageCount}
+            previousHref={hrefFor({ page: Math.max(1, page - 1) })}
+            nextHref={hrefFor({ page: Math.min(pageCount, page + 1) })}
+          />
+        )}
       </div>
       ) : null}
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
+import { DataTablePagination } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { AttendanceReportKind } from "@/lib/attendance/report-query";
@@ -369,12 +369,12 @@ export function AttendanceReportsWorkspace({
                   </tbody>
                 </table>
               </div>
-              <AcademicPagination
-                total={total}
+              <DataTablePagination
                 page={page}
-                pageCount={pageCount}
-                previousHref={hrefFor({ page: String(Math.max(1, page - 1)) })}
-                nextHref={hrefFor({ page: String(Math.min(pageCount, page + 1)) })}
+                totalPages={pageCount}
+                total={total}
+                pending={pending}
+                getPageHref={(nextPage) => hrefFor({ page: String(nextPage) })}
               />
             </>
           )}

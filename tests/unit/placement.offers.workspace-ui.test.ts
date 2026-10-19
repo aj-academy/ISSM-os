@@ -96,7 +96,9 @@ describe("placement offers staff workspace UI (Phase 10 Step 2)", () => {
   it("renders compact table, filters, and Academics-aligned primitives", () => {
     const workspace = read(workspacePath);
     expect(workspace).toContain("PlacementTable");
-    expect(workspace).toContain("academic-filter-row");
+    expect(workspace).toContain("DataTableSearch");
+    expect(workspace).toContain("DataTablePagination");
+    expect(workspace).toContain("TableHeaderFilter");
     expect(workspace).toContain("PlacementModal");
     expect(workspace).toContain("Joining");
     expect(workspace).toContain("Create Offer");

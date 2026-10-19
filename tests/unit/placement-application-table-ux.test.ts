@@ -13,7 +13,14 @@ const PLACEMENT_OPERATIONAL_LISTS = [
   "src/components/placement/eligibility-workspace.tsx",
   "src/components/placement/drive-students-panel.tsx",
   "src/components/placement/attendance-workspace.tsx",
+  "src/components/placement/offers-workspace.tsx",
 ] as const;
+
+const PLACEMENT_OFFERS_ROSTER_LIST = [
+  "src/components/placement/offers-joining-simplified-workspace.tsx",
+] as const;
+
+const PLACEMENT_REPORTS_LIST = ["src/components/placement/reports-workspace.tsx"] as const;
 
 const SUPER_ADMIN_DATA_PROTECTION = [
   "src/components/super-admin/platform-storage-workspace.tsx",
@@ -29,6 +36,23 @@ describe("placement + SA data-protection shared table UX", () => {
       expect(src, file).toContain("DataTablePagination");
       expect(src, file).toContain("DataTableSearch");
       expect(src, file).toContain("TableHeaderFilter");
+      expect(src, file).not.toContain("PlacementTablePagination");
+    }
+  });
+
+  it("offers roster uses shared search and pagination (tab filters)", () => {
+    for (const file of PLACEMENT_OFFERS_ROSTER_LIST) {
+      const src = read(file);
+      expect(src, file).toContain("DataTablePagination");
+      expect(src, file).toContain("DataTableSearch");
+      expect(src, file).not.toContain("PlacementTablePagination");
+    }
+  });
+
+  it("reports use shared pagination; filters stay in the report filter bar", () => {
+    for (const file of PLACEMENT_REPORTS_LIST) {
+      const src = read(file);
+      expect(src, file).toContain("DataTablePagination");
       expect(src, file).not.toContain("PlacementTablePagination");
     }
   });

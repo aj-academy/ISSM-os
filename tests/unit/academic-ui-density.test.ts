@@ -69,7 +69,8 @@ describe("Academics UI density standardization contracts", () => {
   it("ACADEMIC-UI-09 Academic Masters tables use same table shell", () => {
     expect(masters).toContain("academic-table");
     expect(masters).toContain("academic-table-wrap");
-    expect(masters).toContain("AcademicPagination");
+    expect(masters).toContain("DataTablePagination");
+    expect(masters).toContain("GROWING_MASTER_TABS");
   });
 
   it("ACADEMIC-UI-10 Coordinator tables use same standard", () => {

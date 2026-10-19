@@ -25,6 +25,10 @@ const ACADEMICS_CONVERTED = [
   "src/components/academic/academics-team-workspace.tsx",
   "src/components/academic-documents/documents-workspace.tsx",
   "src/app/(protected)/academics/admin/mappings/page.tsx",
+  "src/components/academic/academic-workspace.tsx",
+  "src/components/academic-assessments/assessment-views.tsx",
+  "src/components/academic-assessments/assessment-reports-workspace.tsx",
+  "src/components/attendance/attendance-reports-workspace.tsx",
 ] as const;
 
 describe("application table UX standard", () => {

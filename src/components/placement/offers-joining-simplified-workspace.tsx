@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useDeferredValue, useMemo, useState, useEffect } from "react";
+import { useActionState, useMemo, useState, useEffect, useTransition } from "react";
 import {
   BriefcaseBusiness,
   Check,
@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -35,6 +36,12 @@ import {
   PLACEMENT_TR_BODY,
   PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+import {
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  toPositiveInt,
+} from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import {
   createPlacementJoiningAction,
@@ -1183,17 +1190,22 @@ export function OffersJoiningSimplifiedWorkspace({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [pending, startTransition] = useTransition();
+
+  const page = toPositiveInt(searchParams.get("page"), DEFAULT_PAGE);
+  const pageSize = Math.min(
+    MAX_PAGE_SIZE,
+    toPositiveInt(searchParams.get("pageSize"), DEFAULT_PAGE_SIZE),
+  );
+  const search = (searchParams.get("search") ?? "").trim();
 
   const [activeTab, setActiveTab] = useState<Tab>("All Students");
-  const [search, setSearch] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const deferredSearch = useDeferredValue(search);
-
   // Filtered rows by tab + search
   const filtered = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
+    const q = search.toLowerCase();
     return rows.filter((row) => {
       const cat = rosterRowCategory(row);
       if (activeTab === "Cleared" && cat !== "Cleared") return false;
@@ -1203,7 +1215,30 @@ export function OffersJoiningSimplifiedWorkspace({
       const hay = [row.full_name, row.register_number, row.department ?? ""].join(" ").toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, activeTab, deferredSearch]);
+  }, [rows, activeTab, search]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pagedRows = useMemo(() => {
+    const from = (safePage - 1) * pageSize;
+    return filtered.slice(from, from + pageSize);
+  }, [filtered, safePage, pageSize]);
+
+  function rosterHref(next: { page?: number; pageSize?: number; search?: string }) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (selectedCompanyId) params.set("companyId", selectedCompanyId);
+    if (selectedDriveId) params.set("driveId", selectedDriveId);
+    params.set("page", String(next.page ?? safePage));
+    params.set("pageSize", String(next.pageSize ?? pageSize));
+    params.set("search", next.search ?? search);
+    return `/placements/offers?${params.toString()}`;
+  }
+
+  function navigateRoster(next: { page?: number; pageSize?: number; search?: string }) {
+    startTransition(() => {
+      router.push(rosterHref(next));
+    });
+  }
 
   const selectedRow = useMemo(
     () => rows.find((r) => r.registration_id === selectedStudentId) ?? null,
@@ -1328,7 +1363,10 @@ export function OffersJoiningSimplifiedWorkspace({
               <button
                 key={tab}
                 type="button"
-                onClick={() => setActiveTab(tab)}
+                onClick={() => {
+                  setActiveTab(tab);
+                  navigateRoster({ page: 1 });
+                }}
                 className={cn(
                   "min-h-10 rounded-t px-3 py-2 text-sm font-medium transition-colors",
                   activeTab === tab
@@ -1354,15 +1392,17 @@ export function OffersJoiningSimplifiedWorkspace({
             ))}
           </div>
 
-          {/* Search */}
-          <div className="flex w-full items-center gap-2">
-            <Input
+          <PlacementToolbar>
+            <DataTableSearch
+              key={`roster-search-${search}-${activeTab}`}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              loading={pending}
+              label="Search roster"
               placeholder="Search name, register number, or department"
-              className="h-10 w-full max-w-md rounded-[10px] border-[#E5E7EB] bg-white"
+              className="max-w-md"
+              onChange={(value) => navigateRoster({ page: 1, search: value })}
             />
-          </div>
+          </PlacementToolbar>
 
           {/* Table */}
           {filtered.length === 0 ? (
@@ -1372,6 +1412,7 @@ export function OffersJoiningSimplifiedWorkspace({
                 : `No ${activeTab === "All Students" ? "registered students" : activeTab.toLowerCase() + " students"}.`}
             </p>
           ) : (
+            <>
             <PlacementTable minWidth={1100}>
                 <thead>
                   <tr className={PLACEMENT_TR_HEAD}>
@@ -1387,7 +1428,7 @@ export function OffersJoiningSimplifiedWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((row) => {
+                  {pagedRows.map((row) => {
                     const cat = rosterRowCategory(row);
                     const isManageable = row.is_actionable && cat === "Cleared";
                     const guide = buildPlacementWorkflow(row, {
@@ -1446,6 +1487,16 @@ export function OffersJoiningSimplifiedWorkspace({
                   })}
                 </tbody>
               </PlacementTable>
+              <DataTablePagination
+                page={safePage}
+                totalPages={pageCount}
+                total={filtered.length}
+                pageSize={pageSize}
+                pending={pending}
+                getPageHref={(nextPage) => rosterHref({ page: nextPage })}
+                getPageSizeHref={(nextSize) => rosterHref({ page: 1, pageSize: nextSize })}
+              />
+            </>
           )}
         </>
       ) : (
