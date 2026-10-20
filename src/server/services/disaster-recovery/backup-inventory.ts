@@ -33,6 +33,16 @@ function parseJobRow(row: Record<string, unknown>): BackupJobSummary | null {
       ? restoreRaw
       : "UNKNOWN";
 
+  const verificationRaw =
+    typeof row.verification_status === "string" ? row.verification_status : null;
+  const verificationStatus =
+    verificationRaw === "BACKUP_COMPLETED" ||
+    verificationRaw === "OFFSITE_VERIFIED" ||
+    verificationRaw === "RESTORE_TESTED" ||
+    verificationRaw === "NOT_VERIFIED"
+      ? verificationRaw
+      : null;
+
   return {
     id,
     backupType: typeRaw as BackupType,
@@ -54,6 +64,24 @@ function parseJobRow(row: Record<string, unknown>): BackupJobSummary | null {
     coverageNotes: Array.isArray(row.coverage_notes)
       ? row.coverage_notes.filter((n): n is string => typeof n === "string")
       : [],
+    verificationStatus,
+    pipelinePhase: typeof row.pipeline_phase === "string" ? row.pipeline_phase : null,
+    databaseExportStatus:
+      typeof row.database_export_status === "string" ? row.database_export_status : null,
+    storageExportStatus:
+      typeof row.storage_export_status === "string" ? row.storage_export_status : null,
+    encryptedBytesTotal:
+      typeof row.encrypted_bytes_total === "number" && Number.isFinite(row.encrypted_bytes_total)
+        ? row.encrypted_bytes_total
+        : null,
+    durationMs:
+      typeof row.duration_ms === "number" && Number.isFinite(row.duration_ms)
+        ? row.duration_ms
+        : null,
+    lastVerifiedAt: typeof row.last_verified_at === "string" ? row.last_verified_at : null,
+    workerId: typeof row.worker_id === "string" ? row.worker_id : null,
+    failureClassification:
+      typeof row.failure_classification === "string" ? row.failure_classification : null,
   };
 }
 

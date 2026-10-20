@@ -35,7 +35,7 @@ export default async function DataProtectionDisasterRecoveryPage() {
       session={session}
       title="Disaster Recovery"
       sidebarCurrent="data-protection-disaster-recovery"
-      description="Encrypted backup readiness, coverage, and inventory. Restore execution is not available in Phase 6A."
+      description="Encrypted backup readiness, coverage, and inventory. Restore execution is not available. Phase 6B worker remains flag-gated OFF."
     >
       <Suspense
         fallback={

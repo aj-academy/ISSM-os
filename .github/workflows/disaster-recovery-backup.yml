@@ -1,12 +1,14 @@
-# Phase 6A — Disaster Recovery backup worker scaffold.
+# Phase 6B — Disaster Recovery backup worker guard.
 # Default: DISABLED. workflow_dispatch only. No production cron.
 #
 # Does NOT run against production unless secrets are explicitly configured
-# AND ISSM_BACKUP_SCHEDULE_ENABLED / worker activation is separately authorized.
+# AND ISSM_BACKUP_WORKER_ENABLED + ISSM_BACKUP_SCHEDULE_ENABLED are authorized.
 #
-# Required (future activation) repository secrets — do not set for Phase 6A merge:
+# Required (future activation) repository secrets — do not set for Phase 6B merge:
 #   ISSM_BACKUP_ENCRYPTION_KEY
 #   ISSM_BACKUP_DATABASE_URL (non-production / authorized only)
+#   ISSM_BACKUP_WORKER_ENABLED
+#   ISSM_BACKUP_SCHEDULE_ENABLED
 #   Optional offsite provider credentials
 name: Disaster Recovery backup
 
@@ -17,20 +19,31 @@ on:
         description: "Type RUN_BACKUP to acknowledge this is not an automatic production job"
         required: true
         type: string
+      backup_type:
+        description: "DATABASE | STORAGE_OBJECTS | COMBINED"
+        required: false
+        default: "DATABASE"
+        type: string
 
 jobs:
   backup-guard:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail closed unless explicitly confirmed and schedule flag set
+      - name: Fail closed unless explicitly confirmed and flags set
         env:
           CONFIRM: ${{ inputs.confirm }}
           SCHEDULE_FLAG: ${{ secrets.ISSM_BACKUP_SCHEDULE_ENABLED }}
+          WORKER_FLAG: ${{ secrets.ISSM_BACKUP_WORKER_ENABLED }}
           ENCRYPTION_KEY: ${{ secrets.ISSM_BACKUP_ENCRYPTION_KEY }}
+          BACKUP_TYPE: ${{ inputs.backup_type }}
         run: |
           if [ "$CONFIRM" != "RUN_BACKUP" ]; then
             echo "Refusing: confirmation phrase RUN_BACKUP required."
+            exit 1
+          fi
+          if [ -z "$WORKER_FLAG" ] || [ "$WORKER_FLAG" != "true" ]; then
+            echo "Refusing: ISSM_BACKUP_WORKER_ENABLED secret is not true (default OFF)."
             exit 1
           fi
           if [ -z "$SCHEDULE_FLAG" ] || [ "$SCHEDULE_FLAG" != "true" ]; then
@@ -41,5 +54,6 @@ jobs:
             echo "Refusing: ISSM_BACKUP_ENCRYPTION_KEY is NOT CONFIGURED."
             exit 1
           fi
-          echo "Phase 6A scaffold only — dedicated backup worker execution ships in Phase 6B."
+          echo "Flags present for type=$BACKUP_TYPE — live dump still requires dedicated host checkout + owner authorization."
+          echo "CI remains fail-closed: automatic production backup execution is not authorized in this workflow."
           exit 1

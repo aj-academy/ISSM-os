@@ -6,6 +6,19 @@ import {
   DataProtectionSummaryStrip,
 } from "@/components/super-admin/data-protection/ui";
 
+function verificationLabel(job: BackupJobSummary): string {
+  if (job.verificationStatus === "RESTORE_TESTED") return "RESTORE_TESTED";
+  if (job.verificationStatus === "OFFSITE_VERIFIED" || job.offsiteVerified === true) {
+    return "OFFSITE_VERIFIED";
+  }
+  if (job.verificationStatus === "BACKUP_COMPLETED") return "BACKUP_COMPLETED";
+  // Prior branch already returned when offsiteVerified === true.
+  if (job.status === "COMPLETED") {
+    return "COMPLETED (not offsite-verified)";
+  }
+  return job.verificationStatus ?? "NOT_VERIFIED";
+}
+
 export function DataProtectionDrCenterWorkspace({
   readiness,
   jobs,
@@ -29,7 +42,10 @@ export function DataProtectionDrCenterWorkspace({
   }
 
   const failed = jobs.filter((j) => j.status === "FAILED").length;
-  const completed = jobs.filter((j) => j.status === "COMPLETED").length;
+  const offsiteVerified = jobs.filter(
+    (j) => j.offsiteVerified === true || j.verificationStatus === "OFFSITE_VERIFIED",
+  ).length;
+  const restoreTested = jobs.filter((j) => j.verificationStatus === "RESTORE_TESTED").length;
 
   return (
     <div className="space-y-4">
@@ -37,9 +53,11 @@ export function DataProtectionDrCenterWorkspace({
         ariaLabel="Disaster recovery summary"
         items={[
           {
-            label: "Center ready",
-            value: readiness.code === "OK" ? 1 : 0,
-            hint: readiness.code === "OK" ? "Ready" : "Not configured",
+            label: "Last backup",
+            value: readiness.lastSuccessfulBackupAt ? 1 : 0,
+            hint: readiness.lastSuccessfulBackupAt
+              ? readiness.lastSuccessfulBackupAt.slice(0, 19)
+              : "None verified",
           },
           {
             label: "Encryption",
@@ -47,27 +65,32 @@ export function DataProtectionDrCenterWorkspace({
             hint: readiness.encryptionConfigured ? "Configured" : "Missing",
           },
           {
-            label: "Offsite ready",
-            value: readiness.offsiteProvider === "NOT_CONFIGURED" ? 0 : 1,
+            label: "Offsite verified",
+            value: offsiteVerified,
             hint: readiness.offsiteProvider,
+          },
+          {
+            label: "Worker",
+            value: readiness.workerEnabled ? 1 : 0,
+            hint: readiness.workerEnabled ? "Flag ON" : "OFF",
           },
           {
             label: "Schedule",
             value: readiness.scheduleEnabled ? 1 : 0,
             hint: readiness.scheduleEnabled ? "Enabled" : "Disabled",
           },
-          { label: "Completed", value: completed },
-          { label: "Failed", value: failed },
+          { label: "Failed jobs", value: failed },
         ]}
       />
 
       <p className="m-0 text-sm text-muted-foreground">
-        Phase 6A foundation only. Scheduling is disabled by default. Restore execution is not
-        available. Physical purge authorized: No.
+        Phase 6B worker foundation. Scheduling and DR Center stay disabled by default. Restore
+        execution is not available from this UI. Physical purge authorized: No. Do not treat
+        BACKUP_COMPLETED, OFFSITE_VERIFIED, and RESTORE_TESTED as equivalent.
       </p>
 
       <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
-        <h3 className="m-0 text-sm font-semibold">Configuration readiness</h3>
+        <h3 className="m-0 text-sm font-semibold">Recovery readiness</h3>
         <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs uppercase text-muted-foreground">Encryption key version</dt>
@@ -82,14 +105,24 @@ export function DataProtectionDrCenterWorkspace({
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase text-muted-foreground">Storage adapter</dt>
+            <dt className="text-xs uppercase text-muted-foreground">Storage-byte coverage</dt>
             <dd className="m-0">
-              {readiness.storageAdapterConfigured ? "Configured" : "NOT CONFIGURED"}
+              {readiness.storageAdapterConfigured ? "Adapter configured" : "NOT CONFIGURED"}
             </dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-muted-foreground">Offsite provider</dt>
             <dd className="m-0">{readiness.offsiteProvider}</dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase text-muted-foreground">Worker heartbeat</dt>
+            <dd className="m-0 font-mono text-xs">
+              {readiness.workerHeartbeatAt ?? "No heartbeat recorded"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase text-muted-foreground">Restore tested jobs</dt>
+            <dd className="m-0">{restoreTested}</dd>
           </div>
         </dl>
         {readiness.warnings.length > 0 ? (
@@ -99,6 +132,24 @@ export function DataProtectionDrCenterWorkspace({
             ))}
           </ul>
         ) : null}
+      </section>
+
+      <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
+        <h3 className="m-0 text-sm font-semibold">Pending configuration</h3>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          {!readiness.encryptionConfigured ? <li>ISSM_BACKUP_ENCRYPTION_KEY</li> : null}
+          {readiness.offsiteProvider === "NOT_CONFIGURED" ? (
+            <li>Offsite provider (S3_COMPATIBLE or LOCAL_STAGING lab)</li>
+          ) : null}
+          {!readiness.databaseAdapterConfigured ? (
+            <li>ISSM_BACKUP_PG_DUMP_PATH + ISSM_BACKUP_DATABASE_URL (worker host)</li>
+          ) : null}
+          {!readiness.storageAdapterConfigured ? (
+            <li>ISSM_BACKUP_STORAGE_ENABLED + storage credentials (worker host)</li>
+          ) : null}
+          {!readiness.workerEnabled ? <li>ISSM_BACKUP_WORKER_ENABLED (default OFF)</li> : null}
+          {!readiness.scheduleEnabled ? <li>ISSM_BACKUP_SCHEDULE_ENABLED (default OFF)</li> : null}
+        </ul>
       </section>
 
       <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
@@ -117,14 +168,14 @@ export function DataProtectionDrCenterWorkspace({
       </section>
 
       <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
-        <h3 className="m-0 text-sm font-semibold">Backup history</h3>
+        <h3 className="m-0 text-sm font-semibold">Backup history and audit trail</h3>
         {jobsMessage ? (
           <p className="mt-2 text-sm text-amber-800">{jobsMessage}</p>
         ) : null}
         {jobs.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">
             No backup jobs recorded. This is expected until a dedicated worker runs an authorized
-            backup. Metrics are not invented.
+            backup. Metrics are not invented. No live restore control is offered here.
           </p>
         ) : (
           <div className="mt-3 overflow-x-auto">
@@ -132,9 +183,10 @@ export function DataProtectionDrCenterWorkspace({
               <thead className="border-b border-[var(--issm-line)] text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-2 py-2">Type</th>
-                  <th className="px-2 py-2">Status</th>
+                  <th className="px-2 py-2">Job status</th>
+                  <th className="px-2 py-2">Verification</th>
+                  <th className="px-2 py-2">DB / Storage</th>
                   <th className="px-2 py-2">Offsite</th>
-                  <th className="px-2 py-2">Verified</th>
                   <th className="px-2 py-2">Key</th>
                   <th className="px-2 py-2">Error</th>
                 </tr>
@@ -144,16 +196,15 @@ export function DataProtectionDrCenterWorkspace({
                   <tr key={job.id} className="border-b border-[var(--issm-line)] last:border-0">
                     <td className="px-2 py-2">{job.backupType}</td>
                     <td className="px-2 py-2">{job.status}</td>
-                    <td className="px-2 py-2">{job.offsiteProvider}</td>
-                    <td className="px-2 py-2">
-                      {job.offsiteVerified === true
-                        ? "Yes"
-                        : job.offsiteVerified === false
-                          ? "No"
-                          : "—"}
+                    <td className="px-2 py-2 font-mono text-xs">{verificationLabel(job)}</td>
+                    <td className="px-2 py-2 text-xs">
+                      {(job.databaseExportStatus ?? "—") + " / " + (job.storageExportStatus ?? "—")}
                     </td>
+                    <td className="px-2 py-2">{job.offsiteProvider}</td>
                     <td className="px-2 py-2 font-mono text-xs">{job.keyVersion ?? "—"}</td>
-                    <td className="px-2 py-2 text-muted-foreground">{job.errorClass ?? "—"}</td>
+                    <td className="px-2 py-2 text-muted-foreground">
+                      {job.failureClassification ?? job.errorClass ?? "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
