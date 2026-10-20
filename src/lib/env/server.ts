@@ -30,6 +30,11 @@ const serverEnvSchema = z.object({
    * explicit true required. Keeps production UI safe until SQL is applied.
    */
   ISSM_RETENTION_GOVERNANCE_ENABLED: z.string().optional().default(""),
+  /**
+   * Phase 6A Disaster Recovery Center UI. Default off; explicit true required.
+   * Does not enable backup execution by itself.
+   */
+  ISSM_DR_CENTER_ENABLED: z.string().optional().default(""),
 });
 
 export type EmailProviderKind = "resend" | "smtp";
@@ -54,6 +59,7 @@ export function getServerEnv() {
       ISSM_DOCUMENT_RECOVERY_ENABLED: process.env.ISSM_DOCUMENT_RECOVERY_ENABLED,
       ISSM_DOCUMENT_RECOVERY_DATABASE_URL: process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
       ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,
+      ISSM_DR_CENTER_ENABLED: process.env.ISSM_DR_CENTER_ENABLED,
     }),
   };
 }
