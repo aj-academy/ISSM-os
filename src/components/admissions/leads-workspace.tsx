@@ -17,6 +17,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -482,6 +483,21 @@ export function AdmissionsLeadsWorkspace({
   }, [filters, programmes, staffOptions]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const leadSourceFilterOptions = useMemo(
+    () =>
+      (activeSources.length > 0
+        ? activeSources.map((source) => ({
+            code: source.code,
+            name: source.name,
+          }))
+        : ADMISSION_LEAD_SOURCES.map((code) => ({
+            code,
+            name: ADMISSION_LEAD_SOURCE_LABELS[code],
+          }))
+      ).map((row) => ({ value: row.code, label: row.name })),
+    [activeSources],
+  );
 
   const toneBorder: Record<string, string> = {
     default: "border-l-[var(--issm-navy)]",
@@ -1015,9 +1031,30 @@ export function AdmissionsLeadsWorkspace({
                     <th>Lead</th>
                     <th>Contact</th>
                     <th className="hidden lg:table-cell">Programme</th>
-                    <th className="hidden lg:table-cell">Source</th>
+                    <th className="hidden lg:table-cell">
+                      <TableHeaderFilter
+                        label="Source"
+                        value={filters.source}
+                        options={leadSourceFilterOptions}
+                        onChange={(value) => {
+                          router.push(hrefFor({ source: value, page: 1 }));
+                        }}
+                      />
+                    </th>
                     <th>Owner</th>
-                    <th>Status</th>
+                    <th>
+                      <TableHeaderFilter
+                        label="Status"
+                        value={filters.status}
+                        options={ADMISSION_LEAD_STATUSES.map((status) => ({
+                          value: status,
+                          label: ADMISSION_LEAD_STATUS_LABELS[status],
+                        }))}
+                        onChange={(value) => {
+                          router.push(hrefFor({ status: value, page: 1 }));
+                        }}
+                      />
+                    </th>
                     <th className="hidden md:table-cell">Journey</th>
                     <th>Next Follow-up</th>
                     <th className="hidden xl:table-cell">Updated</th>
@@ -1433,20 +1470,15 @@ export function AdmissionsLeadsWorkspace({
             </div>
           </>
         )}
-        {totalPages > 1 ? (
-          <div className="mt-4 flex gap-2">
-            {page > 1 ? (
-              <Button asChild size="sm" variant="outline">
-                <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
-              </Button>
-            ) : null}
-            {page < totalPages ? (
-              <Button asChild size="sm" variant="outline">
-                <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        <DataTablePagination
+          className="mt-4"
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+          alwaysShow
+        />
       </AdmissionsSectionCard>
 
       {canManageLeads ? (

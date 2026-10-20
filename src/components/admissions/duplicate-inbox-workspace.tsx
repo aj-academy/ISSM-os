@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -183,7 +184,21 @@ export function DuplicateInboxWorkspace({
                     <th>Received</th>
                     <th>Matched Lead</th>
                     <th>Match reason</th>
-                    <th>Status</th>
+                    <th>
+                      <TableHeaderFilter
+                        label="Status"
+                        value={filters.status}
+                        options={[
+                          { value: "AUTO_MATCHED", label: "Auto matched" },
+                          { value: "NEEDS_REVIEW", label: "Needs review" },
+                          { value: "RESOLVED", label: "Resolved" },
+                          { value: "NOT_DUPLICATE", label: "Not duplicate" },
+                        ]}
+                        onChange={(value) => {
+                          router.push(hrefFor({ status: value, page: 1 }));
+                        }}
+                      />
+                    </th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -241,20 +256,15 @@ export function DuplicateInboxWorkspace({
                 </tbody>
               </AdmissionsDataTable>
             )}
-            {totalPages > 1 ? (
-              <div className="mt-4 flex gap-2">
-                {page > 1 ? (
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={hrefFor({ page: page - 1 })}>Previous</Link>
-                  </Button>
-                ) : null}
-                {page < totalPages ? (
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={hrefFor({ page: page + 1 })}>Next</Link>
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
+            <DataTablePagination
+              className="mt-4"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              pageSize={pageSize}
+              getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+              alwaysShow
+            />
           </AdmissionsSectionCard>
         </>
       )}

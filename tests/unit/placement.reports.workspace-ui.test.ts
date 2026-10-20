@@ -79,7 +79,7 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(parsePlacementReportsPageQuery({ report: "students" }).report).toBe("students");
     expect(parsePlacementReportsPageQuery({ report: "nope" }).report).toBe("companies");
     expect(parsePlacementReportsPageQuery({ pageSize: 500 }).pageSize).toBe(100);
-    expect(parsePlacementReportsPageQuery({}).pageSize).toBe(20);
+    expect(parsePlacementReportsPageQuery({}).pageSize).toBe(25);
     expect(
       placementReportsHref({
         basePath: PLACEMENTS_REPORTS,
@@ -120,9 +120,9 @@ describe("placement phase 12 step 3 reports workspace", () => {
   });
 
   it("wires pagination to URL/backend and provides empty/error states", () => {
-    expect(workspace).toContain("PlacementTablePagination");
-    expect(workspace).toContain("prevHref");
-    expect(workspace).toContain("nextHref");
+    expect(workspace).toContain("DataTablePagination");
+    expect(workspace).toContain("getPageHref");
+    expect(workspace).toContain("getPageSizeHref");
     expect(page).toContain("placementReportServiceInput(query)");
     expect(workspace).toContain("No companies available for this report.");
     expect(workspace).toContain("No placement drives available.");

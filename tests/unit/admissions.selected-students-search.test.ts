@@ -40,7 +40,7 @@ describe("selected students search correction", () => {
     const service = read("src/server/services/admissions/selection.ts");
 
     expect(service).toMatch(/async function resolveSelectedStudentsSearchApplicationIds/);
-    expect(service).toContain('.ilike("application_number"');
+    expect(service).toContain('postgrestIlikeOr(["application_number"], term)');
     expect(service).toContain('.in("applicant_id"');
     expect(service).toContain('.in("application_id"');
     expect(service).toContain(".range(from, from + SELECTED_SEARCH_PAGE_SIZE - 1)");
@@ -65,10 +65,8 @@ describe("selected students search correction", () => {
 
   it("documents search coverage for name, application number, history, and filters", () => {
     const service = read("src/server/services/admissions/selection.ts");
-    expect(service).toContain("first_name.ilike");
-    expect(service).toContain("last_name.ilike");
-    expect(service).toContain("email.ilike");
-    expect(service).toContain("mobile.ilike");
+    expect(service).toContain('["first_name", "middle_name", "last_name", "email", "mobile"]');
+    expect(service).toContain("postgrestIlikeOr");
     expect(service).toContain("application_number");
     expect(service).toContain("query.awardingUniversityId");
     expect(service).toContain("query.programmeId");

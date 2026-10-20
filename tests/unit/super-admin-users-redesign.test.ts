@@ -22,7 +22,7 @@ describe("Super Admin Phase A — user management redesign", () => {
   const inviteUi = read("src/components/super-admin/invite-user-wizard.tsx");
   const inviteService = read("src/server/services/global-admin/invite.ts");
   const categories = read("src/lib/super-admin/user-categories.ts");
-  const headerFilter = read("src/components/super-admin/table-header-filter.tsx");
+  const headerFilter = read("src/components/data-table/table-header-filter.tsx");
   const platformAccess = read("src/server/services/global-admin/platform-access.ts");
 
   it("removes Module Access and Module Administration from primary nav", () => {

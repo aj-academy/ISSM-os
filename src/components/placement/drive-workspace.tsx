@@ -1,9 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Briefcase, Pencil, Plus, Search } from "lucide-react";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
@@ -25,8 +30,6 @@ import {
 } from "@/components/placement/placement-status-badge";
 import {
   PlacementTable,
-  PlacementTablePagination,
-  PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
@@ -37,7 +40,6 @@ import {
 } from "@/components/placement/placement-table";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { placementReadableLabel } from "@/lib/placement/display-label";
 import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
@@ -59,7 +61,6 @@ import {
 
 type Row = Record<string, unknown>;
 
-const DRIVE_FILTER_CONTROL = cn(PLACEMENT_FILTER_SELECT, "h-10 w-full min-w-0 rounded-[10px]");
 const DRIVE_ICON_ACTION = "h-8 w-8 shrink-0 rounded-md p-0";
 const DRIVE_ROW_ACTIONS =
   "flex flex-nowrap items-center justify-end gap-1.5 [&_summary]:h-8 [&_summary]:w-8 [&_summary]:shrink-0 [&_summary]:rounded-md";
@@ -92,12 +93,21 @@ export function DriveWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const [modal, setModal] = useState<
     { mode: "create" } | { mode: "edit" | "schedule"; row: Row } | null
   >(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const statusFilterOptions = PLACEMENT_DRIVE_STATUSES.map((item) => ({
+    value: item,
+    label: PLACEMENT_DRIVE_STATUS_LABELS[item],
+  }));
+  const companyFilterOptions = companies.map((company) => ({
+    value: company.id,
+    label: company.label,
+  }));
 
   function hrefFor(next: { page?: number; search?: string; status?: string; companyId?: string }) {
     const params = new URLSearchParams();
@@ -107,6 +117,17 @@ export function DriveWorkspace({
     params.set("status", next.status ?? status);
     params.set("companyId", next.companyId ?? companyId);
     return `${basePath}?${params.toString()}`;
+  }
+
+  function navigate(next: {
+    page?: number;
+    search?: string;
+    status?: string;
+    companyId?: string;
+  }) {
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
   }
 
   return (
@@ -162,54 +183,16 @@ export function DriveWorkspace({
             description="Create an active company before opening a hiring requirement."
           />
         ) : null}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                page: 1,
-                search: String(form.get("search") ?? ""),
-                status: String(form.get("status") ?? "ALL"),
-                companyId: String(form.get("companyId") ?? ""),
-              }),
-            );
-          }}
-        >
-          <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(7.5rem,1fr)_minmax(10rem,2fr)_auto] lg:items-center">
-            <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
-                aria-hidden
-              />
-              <Input
-                name="search"
-                defaultValue={search}
-                placeholder="Search drive title or company"
-                className="h-10 rounded-[10px] border-[#E5E7EB] bg-white pl-9"
-              />
-            </div>
-            <select name="status" defaultValue={status} className={DRIVE_FILTER_CONTROL}>
-              <option value="ALL">All statuses</option>
-              {PLACEMENT_DRIVE_STATUSES.map((item) => (
-                <option key={item} value={item}>
-                  {PLACEMENT_DRIVE_STATUS_LABELS[item]}
-                </option>
-              ))}
-            </select>
-            <select name="companyId" defaultValue={companyId} className={DRIVE_FILTER_CONTROL}>
-              <option value="">All companies</option>
-              {companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.label}
-                </option>
-              ))}
-            </select>
-            <Button type="submit" variant="secondary" className="h-10 w-fit rounded-[10px] px-4">
-              Apply
-            </Button>
-          </PlacementToolbar>
-        </form>
+        <PlacementToolbar>
+          <DataTableSearch
+            key={`drive-search-${search}-${status}-${companyId}`}
+            value={search}
+            loading={pending}
+            label="Search drives"
+            placeholder="Search drive title or company"
+            onChange={(value) => navigate({ page: 1, search: value, status, companyId })}
+          />
+        </PlacementToolbar>
 
         {configured && rows.length === 0 && !loadError && !search && status === "ALL" && !companyId ? (
           <PlacementEmptyState
@@ -257,9 +240,24 @@ export function DriveWorkspace({
             </colgroup>
             <thead>
               <tr className={PLACEMENT_TR_HEAD}>
-                <th className={PLACEMENT_TH}>Company</th>
+                <th className={PLACEMENT_TH}>
+                  <TableHeaderFilter
+                    label="Company"
+                    value={companyId}
+                    allValue=""
+                    options={companyFilterOptions}
+                    onChange={(value) => navigate({ page: 1, search, status, companyId: value })}
+                  />
+                </th>
                 <th className={PLACEMENT_TH}>Role</th>
-                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Status</th>
+                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>
+                  <TableHeaderFilter
+                    label="Status"
+                    value={status}
+                    options={statusFilterOptions}
+                    onChange={(value) => navigate({ page: 1, search, status: value, companyId })}
+                  />
+                </th>
                 <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Audience</th>
                 <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Application</th>
                 <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Deadline</th>
@@ -322,12 +320,12 @@ export function DriveWorkspace({
         ) : null}
 
         <div className="px-1">
-          <PlacementTablePagination
-            total={total}
+          <DataTablePagination
             page={page}
-            pageCount={pageCount}
-            prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-            nextHref={hrefFor({ page: page + 1 })}
+            totalPages={pageCount}
+            total={total}
+            pending={pending}
+            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
           />
         </div>
       </PlacementStaffSurface>

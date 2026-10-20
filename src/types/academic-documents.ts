@@ -96,7 +96,10 @@ export type AcademicDocumentUploadInput = {
 
 export type AcademicDocumentListFilters = {
   ownerType?: AcademicDocumentOwnerType;
+  ownerProfileId?: string;
   category?: AcademicDocumentCategory;
   status?: AcademicDocumentStatus;
   q?: string;
+  page?: number;
+  pageSize?: number;
 };

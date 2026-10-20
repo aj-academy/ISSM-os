@@ -102,7 +102,9 @@ describe("data protection lead restore contract", () => {
     expect(nav).toContain('label: "Deleted Leads"');
     expect(nav).not.toContain("/super-admin/deleted-leads");
     expect(legacyPage).toContain('redirect("/super-admin/data-protection/trash")');
-    expect(workspace).toContain("In trash");
+    expect(workspace).toContain("DataTableSearch");
+    expect(workspace).toContain("TableHeaderFilter");
+    expect(workspace).toContain("Recovery");
     expect(workspace).toContain("Filters");
     expect(workspace).toContain("No deleted records");
     expect(workspace).toContain("Campus filtering is not available");

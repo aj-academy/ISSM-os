@@ -246,7 +246,7 @@ describe("report page query parsing", () => {
       offerStatus: "ALL",
       search: "",
     });
-    expect(placementReportServiceInput(query)).toEqual({ page: 3, pageSize: 20, companyId: COMPANY_X });
+    expect(placementReportServiceInput(query)).toEqual({ page: 3, pageSize: 25, companyId: COMPANY_X });
     expect(hasActivePlacementReportFilters("students", query)).toBe(true);
     expect(hasActivePlacementReportFilters("students", parsePlacementReportsPageQuery({ report: "students" }))).toBe(false);
   });
@@ -271,13 +271,13 @@ describe("report URL state", () => {
         page: 1,
         filters: { search: "", companyStatus: "ALL", dateFrom: null },
       }),
-    ).toBe("/placements/reports?report=companies&page=1&pageSize=20");
+    ).toBe("/placements/reports?report=companies&page=1&pageSize=25");
   });
 
   it("pagination preserves filters", () => {
     const href = placementReportsHref({ basePath: BASE, report: "drives", page: 5, filters: drivesQuery });
     expect(href).toBe(
-      `/placements/reports?report=drives&search=sde&companyId=${COMPANY_X}&driveStatus=OPEN&dateFrom=2026-03-01&dateTo=2026-03-31&page=5&pageSize=20`,
+      `/placements/reports?report=drives&search=sde&companyId=${COMPANY_X}&driveStatus=OPEN&dateFrom=2026-03-01&dateTo=2026-03-31&page=5&pageSize=25`,
     );
   });
 
@@ -330,7 +330,7 @@ describe("report URL state", () => {
 
   it("builds company → drives and drive → students drill-down links", () => {
     expect(placementCompanyDrivesHref({ basePath: BASE, companyId: COMPANY_X })).toBe(
-      `/placements/reports?report=drives&companyId=${COMPANY_X}&page=1&pageSize=20`,
+      `/placements/reports?report=drives&companyId=${COMPANY_X}&page=1&pageSize=25`,
     );
     expect(
       placementCompanyDrivesHref({
@@ -340,10 +340,10 @@ describe("report URL state", () => {
         dateTo: "2026-03-31",
       }),
     ).toBe(
-      `/placements/reports?report=drives&companyId=${COMPANY_X}&dateFrom=2026-03-01&dateTo=2026-03-31&page=1&pageSize=20`,
+      `/placements/reports?report=drives&companyId=${COMPANY_X}&dateFrom=2026-03-01&dateTo=2026-03-31&page=1&pageSize=25`,
     );
     expect(placementDriveStudentsHref({ basePath: BASE, driveId: DRIVE_1, companyId: COMPANY_X })).toBe(
-      `/placements/reports?report=students&companyId=${COMPANY_X}&driveId=${DRIVE_1}&page=1&pageSize=20`,
+      `/placements/reports?report=students&companyId=${COMPANY_X}&driveId=${DRIVE_1}&page=1&pageSize=25`,
     );
   });
 });

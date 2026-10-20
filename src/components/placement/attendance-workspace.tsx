@@ -1,7 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import {
   PlacementConfirmActionButton,
   PlacementModal,
@@ -19,7 +24,6 @@ import {
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
-  PlacementTablePagination,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
@@ -92,6 +96,12 @@ export function AttendanceWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const attendanceFilterOptions = [
+    { value: "PRESENT", label: "Present" },
+    { value: "ABSENT", label: "Absent" },
+    { value: "UNMARKED", label: "Not Marked" },
+  ];
   const driveId = String(drive.id);
   const status = String(drive.status) as PlacementDriveStatus;
   const canMark = status === "IN_PROGRESS";
@@ -169,6 +179,12 @@ export function AttendanceWorkspace({
     params.set("search", next.search ?? search);
     params.set("filter", next.filter ?? filter);
     return `${basePath}/${driveId}/attendance?${params.toString()}`;
+  }
+
+  function navigate(next: { page?: number; search?: string; filter?: string }) {
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
   }
 
   return (
@@ -266,89 +282,50 @@ export function AttendanceWorkspace({
           {notice ? <PlacementFeedback ok={noticeOk} message={notice} /> : null}
 
           <PlacementStaffSurface className="space-y-4">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = new FormData(event.currentTarget);
-                router.push(
-                  hrefFor({
-                    page: 1,
-                    search: String(form.get("search") ?? ""),
-                    filter: String(form.get("filter") ?? "ALL"),
-                  }),
-                );
-              }}
-            >
-              <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(7rem,1fr)_minmax(8rem,1.1fr)_minmax(8rem,1fr)_auto] lg:items-end">
-                <label className="relative min-w-0 block">
-                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
-                    Search
-                  </span>
-                  <Search
-                    className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 text-[var(--issm-muted)]"
-                    aria-hidden
-                  />
-                  <Input
-                    name="search"
-                    defaultValue={search}
-                    placeholder="Search students..."
-                    className="h-10 rounded-[10px] border-[#E5E7EB] pl-9"
-                  />
-                </label>
-                <label className="block min-w-0">
-                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
-                    Campus
-                  </span>
-                  <select
-                    className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-                    value={rosterCampus}
-                    onChange={(event) => setRosterCampus(event.target.value)}
-                  >
-                    <option value="">All</option>
-                    {campusOptions.map((campus) => (
-                      <option key={campus} value={campus}>
-                        {campus}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block min-w-0">
-                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
-                    Specialization
-                  </span>
-                  <select
-                    className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-                    value={rosterSpec}
-                    onChange={(event) => setRosterSpec(event.target.value)}
-                  >
-                    <option value="">All</option>
-                    {specOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block min-w-0">
-                  <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
-                    Attendance Status
-                  </span>
-                  <select
-                    name="filter"
-                    defaultValue={filter}
-                    className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-                  >
-                    <option value="ALL">All</option>
-                    <option value="PRESENT">Present</option>
-                    <option value="ABSENT">Absent</option>
-                    <option value="UNMARKED">Not Marked</option>
-                  </select>
-                </label>
-                <Button type="submit" variant="secondary" className="h-10 rounded-[10px]">
-                  Apply
-                </Button>
-              </PlacementToolbar>
-            </form>
+            <DataTableSearch
+              key={`attendance-search-${search}-${filter}`}
+              value={search}
+              loading={pending}
+              label="Search roster"
+              placeholder="Search students…"
+              onChange={(value) => navigate({ page: 1, search: value, filter })}
+            />
+            <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.1fr)] lg:items-end">
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+                  Campus
+                </span>
+                <select
+                  className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+                  value={rosterCampus}
+                  onChange={(event) => setRosterCampus(event.target.value)}
+                >
+                  <option value="">All</option>
+                  {campusOptions.map((campus) => (
+                    <option key={campus} value={campus}>
+                      {campus}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
+                  Specialization
+                </span>
+                <select
+                  className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
+                  value={rosterSpec}
+                  onChange={(event) => setRosterSpec(event.target.value)}
+                >
+                  <option value="">All</option>
+                  {specOptions.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </PlacementToolbar>
 
             {configured && total === 0 && !loadError ? (
               <PlacementEmptyState
@@ -368,7 +345,14 @@ export function AttendanceWorkspace({
                         <th className={PLACEMENT_TH}>Campus</th>
                         <th className={PLACEMENT_TH}>Specialization</th>
                         <th className={PLACEMENT_TH}>Participation</th>
-                        <th className={PLACEMENT_TH}>Attendance Status</th>
+                        <th className={PLACEMENT_TH}>
+                          <TableHeaderFilter
+                            label="Attendance"
+                            value={filter}
+                            options={attendanceFilterOptions}
+                            onChange={(value) => navigate({ page: 1, search, filter: value })}
+                          />
+                        </th>
                         <th className={PLACEMENT_TH_LAST}>Action</th>
                       </tr>
                     </thead>
@@ -451,12 +435,12 @@ export function AttendanceWorkspace({
               />
             ) : null}
 
-            <PlacementTablePagination
-              total={total}
+            <DataTablePagination
               page={page}
-              pageCount={pageCount}
-              prevHref={hrefFor({ page: Math.max(1, page - 1) })}
-              nextHref={hrefFor({ page: page + 1 })}
+              totalPages={pageCount}
+              total={total}
+              pending={pending}
+              getPageHref={(nextPage) => hrefFor({ page: nextPage })}
             />
           </PlacementStaffSurface>
 

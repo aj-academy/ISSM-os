@@ -8,7 +8,7 @@ import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
-import { TableHeaderFilter } from "@/components/super-admin/table-header-filter";
+import { TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import {
   PERMISSION_SCOPE_HELP,

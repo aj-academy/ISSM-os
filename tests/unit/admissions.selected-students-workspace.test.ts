@@ -91,7 +91,7 @@ describe("selected students workspace foundation", () => {
     const service = read("src/server/services/admissions/selection.ts");
     expect(service).toContain("resolveSelectedStudentsSearchApplicationIds");
     expect(service).toContain('.from("admission_applications")');
-    expect(service).toContain('.ilike("application_number"');
+    expect(service).toContain('postgrestIlikeOr(["application_number"], term)');
     expect(service).toContain('.in("applicant_id"');
     expect(service).toContain('.in("application_id"');
     expect(service).toContain("SELECTED_SEARCH_PAGE_SIZE");

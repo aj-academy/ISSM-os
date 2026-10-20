@@ -6,6 +6,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionCallsListQuerySchema,
   admissionLeadCallLogSchema,
@@ -255,10 +256,13 @@ function applyCallFilters(
   if (range.to) request = request.lte("called_at", range.to);
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `lead_number.ilike.%${term}%,first_name.ilike.%${term}%,last_name.ilike.%${term}%,mobile.ilike.%${term}%`,
-      { referencedTable: "admission_leads" },
+    const filters = postgrestIlikeOr(
+      ["lead_number", "first_name", "last_name", "mobile"],
+      term,
     );
+    if (filters) {
+      request = request.or(filters, { referencedTable: "admission_leads" });
+    }
   }
   return request;
 }

@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { canonicalIntakeMobile, normalizeIntakeEmail } from "@/lib/admissions/lead-intake-helpers";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionApplicantInputSchema,
   admissionApplicantSearchSchema,
@@ -102,9 +103,11 @@ export async function searchApplicants(input: unknown) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
+    const filters = postgrestIlikeOr(
+      ["first_name", "middle_name", "last_name", "email", "mobile"],
+      term,
     );
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request;

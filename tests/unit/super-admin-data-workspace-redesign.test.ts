@@ -18,7 +18,8 @@ describe("Super Admin Data workspace redesign — Phase B", () => {
   const placements = read("src/app/(protected)/super-admin/data/placements/page.tsx");
   const nav = read("src/components/data-table/data-workspace-nav.tsx");
   const search = read("src/components/data-table/data-table-search.tsx");
-  const headerFilter = read("src/components/super-admin/table-header-filter.tsx");
+  const headerFilter = read("src/components/data-table/table-header-filter.tsx");
+  const headerFilterCompat = read("src/components/super-admin/table-header-filter.tsx");
   const usersWorkspace = read("src/components/super-admin/users-workspace.tsx");
 
   it("categorizes Admissions into Leads, Applications, Confirmations, Handovers", () => {
@@ -93,6 +94,7 @@ describe("Super Admin Data workspace redesign — Phase B", () => {
     expect(search).toContain("debounceMs");
     expect(search).toContain("Clear search");
     expect(headerFilter).toContain("Escape");
+    expect(headerFilterCompat).toContain('@/components/data-table/table-header-filter');
     expect(dataSvc).toContain("PLATFORM_DATA_DEFAULT_PAGE_SIZE = 25");
     expect(dataSvc).toContain('order("id", { ascending: true })');
     expect(dataSvc).toContain(

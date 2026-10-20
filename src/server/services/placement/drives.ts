@@ -14,6 +14,7 @@ import { driveListOffset, type DriveListQuery } from "@/lib/placement/drive-quer
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { validateCompanyApplicationUrl } from "@/lib/placement/company-application-url";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   driveCancelSchema,
   driveInputSchema,
@@ -275,9 +276,11 @@ export async function listPlacementDrives(query: DriveListQuery) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `drive_code.ilike.%${term}%,title.ilike.%${term}%,job_role.ilike.%${term}%,job_location.ilike.%${term}%`,
+    const filters = postgrestIlikeOr(
+      ["drive_code", "title", "job_role", "job_location"],
+      term,
     );
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request;

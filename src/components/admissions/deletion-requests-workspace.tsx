@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Inbox } from "lucide-react";
+import { DataTablePagination } from "@/components/data-table";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import {
   DataProtectionEmptyState,
@@ -474,36 +475,14 @@ export function AdmissionsDeletionRequestsWorkspace({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-muted-foreground">
-            {dateGroups.total === 0
-              ? "0 date groups"
-              : `${dateGroups.offset + 1}–${Math.min(
-                  dateGroups.offset + dateGroups.items.length,
-                  dateGroups.total,
-                )} of ${dateGroups.total} dates`}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="compact"
-              variant="outline"
-              disabled={pending || groupsPage <= 1}
-              onClick={() => updateParams({ gpage: String(groupsPage - 1) })}
-            >
-              Previous
-            </Button>
-            <Button
-              type="button"
-              size="compact"
-              variant="outline"
-              disabled={pending || groupsPage >= groupsTotalPages}
-              onClick={() => updateParams({ gpage: String(groupsPage + 1) })}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <DataTablePagination
+          page={groupsPage}
+          totalPages={groupsTotalPages}
+          total={dateGroups.total}
+          pageSize={groupsPageSize}
+          pending={pending}
+          onPageChange={(nextPage) => updateParams({ gpage: String(nextPage) })}
+        />
       </section>
 
       <section className="space-y-3">
@@ -572,36 +551,14 @@ export function AdmissionsDeletionRequestsWorkspace({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-muted-foreground">
-            {myRequests.total === 0
-              ? "0 requests"
-              : `${myRequests.offset + 1}–${Math.min(
-                  myRequests.offset + myRequests.items.length,
-                  myRequests.total,
-                )} of ${myRequests.total}`}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="compact"
-              variant="outline"
-              disabled={pending || requestsPage <= 1}
-              onClick={() => updateParams({ rpage: String(requestsPage - 1) })}
-            >
-              Previous
-            </Button>
-            <Button
-              type="button"
-              size="compact"
-              variant="outline"
-              disabled={pending || requestsPage >= requestTotalPages}
-              onClick={() => updateParams({ rpage: String(requestsPage + 1) })}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <DataTablePagination
+          page={requestsPage}
+          totalPages={requestTotalPages}
+          total={myRequests.total}
+          pageSize={requestsPageSize}
+          pending={pending}
+          onPageChange={(nextPage) => updateParams({ rpage: String(nextPage) })}
+        />
       </section>
 
       {selectedCount > 0 ? (

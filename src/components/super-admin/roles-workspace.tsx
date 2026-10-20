@@ -8,7 +8,7 @@ import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
-import { TableHeaderFilter } from "@/components/super-admin/table-header-filter";
+import { TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { AUTH_SOURCE_LABELS } from "@/lib/super-admin/effective-permissions";
 import { ROLE_GROUP_ORDER, type GovernanceRoleGroup } from "@/lib/super-admin/governance-catalog";

@@ -9,7 +9,7 @@ import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
-import { TableHeaderFilter } from "@/components/super-admin/table-header-filter";
+import { TableHeaderFilter } from "@/components/data-table";
 import {
   AUDIT_CATEGORY_LABEL,
   type AuditCategory,

@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   companyInputSchema,
   companyStatusSchema,
@@ -115,9 +116,11 @@ export async function listPlacementCompanies(query: ListQuery) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `company_code.ilike.%${term}%,company_name.ilike.%${term}%,industry.ilike.%${term}%`,
+    const filters = postgrestIlikeOr(
+      ["company_code", "company_name", "industry"],
+      term,
     );
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request;

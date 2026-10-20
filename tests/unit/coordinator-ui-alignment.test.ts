@@ -81,10 +81,9 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
     expect(read("src/components/ui/button.tsx")).toContain('row: "h-7');
   });
 
-  it("COORD-UI-10 Pagination uses AcademicPagination where applicable", () => {
-    expect(mappings).toContain("AcademicPagination");
-    expect(mappings).not.toContain(">Previous<");
-    expect(mappings).not.toContain(">Next<");
+  it("COORD-UI-10 Pagination uses shared DataTablePagination where applicable", () => {
+    expect(mappings).toContain("DataTablePagination");
+    expect(read("src/components/data-table/data-table-pagination.tsx")).toContain("‹ Previous");
   });
 
   it("COORD-UI-11 No duplicate Coordinator page headings", () => {

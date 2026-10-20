@@ -23,6 +23,7 @@ export type AcademicDocumentsMutationResult<T> =
 export type AcademicDocumentsListResult = {
   persistence: AcademicDocumentsPersistence;
   items: AcademicDocumentMetadata[];
+  total: number;
   message: string | null;
 };
 

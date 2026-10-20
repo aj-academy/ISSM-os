@@ -9,14 +9,12 @@ import {
   Eye,
   Loader2,
   Play,
-  Search,
 } from "lucide-react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
+import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { useAcademicToast } from "@/components/academic/academic-toast";
 import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   academicsHandoverStatusLabel,
   academicsSetupStatusLabel,
@@ -100,7 +98,6 @@ export function AcademicsAdmissionsHandoverWorkspace({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detail, setDetail] = useState<AcademicsAdmissionHandoverDetail | null>(null);
   const [confirmActivate, setConfirmActivate] = useState(false);
-  const [searchDraft, setSearchDraft] = useState(search);
   const [selectedHouseId, setSelectedHouseId] = useState("");
   const [batchId, setBatchId] = useState("");
   const [semesterId, setSemesterId] = useState("");
@@ -120,12 +117,13 @@ export function AcademicsAdmissionsHandoverWorkspace({
 
   function hrefFor(next: {
     page?: number;
+    pageSize?: number;
     search?: string;
     status?: AcademicsHandoverWorkspaceStatus;
   }) {
     const params = new URLSearchParams();
     params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
+    params.set("pageSize", String(next.pageSize ?? pageSize));
     params.set("search", next.search ?? search);
     params.set("status", next.status ?? workspaceStatus);
     return `/academics/admin/students/handover?${params.toString()}`;
@@ -216,29 +214,15 @@ export function AcademicsAdmissionsHandoverWorkspace({
         })}
       </div>
 
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          router.push(hrefFor({ search: searchDraft, page: 1 }));
-        }}
-      >
-        <div className="min-w-[220px] flex-1">
-          <label className="mb-1 block text-[12px] text-[var(--issm-muted)]">Search</label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[var(--issm-muted)]" />
-            <Input
-              value={searchDraft}
-              onChange={(event) => setSearchDraft(event.target.value)}
-              className="pl-8"
-              placeholder="Name, admission number, application number"
-            />
-          </div>
-        </div>
-        <Button type="submit" variant="outline" className="cursor-pointer">
-          Search
-        </Button>
-      </form>
+      <DataTableSearch
+        key={search}
+        value={search}
+        label="Search intake"
+        placeholder="Name, admission number, or application number"
+        onChange={(next) => router.push(hrefFor({ search: next, page: 1 }))}
+        loading={pending}
+        className="max-w-lg"
+      />
 
       {loadError ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-white px-3 py-3">
@@ -340,12 +324,14 @@ export function AcademicsAdmissionsHandoverWorkspace({
         </table>
       </div>
 
-      <AcademicPagination
+      <DataTablePagination
         page={page}
-        pageCount={Math.max(1, Math.ceil(total / pageSize))}
+        totalPages={Math.max(1, Math.ceil(total / pageSize))}
         total={total}
-        previousHref={hrefFor({ page: Math.max(1, page - 1) })}
-        nextHref={hrefFor({ page: page + 1 })}
+        pageSize={pageSize}
+        pending={pending}
+        getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+        getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
       />
       </>
       )}

@@ -6,8 +6,13 @@ import { AcademicsStaffInviteWizard, type StaffInviteSelectOptions } from "@/com
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { useAcademicToast } from "@/components/academic/academic-toast";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ACADEMICS_STAFF_ROLE_LABELS } from "@/lib/academic/staff-invite-roles";
 import { setAcademicsStaffStatusAction } from "@/server/actions/academic-mapping";
 import type { AcademicsTeamMember } from "@/types/academics-staff";
@@ -27,6 +32,8 @@ export function AcademicsTeamWorkspace({
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [viewMember, setViewMember] = useState<AcademicsTeamMember | null>(null);
   const [statusTarget, setStatusTarget] = useState<AcademicsTeamMember | null>(null);
 
@@ -41,6 +48,14 @@ export function AcademicsTeamWorkspace({
       );
     });
   }, [members, query, roleFilter, statusFilter]);
+
+  const total = filtered.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = useMemo(() => {
+    const from = (safePage - 1) * pageSize;
+    return filtered.slice(from, from + pageSize);
+  }, [filtered, pageSize, safePage]);
 
   function toggleStatus() {
     if (!statusTarget) return;
@@ -76,72 +91,78 @@ export function AcademicsTeamWorkspace({
       </div>
 
       {loadError ? (
-        <p className="text-sm text-destructive" data-error-state>
-          {loadError}
-        </p>
+        <div className="rounded-md border border-destructive/30 bg-white px-3 py-3" data-error-state>
+          <p className="text-sm font-semibold text-destructive">Unable to load team</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+        </div>
       ) : null}
 
       {!loadError ? (
         <>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-[180px] flex-1 text-sm">
-              <span className="mb-1 block text-muted-foreground">Search</span>
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Name or email"
-              />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block text-muted-foreground">Role</span>
-              <select
-                value={roleFilter}
-                onChange={(event) => setRoleFilter(event.target.value)}
-                className="h-10 cursor-pointer rounded-[10px] border border-input bg-white px-3 text-sm"
-              >
-                <option value="ALL">All</option>
-                <option value="FACULTY_COORDINATOR">Faculty Coordinator</option>
-                <option value="FACULTY">Faculty</option>
-              </select>
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block text-muted-foreground">Status</span>
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="h-10 cursor-pointer rounded-[10px] border border-input bg-white px-3 text-sm"
-              >
-                <option value="ALL">All</option>
-                <option value="Pending Invitation">Pending Invitation</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-            </label>
-          </div>
+          <DataTableSearch
+            key={query}
+            value={query}
+            label="Search team"
+            placeholder="Name or email"
+            onChange={(next) => {
+              setQuery(next);
+              setPage(1);
+            }}
+            className="max-w-md"
+          />
 
+          {filtered.length === 0 ? (
+            <p className="py-6 text-sm text-muted-foreground" data-empty-state>
+              {query || roleFilter !== "ALL" || statusFilter !== "ALL"
+                ? "No team members match this search or filter."
+                : "No team members yet. Use Add User to create an invitation."}
+            </p>
+          ) : null}
+
+          {pageRows.length > 0 ? (
           <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
             <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-[var(--issm-line)] bg-[#f7f8fb] text-[12px] text-muted-foreground">
+              <thead className="border-b border-[var(--issm-line)] bg-white text-[12px] text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Name</th>
                   <th className="px-3 py-2 font-semibold">Email</th>
-                  <th className="px-3 py-2 font-semibold">Role</th>
+                  <th className="px-3 py-2 font-semibold">
+                    <TableHeaderFilter
+                      label="Role"
+                      value={roleFilter}
+                      options={[
+                        { value: "FACULTY_COORDINATOR", label: "Faculty Coordinator" },
+                        { value: "FACULTY", label: "Faculty" },
+                      ]}
+                      onChange={(value) => {
+                        setRoleFilter(value);
+                        setPage(1);
+                      }}
+                    />
+                  </th>
                   <th className="px-3 py-2 font-semibold">Programme</th>
                   <th className="px-3 py-2 font-semibold">Semester</th>
                   <th className="px-3 py-2 font-semibold">Section</th>
-                  <th className="px-3 py-2 font-semibold">Status</th>
+                  <th className="px-3 py-2 font-semibold">
+                    <TableHeaderFilter
+                      label="Status"
+                      value={statusFilter}
+                      options={[
+                        { value: "Pending Invitation", label: "Pending Invitation" },
+                        { value: "Active", label: "Active" },
+                        { value: "Inactive", label: "Inactive" },
+                      ]}
+                      onChange={(value) => {
+                        setStatusFilter(value);
+                        setPage(1);
+                      }}
+                    />
+                  </th>
                   <th className="px-3 py-2 font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.length === 0 ? (
-                  <tr data-empty-state>
-                    <td colSpan={8} className="px-3 py-6 text-muted-foreground">
-                      No team members yet. Use Add User to create an invitation.
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((row) => {
+                  {pageRows.map((row) => {
                     const primary = row.scopes[0];
                     return (
                       <tr key={`${row.userId}:${row.role}`} className="border-b border-[var(--issm-line)]/70">
@@ -179,11 +200,26 @@ export function AcademicsTeamWorkspace({
                         </td>
                       </tr>
                     );
-                  })
-                )}
+                  })}
               </tbody>
             </table>
           </div>
+          ) : null}
+
+          {!loadError && filtered.length > 0 ? (
+            <DataTablePagination
+              page={safePage}
+              totalPages={pageCount}
+              total={total}
+              pageSize={pageSize}
+              pending={pending}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          ) : null}
         </>
       ) : null}
 

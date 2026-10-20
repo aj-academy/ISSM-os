@@ -11,6 +11,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionFeeDiscussionListQuerySchema,
   admissionFeeDiscussionSaveSchema,
@@ -227,27 +228,33 @@ export async function listFeeDiscussions(
 
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    const { data: applicantMatches, error: applicantSearchError } = await supabase
-      .from("admission_applicants")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .or(
-        `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
-      )
-      .limit(50);
-    if (applicantSearchError) {
-      logger.error("Fee discussion list applicant search failed", {
-        code: applicantSearchError.code ?? "UNKNOWN",
-      });
-      throw new AppError("INTERNAL_ERROR");
+    const applicantFilters = postgrestIlikeOr(
+      ["first_name", "middle_name", "last_name", "email", "mobile"],
+      term,
+    );
+    const applicationNumberFilter = postgrestIlikeOr(["application_number"], term);
+    let applicantIds: string[] = [];
+    if (applicantFilters) {
+      const { data: applicantMatches, error: applicantSearchError } = await supabase
+        .from("admission_applicants")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .or(applicantFilters)
+        .limit(50);
+      if (applicantSearchError) {
+        logger.error("Fee discussion list applicant search failed", {
+          code: applicantSearchError.code ?? "UNKNOWN",
+        });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
     }
-    const applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
-    if (applicantIds.length > 0) {
+    if (applicantIds.length > 0 && applicationNumberFilter) {
       request = request.or(
-        `application_number.ilike.%${term}%,applicant_id.in.(${applicantIds.join(",")})`,
+        `${applicationNumberFilter},applicant_id.in.(${applicantIds.join(",")})`,
       );
-    } else {
-      request = request.ilike("application_number", `%${term}%`);
+    } else if (applicationNumberFilter) {
+      request = request.or(applicationNumberFilter);
     }
   }
 

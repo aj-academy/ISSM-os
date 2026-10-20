@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { studentInputSchema, studentStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsStudent } from "@/server/authz/people";
@@ -54,9 +55,11 @@ export async function listStudents(query: ListQuery) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `register_number.ilike.%${term}%,full_name.ilike.%${term}%,official_email.ilike.%${term}%`,
+    const filters = postgrestIlikeOr(
+      ["register_number", "full_name", "official_email"],
+      term,
     );
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request;

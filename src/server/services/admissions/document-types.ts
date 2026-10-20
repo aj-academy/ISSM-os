@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionDocumentTypeInputSchema,
   admissionDocumentTypeStatusSchema,
@@ -93,7 +94,8 @@ export async function listDocumentTypes(input: unknown = {}) {
   if (query.status !== "ALL") request = request.eq("status", query.status);
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`code.ilike.%${term}%,name.ilike.%${term}%`);
+    const filters = postgrestIlikeOr(["code", "name"], term);
+    if (filters) request = request.or(filters);
   }
   const { data, error, count } = await request;
   if (error) throw new AppError("INTERNAL_ERROR");

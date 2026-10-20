@@ -7,6 +7,8 @@ import {
   AssessmentErrorState,
 } from "@/components/academic-assessments/assessment-states";
 import { AssessmentMetricCards } from "@/components/academic-assessments/assessment-summary-cards";
+import { DataTablePagination } from "@/components/data-table";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
 import type { AssessmentScopeOptions } from "@/lib/academic/assessment-form";
 import {
@@ -85,7 +87,15 @@ export function AssessmentReportsWorkspace({
 }) {
   const backHref = assessmentReportsPath(role).replace(/\/reports$/, "");
   const columns = assessmentReportTableColumns(report.kind);
-  const rows = assessmentReportTableRows(report, timeZone);
+  const allRows = assessmentReportTableRows(report, timeZone);
+  const reportPage = Math.max(1, report.filters.page);
+  const reportPageSize = DEFAULT_PAGE_SIZE;
+  const reportPageCount = Math.max(1, Math.ceil(allRows.length / reportPageSize));
+  const safeReportPage = Math.min(reportPage, reportPageCount);
+  const rows = allRows.slice(
+    (safeReportPage - 1) * reportPageSize,
+    safeReportPage * reportPageSize,
+  );
   const metrics = assessmentReportMetricCards(report.metrics, role);
   const scopeFields =
     role === "FACULTY"
@@ -99,14 +109,14 @@ export function AssessmentReportsWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AcademicBackLink href={backHref} label="Back to Assessments" />
         {report.canExport ? (
-          <Button asChild size="compact" variant="outline" disabled={persistence !== "READY" || rows.length === 0}>
+          <Button asChild size="compact" variant="outline" disabled={persistence !== "READY" || allRows.length === 0}>
             <span
               data-export="csv"
-              data-export-ready={persistence === "READY" && rows.length > 0 ? "true" : "false"}
+              data-export-ready={persistence === "READY" && allRows.length > 0 ? "true" : "false"}
               title={
                 persistence !== "READY"
                   ? "CSV export is available once Assessment persistence is wired."
-                  : rows.length === 0
+                  : allRows.length === 0
                     ? "Nothing to export for these filters."
                     : "Download CSV"
               }
@@ -150,36 +160,50 @@ export function AssessmentReportsWorkspace({
           ) : null}
           {persistence === "UNAVAILABLE" && report.items.length === 0 && report.groups.length === 0 ? (
             <AssessmentEmptyState message="Assessment reports will appear once Assessment records are available." />
-          ) : rows.length === 0 ? (
+          ) : allRows.length === 0 ? (
             <AssessmentEmptyState
               message="No assessments match this report."
               filtered
             />
           ) : (
-            <div className="academic-table-wrap scrollbar-hidden">
-              <table className="academic-table min-w-[640px]" data-report-table={report.kind}>
-                <caption className="sr-only">
-                  {ASSESSMENT_REPORT_KIND_LABELS[report.kind]} assessment report
-                </caption>
-                <thead>
-                  <tr>
-                    {columns.map((column) => (
-                      <th key={column} scope="col">
-                        {column}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, index) => (
-                    <tr key={`${report.kind}-${index}`}>
-                      {row.map((cell, cellIndex) => (
-                        <td key={`${index}-${cellIndex}`}>{cell}</td>
+            <div className="space-y-2">
+              <div className="academic-table-wrap scrollbar-hidden">
+                <table className="academic-table min-w-[640px]" data-report-table={report.kind}>
+                  <caption className="sr-only">
+                    {ASSESSMENT_REPORT_KIND_LABELS[report.kind]} assessment report
+                  </caption>
+                  <thead>
+                    <tr>
+                      {columns.map((column) => (
+                        <th key={column} scope="col">
+                          {column}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {rows.map((row, index) => (
+                      <tr key={`${report.kind}-${index}`}>
+                        {row.map((cell, cellIndex) => (
+                          <td key={`${index}-${cellIndex}`}>{cell}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <DataTablePagination
+                page={safeReportPage}
+                totalPages={reportPageCount}
+                total={allRows.length}
+                pageSize={reportPageSize}
+                previousHref={assessmentReportHref(role, report.filters, {
+                  page: Math.max(1, safeReportPage - 1),
+                })}
+                nextHref={assessmentReportHref(role, report.filters, {
+                  page: safeReportPage + 1,
+                })}
+              />
             </div>
           )}
         </>

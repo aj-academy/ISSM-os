@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { facultyInputSchema, facultyStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsFaculty } from "@/server/authz/people";
@@ -66,9 +67,11 @@ export async function listFaculty(query: ListQuery) {
   if (query.status !== "ALL") request = request.eq("status", query.status);
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `employee_id.ilike.%${term}%,full_name.ilike.%${term}%,official_email.ilike.%${term}%`,
+    const filters = postgrestIlikeOr(
+      ["employee_id", "full_name", "official_email"],
+      term,
     );
+    if (filters) request = request.or(filters);
   }
   const { data, error, count } = await request;
   if (error) {

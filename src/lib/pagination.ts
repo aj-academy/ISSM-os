@@ -1,5 +1,6 @@
 export const DEFAULT_PAGE = 1;
-export const DEFAULT_PAGE_SIZE = 20;
+/** Application-wide default for growing operational datasets. */
+export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
 
 export type ListQuery = {
@@ -9,7 +10,7 @@ export type ListQuery = {
   status: "ACTIVE" | "ARCHIVED" | "ALL" | "INACTIVE" | "COMPLETED" | "DISCONTINUED";
 };
 
-function toPositiveInt(value: unknown, fallback: number) {
+export function toPositiveInt(value: unknown, fallback: number) {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) {
     return fallback;

@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionsListOffset,
   admissionsListQuerySchema,
@@ -120,9 +121,12 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
   }
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(`full_name.ilike.%${term}%,email.ilike.%${term}%`, {
-      referencedTable: "users",
-    });
+    const filters = postgrestIlikeOr(["full_name", "email"], term);
+    if (filters) {
+      request = request.or(filters, {
+        referencedTable: "users",
+      });
+    }
   }
 
   const { data, error, count } = await request;

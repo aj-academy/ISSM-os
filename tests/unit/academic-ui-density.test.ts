@@ -11,7 +11,6 @@ describe("Academics UI density standardization contracts", () => {
   const shell = read("src/components/layout/issm-app-shell.tsx");
   const people = read("src/components/people/people-workspace.tsx");
   const masters = read("src/components/academic/academic-workspace.tsx");
-  const pagination = read("src/components/academic/academic-pagination.tsx");
   const button = read("src/components/ui/button.tsx");
   const adminDash = read("src/app/(protected)/academics/admin/page.tsx");
   const admissionsTeam = read("src/components/admissions/team-workspace.tsx");
@@ -48,15 +47,15 @@ describe("Academics UI density standardization contracts", () => {
     expect(masters).toContain("academic-col-actions");
   });
 
-  it("ACADEMIC-UI-06 Pagination uses arrow controls", () => {
-    expect(pagination).toContain("ChevronLeft");
-    expect(pagination).toContain("ChevronRight");
-    expect(pagination).toContain('aria-label="Previous page"');
-    expect(pagination).toContain('aria-label="Next page"');
-    expect(people).toContain("AcademicPagination");
-    expect(masters).toContain("AcademicPagination");
-    expect(people).not.toContain(">Previous<");
-    expect(masters).not.toContain(">Previous<");
+  it("ACADEMIC-UI-06 People lists use shared DataTablePagination labels", () => {
+    const sharedPagination = read("src/components/data-table/data-table-pagination.tsx");
+    expect(sharedPagination).toContain("‹ Previous");
+    expect(sharedPagination).toContain("Next ›");
+    expect(sharedPagination).toContain('aria-label="Previous page"');
+    expect(sharedPagination).toContain('aria-label="Next page"');
+    expect(people).toContain("DataTablePagination");
+    expect(people).toContain("DataTableSearch");
+    expect(people).toContain("TableHeaderFilter");
   });
 
   it("ACADEMIC-UI-07/08 Pagination preserves page/search/filter via href builders", () => {
@@ -67,10 +66,11 @@ describe("Academics UI density standardization contracts", () => {
     expect(masters).toContain("params.set(\"search\"");
   });
 
-  it("ACADEMIC-UI-09 Academic Masters tables use same standard", () => {
+  it("ACADEMIC-UI-09 Academic Masters tables use same table shell", () => {
     expect(masters).toContain("academic-table");
     expect(masters).toContain("academic-table-wrap");
-    expect(masters).toContain("AcademicPagination");
+    expect(masters).toContain("DataTablePagination");
+    expect(masters).toContain("GROWING_MASTER_TABS");
   });
 
   it("ACADEMIC-UI-10 Coordinator tables use same standard", () => {
@@ -96,12 +96,11 @@ describe("Academics UI density standardization contracts", () => {
     expect(layout).toContain("suppressPageTitle");
   });
 
-  it("ACADEMIC-UI-15 Admissions/Placements pagination text unchanged", () => {
-    expect(admissionsTeam).toContain("Previous");
-    expect(admissionsTeam).toContain("Next");
-    expect(placementPagination).toContain("Previous");
-    expect(placementPagination).toContain("Next");
-    expect(placementDrive).toContain("PlacementTablePagination");
+  it("ACADEMIC-UI-15 Admissions/Placements use shared DataTablePagination", () => {
+    expect(admissionsTeam).toContain("DataTablePagination");
+    expect(placementDrive).toContain("DataTablePagination");
+    expect(read("src/components/data-table/data-table-pagination.tsx")).toContain("Next ›");
+    expect(placementPagination).toContain("PlacementTablePagination");
     expect(admissionsTeam).not.toContain("AcademicPagination");
     expect(placementDrive).not.toContain("issm-shell-academics");
   });

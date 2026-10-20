@@ -53,8 +53,7 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-05 Search/select controls are compact", () => {
-    expect(people).toContain('className="h-[34px] text-[13px]"');
-    expect(people).toContain("h-[34px] rounded-md border border-input");
+    expect(people).toContain("DataTableSearch");
     expect(masters).toContain('className="h-[34px] text-[13px]"');
     expect(css).toMatch(/\.issm-shell-academics[\s\S]*max-height:\s*36px/);
   });
@@ -118,12 +117,10 @@ describe("Academics strict compact UI contracts", () => {
     expect(css).toMatch(/--academic-body-size:\s*13px/);
   });
 
-  it("ACADEMIC-COMPACT-15 Admissions/Placements unaffected", () => {
-    expect(admissionsTeam).toContain("Previous");
-    expect(admissionsTeam).toContain("Next");
-    expect(placementTable).toContain("Previous");
-    expect(placementTable).toContain("Next");
-    expect(placementDrive).toContain("PlacementTablePagination");
+  it("ACADEMIC-COMPACT-15 Admissions/Placements use shared table pagination", () => {
+    expect(admissionsTeam).toContain("DataTablePagination");
+    expect(placementDrive).toContain("DataTablePagination");
+    expect(placementTable).toContain("PlacementTablePagination");
     expect(placementDrive).not.toContain("issm-shell-academics");
     expect(css).toMatch(/\.issm-table-wrap th,\s*\.issm-table-wrap td[\s\S]*font-size:\s*14px/);
     expect(pagination).toContain("ChevronLeft");

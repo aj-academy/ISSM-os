@@ -15,7 +15,7 @@ import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
-import { TableHeaderFilter, type HeaderFilterOption } from "@/components/super-admin/table-header-filter";
+import { TableHeaderFilter, type HeaderFilterOption } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import type { PlatformDataListResult } from "@/server/services/global-admin/platform-data";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";

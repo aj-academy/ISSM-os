@@ -8,7 +8,10 @@ import {
   type AcademicDocumentsService,
 } from "@/lib/academic/documents-service-contract";
 import { mapAcademicDocumentsDbError } from "@/lib/academic/documents-db-errors";
+import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { validateAcademicDocumentUploadInput } from "@/lib/validation/academic-documents";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
@@ -105,37 +108,47 @@ export function getAcademicDocumentsService(): AcademicDocumentsService {
         return {
           persistence: "NOT_CONFIGURED",
           items: [],
+          total: 0,
           message: "Documents is unavailable until Supabase is configured.",
         };
       }
       const supabase = await createAuthenticatedServerClient();
+      const page = Math.max(1, filters?.page ?? 1);
+      const pageSize = Math.max(1, Math.min(100, filters?.pageSize ?? DEFAULT_PAGE_SIZE));
+      const from = (page - 1) * pageSize;
       let query = supabase
         .from("academic_documents")
         .select(
           "id, institution_id, owner_type, student_profile_id, faculty_profile_id, category, title, description, storage_path, original_file_name, mime_type, file_size_bytes, status, uploaded_by, archived_at, created_at",
+          { count: "exact" },
         )
         .order("created_at", { ascending: false })
-        .limit(200);
+        .range(from, from + pageSize - 1);
 
       if (filters?.ownerType) query = query.eq("owner_type", filters.ownerType);
+      if (filters?.ownerProfileId) {
+        if (filters.ownerType === "FACULTY") {
+          query = query.eq("faculty_profile_id", filters.ownerProfileId);
+        } else {
+          query = query.eq("student_profile_id", filters.ownerProfileId);
+        }
+      }
       if (filters?.category) query = query.eq("category", filters.category);
       if (filters?.status) query = query.eq("status", filters.status);
-      if (filters?.q?.trim()) {
-        const q = filters.q.trim().replace(/[%_]/g, "");
-        query = query.or(`title.ilike.%${q}%,original_file_name.ilike.%${q}%`);
-      }
+      const searchFilters = postgrestIlikeOr(
+        ["title", "original_file_name"],
+        filters?.q,
+      );
+      if (searchFilters) query = query.or(searchFilters);
 
-      const { data, error } = await query;
+      const { data, error, count } = await query;
       if (error) {
-        return {
-          persistence: "READY",
-          items: [],
-          message: "Documents could not be loaded.",
-        };
+        throw new AppError("INTERNAL_ERROR", "Documents could not be loaded.");
       }
       return {
         persistence: "READY",
         items: (data ?? []).map((row) => toMetadata(row as DocumentRow)),
+        total: count ?? 0,
         message: null,
       };
     },

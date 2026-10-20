@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   ADMISSION_LEAD_ARCHIVE_REASON_LABELS,
   admissionLeadAssignSchema,
@@ -376,9 +377,11 @@ export async function listLeads(input: unknown) {
 
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    request = request.or(
-      `lead_number.ilike.%${term}%,first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
+    const filters = postgrestIlikeOr(
+      ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"],
+      term,
     );
+    if (filters) request = request.or(filters);
   }
 
   const { data, error, count } = await request;

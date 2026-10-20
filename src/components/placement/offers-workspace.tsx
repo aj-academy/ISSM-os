@@ -1,7 +1,13 @@
 "use client";
 
-import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Pencil } from "lucide-react";
+import {
+  DataTablePagination,
+  DataTableSearch,
+  TableHeaderFilter,
+} from "@/components/data-table";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +21,7 @@ import {
   PlacementEmptyState,
   PlacementFeedback,
   PlacementSummaryStats,
+  PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
   PlacementTable,
@@ -42,7 +49,27 @@ import {
   type PlacementOfferEmploymentType,
   type PlacementOfferStatus,
 } from "@/types/placement";
+import {
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  toPositiveInt,
+} from "@/lib/pagination";
 import { cn } from "@/lib/utils";
+
+function parseOfferStatusFilter(raw: string | null): "ALL" | PlacementOfferStatus {
+  if (!raw || raw === "ALL") return "ALL";
+  return PLACEMENT_OFFER_STATUSES.includes(raw as PlacementOfferStatus)
+    ? (raw as PlacementOfferStatus)
+    : "ALL";
+}
+
+function parseEmploymentFilter(raw: string | null): "ALL" | PlacementOfferEmploymentType {
+  if (!raw || raw === "ALL") return "ALL";
+  return PLACEMENT_OFFER_EMPLOYMENT_TYPES.includes(raw as PlacementOfferEmploymentType)
+    ? (raw as PlacementOfferEmploymentType)
+    : "ALL";
+}
 
 function MutationSuccessWatcher({
   result,
@@ -116,7 +143,7 @@ function toDatetimeLocalValue(value: string | null | undefined) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-const STATUS_FILTER_OPTIONS: Array<{ value: "ALL" | PlacementOfferStatus; label: string }> = [
+const STATUS_FILTER_OPTIONS = [
   { value: "ALL", label: "All statuses" },
   ...PLACEMENT_OFFER_STATUSES.map((status) => ({
     value: status,
@@ -124,10 +151,7 @@ const STATUS_FILTER_OPTIONS: Array<{ value: "ALL" | PlacementOfferStatus; label:
   })),
 ];
 
-const EMPLOYMENT_FILTER_OPTIONS: Array<{
-  value: "ALL" | PlacementOfferEmploymentType;
-  label: string;
-}> = [
+const EMPLOYMENT_FILTER_OPTIONS = [
   { value: "ALL", label: "All employment types" },
   ...PLACEMENT_OFFER_EMPLOYMENT_TYPES.map((type) => ({
     value: type,
@@ -323,11 +347,20 @@ export function OffersWorkspace({
   loadError?: string;
   joiningByOfferId?: Record<string, string>;
 }) {
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | PlacementOfferStatus>("ALL");
-  const [employmentFilter, setEmploymentFilter] = useState<"ALL" | PlacementOfferEmploymentType>(
-    "ALL",
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [pending, startTransition] = useTransition();
+
+  const page = toPositiveInt(searchParams.get("page"), DEFAULT_PAGE);
+  const pageSize = Math.min(
+    MAX_PAGE_SIZE,
+    toPositiveInt(searchParams.get("pageSize"), DEFAULT_PAGE_SIZE),
   );
+  const search = (searchParams.get("search") ?? "").trim();
+  const statusFilter = parseOfferStatusFilter(searchParams.get("status"));
+  const employmentFilter = parseEmploymentFilter(searchParams.get("employment"));
+
   const [modal, setModal] = useState<ModalKind>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [createState, createAction, createPending] = useActionState(
@@ -378,9 +411,8 @@ export function OffersWorkspace({
     };
   }, [offers, eligibleSources.length]);
 
-  const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
+    const q = search.toLowerCase();
     return offers.filter((offer) => {
       if (statusFilter !== "ALL" && offer.status !== statusFilter) return false;
       if (employmentFilter !== "ALL" && offer.employment_type !== employmentFilter) return false;
@@ -397,7 +429,42 @@ export function OffersWorkspace({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [offers, deferredSearch, statusFilter, employmentFilter]);
+  }, [offers, search, statusFilter, employmentFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pagedOffers = useMemo(() => {
+    const from = (safePage - 1) * pageSize;
+    return filtered.slice(from, from + pageSize);
+  }, [filtered, safePage, pageSize]);
+
+  function hrefFor(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: "ALL" | PlacementOfferStatus;
+    employment?: "ALL" | PlacementOfferEmploymentType;
+  }) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("page", String(next.page ?? safePage));
+    params.set("pageSize", String(next.pageSize ?? pageSize));
+    params.set("search", next.search ?? search);
+    params.set("status", next.status ?? statusFilter);
+    params.set("employment", next.employment ?? employmentFilter);
+    return `${pathname}?${params.toString()}`;
+  }
+
+  function navigate(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: "ALL" | PlacementOfferStatus;
+    employment?: "ALL" | PlacementOfferEmploymentType;
+  }) {
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
+  }
 
   const handleMutationSuccess = (message: string) => {
     setFeedback(message);
@@ -465,49 +532,29 @@ export function OffersWorkspace({
         ]}
       />
 
-      <div className="academic-filter-row flex flex-col gap-2 lg:flex-row lg:items-end">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
-          Search
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Register number, student, or role"
-            className="h-9"
-          />
-        </label>
-        <label className="flex w-full flex-col gap-1 text-xs font-medium text-[var(--issm-muted)] sm:w-48">
-          Status
-          <select
-            className={PLACEMENT_FILTER_SELECT}
-            value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value as "ALL" | PlacementOfferStatus)
-            }
-          >
-            {STATUS_FILTER_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex w-full flex-col gap-1 text-xs font-medium text-[var(--issm-muted)] sm:w-56">
-          Employment type
-          <select
-            className={PLACEMENT_FILTER_SELECT}
-            value={employmentFilter}
-            onChange={(event) =>
-              setEmploymentFilter(event.target.value as "ALL" | PlacementOfferEmploymentType)
-            }
-          >
-            {EMPLOYMENT_FILTER_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <PlacementToolbar className="flex flex-col gap-3 lg:flex-row lg:items-end">
+        <DataTableSearch
+          key={`offers-search-${search}-${statusFilter}-${employmentFilter}`}
+          value={search}
+          loading={pending}
+          label="Search offers"
+          placeholder="Register number, student, or role"
+          className="min-w-0 flex-1"
+          onChange={(value) => navigate({ page: 1, search: value })}
+        />
+        <TableHeaderFilter
+          label="Employment type"
+          value={employmentFilter}
+          options={EMPLOYMENT_FILTER_OPTIONS}
+          className="w-full sm:w-56"
+          onChange={(value) =>
+            navigate({
+              page: 1,
+              employment: value as "ALL" | PlacementOfferEmploymentType,
+            })
+          }
+        />
+      </PlacementToolbar>
 
       {offers.length === 0 ? (
         <p className="text-sm text-[var(--issm-muted)]">No offers yet.</p>
@@ -521,18 +568,31 @@ export function OffersWorkspace({
       ) : null}
 
       {filtered.length > 0 ? (
+        <>
         <PlacementTable>
           <thead>
             <tr>
               <th className={PLACEMENT_TH}>Student</th>
-              <th className={PLACEMENT_TH}>Offer</th>
+              <th className={PLACEMENT_TH}>
+                <TableHeaderFilter
+                  label="Offer status"
+                  value={statusFilter}
+                  options={STATUS_FILTER_OPTIONS}
+                  onChange={(value) =>
+                    navigate({
+                      page: 1,
+                      status: value as "ALL" | PlacementOfferStatus,
+                    })
+                  }
+                />
+              </th>
               <th className={PLACEMENT_TH}>Response</th>
               <th className={PLACEMENT_TH}>Joining</th>
               <th className={cn(PLACEMENT_TH, "text-right")}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((offer) => {
+            {pagedOffers.map((offer) => {
               return (
                 <tr key={offer.id} className={PLACEMENT_TR_BODY}>
                   <td className={PLACEMENT_TD}>
@@ -635,6 +695,16 @@ export function OffersWorkspace({
             })}
           </tbody>
         </PlacementTable>
+        <DataTablePagination
+          page={safePage}
+          totalPages={pageCount}
+          total={filtered.length}
+          pageSize={pageSize}
+          pending={pending}
+          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+          getPageSizeHref={(nextSize) => hrefFor({ page: 1, pageSize: nextSize })}
+        />
+        </>
       ) : null}
 
       {modal?.kind === "create" ? (

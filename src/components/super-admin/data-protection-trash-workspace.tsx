@@ -11,6 +11,7 @@ import {
   DataProtectionToolbar,
   dataProtectionFieldClass,
 } from "@/components/super-admin/data-protection/ui";
+import { DataTablePagination, DataTableSearch, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
@@ -101,6 +102,11 @@ export function DataProtectionTrashWorkspace({
     initial.moduleFilter ??
     "ALL") as CentralizedTrashModuleFilter;
   const totalPages = Math.max(1, Math.ceil(initial.total / pageSize));
+  const recoveryFilterOptions = [
+    { value: "ELIGIBLE", label: "Eligible" },
+    { value: "ALREADY_RESTORED", label: "Restored" },
+    { value: "CONFLICT", label: "Conflicts" },
+  ];
 
   const appliedAdvanced: AdvancedDraft = useMemo(
     () => ({ institution, deletedBy, from, to, sort }),
@@ -286,33 +292,15 @@ export function DataProtectionTrashWorkspace({
       <p className="text-sm leading-relaxed text-muted-foreground">{initial.coverageNote}</p>
 
       <DataProtectionToolbar>
-        <DataProtectionField id="dp-trash-search" label="Search" className="sm:min-w-[14rem] sm:flex-[1.4]">
-          <input
-            id="dp-trash-search"
-            defaultValue={q}
-            placeholder="Record reference or name"
-            className={dataProtectionFieldClass}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                updateParams({ q: (event.target as HTMLInputElement).value.trim() });
-              }
-            }}
-            onBlur={(event) => updateParams({ q: event.target.value.trim() })}
-          />
-        </DataProtectionField>
-        <DataProtectionField id="dp-trash-status" label="Status" className="sm:max-w-[12rem]">
-          <select
-            id="dp-trash-status"
-            value={status}
-            onChange={(event) => updateParams({ status: event.target.value })}
-            className={dataProtectionFieldClass}
-          >
-            <option value="ALL">In trash</option>
-            <option value="ELIGIBLE">Eligible</option>
-            <option value="ALREADY_RESTORED">Restored</option>
-            <option value="CONFLICT">Conflicts</option>
-          </select>
-        </DataProtectionField>
+        <DataTableSearch
+          key={`trash-search-${q}-${status}-${moduleFilter}`}
+          value={q}
+          loading={pending}
+          label="Search trash"
+          placeholder="Record reference or name"
+          className="sm:min-w-[14rem] sm:flex-[1.4]"
+          onChange={(value) => updateParams({ q: value, page: "1" })}
+        />
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto sm:pb-0.5">
           <Button
             type="button"
@@ -377,7 +365,14 @@ export function DataProtectionTrashWorkspace({
                   <th className="px-3 py-2.5 font-semibold">Deleted</th>
                   <th className="px-3 py-2.5 font-semibold">Reason</th>
                   <th className="px-3 py-2.5 font-semibold">Governance</th>
-                  <th className="px-3 py-2.5 font-semibold">Recovery</th>
+                  <th className="px-3 py-2.5 font-semibold">
+                    <TableHeaderFilter
+                      label="Recovery"
+                      value={status}
+                      options={recoveryFilterOptions}
+                      onChange={(value) => updateParams({ status: value, page: "1" })}
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -431,33 +426,13 @@ export function DataProtectionTrashWorkspace({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="text-muted-foreground">
-          {initial.total === 0
-            ? "0 records"
-            : `${initial.offset + 1}–${Math.min(initial.offset + initial.items.length, initial.total)} of ${initial.total}`}
-        </span>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            size="compact"
-            variant="outline"
-            disabled={pending || page <= 1}
-            onClick={() => updateParams({ page: String(page - 1) })}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            size="compact"
-            variant="outline"
-            disabled={pending || page >= totalPages}
-            onClick={() => updateParams({ page: String(page + 1) })}
-          >
-            Next
-          </Button>
-        </div>
-      </div>
+      <DataTablePagination
+        page={page}
+        totalPages={totalPages}
+        total={initial.total}
+        pending={pending}
+        onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
+      />
 
       {filtersOpen ? (
         <AcademicDialog

@@ -12,6 +12,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionSelectedStudentsListQuerySchema,
   admissionSelectionDecisionSchema,
@@ -409,47 +410,56 @@ async function resolveSelectedStudentsSearchApplicationIds(
   const term = sanitizeSearchTerm(rawSearch);
   if (!term) return [];
 
+  const applicantFilters = postgrestIlikeOr(
+    ["first_name", "middle_name", "last_name", "email", "mobile"],
+    term,
+  );
+  const applicationNumberFilter = postgrestIlikeOr(["application_number"], term);
+  if (!applicantFilters && !applicationNumberFilter) return [];
+
   const applicantIds: string[] = [];
-  for (let from = 0; ; from += SELECTED_SEARCH_PAGE_SIZE) {
-    const { data, error } = await supabase
-      .from("admission_applicants")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .or(
-        `first_name.ilike.%${term}%,middle_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,mobile.ilike.%${term}%`,
-      )
-      .order("id", { ascending: true })
-      .range(from, from + SELECTED_SEARCH_PAGE_SIZE - 1);
-    if (error) {
-      logger.error("Selected students applicant search failed", {
-        code: error.code ?? "UNKNOWN",
-      });
-      throw new AppError("INTERNAL_ERROR");
+  if (applicantFilters) {
+    for (let from = 0; ; from += SELECTED_SEARCH_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("admission_applicants")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .or(applicantFilters)
+        .order("id", { ascending: true })
+        .range(from, from + SELECTED_SEARCH_PAGE_SIZE - 1);
+      if (error) {
+        logger.error("Selected students applicant search failed", {
+          code: error.code ?? "UNKNOWN",
+        });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      const page = data ?? [];
+      for (const row of page) applicantIds.push(String(row.id));
+      if (page.length < SELECTED_SEARCH_PAGE_SIZE) break;
     }
-    const page = data ?? [];
-    for (const row of page) applicantIds.push(String(row.id));
-    if (page.length < SELECTED_SEARCH_PAGE_SIZE) break;
   }
 
   const applicationIds = new Set<string>();
 
-  for (let from = 0; ; from += SELECTED_SEARCH_PAGE_SIZE) {
-    const { data, error } = await supabase
-      .from("admission_applications")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .ilike("application_number", `%${term}%`)
-      .order("id", { ascending: true })
-      .range(from, from + SELECTED_SEARCH_PAGE_SIZE - 1);
-    if (error) {
-      logger.error("Selected students application-number search failed", {
-        code: error.code ?? "UNKNOWN",
-      });
-      throw new AppError("INTERNAL_ERROR");
+  if (applicationNumberFilter) {
+    for (let from = 0; ; from += SELECTED_SEARCH_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("admission_applications")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .or(applicationNumberFilter)
+        .order("id", { ascending: true })
+        .range(from, from + SELECTED_SEARCH_PAGE_SIZE - 1);
+      if (error) {
+        logger.error("Selected students application-number search failed", {
+          code: error.code ?? "UNKNOWN",
+        });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      const page = data ?? [];
+      for (const row of page) applicationIds.add(String(row.id));
+      if (page.length < SELECTED_SEARCH_PAGE_SIZE) break;
     }
-    const page = data ?? [];
-    for (const row of page) applicationIds.add(String(row.id));
-    if (page.length < SELECTED_SEARCH_PAGE_SIZE) break;
   }
 
   for (const applicantChunk of chunkIds(applicantIds, SELECTED_SEARCH_IN_CHUNK)) {

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { listOffset, parseListQuery } from "@/lib/pagination";
 
 describe("MASTER-12 pagination", () => {
-  it("defaults to page 1 and pageSize 20", () => {
+  it("defaults to page 1 and pageSize 25", () => {
     expect(parseListQuery({})).toEqual({
       page: 1,
-      pageSize: 20,
+      pageSize: 25,
       search: "",
       status: "ACTIVE",
     });

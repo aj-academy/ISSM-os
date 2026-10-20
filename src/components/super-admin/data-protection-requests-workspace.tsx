@@ -11,6 +11,7 @@ import {
   DataProtectionToolbar,
   dataProtectionFieldClass,
 } from "@/components/super-admin/data-protection/ui";
+import { DataTablePagination, DataTableSearch, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
@@ -105,6 +106,12 @@ export function DataProtectionRequestsWorkspace({
   const recordType = searchParams.get("recordType") ?? "ALL";
   const sort = searchParams.get("sort") ?? "requested_desc";
   const totalPages = Math.max(1, Math.ceil(initial.total / pageSize));
+  const requestStatusFilterOptions = [
+    { value: "PENDING", label: "Pending" },
+    { value: "APPROVED", label: "Approved" },
+    { value: "REJECTED", label: "Rejected" },
+    { value: "CANCELLED", label: "Cancelled" },
+  ];
 
   const appliedAdvanced: AdvancedDraft = useMemo(
     () => ({ institution, requester, from, to, recordType, sort }),
@@ -421,38 +428,15 @@ export function DataProtectionRequestsWorkspace({
       ) : null}
 
       <DataProtectionToolbar>
-        <DataProtectionField
-          id="dp-req-search"
-          label="Search"
+        <DataTableSearch
+          key={`deletion-req-search-${q}-${status}`}
+          value={q}
+          loading={pending}
+          label="Search requests"
+          placeholder="Request or lead reference"
           className="sm:min-w-[14rem] sm:flex-[1.4]"
-        >
-          <input
-            id="dp-req-search"
-            defaultValue={q}
-            placeholder="Request or lead reference"
-            className={dataProtectionFieldClass}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                updateParams({ q: (event.target as HTMLInputElement).value.trim() });
-              }
-            }}
-            onBlur={(event) => updateParams({ q: event.target.value.trim() })}
-          />
-        </DataProtectionField>
-        <DataProtectionField id="dp-req-status" label="Status" className="sm:max-w-[12rem]">
-          <select
-            id="dp-req-status"
-            value={status}
-            onChange={(event) => updateParams({ status: event.target.value })}
-            className={dataProtectionFieldClass}
-          >
-            <option value="ALL">All</option>
-            <option value="PENDING">Pending</option>
-            <option value="APPROVED">Approved</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
-        </DataProtectionField>
+          onChange={(value) => updateParams({ q: value, page: "1" })}
+        />
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto sm:pb-0.5">
           <Button
             type="button"
@@ -514,7 +498,14 @@ export function DataProtectionRequestsWorkspace({
                   <th className="px-3 py-2.5 font-semibold">Requested by</th>
                   <th className="px-3 py-2.5 font-semibold">Requested</th>
                   <th className="px-3 py-2.5 font-semibold">Reason</th>
-                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <th className="px-3 py-2.5 font-semibold">
+                    <TableHeaderFilter
+                      label="Status"
+                      value={status}
+                      options={requestStatusFilterOptions}
+                      onChange={(value) => updateParams({ status: value, page: "1" })}
+                    />
+                  </th>
                   <th className="px-3 py-2.5 font-semibold">Action</th>
                 </tr>
               </thead>
@@ -555,33 +546,13 @@ export function DataProtectionRequestsWorkspace({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="text-muted-foreground">
-          {initial.total === 0
-            ? "0 records"
-            : `${initial.offset + 1}–${Math.min(initial.offset + initial.items.length, initial.total)} of ${initial.total}`}
-        </span>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            size="compact"
-            variant="outline"
-            disabled={pending || page <= 1}
-            onClick={() => updateParams({ page: String(page - 1) })}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            size="compact"
-            variant="outline"
-            disabled={pending || page >= totalPages}
-            onClick={() => updateParams({ page: String(page + 1) })}
-          >
-            Next
-          </Button>
-        </div>
-      </div>
+      <DataTablePagination
+        page={page}
+        totalPages={totalPages}
+        total={initial.total}
+        pending={pending}
+        onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
+      />
 
       {filtersOpen ? (
         <AcademicDialog
