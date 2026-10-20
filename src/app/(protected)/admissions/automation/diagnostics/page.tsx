@@ -1,7 +1,8 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
+import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { EmailDiagnosticsWorkspace } from "@/components/admissions/automation/email-diagnostics-workspace";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
+import { AdmissionsPageHeader, AdmissionsStatusBadge } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -29,17 +30,19 @@ export default async function AdmissionsEmailDiagnosticsPage() {
   return (
     <>
       <ShellPageChrome pageTitle="Automation" pageSubtitle="Email diagnostics" />
-      <div className="space-y-6">
+      <AutomationShell>
         <AdmissionsPageHeader
+          size="compact"
           title="Email Diagnostics"
-          description="Controlled SMTP acceptance tests for allowlisted internal mailboxes only."
+          description="Safely test institutional outbound email."
+          status={<AdmissionsStatusBadge label="Internal QA" tone="warning" />}
         />
         <AutomationNav current="diagnostics" />
-        {loadError ? <p className="text-sm text-red-700">{loadError}</p> : null}
+        {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
         {status ? (
           <EmailDiagnosticsWorkspace status={status} canManage={ctx.canManageLeadOps} />
         ) : null}
-      </div>
+      </AutomationShell>
     </>
   );
 }
