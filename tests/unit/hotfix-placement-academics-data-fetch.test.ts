@@ -66,10 +66,12 @@ describe("Hotfix: placement + academics data fetch", () => {
   });
 
   it("paginates with Previous/Next arrows disabled at bounds", () => {
+    const navState = read("src/components/data-table/pagination-nav-state.ts");
     expect(pagination).toContain("‹ Previous");
     expect(pagination).toContain("Next ›");
-    expect(pagination).toContain("page <= 1");
-    expect(pagination).toContain("page >= totalPages");
+    expect(pagination).toContain("paginationNavState");
+    expect(navState).toContain("page <= 1");
+    expect(navState).toContain("page >= safeTotalPages");
     expect(pagination).toContain('aria-label="Previous page"');
     expect(pagination).toContain('aria-label="Next page"');
     expect(dataSvc).toContain("PLATFORM_DATA_DEFAULT_PAGE_SIZE = 25");

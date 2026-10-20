@@ -69,7 +69,7 @@ describe("Academics user-friendly workflow UX", () => {
     expect(announcements).not.toMatch(/Audience scope ID|placeholder=\"Programme \/ batch/);
 
     const documents = read("src/components/academic-documents/documents-workspace.tsx");
-    expect(documents).toContain("No academic documents yet");
+    expect(documents).toContain("No academic documents in your scope yet.");
     expect(documents).toContain('data-owner-mode="picker"');
     expect(documents).toContain("Select student or faculty");
 

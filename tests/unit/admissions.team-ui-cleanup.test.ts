@@ -63,8 +63,8 @@ describe("admissions team UI cleanup", () => {
     expect(workspace).toContain("md:hidden");
     expect(workspace).toContain("hidden md:block");
     expect(workspace).toContain("disabled");
-    expect(workspace).toContain("Previous");
-    expect(workspace).toContain("Next");
+    expect(workspace).toContain("DataTablePagination");
+    expect(workspace).toContain("getPageHref");
   });
 
   it("shows mutation loading labels", () => {

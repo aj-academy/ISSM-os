@@ -113,8 +113,8 @@ describe("placement modal/popup UX standard", () => {
     expect(src).toContain("Correct attendance");
     expect(src).toMatch(/name="reason"\s+required/);
     expect(src).toContain("markPlacementDriveAttendanceAction");
-    // Roster table remains page-based.
-    expect(src).toContain("PlacementTablePagination");
+    // Roster table remains page-based via shared data-table pagination.
+    expect(src).toContain("DataTablePagination");
   });
 
   it("P6 Assessments: create + result entry/correction are modals; workspace stays page-based", () => {

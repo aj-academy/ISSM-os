@@ -42,7 +42,7 @@ describe("placement report periods", () => {
         week: week.week,
         filters: week,
       }),
-    ).toBe("/placements/reports?report=drives&period=week&week=2026-09-28&page=1&pageSize=20");
+    ).toBe("/placements/reports?report=drives&period=week&week=2026-09-28&page=1&pageSize=25");
   });
 
   it("resolves Monday–Sunday weeks, including month and year boundaries", () => {

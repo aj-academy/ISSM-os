@@ -18,15 +18,18 @@ describe("data protection shared UI", () => {
     expect(ui).toContain("compact");
   });
 
-  it("keeps Search and Status visible and moves advanced filters into a popup", () => {
-    expect(workspace).toContain("dp-trash-search");
-    expect(workspace).toContain("dp-trash-status");
+  it("keeps Search and Recovery filter visible and moves advanced filters into a popup", () => {
+    expect(workspace).toContain("DataTableSearch");
+    expect(workspace).toContain('label="Search trash"');
+    expect(workspace).toContain("TableHeaderFilter");
+    expect(workspace).toContain('label="Recovery"');
+    expect(workspace).toContain("recoveryFilterOptions");
     expect(workspace).toContain("Filters (");
     expect(workspace).toContain("Apply");
     expect(workspace).toContain("Reset");
     expect(workspace).toContain("Clear All");
     expect(workspace).toContain("activeFilterCount");
-    expect(workspace).not.toMatch(/option value="ALL">All institutions[\s\S]*dp-trash-status/);
+    expect(workspace).not.toContain("dp-trash-status");
   });
 
   it("adds centralized module navigation and coverage documentation without fake action tabs", () => {

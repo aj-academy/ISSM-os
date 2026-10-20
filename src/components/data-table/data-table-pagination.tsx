@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { paginationNavState } from "./pagination-nav-state";
@@ -45,6 +46,7 @@ export function DataTablePagination({
   className,
   alwaysShow = true,
 }: DataTablePaginationProps) {
+  const router = useRouter();
   const { safeTotalPages, prevDisabled: atFirst, nextDisabled: atLast } =
     paginationNavState(page, totalPages);
 
@@ -72,9 +74,7 @@ export function DataTablePagination({
             className="h-8 min-h-8 rounded-md border border-[var(--issm-line)] bg-white px-2 text-sm"
             onChange={(event) => {
               const next = Number(event.target.value);
-              if (typeof window !== "undefined") {
-                window.location.href = getPageSizeHref(next);
-              }
+              router.push(getPageSizeHref(next));
             }}
           >
             {pageSizeOptions.map((size) => (
