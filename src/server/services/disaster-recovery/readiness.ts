@@ -48,7 +48,12 @@ export function getDrCenterReadiness(input?: {
 
   const warnings: string[] = [];
   if (!encryptionConfigured) {
-    warnings.push("Backup encryption key is NOT CONFIGURED. Set ISSM_BACKUP_ENCRYPTION_KEY (32-byte base64).");
+    warnings.push(
+      "Backup encryption key is NOT CONFIGURED. Set the server-only 32-byte base64 backup encryption secret.",
+    );
+  }
+  if (!workerEnabled) {
+    warnings.push("Backup worker enable flag is OFF (default). Dedicated worker will not run.");
   }
   if (!offsite.isConfigured()) {
     warnings.push(`Offsite provider is NOT CONFIGURED (${offsite.kind}).`);
@@ -59,12 +64,9 @@ export function getDrCenterReadiness(input?: {
   if (!storageAdapter.isConfigured()) {
     warnings.push("Storage object backup adapter is NOT CONFIGURED.");
   }
-  if (!workerEnabled) {
-    warnings.push("ISSM_BACKUP_WORKER_ENABLED is OFF (default). Dedicated worker will not run.");
-  }
   if (scheduleEnabled) {
     warnings.push(
-      "ISSM_BACKUP_SCHEDULE_ENABLED is true — ensure a dedicated worker is authorized before relying on schedules.",
+      "Backup schedule enable flag is true — ensure a dedicated worker is authorized before relying on schedules.",
     );
   } else {
     warnings.push("Backup scheduling is disabled by default.");

@@ -1,0 +1,67 @@
+# Phase 6B lab integration — disposable PostgreSQL + in-process S3 emulator.
+# NOT a production backup. Does not use production secrets.
+# Does not enable schedules. Synthetic data only.
+name: Disaster Recovery lab integration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/server/services/disaster-recovery/**"
+      - "src/lib/disaster-recovery/**"
+      - "tests/integration/phase6b-**"
+      - "tests/unit/data-protection-phase6b-**"
+      - ".github/workflows/disaster-recovery-integration.yml"
+
+jobs:
+  storage-s3-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Storage + S3 emulator integration tests
+        run: npx vitest run tests/integration/phase6b-storage-s3-lab.test.ts
+
+  postgres-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: issm_lab
+          POSTGRES_PASSWORD: issm_lab_pass
+          POSTGRES_DB: issm_backup_lab
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U issm_lab -d issm_backup_lab"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install PostgreSQL 16 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          pg_dump --version
+          pg_restore --version
+      - run: npm ci
+      - name: Real pg_dump / encrypt / pg_restore lab
+        env:
+          ISSM_BACKUP_INTEGRATION: "1"
+          ISSM_BACKUP_PG_DUMP_PATH: pg_dump
+          ISSM_BACKUP_PG_RESTORE_PATH: pg_restore
+          ISSM_BACKUP_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
+          ISSM_BACKUP_RESTORE_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
+        run: npx vitest run tests/integration/phase6b-postgres-dump-restore.test.ts

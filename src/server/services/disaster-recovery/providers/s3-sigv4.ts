@@ -99,35 +99,62 @@ async function signedFetch(
   });
 }
 
+/** Single-PUT size ceiling — multipart not implemented; refuse oversized artifacts. */
+export const S3_SINGLE_PUT_MAX_BYTES = 64 * 1024 * 1024;
+
+function networkFailure(error: unknown): { ok: false; status: number; message: string } {
+  const message = error instanceof Error ? error.message : "network failure";
+  return { ok: false, status: 0, message: message.slice(0, 300) };
+}
+
 export async function s3PutObject(
   cfg: S3CompatibleConfig,
   key: string,
   body: Buffer,
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
-  const res = await signedFetch(cfg, "PUT", key, body);
-  if (!res.ok) {
-    return { ok: false, status: res.status, message: (await res.text()).slice(0, 300) };
+  if (body.byteLength > S3_SINGLE_PUT_MAX_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      message: `Artifact exceeds single-PUT limit (${S3_SINGLE_PUT_MAX_BYTES} bytes). Multipart not enabled.`,
+    };
   }
-  return { ok: true };
+  try {
+    const res = await signedFetch(cfg, "PUT", key, body);
+    if (!res.ok) {
+      return { ok: false, status: res.status, message: (await res.text()).slice(0, 300) };
+    }
+    return { ok: true };
+  } catch (error) {
+    return networkFailure(error);
+  }
 }
 
 export async function s3HeadObject(
   cfg: S3CompatibleConfig,
   key: string,
 ): Promise<{ ok: true; contentLength: number | null } | { ok: false; status: number }> {
-  const res = await signedFetch(cfg, "HEAD", key);
-  if (!res.ok) return { ok: false, status: res.status };
-  const len = res.headers.get("content-length");
-  return { ok: true, contentLength: len ? Number(len) : null };
+  try {
+    const res = await signedFetch(cfg, "HEAD", key);
+    if (!res.ok) return { ok: false, status: res.status };
+    const len = res.headers.get("content-length");
+    return { ok: true, contentLength: len ? Number(len) : null };
+  } catch {
+    return { ok: false, status: 0 };
+  }
 }
 
 export async function s3GetObject(
   cfg: S3CompatibleConfig,
   key: string,
 ): Promise<{ ok: true; body: Buffer } | { ok: false; status: number }> {
-  const res = await signedFetch(cfg, "GET", key);
-  if (!res.ok) return { ok: false, status: res.status };
-  return { ok: true, body: Buffer.from(await res.arrayBuffer()) };
+  try {
+    const res = await signedFetch(cfg, "GET", key);
+    if (!res.ok) return { ok: false, status: res.status };
+    return { ok: true, body: Buffer.from(await res.arrayBuffer()) };
+  } catch {
+    return { ok: false, status: 0 };
+  }
 }
 
 export function loadS3ConfigFromEnv(): S3CompatibleConfig | null {

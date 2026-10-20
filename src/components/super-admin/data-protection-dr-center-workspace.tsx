@@ -137,18 +137,20 @@ export function DataProtectionDrCenterWorkspace({
       <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
         <h3 className="m-0 text-sm font-semibold">Pending configuration</h3>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          {!readiness.encryptionConfigured ? <li>ISSM_BACKUP_ENCRYPTION_KEY</li> : null}
+          {!readiness.encryptionConfigured ? (
+            <li>Backup encryption key (server-only secret store)</li>
+          ) : null}
           {readiness.offsiteProvider === "NOT_CONFIGURED" ? (
-            <li>Offsite provider (S3_COMPATIBLE or LOCAL_STAGING lab)</li>
+            <li>Offsite provider (S3-compatible or local staging lab)</li>
           ) : null}
           {!readiness.databaseAdapterConfigured ? (
-            <li>ISSM_BACKUP_PG_DUMP_PATH + ISSM_BACKUP_DATABASE_URL (worker host)</li>
+            <li>pg_dump path and authorized database URL on the worker host</li>
           ) : null}
           {!readiness.storageAdapterConfigured ? (
-            <li>ISSM_BACKUP_STORAGE_ENABLED + storage credentials (worker host)</li>
+            <li>Storage-byte backup flag and dedicated storage credentials (worker host)</li>
           ) : null}
-          {!readiness.workerEnabled ? <li>ISSM_BACKUP_WORKER_ENABLED (default OFF)</li> : null}
-          {!readiness.scheduleEnabled ? <li>ISSM_BACKUP_SCHEDULE_ENABLED (default OFF)</li> : null}
+          {!readiness.workerEnabled ? <li>Backup worker enable flag (default OFF)</li> : null}
+          {!readiness.scheduleEnabled ? <li>Backup schedule enable flag (default OFF)</li> : null}
         </ul>
       </section>
 

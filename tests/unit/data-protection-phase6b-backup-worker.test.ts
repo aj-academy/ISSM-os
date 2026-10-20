@@ -379,6 +379,19 @@ describe("Phase 6B backup worker & offsite", () => {
     expect(docs).toContain("OFF");
   });
 
+  it("client DR Center UI never embeds privileged backup secret env names", () => {
+    const ui = read("src/components/super-admin/data-protection-dr-center-workspace.tsx");
+    expect(ui).not.toContain("ISSM_BACKUP_ENCRYPTION_KEY");
+    expect(ui).not.toContain("ISSM_BACKUP_DATABASE_URL");
+    expect(ui).not.toContain("ISSM_BACKUP_S3_SECRET_ACCESS_KEY");
+    expect(ui).not.toContain("ISSM_BACKUP_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON");
+    expect(ui).not.toContain("Restore now");
+
+    const publicEnv = read("src/lib/env/public.ts");
+    expect(publicEnv).not.toContain("ISSM_BACKUP_ENCRYPTION_KEY");
+    expect(publicEnv).not.toContain("ISSM_BACKUP_DATABASE_URL");
+  });
+
   it("combined backup includes storage objects without plaintext leakage", async () => {
     process.env.ISSM_BACKUP_STORAGE_ENABLED = "true";
     const dir = await staging();
