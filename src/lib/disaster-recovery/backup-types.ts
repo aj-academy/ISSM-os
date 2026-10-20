@@ -98,6 +98,12 @@ export type BackupManifestV1 = {
   notes: string[];
 };
 
+export type BackupVerificationStatusUi =
+  | "BACKUP_COMPLETED"
+  | "OFFSITE_VERIFIED"
+  | "RESTORE_TESTED"
+  | "NOT_VERIFIED";
+
 export type BackupJobSummary = {
   id: string;
   backupType: BackupType;
@@ -111,6 +117,16 @@ export type BackupJobSummary = {
   errorClass: string | null;
   artifactCount: number;
   coverageNotes: string[];
+  /** Phase 6B — distinct from job.status; never treat as interchangeable PASS. */
+  verificationStatus?: BackupVerificationStatusUi | null;
+  pipelinePhase?: string | null;
+  databaseExportStatus?: string | null;
+  storageExportStatus?: string | null;
+  encryptedBytesTotal?: number | null;
+  durationMs?: number | null;
+  lastVerifiedAt?: string | null;
+  workerId?: string | null;
+  failureClassification?: string | null;
 };
 
 export type DrCenterReadiness = {
@@ -120,8 +136,11 @@ export type DrCenterReadiness = {
   encryptionKeyVersion: string | null;
   offsiteProvider: OffsiteProviderKind;
   scheduleEnabled: boolean;
+  workerEnabled: boolean;
   databaseAdapterConfigured: boolean;
   storageAdapterConfigured: boolean;
+  lastSuccessfulBackupAt: string | null;
+  workerHeartbeatAt: string | null;
   recentJobs: BackupJobSummary[];
   coverage: BackupCoverageEntry[];
   warnings: string[];

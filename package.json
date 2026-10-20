@@ -22,7 +22,8 @@
     "admissions:provision-uat": "node scripts/provision-admissions-uat-identities.mjs",
     "admissions:seed-uat": "node scripts/seed-admissions-uat-data.mjs",
     "auth:audit-identities": "node scripts/audit-auth-identities.mjs",
-    "auth:repair-dev-identity": "node scripts/repair-dev-auth-identity.mjs"
+    "auth:repair-dev-identity": "node scripts/repair-dev-auth-identity.mjs",
+    "backup:worker": "node scripts/disaster-recovery/backup-worker.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
