@@ -41,12 +41,19 @@ export async function moduleLogin(
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-export async function globalSuperAdminLogin(page: Page, email: string, password: string) {
-  await page.goto("/super-admin/login");
+export async function globalSuperAdminLogin(
+  page: Page,
+  email: string,
+  password: string,
+  nextPath = "/super-admin/dashboard",
+) {
+  const next = encodeURIComponent(nextPath);
+  await page.goto(`/super-admin/login?next=${next}`);
   await page.getByLabel("Official email").fill(email);
   await page.getByLabel("Password").fill(password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).not.toHaveURL(/\/super-admin\/login(?:\?|$)/, { timeout: 45_000 });
 }
 
 export async function logoutToGateway(page: Page) {

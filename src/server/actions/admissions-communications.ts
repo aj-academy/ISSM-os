@@ -12,6 +12,7 @@ import {
   listCommunicationJobs,
   retryCommunicationJob,
 } from "@/server/services/admissions/communications/jobs";
+import { queueEmailDiagnosticJob } from "@/server/services/admissions/communications/email-diagnostics";
 import { ensureDefaultAdmissionsAutomationRules } from "@/server/services/admissions/communications/default-automation-rules";
 import { ensureDefaultAdmissionsReminderRules } from "@/server/services/admissions/communications/default-reminder-rules";
 import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
@@ -42,6 +43,7 @@ function revalidateAutomationPaths() {
   revalidatePath(`${BASE}/templates`);
   revalidatePath(`${BASE}/channels`);
   revalidatePath(`${BASE}/operations`);
+  revalidatePath(`${BASE}/diagnostics`);
   revalidatePath("/admissions/imports");
   revalidatePath("/admissions/leads");
   revalidatePath("/admissions/applications");
@@ -274,6 +276,45 @@ export async function retryCommunicationJobAction(
     await retryCommunicationJob(String(formData.get("jobId") ?? ""));
     revalidateAutomationPaths();
     return { ok: true, message: "Job queued for retry." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export type QueueEmailDiagnosticActionResult =
+  | {
+      ok: true;
+      message: string;
+      jobId: string;
+      created: boolean;
+      duplicate: boolean;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+/**
+ * Queues one DIAGNOSTIC EMAIL job (SMTP_LIVE_QA → allowlisted recipient).
+ * Idempotent on operationKey; never retries an existing diagnostic job.
+ */
+export async function queueEmailDiagnosticAction(
+  formData: FormData,
+): Promise<QueueEmailDiagnosticActionResult> {
+  try {
+    const result = await queueEmailDiagnosticJob({
+      operationKey: String(formData.get("operationKey") ?? ""),
+      recipientEmail: String(formData.get("recipientEmail") ?? ""),
+      confirmSend: String(formData.get("confirmSend") ?? "") === "true",
+    });
+    revalidateAutomationPaths();
+    return {
+      ok: true,
+      message: result.duplicate
+        ? "Diagnostic job already queued for this operation key (no duplicate created)."
+        : "Diagnostic email queued. The scheduled worker will send at most once.",
+      jobId: result.job.id,
+      created: result.created,
+      duplicate: result.duplicate,
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

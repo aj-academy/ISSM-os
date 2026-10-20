@@ -364,6 +364,7 @@ export function DataProtectionTrashWorkspace({
                   <th className="px-3 py-2.5 font-semibold">Deleted by</th>
                   <th className="px-3 py-2.5 font-semibold">Deleted</th>
                   <th className="px-3 py-2.5 font-semibold">Reason</th>
+                  <th className="px-3 py-2.5 font-semibold">Governance</th>
                   <th className="px-3 py-2.5 font-semibold">
                     <TableHeaderFilter
                       label="Recovery"
@@ -404,6 +405,15 @@ export function DataProtectionTrashWorkspace({
                     </td>
                     <td className="max-w-[12rem] truncate px-3 py-2.5 text-muted-foreground" title={row.deletionReason || undefined}>
                       {row.deletionReason || "—"}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {row.governanceSoftLabel ? (
+                        <span className="inline-flex rounded border border-[var(--issm-line)] bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-navy)]">
+                          {row.governanceSoftLabel}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className={`px-3 py-2.5 font-medium ${statusClass(row.code)}`}>
                       {leadRestoreCodeLabel(row.code)}

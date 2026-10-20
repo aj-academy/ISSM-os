@@ -752,9 +752,58 @@ export function DataProtectionRequestsWorkspace({
                     <dt className="text-xs text-muted-foreground">Source</dt>
                     <dd>{preview.source || "—"}</dd>
                   </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Retention</dt>
-                    <dd>{preview.retentionNote}</dd>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Retention governance</dt>
+                    <dd className="space-y-1">
+                      <div>{preview.retentionNote}</div>
+                      {preview.retentionGovernance ? (
+                        <ul className="m-0 list-disc space-y-1 pl-5 text-muted-foreground">
+                          <li>
+                            Category:{" "}
+                            {preview.retentionGovernance.recordCategory ?? "ADMISSIONS_LEAD"}
+                          </li>
+                          <li>
+                            Eligibility:{" "}
+                            {preview.retentionGovernance.eligibilityStatus ?? "REVIEW_REQUIRED"}
+                          </li>
+                          <li>
+                            Soft status: {preview.retentionGovernance.softStatus ?? "REVIEW_REQUIRED"}
+                          </li>
+                          <li>
+                            Policy:{" "}
+                            {preview.retentionGovernance.policyId
+                              ? `v${preview.retentionGovernance.policyVersion ?? "?"} (${preview.retentionGovernance.policyStatus ?? "ACTIVE"})`
+                              : "None configured"}
+                          </li>
+                          <li>
+                            Expiry:{" "}
+                            {preview.retentionGovernance.retentionExpiresAt
+                              ? formatAdmissionDateTime(
+                                  preview.retentionGovernance.retentionExpiresAt,
+                                )
+                              : "Not verifiable"}
+                          </li>
+                          <li>
+                            Active hold:{" "}
+                            {preview.retentionGovernance.activeHold
+                              ? `Yes (${preview.retentionGovernance.activeHoldCount})`
+                              : "No"}
+                          </li>
+                          <li>Physical purge authorized: No</li>
+                        </ul>
+                      ) : (
+                        <p className="m-0 text-amber-900">
+                          Retention details unavailable. Fail closed — no purge.
+                        </p>
+                      )}
+                      {preview.retentionGovernance?.blockingReasons?.length ? (
+                        <ul className="m-0 list-disc space-y-1 pl-5 text-amber-900">
+                          {preview.retentionGovernance.blockingReasons.map((reason) => (
+                            <li key={reason}>{reason}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">Purge authorized</dt>

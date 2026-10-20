@@ -40,6 +40,20 @@ function safeModuleAccessFailure(): ActionResult {
   };
 }
 
+/**
+ * Treat successful Next.js redirects as control-flow, never as login failures.
+ * Some runtimes surface redirect as digest NEXT_REDIRECT or a closed destination stream.
+ */
+function isLoginNavigationRedirect(error: unknown): boolean {
+  if (isRedirectError(error)) return true;
+  if (error && typeof error === "object" && "digest" in error) {
+    const digest = String((error as { digest?: unknown }).digest ?? "");
+    if (digest.includes("NEXT_REDIRECT")) return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /NEXT_REDIRECT|destination stream closed early/i.test(message);
+}
+
 function parseLoginModule(value: FormDataEntryValue | null): OsModule | "GLOBAL" | null {
   if (value == null || value === "") return null;
   const raw = String(value).trim().toUpperCase();
@@ -129,7 +143,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
 
     redirect(workspaceForModuleRole(moduleCode, requestedRole));
   } catch (error) {
-    if (isRedirectError(error)) {
+    if (isLoginNavigationRedirect(error)) {
       throw error;
     }
     await supabase.auth.signOut();

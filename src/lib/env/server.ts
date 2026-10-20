@@ -20,6 +20,16 @@ const serverEnvSchema = z.object({
   SMTP_PASSWORD: z.string().optional().default(""),
   /** Phase 4 document quarantine/restore. Default off; explicit true required. */
   ISSM_DOCUMENT_RECOVERY_ENABLED: z.string().optional().default(""),
+  /**
+   * Direct Postgres URL for Gate B mutating RPCs (SET ROLE issm_document_recovery_executor).
+   * Default empty — mutations stay unavailable. Never expose as NEXT_PUBLIC_*.
+   */
+  ISSM_DOCUMENT_RECOVERY_DATABASE_URL: z.string().optional().default(""),
+  /**
+   * Phase 5A retention policies / legal holds / eligibility. Default off;
+   * explicit true required. Keeps production UI safe until SQL is applied.
+   */
+  ISSM_RETENTION_GOVERNANCE_ENABLED: z.string().optional().default(""),
 });
 
 export type EmailProviderKind = "resend" | "smtp";
@@ -42,6 +52,8 @@ export function getServerEnv() {
       SMTP_USER: process.env.SMTP_USER,
       SMTP_PASSWORD: process.env.SMTP_PASSWORD,
       ISSM_DOCUMENT_RECOVERY_ENABLED: process.env.ISSM_DOCUMENT_RECOVERY_ENABLED,
+      ISSM_DOCUMENT_RECOVERY_DATABASE_URL: process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
+      ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,
     }),
   };
 }

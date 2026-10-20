@@ -68,6 +68,7 @@ describe("document recovery feature gate", () => {
 
     const envExample = read(".env.example");
     expect(envExample).toContain("ISSM_DOCUMENT_RECOVERY_ENABLED=false");
+    expect(envExample).toContain("ISSM_DOCUMENT_RECOVERY_DATABASE_URL=");
     expect(envExample).not.toMatch(/NEXT_PUBLIC_.*DOCUMENT_RECOVERY/);
   });
 });

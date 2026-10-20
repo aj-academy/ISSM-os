@@ -65,6 +65,26 @@ export const TRASH_COVERAGE_CATALOG: readonly TrashCoverageEntry[] = [
       "data_protection_deletion_requests is governance-only; approval must not purge or restore leads.",
   },
   {
+    module: "ADMINISTRATION",
+    entityType: "RETENTION_POLICY",
+    label: "Retention policies",
+    status: "READ_ONLY_GOVERNANCE",
+    restoreImplemented: false,
+    campusSupported: false,
+    evidence:
+      "Phase 5A data_protection_retention_policies — governance metadata only; never purges records.",
+  },
+  {
+    module: "ADMINISTRATION",
+    entityType: "LEGAL_HOLD",
+    label: "Legal holds",
+    status: "PROTECTED",
+    restoreImplemented: false,
+    campusSupported: false,
+    evidence:
+      "Phase 5A data_protection_legal_holds — active holds block deletion eligibility; no purge.",
+  },
+  {
     module: "ADMISSIONS",
     entityType: "ADMISSION_CONFIRMATION",
     label: "Admission confirmations",
@@ -202,6 +222,9 @@ export type CentralizedTrashItem = {
   deletionReason: string | null;
   recoveryStatus: string;
   source: string | null;
+  /** Phase 5C soft indicator — never confidential hold reason text. */
+  governanceSoftStatus?: string | null;
+  governanceSoftLabel?: string | null;
 };
 
 export type CentralizedTrashModuleFilter = "ALL" | "ADMISSIONS";

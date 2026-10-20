@@ -1,6 +1,10 @@
-# Phase 4 Gate B — RPC activation (design only)
+# Phase 4 Gate B — RPC activation (design + isolated harness)
 
-**Status:** Design documentation for a future PR. Not implemented by Gate A.
+**Status:** Design documentation + **isolated** bootstrap SQL for a future PR.
+Not implemented by Gate A. **Not authorized for production.**
+
+**Harness artifact:** `scripts/data-protection/gate-b-latch-bootstrap.sql`
+(applied only inside `phase4-isolated-db-harness.mjs` Gate B checks).
 
 ## Problem
 
@@ -26,11 +30,12 @@ Gate A therefore installs Phase 4 schema with mutating RPCs **revoked** from
    Each mutating RPC raises `DATA_PROTECTION_FORBIDDEN` when the latch is false.
 
 2. **Server-only EXECUTE path**  
-   Prefer calling mutating RPCs through the service-role / server-only client
-   **after** `assertDocumentRecoveryEnabled()` and role checks — **or** grant
-   EXECUTE only to a narrow DB role used exclusively by that server path.  
+   App wiring: `src/server/db/document-recovery-executor.ts` connects via
+   `ISSM_DOCUMENT_RECOVERY_DATABASE_URL`, `SET LOCAL ROLE issm_document_recovery_executor`,
+   and sets JWT `sub` so Gate A `auth.uid()` checks remain.  
    Do **not** re-grant EXECUTE to broad `authenticated` solely because the
-   Vercel flag is true.
+   Vercel flag is true. Do **not** call mutating RPCs via PostgREST service_role
+   (Gate B revokes that too).
 
 3. **Dual control**  
    Latch ON **and** `ISSM_DOCUMENT_RECOVERY_ENABLED=true` required before any
