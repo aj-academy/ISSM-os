@@ -44,23 +44,31 @@ describeLab("Phase 6B real PostgreSQL dump/restore lab", () => {
 
     sourceClient = new Client({ connectionString: databaseUrl });
     await sourceClient.connect();
+    // node-pg prepared statements reject multi-command strings — run one statement at a time.
     await sourceClient.query(`
       create table if not exists public.issm_backup_lab_rows (
         id serial primary key,
         marker text not null,
         payload text not null
-      );
-      delete from public.issm_backup_lab_rows;
-      insert into public.issm_backup_lab_rows (marker, payload)
-      values ($1, 'synthetic-a'), ($1, 'synthetic-b'), ($1, 'synthetic-c');
+      )
+    `);
+    await sourceClient.query(`delete from public.issm_backup_lab_rows`);
+    await sourceClient.query(
+      `insert into public.issm_backup_lab_rows (marker, payload)
+       values ($1, 'synthetic-a'), ($1, 'synthetic-b'), ($1, 'synthetic-c')`,
+      [marker],
+    );
+    await sourceClient.query(`
       create table if not exists public.schema_migrations (
         version text primary key,
         name text
-      );
-      insert into public.schema_migrations (version, name)
-      values ('20261022100000', 'phase6b_lab')
-      on conflict (version) do nothing;
-    `, [marker]);
+      )
+    `);
+    await sourceClient.query(
+      `insert into public.schema_migrations (version, name)
+       values ('20261022100000', 'phase6b_lab')
+       on conflict (version) do nothing`,
+    );
   }, 60_000);
 
   afterAll(async () => {
