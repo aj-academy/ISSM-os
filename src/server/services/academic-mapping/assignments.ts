@@ -20,11 +20,19 @@ import {
   listFacultyMappingOptions,
 } from "@/server/services/academic-mapping/faculty-selector";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
+import type {
+  TeachingAssignmentRow,
+  TeachingAssignmentsListQuery,
+} from "@/lib/teaching-assignments";
 import type { FacultyAssignment, MappingListQuery } from "@/types/academic-mapping";
 import { hasAnyRole } from "@/types/roles";
+import { resolveActorCampusId } from "@/server/services/campuses/access";
 
 const OWN_ASSIGNMENT_LABEL_SELECT =
   "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)";
+
+const SUBJECT_LIST_SELECT =
+  "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name, academic_year_id, academic_years(name, code)), semesters(name), sections(name, campus_id, campuses(name))";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -39,10 +47,7 @@ export async function listFacultyAssignments(query: MappingListQuery) {
   const from = (query.page - 1) * query.pageSize;
   let request = supabase
     .from("faculty_assignments")
-    .select(
-      "*, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)",
-      { count: "exact" },
-    )
+    .select(SUBJECT_LIST_SELECT, { count: "exact" })
     .eq("institution_id", session.user.institution_id)
     .order("updated_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
@@ -54,6 +59,9 @@ export async function listFacultyAssignments(query: MappingListQuery) {
   if (query.sectionId) request = request.eq("section_id", query.sectionId);
   if (query.subjectId) request = request.eq("subject_id", query.subjectId);
   if (query.facultyProfileId) request = request.eq("faculty_profile_id", query.facultyProfileId);
+  if (query.academicYearId) {
+    request = request.eq("batches.academic_year_id", query.academicYearId);
+  }
 
   const { data, error, count } = await request;
   if (error) {
@@ -242,3 +250,276 @@ export async function endFacultyAssignment(input: unknown) {
   });
   return data as FacultyAssignment;
 }
+
+function nestedName(value: unknown, ...keys: string[]): string {
+  let current: unknown = value;
+  for (const key of keys) {
+    if (!current || typeof current !== "object") return "—";
+    current = (current as Record<string, unknown>)[key];
+  }
+  if (current == null || current === "") return "—";
+  return String(current);
+}
+
+function mapSubjectRow(
+  row: Record<string, unknown>,
+  facultyLabel: string,
+): TeachingAssignmentRow {
+  const academicYearId = nestedName(row.batches, "academic_year_id");
+  return {
+    id: `SUBJECT:${String(row.id)}`,
+    recordId: String(row.id),
+    assignmentType: "SUBJECT",
+    status: row.status === "ENDED" ? "ENDED" : "ACTIVE",
+    campusName: nestedName(row.sections, "campuses", "name"),
+    programmeName: nestedName(row.programmes, "name"),
+    academicYearName: nestedName(row.batches, "academic_years", "name"),
+    batchName: nestedName(row.batches, "name"),
+    semesterName: nestedName(row.semesters, "name"),
+    sectionName: nestedName(row.sections, "name"),
+    subjectName: nestedName(row.subjects, "name"),
+    facultyName: facultyLabel,
+    effectiveFrom: (row.effective_from as string | null) ?? null,
+    effectiveTo: (row.effective_to as string | null) ?? null,
+    sectionId: String(row.section_id ?? "") || null,
+    facultyProfileId: String(row.faculty_profile_id ?? "") || null,
+    facultyUserId: null,
+    programmeId: String(row.programme_id ?? "") || null,
+    batchId: String(row.batch_id ?? "") || null,
+    semesterId: String(row.semester_id ?? "") || null,
+    subjectId: String(row.subject_id ?? "") || null,
+    academicYearId: academicYearId === "—" ? null : academicYearId,
+    updatedAt: String(row.updated_at ?? row.created_at ?? ""),
+  };
+}
+
+async function listSubjectTeachingRows(
+  query: TeachingAssignmentsListQuery,
+): Promise<{ items: TeachingAssignmentRow[]; total: number }> {
+  const session = await requireMappingManager();
+  const supabase = await createAuthenticatedServerClient();
+  const from = (query.page - 1) * query.pageSize;
+  const paginate = query.assignmentType === "SUBJECT";
+
+  let request = supabase
+    .from("faculty_assignments")
+    .select(SUBJECT_LIST_SELECT, { count: "exact" })
+    .eq("institution_id", session.user.institution_id)
+    .order("updated_at", { ascending: false });
+
+  if (paginate) {
+    request = request.range(from, from + query.pageSize - 1);
+  } else {
+    request = request.limit(500);
+  }
+
+  if (query.status === "ACTIVE" || query.status === "ENDED") {
+    request = request.eq("status", query.status);
+  }
+  if (query.programmeId) request = request.eq("programme_id", query.programmeId);
+  if (query.batchId) request = request.eq("batch_id", query.batchId);
+  if (query.semesterId) request = request.eq("semester_id", query.semesterId);
+  if (query.sectionId) request = request.eq("section_id", query.sectionId);
+  if (query.subjectId) request = request.eq("subject_id", query.subjectId);
+  if (query.facultyProfileId) request = request.eq("faculty_profile_id", query.facultyProfileId);
+
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Teaching subject list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const faculty = await listFacultyMappingOptions();
+  const labels = new Map(faculty.map((row) => [row.facultyProfileId, row]));
+  let items = (data ?? []).map((row) => {
+    const option = labels.get(String(row.faculty_profile_id));
+    const label = option ? `${option.employeeId} — ${option.fullName}` : "Faculty";
+    return mapSubjectRow(row as Record<string, unknown>, label);
+  });
+
+  if (query.academicYearId) {
+    items = items.filter((row) => row.academicYearId === query.academicYearId);
+  }
+  if (query.search.trim()) {
+    const term = query.search.trim().toLowerCase();
+    items = items.filter((row) =>
+      [
+        row.facultyName,
+        row.subjectName,
+        row.programmeName,
+        row.sectionName,
+        row.batchName,
+        row.campusName,
+        row.academicYearName,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  }
+
+  return {
+    items,
+    total: query.academicYearId || query.search.trim() ? items.length : (count ?? items.length),
+  };
+}
+
+async function listClassTeacherTeachingRows(
+  query: TeachingAssignmentsListQuery,
+): Promise<{ items: TeachingAssignmentRow[]; total: number }> {
+  const session = await requireMappingManager();
+  const supabase = await createAuthenticatedServerClient();
+  const campusId = await resolveActorCampusId();
+  const from = (query.page - 1) * query.pageSize;
+  const paginate = query.assignmentType === "CLASS_TEACHER";
+  const ctStatus =
+    query.status === "ENDED" ? "CLOSED" : query.status === "ACTIVE" ? "ACTIVE" : null;
+
+  let request = supabase
+    .from("section_class_teacher_assignments")
+    .select(
+      "id, section_id, faculty_user_id, status, effective_from, effective_to, sections!inner(id, name, campus_id, batch_id, semester_id, institution_id, campuses(name), batches(name, programme_id, academic_year_id, academic_years(name, code), programmes(name, code)), semesters(name))",
+      { count: "exact" },
+    )
+    .eq("sections.institution_id", session.user.institution_id)
+    .eq("sections.campus_id", campusId)
+    .order("effective_from", { ascending: false });
+
+  if (ctStatus) request = request.eq("status", ctStatus);
+  if (query.sectionId) request = request.eq("section_id", query.sectionId);
+  if (paginate) {
+    request = request.range(from, from + query.pageSize - 1);
+  } else {
+    request = request.limit(500);
+  }
+
+  const { data, error, count } = await request;
+  if (error) {
+    logger.error("Teaching class-teacher list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const userIds = [...new Set((data ?? []).map((row) => String(row.faculty_user_id)))];
+  const nameByUser = new Map<string, string>();
+  if (userIds.length > 0) {
+    const { data: users } = await supabase
+      .from("users")
+      .select("id, full_name")
+      .in("id", userIds)
+      .limit(userIds.length);
+    for (const user of users ?? []) {
+      nameByUser.set(String(user.id), String(user.full_name ?? "Faculty"));
+    }
+    const { data: profiles } = await supabase
+      .from("faculty_profiles")
+      .select("user_id, employee_id, full_name")
+      .in("user_id", userIds)
+      .limit(userIds.length);
+    for (const profile of profiles ?? []) {
+      const userId = String(profile.user_id);
+      const employee = profile.employee_id ? String(profile.employee_id) : "";
+      const fullName = String(profile.full_name ?? nameByUser.get(userId) ?? "Faculty");
+      nameByUser.set(userId, employee ? `${employee} — ${fullName}` : fullName);
+    }
+  }
+
+  let items: TeachingAssignmentRow[] = (data ?? []).map((row) => {
+    const section = row.sections as unknown as Record<string, unknown> | null;
+    const batch = (section?.batches ?? null) as Record<string, unknown> | null;
+    const programme = (batch?.programmes ?? null) as Record<string, unknown> | null;
+    const year = (batch?.academic_years ?? null) as Record<string, unknown> | null;
+    const campus = (section?.campuses ?? null) as Record<string, unknown> | null;
+    const semester = (section?.semesters ?? null) as Record<string, unknown> | null;
+    const facultyUserId = String(row.faculty_user_id);
+    return {
+      id: `CLASS_TEACHER:${String(row.id)}`,
+      recordId: String(row.id),
+      assignmentType: "CLASS_TEACHER" as const,
+      status: row.status === "CLOSED" ? ("CLOSED" as const) : ("ACTIVE" as const),
+      campusName: String(campus?.name ?? "—"),
+      programmeName: String(programme?.name ?? "—"),
+      academicYearName: String(year?.name ?? "—"),
+      batchName: String(batch?.name ?? "—"),
+      semesterName: String(semester?.name ?? "—"),
+      sectionName: String(section?.name ?? "—"),
+      subjectName: "—",
+      facultyName: nameByUser.get(facultyUserId) ?? "Faculty",
+      effectiveFrom: (row.effective_from as string | null) ?? null,
+      effectiveTo: (row.effective_to as string | null) ?? null,
+      sectionId: String(row.section_id),
+      facultyProfileId: null,
+      facultyUserId,
+      programmeId: batch?.programme_id ? String(batch.programme_id) : null,
+      batchId: section?.batch_id ? String(section.batch_id) : null,
+      semesterId: section?.semester_id ? String(section.semester_id) : null,
+      subjectId: null,
+      academicYearId: batch?.academic_year_id ? String(batch.academic_year_id) : null,
+      updatedAt: String(row.effective_from ?? ""),
+    };
+  });
+
+  if (query.programmeId) items = items.filter((row) => row.programmeId === query.programmeId);
+  if (query.batchId) items = items.filter((row) => row.batchId === query.batchId);
+  if (query.semesterId) items = items.filter((row) => row.semesterId === query.semesterId);
+  if (query.academicYearId) {
+    items = items.filter((row) => row.academicYearId === query.academicYearId);
+  }
+  if (query.subjectId || query.facultyProfileId) items = [];
+  if (query.search.trim()) {
+    const term = query.search.trim().toLowerCase();
+    items = items.filter((row) =>
+      [
+        row.facultyName,
+        row.programmeName,
+        row.sectionName,
+        row.batchName,
+        row.campusName,
+        row.academicYearName,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  }
+
+  const clientFiltered = Boolean(
+    query.programmeId ||
+      query.batchId ||
+      query.semesterId ||
+      query.academicYearId ||
+      query.search.trim() ||
+      query.subjectId ||
+      query.facultyProfileId,
+  );
+
+  return {
+    items,
+    total: clientFiltered ? items.length : (count ?? items.length),
+  };
+}
+
+/** Unified Teaching Assignments list over existing assignment tables (no new schema). */
+export async function listTeachingAssignments(query: TeachingAssignmentsListQuery): Promise<{
+  items: TeachingAssignmentRow[];
+  total: number;
+}> {
+  requireConfigured();
+  const type = query.assignmentType ?? "ALL";
+
+  if (type === "SUBJECT") return listSubjectTeachingRows(query);
+  if (type === "CLASS_TEACHER") return listClassTeacherTeachingRows(query);
+
+  const [subject, classTeacher] = await Promise.all([
+    listSubjectTeachingRows({ ...query, assignmentType: "ALL" }),
+    listClassTeacherTeachingRows({ ...query, assignmentType: "ALL" }),
+  ]);
+  const merged = [...subject.items, ...classTeacher.items].sort((left, right) =>
+    String(right.updatedAt).localeCompare(String(left.updatedAt)),
+  );
+  const from = (query.page - 1) * query.pageSize;
+  return {
+    items: merged.slice(from, from + query.pageSize),
+    total: merged.length,
+  };
+}
+

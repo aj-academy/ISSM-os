@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 import { envCred, moduleLogin } from "../helpers/e2e-login";
 
 test.describe("Academic Admin dashboard chrome + routes", () => {
@@ -64,7 +64,7 @@ test.describe("Academic Admin dashboard chrome + routes", () => {
       { label: "Setup", heading: "Setup" },
       { label: "Students", heading: "Students" },
       { label: "Faculty", heading: "Faculty" },
-      { label: "Faculty Mapping", heading: /Faculty Mapping/i },
+      { label: "Teaching Assignments", heading: /Teaching Assignments/i },
       { label: "Assignments", heading: /Pending|Assignments/i },
       { label: "Staff Access", heading: /Staff Access/i },
       { label: "Timetable", heading: "Timetable" },

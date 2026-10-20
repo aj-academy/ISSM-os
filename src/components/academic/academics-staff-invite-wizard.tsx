@@ -472,7 +472,7 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
 
                 {role === "FACULTY" ? (
                   <p className="text-muted-foreground">
-                    Subject and class mapping stays in Faculty Mapping after this invitation.
+                    Subject and class mapping stays in Teaching Assignments after this invitation.
                   </p>
                 ) : null}
               </div>

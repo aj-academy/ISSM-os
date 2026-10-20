@@ -24,7 +24,7 @@ type Option = {
   label: string;
   programmeId?: string;
   batchId?: string;
-  semesterId?: string;
+  semesterId?: string | null;
   sequenceNo?: number;
 };
 
@@ -191,9 +191,12 @@ export function AssignmentForm({
   options: {
     faculty: Option[];
     programmes: Option[];
-    batches: Array<Option & { programmeId: string }>;
+    academicYears?: Option[];
+    batches: Array<Option & { programmeId: string; academicYearId?: string | null }>;
     semesters: Array<Option & { programmeId: string }>;
-    sections: Array<Option & { batchId: string; semesterId: string }>;
+    sections: Array<
+      Option & { batchId: string; semesterId: string; academicYearId?: string | null }
+    >;
     subjects: Array<Option & { programmeId?: string; semesterId?: string | null }>;
   };
   formId?: string;
@@ -202,6 +205,7 @@ export function AssignmentForm({
   const toast = useAcademicToast();
   const today = new Date().toISOString().slice(0, 10);
   const [programmeId, setProgrammeId] = useState("");
+  const [academicYearId, setAcademicYearId] = useState("");
   const [batchId, setBatchId] = useState("");
   const [semesterId, setSemesterId] = useState("");
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
@@ -209,8 +213,15 @@ export function AssignmentForm({
   const [pending, setPending] = useState(false);
 
   const batches = useMemo(
-    () => options.batches.filter((row) => !programmeId || row.programmeId === programmeId),
-    [options.batches, programmeId],
+    () =>
+      options.batches.filter((row) => {
+        if (programmeId && row.programmeId !== programmeId) return false;
+        if (academicYearId && row.academicYearId && row.academicYearId !== academicYearId) {
+          return false;
+        }
+        return true;
+      }),
+    [options.batches, programmeId, academicYearId],
   );
   const semesters = useMemo(
     () => options.semesters.filter((row) => !programmeId || row.programmeId === programmeId),
@@ -221,9 +232,12 @@ export function AssignmentForm({
       options.sections.filter((row) => {
         if (batchId && row.batchId !== batchId) return false;
         if (semesterId && row.semesterId !== semesterId) return false;
+        if (academicYearId && row.academicYearId && row.academicYearId !== academicYearId) {
+          return false;
+        }
         return true;
       }),
-    [options.sections, batchId, semesterId],
+    [options.sections, batchId, semesterId, academicYearId],
   );
   const subjects = useMemo(
     () =>
@@ -266,7 +280,7 @@ export function AssignmentForm({
     if (created > 0) {
       const message =
         created === subjectIds.length
-          ? "Faculty mapping saved successfully."
+          ? "Teaching assignment saved successfully."
           : `Saved ${created} of ${subjectIds.length} subjects. ${lastError?.message ?? "Some duplicates may already exist."}`;
       setResult({ ok: true, message });
       toast.success(message);
@@ -276,7 +290,7 @@ export function AssignmentForm({
     } else {
       const fail = lastError ?? { ok: false as const, message: "Assignments could not be saved." };
       setResult(fail);
-      toast.error(academicFeedbackMessage(fail.message, "Unable to save faculty mapping."));
+      toast.error(academicFeedbackMessage(fail.message, "Unable to save teaching assignment."));
     }
     setPending(false);
   }
@@ -299,6 +313,20 @@ export function AssignmentForm({
           setSemesterId("");
           setSelectedSubjects([]);
         }}
+      />
+      <CascadingSelect
+        name="academicYearId"
+        label="Academic year"
+        options={options.academicYears ?? []}
+        value={academicYearId}
+        onChange={(next) => {
+          setAcademicYearId(next);
+          setBatchId("");
+          setSelectedSubjects([]);
+        }}
+        allowEmpty
+        disabled={!programmeId}
+        emptyHint="Select a programme first"
       />
       <CascadingSelect
         name="batchId"

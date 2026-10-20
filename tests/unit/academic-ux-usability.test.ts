@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -57,7 +57,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
     expect(masters).toContain("AcademicDialog");
     expect(masters).toContain('setMode("create")');
     expect(mappingDialog).toContain("AcademicDialog");
-    expect(mappingDialog).toContain("Add Mapping");
+    expect(mappingDialog).toContain("Add Assignment");
   });
 
   it("ACADEMIC-UX-04 Edit form opens modal", () => {
@@ -120,7 +120,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-12 Admin sidebar labels are user friendly", () => {
     expect(adminLinks).toContain('label: "Setup"');
-    expect(adminLinks).toContain('label: "Faculty Mapping"');
+    expect(adminLinks).toContain('label: "Teaching Assignments"');
     // Standalone Assignments nav is hidden for client review; route/data preserved.
     expect(adminLinks).not.toContain('label: "Assignments"');
     expect(adminLinks).toContain('label: "Team / Staff Access"');
@@ -134,7 +134,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-13 Coordinator sidebar labels are user friendly", () => {
     expect(roleLinks).toContain('label: "Students"');
-    expect(roleLinks).toContain('label: "Faculty Mapping"');
+    expect(roleLinks).toContain('label: "Teaching Assignments"');
     expect(roleLinks).toContain('label: "Attendance"');
     expect(roleLinks).not.toContain('label: "Enrolments"');
   });

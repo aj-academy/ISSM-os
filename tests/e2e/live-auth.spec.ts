@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 import { envCred as cred, firstEnv, moduleLogin, type ModuleLoginRole } from "../helpers/e2e-login";
 
 test.use({ screenshot: "off", video: "off", trace: "off" });
@@ -100,7 +100,7 @@ test.describe("authenticated development dashboards", () => {
     await page.goto("/academics/coordinator/enrolments");
     await expect(pageHeading(page, "Scoped enrolments")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/coordinator/mappings");
-    await expect(pageHeading(page, "Scoped faculty mappings")).toBeVisible({ timeout: 30_000 });
+    await expect(pageHeading(page, "Scoped Teaching Assignmentss")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/coordinator/timetable");
     await expect(pageHeading(page, "Scoped timetable")).toBeVisible({ timeout: 30_000 });
     await page.goto("/academics/admin");

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -54,7 +54,7 @@ describe("faculty directory campus isolation", () => {
     expect(migration).not.toMatch(/add column/i);
   });
 
-  it("keeps faculty mapping options on the requested campus", () => {
+  it("keeps Teaching Assignments options on the requested campus", () => {
     const mapping = campusPolicy.slice(campusPolicy.indexOf("list_faculty_mapping_options(p_campus_id uuid)"));
     expect(mapping).toContain("public.current_app_user_has_campus_access(p_campus_id)");
     expect(mapping).toContain("access_row.campus_id = p_campus_id");
