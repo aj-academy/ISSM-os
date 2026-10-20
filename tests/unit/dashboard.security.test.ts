@@ -34,7 +34,13 @@ describe("DASH-CO faculty selector hardening", () => {
 
   it("assignment create validates faculty through the selector RPC, not a profile dump", () => {
     expect(assignments).toContain("assertFacultySelectableForMapping");
-    expect(assignments).not.toMatch(/createFacultyAssignment[\s\S]*from\("faculty_profiles"\)/);
+    const createFn =
+      assignments.match(
+        /export async function createFacultyAssignment[\s\S]*?(?=\nexport async function |\n$)/,
+      )?.[0] ?? "";
+    expect(createFn.length).toBeGreaterThan(100);
+    expect(createFn).toContain("assertFacultySelectableForMapping");
+    expect(createFn).not.toContain('.from("faculty_profiles")');
   });
 });
 

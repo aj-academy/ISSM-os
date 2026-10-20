@@ -24,7 +24,7 @@ const ACADEMICS_CONVERTED = [
   "src/components/people/people-workspace.tsx",
   "src/components/academic/academics-team-workspace.tsx",
   "src/components/academic-documents/documents-workspace.tsx",
-  "src/app/(protected)/academics/admin/mappings/page.tsx",
+  "src/components/academic-mapping/teaching-assignments-workspace.tsx",
   "src/components/academic/academic-workspace.tsx",
   "src/components/academic-assessments/assessment-views.tsx",
   "src/components/academic-assessments/assessment-reports-workspace.tsx",
