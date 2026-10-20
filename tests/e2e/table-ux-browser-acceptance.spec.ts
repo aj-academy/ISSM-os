@@ -194,25 +194,49 @@ test.describe("E2 table UX browser acceptance", () => {
       "Admissions credentials missing",
     );
 
-    const tryLogin = async (email: string, password: string) => {
+    // Admissions Admin login uses staff role ADMISSIONS_ADMIN ("Admissions Officer" in UI).
+    // Module Admin ("Admin") requires MODULE_ADMIN module grant — also held by uiAdmissionsAdmin.
+    const tryLogin = async (
+      email: string,
+      password: string,
+      role: "ADMISSIONS_ADMIN" | "MODULE_ADMIN",
+    ) => {
       await moduleLogin(page, {
         path: "/admissions/login",
         email,
         password,
-        role: "ADMISSIONS_ADMIN",
+        role,
       });
-      await page.waitForTimeout(2500);
-      return !page.url().includes("/admissions/login");
+      try {
+        await page.waitForURL((url) => !url.pathname.includes("/admissions/login"), {
+          timeout: 90_000,
+        });
+        return true;
+      } catch {
+        const alert = await page.getByRole("alert").textContent().catch(() => null);
+        // eslint-disable-next-line no-console
+        console.log(
+          JSON.stringify({
+            login_failed_role: role,
+            still_on_login: page.url().includes("/admissions/login"),
+            alert_safe: alert ? alert.slice(0, 120) : null,
+          }),
+        );
+        return false;
+      }
     };
 
     let ok = false;
     if (admissions.email && admissions.password) {
-      ok = await tryLogin(admissions.email, admissions.password);
+      ok = await tryLogin(admissions.email, admissions.password, "ADMISSIONS_ADMIN");
+      if (!ok) {
+        ok = await tryLogin(admissions.email, admissions.password, "MODULE_ADMIN");
+      }
     }
     if (!ok && officer.email && officer.password) {
-      ok = await tryLogin(officer.email, officer.password);
+      ok = await tryLogin(officer.email, officer.password, "ADMISSIONS_ADMIN");
     }
-    test.skip(!ok, "Admissions identities rejected by auth (provision out of sync)");
+    expect(ok, "Admissions QA login must succeed after provision").toBeTruthy();
     await expect(page).not.toHaveURL(/\/admissions\/login/, { timeout: 10_000 });
 
     for (const path of [
