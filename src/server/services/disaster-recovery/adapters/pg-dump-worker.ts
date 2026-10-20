@@ -114,27 +114,35 @@ export async function preflightPgDump(): Promise<PgDumpPreflight> {
   }
 
   if (pgDumpPath) {
-    try {
-      await access(pgDumpPath, fsConstants.X_OK);
-    } catch {
+    const looksLikeAbsoluteOrRelativeFile =
+      pgDumpPath.includes("/") || pgDumpPath.includes("\\") || /^[A-Za-z]:/.test(pgDumpPath);
+    if (looksLikeAbsoluteOrRelativeFile) {
       try {
-        await access(pgDumpPath, fsConstants.F_OK);
-        notes.push("pg_dump path exists but may not be marked executable on this OS.");
+        await access(pgDumpPath, fsConstants.X_OK);
       } catch {
-        errors.push(`pg_dump path not found: ${pgDumpPath}`);
+        try {
+          await access(pgDumpPath, fsConstants.F_OK);
+          notes.push("pg_dump path exists but may not be marked executable on this OS.");
+        } catch {
+          errors.push(`pg_dump path not found: ${pgDumpPath}`);
+        }
       }
+    } else {
+      notes.push("pg_dump basename will be resolved via PATH at execution time.");
     }
-    try {
-      const ver = await runCommand(pgDumpPath, ["--version"], { timeoutMs: 15_000 });
-      if (ver.code === 0) {
-        pgDumpVersion = ver.stdout.toString("utf8").trim() || ver.stderr.trim();
-      } else {
-        errors.push(`pg_dump --version failed: ${ver.stderr.slice(0, 200)}`);
+    if (errors.length === 0) {
+      try {
+        const ver = await runCommand(pgDumpPath, ["--version"], { timeoutMs: 15_000 });
+        if (ver.code === 0) {
+          pgDumpVersion = ver.stdout.toString("utf8").trim() || ver.stderr.trim();
+        } else {
+          errors.push(`pg_dump --version failed: ${ver.stderr.slice(0, 200)}`);
+        }
+      } catch (error) {
+        errors.push(
+          `Unable to execute pg_dump: ${error instanceof Error ? error.message : "unknown"}`,
+        );
       }
-    } catch (error) {
-      errors.push(
-        `Unable to execute pg_dump: ${error instanceof Error ? error.message : "unknown"}`,
-      );
     }
   }
 

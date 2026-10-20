@@ -82,6 +82,7 @@ describeLab("Phase 6B real PostgreSQL dump/restore lab", () => {
 
   it("preflight and real pg_dump succeed", async () => {
     const pre = await preflightPgDump();
+    expect(pre.errors, pre.errors.join(" | ")).toEqual([]);
     expect(pre.ok).toBe(true);
     expect(pre.pgDumpVersion).toBeTruthy();
 

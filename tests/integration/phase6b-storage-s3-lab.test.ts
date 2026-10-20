@@ -4,7 +4,7 @@
  * under tests/integration (GHA integration workflow also runs these).
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createRealStorageBackupAdapter,
