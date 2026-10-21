@@ -241,11 +241,21 @@ async function loadTestFixturesOnce() {
     await admin.from("faculty_profiles").select("id, user_id").eq("employee_id", "TEST-FAC-B").maybeSingle(),
     "facultyB",
   );
+  const subjectA = await requireRow(
+    await admin.from("subjects").select("id").eq("code", TEST_CODES.subjectA).maybeSingle(),
+    "subjectA",
+  );
+  const subjectB = await requireRow(
+    await admin.from("subjects").select("id").eq("code", TEST_CODES.subjectB).maybeSingle(),
+    "subjectB",
+  );
+  // Scope to TEST_* subjects so incidental DEV UI assignments do not break maybeSingle().
   const assignmentA = await requireRow(
     await admin
       .from("faculty_assignments")
       .select("id, programme_id, batch_id, semester_id, section_id, subject_id")
       .eq("faculty_profile_id", facultyA.id)
+      .eq("subject_id", subjectA.id)
       .eq("status", "ACTIVE")
       .maybeSingle(),
     "assignmentA",
@@ -255,6 +265,7 @@ async function loadTestFixturesOnce() {
       .from("faculty_assignments")
       .select("id, programme_id, batch_id, semester_id, section_id, subject_id")
       .eq("faculty_profile_id", facultyB.id)
+      .eq("subject_id", subjectB.id)
       .eq("status", "ACTIVE")
       .maybeSingle(),
     "assignmentB",

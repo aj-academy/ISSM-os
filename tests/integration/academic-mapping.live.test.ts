@@ -213,6 +213,26 @@ describe.skipIf(!liveIdentitiesConfigured())("live academic enrolment and mappin
         });
         expect(restore.error).toBeNull();
       }
+      // Keep SECURITY Student B at a single ACTIVE enrolment for sibling live RLS contracts.
+      const { data: closedRows } = await admin
+        .from("student_academic_enrolments")
+        .select("id")
+        .eq("student_profile_id", fixtures.studentB.id)
+        .neq("status", "ACTIVE");
+      for (const row of closedRows ?? []) {
+        const { data: attendance } = await admin
+          .from("academic_attendance_entries")
+          .select("id")
+          .eq("student_enrolment_id", row.id);
+        for (const entry of attendance ?? []) {
+          await admin
+            .from("academic_attendance_correction_requests")
+            .delete()
+            .eq("attendance_entry_id", entry.id);
+          await admin.from("academic_attendance_entries").delete().eq("id", entry.id);
+        }
+        await admin.from("student_academic_enrolments").delete().eq("id", row.id);
+      }
       resetTestFixtures();
     }
   });

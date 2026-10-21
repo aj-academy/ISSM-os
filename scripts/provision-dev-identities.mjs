@@ -815,10 +815,13 @@ ${moduleAccessValues}
 
   -- Academics TEST_* masters: explicit opt-in only
   if ${withAcademicTestFixtures ? "true" : "false"} then
-    -- Minimal academic fixtures (TEST_* masters kept / upserted)
+    -- Minimal academic fixtures (TEST_* masters kept / upserted / reactivated)
     insert into public.academic_years (institution_id, code, name, starts_on, ends_on, status, created_by, updated_by)
     select inst, 'TEST_YEAR_2026', 'TEST Academic Year 2026', '2026-01-01', '2026-12-31', 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.academic_years where code = 'TEST_YEAR_2026');
+    update public.academic_years
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where code = 'TEST_YEAR_2026' and status is distinct from 'ACTIVE';
     select id into year_id from public.academic_years where code = 'TEST_YEAR_2026';
 
     insert into public.programmes (institution_id, code, name, description, status, created_by, updated_by)
@@ -827,6 +830,9 @@ ${moduleAccessValues}
     insert into public.programmes (institution_id, code, name, description, status, created_by, updated_by)
     select inst, 'TEST_PB', 'TEST_PROGRAMME_B', 'DEVELOPMENT TEST DATA ONLY', 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.programmes where code = 'TEST_PB');
+    update public.programmes
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where code in ('TEST_PA', 'TEST_PB') and status is distinct from 'ACTIVE';
     select id into prog_a from public.programmes where code = 'TEST_PA';
     select id into prog_b from public.programmes where code = 'TEST_PB';
 
@@ -836,6 +842,9 @@ ${moduleAccessValues}
     insert into public.batches (institution_id, programme_id, academic_year_id, name, code, status, created_by, updated_by)
     select inst, prog_b, year_id, 'TEST_BATCH_B', 'TEST_BB', 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.batches where programme_id = prog_b and name = 'TEST_BATCH_B');
+    update public.batches
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where name in ('TEST_BATCH_A', 'TEST_BATCH_B') and status is distinct from 'ACTIVE';
     select id into batch_a from public.batches where programme_id = prog_a and name = 'TEST_BATCH_A';
     select id into batch_b from public.batches where programme_id = prog_b and name = 'TEST_BATCH_B';
 
@@ -845,6 +854,11 @@ ${moduleAccessValues}
     insert into public.semesters (institution_id, programme_id, name, sequence_no, status, created_by, updated_by)
     select inst, prog_b, 'TEST_SEMESTER_1', 1, 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.semesters where programme_id = prog_b and name = 'TEST_SEMESTER_1');
+    update public.semesters s
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where s.name = 'TEST_SEMESTER_1'
+      and s.programme_id in (prog_a, prog_b)
+      and s.status is distinct from 'ACTIVE';
     select id into sem_a from public.semesters where programme_id = prog_a and name = 'TEST_SEMESTER_1';
     select id into sem_b from public.semesters where programme_id = prog_b and name = 'TEST_SEMESTER_1';
 
@@ -854,6 +868,9 @@ ${moduleAccessValues}
     insert into public.sections (institution_id, batch_id, semester_id, name, code, status, created_by, updated_by)
     select inst, batch_b, sem_b, 'TEST_SECTION_B', 'TEST_SB', 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.sections where batch_id = batch_b and name = 'TEST_SECTION_B');
+    update public.sections
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where name in ('TEST_SECTION_A', 'TEST_SECTION_B') and status is distinct from 'ACTIVE';
     select id into sec_a from public.sections where batch_id = batch_a and name = 'TEST_SECTION_A';
     select id into sec_b from public.sections where batch_id = batch_b and name = 'TEST_SECTION_B';
 
@@ -863,6 +880,9 @@ ${moduleAccessValues}
     insert into public.subjects (institution_id, programme_id, semester_id, code, name, status, created_by, updated_by)
     select inst, prog_b, sem_b, 'TEST_SUBJECT_B', 'TEST Subject B', 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.subjects where programme_id = prog_b and code = 'TEST_SUBJECT_B');
+    update public.subjects
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where code in ('TEST_SUBJECT_A', 'TEST_SUBJECT_B') and status is distinct from 'ACTIVE';
     select id into sub_a from public.subjects where programme_id = prog_a and code = 'TEST_SUBJECT_A';
     select id into sub_b from public.subjects where programme_id = prog_b and code = 'TEST_SUBJECT_B';
 
@@ -898,6 +918,33 @@ ${moduleAccessValues}
     insert into public.faculty_profiles (institution_id, user_id, employee_id, full_name, official_email, department, designation, status, created_by, updated_by)
     select inst, fac_b, 'TEST-FAC-B', 'SECURITY Faculty B', 'security-faculty-b@issm.test', 'TEST', 'TEST Faculty', 'ACTIVE', gsa_id, gsa_id
     where not exists (select 1 from public.faculty_profiles where user_id = fac_b);
+  end if;
+
+  -- Keep SECURITY harness profiles ACTIVE when present (except explicit inactive student).
+  if stu_a is not null then
+    update public.student_profiles
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where user_id = stu_a and status is distinct from 'ACTIVE';
+  end if;
+  if stu_b is not null then
+    update public.student_profiles
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where user_id = stu_b and status is distinct from 'ACTIVE';
+  end if;
+  if stu_inact is not null then
+    update public.student_profiles
+    set status = 'INACTIVE', updated_by = gsa_id, updated_at = now()
+    where user_id = stu_inact and status is distinct from 'INACTIVE';
+  end if;
+  if fac_a is not null then
+    update public.faculty_profiles
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where user_id = fac_a and status is distinct from 'ACTIVE';
+  end if;
+  if fac_b is not null then
+    update public.faculty_profiles
+    set status = 'ACTIVE', updated_by = gsa_id, updated_at = now()
+    where user_id = fac_b and status is distinct from 'ACTIVE';
   end if;
 
   select id into sp_a from public.student_profiles where user_id = stu_a;
