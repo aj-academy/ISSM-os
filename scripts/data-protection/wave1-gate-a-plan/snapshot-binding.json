@@ -1,0 +1,22 @@
+{
+  "project_ref": "ulfpefapjpglqrqbmgxp",
+  "version": "20261016190000",
+  "name": "20261016190000_data_protection_document_recovery",
+  "source_sha256_lf": "81ec5377ebe4550c63b98a3031c6d1b0c53708cca672ab48f662c94bebb28c14",
+  "expected_sha256_lf": "81ec5377ebe4550c63b98a3031c6d1b0c53708cca672ab48f662c94bebb28c14",
+  "snapshot_applied_count": 158,
+  "snapshot_history_fp": "c93619501bf0c2cb5b0545e611043ae951a0a2d10119f0dc75988ce96a631608",
+  "snapshot_generated_at_utc": "2026-10-21T16:52:31.630Z",
+  "next_count_after_apply": 159,
+  "feature_flags_required": {
+    "ISSM_DOCUMENT_RECOVERY_ENABLED": "OFF",
+    "note": "Do not enable app flag or Gate B latch in this wave"
+  },
+  "execute": false,
+  "gate_a_execution": "NOT_AUTHORIZED",
+  "migration_freeze": "PENDING_OWNER",
+  "migration_freeze_scope": "DEV/test provisioning, demo seeders, remote migration apply scripts, and manual migration writers. Application login and account management stay operational.",
+  "production_flags": "OWNER_CONFIRMED_ABSENT",
+  "account_changes": "NONE",
+  "stale_runner_forbidden": "issm-run-dp.ps1 / issm-build-dp.mjs (targets 20261015133000)"
+}
