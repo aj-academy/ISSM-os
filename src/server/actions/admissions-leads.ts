@@ -83,10 +83,20 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
       };
     }
     if (result.outcome === "EXISTING_LEAD") {
+      const existingId = result.lead?.id ?? result.existingLeadId ?? undefined;
+      if (!existingId || !result.lead) {
+        return {
+          ok: false,
+          message:
+            "A matching lead was found but is not visible in Lead Management. Check Deleted Leads or Duplicate Inbox.",
+          outcome: "EXISTING_LEAD",
+          existingLeadId: result.existingLeadId,
+        };
+      }
       return {
         ok: true,
-        message: "Lead already exists.",
-        id: result.existingLeadId ?? result.lead?.id,
+        message: "Lead already exists — opening the existing record.",
+        id: existingId,
         outcome: "EXISTING_LEAD",
         existingLeadId: result.existingLeadId,
       };

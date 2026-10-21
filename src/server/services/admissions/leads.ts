@@ -505,12 +505,24 @@ export async function searchLeadDuplicates(input: unknown) {
   const query = parseOrThrow(admissionLeadDuplicateSearchSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const mobile = query.mobile;
+  const { canonicalIntakeMobile } = await import("@/lib/admissions/lead-intake-helpers");
+  const mobileCanon = query.mobile ? canonicalIntakeMobile(query.mobile) : "";
   const email = query.email;
 
   const leadFilters: string[] = [];
-  if (mobile) leadFilters.push(`mobile.eq.${mobile}`);
+  if (mobileCanon.length >= 10) leadFilters.push(`mobile_canonical.eq.${mobileCanon}`);
   if (email) leadFilters.push(`email.ilike.${email}`);
+
+  const applicantFilters: string[] = [];
+  if (mobileCanon.length >= 10) {
+    // Applicants store display mobile; match common India forms against canonical digits.
+    applicantFilters.push(`mobile.eq.${mobileCanon}`);
+    if (mobileCanon.length === 10) {
+      applicantFilters.push(`mobile.eq.91${mobileCanon}`);
+      applicantFilters.push(`mobile.eq.0${mobileCanon}`);
+    }
+  }
+  if (email) applicantFilters.push(`email.ilike.${email}`);
 
   const [leadsResult, applicantsResult] = await Promise.all([
     leadFilters.length
@@ -524,20 +536,13 @@ export async function searchLeadDuplicates(input: unknown) {
           .order("created_at", { ascending: false })
           .limit(10)
       : Promise.resolve({ data: [], error: null }),
-    leadFilters.length
+    applicantFilters.length
       ? supabase
           .from("admission_applicants")
           .select("id, first_name, middle_name, last_name, email, mobile, status")
           .eq("institution_id", institutionId)
           .eq("status", "ACTIVE")
-          .or(
-            [
-              mobile ? `mobile.eq.${mobile}` : null,
-              email ? `email.ilike.${email}` : null,
-            ]
-              .filter(Boolean)
-              .join(","),
-          )
+          .or(applicantFilters.join(","))
           .limit(10)
       : Promise.resolve({ data: [], error: null }),
   ]);
@@ -598,6 +603,7 @@ async function loadLeadById(
     .select("*")
     .eq("id", leadId)
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data as AdmissionLead | null) ?? null;
@@ -679,7 +685,28 @@ export async function createLead(
 
   if (payload.outcome === "DUPLICATE" && payload.existing_lead_id) {
     const existing = await loadLeadById(supabase, institutionId, payload.existing_lead_id);
-    if (catalogueSourceId && existing) {
+    if (!existing) {
+      // Pre-migration / drift: resolver matched a soft-deleted or inaccessible row.
+      // Never report success for an id that Lead Management cannot open.
+      const { data: matched } = await service
+        .from("admission_leads")
+        .select("id, deleted_at, lead_number")
+        .eq("id", payload.existing_lead_id)
+        .eq("institution_id", institutionId)
+        .maybeSingle();
+      if (matched?.deleted_at) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "This mobile or email matches an archived lead that is hidden from Lead Management. Restore it from Deleted Leads, or use a different mobile.",
+          { fieldErrors: { mobile: "Matches an archived lead." } },
+        );
+      }
+      throw new AppError(
+        "NOT_FOUND",
+        "A matching lead exists but is not visible with your current access.",
+      );
+    }
+    if (catalogueSourceId) {
       try {
         const { recordLeadSourceAttribution } = await import(
           "@/server/services/admissions/lead-sources"
@@ -717,13 +744,25 @@ export async function createLead(
   if (data.assignedToUserId) patch.assigned_to_user_id = data.assignedToUserId;
   if (data.nextFollowUpAt) patch.next_follow_up_at = new Date(data.nextFollowUpAt).toISOString();
 
-  const { error: patchError } = await supabase
+  // Patch via service role after writer authz + owner eligibility checks above.
+  // Authenticated updates can race with embed/RLS edge cases; the lead must
+  // retain optional assignment / follow-up data the user submitted.
+  const { data: patched, error: patchError } = await service
     .from("admission_leads")
     .update(patch)
     .eq("id", leadId)
-    .eq("institution_id", institutionId);
-  if (patchError) {
-    logger.warn("Manual lead post-create patch failed", { leadId });
+    .eq("institution_id", institutionId)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+  if (patchError || !patched) {
+    logger.error("Manual lead post-create patch failed after create", { leadId });
+    if (data.assignedToUserId || data.nextFollowUpAt || data.alternateMobile) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead was created but assignment or follow-up details could not be saved. Open the lead and update it.",
+      );
+    }
   }
 
   if (catalogueSourceId) {

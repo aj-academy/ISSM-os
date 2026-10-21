@@ -1,0 +1,65 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+const migration = read(
+  "supabase/migrations/20261024120000_admissions_intake_ignore_archived_leads.sql",
+);
+const leads = read("src/server/services/admissions/leads.ts");
+const actions = read("src/server/actions/admissions-leads.ts");
+const modal = read("src/components/admissions/new-lead-modal.tsx");
+
+describe("P0 intake ignores archived leads", () => {
+  it("migration excludes soft-deleted rows from duplicate matching", () => {
+    expect(migration).toContain("admissions_intake_resolve_and_create_lead");
+    expect(migration).toContain("and deleted_at is null");
+    expect(migration).toMatch(
+      /mobile_canonical = v_mobile_canon[\s\S]*deleted_at is null[\s\S]*status not in/,
+    );
+    expect(migration).toMatch(
+      /email_normalized = v_email_norm[\s\S]*deleted_at is null[\s\S]*status not in/,
+    );
+    expect(migration).toContain("and deleted_at is null");
+    expect(migration).toContain("admission_leads_open_mobile_canonical_idx");
+    expect(migration).toContain("and deleted_at is null");
+  });
+
+  it("manual create refuses success when the resolver match is not list-visible", () => {
+    expect(leads).toContain("Matches an archived lead");
+    expect(leads).toContain("hidden from Lead Management");
+    expect(leads).toContain('outcome === "DUPLICATE"');
+    expect(actions).toContain("not visible in Lead Management");
+    expect(actions).toContain("!existingId || !result.lead");
+  });
+
+  it("duplicate search uses canonical mobile and excludes deleted leads", () => {
+    expect(leads).toContain("canonicalIntakeMobile");
+    expect(leads).toContain("mobile_canonical.eq.");
+    expect(leads).toContain('.is("deleted_at", null)');
+    const importer = read("src/server/services/admissions/lead-import.ts");
+    const mobileLookup = importer.slice(
+      importer.indexOf('.select("id, mobile_canonical")'),
+      importer.indexOf('.select("id, email_normalized")'),
+    );
+    expect(mobileLookup).toContain('.is("deleted_at", null)');
+    const emailLookup = importer.slice(importer.indexOf('.select("id, email_normalized")'));
+    expect(emailLookup).toContain('.is("deleted_at", null)');
+  });
+
+  it("create success navigates to lead detail so filters cannot hide it", () => {
+    expect(modal).toContain("router.push(`/admissions/leads/${result.id}`)");
+    expect(modal).toContain("Create Lead");
+    expect(modal).toContain("firstName");
+    expect(modal).toContain("mobile");
+  });
+
+  it("post-create optional field patch uses authorized service client", () => {
+    expect(leads).toContain("Manual lead post-create patch failed after create");
+    expect(leads).toContain(".is(\"deleted_at\", null)");
+    expect(leads).toContain("assignment or follow-up details could not be saved");
+  });
+});
