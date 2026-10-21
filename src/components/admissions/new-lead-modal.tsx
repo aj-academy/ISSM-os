@@ -90,10 +90,12 @@ export function NewLeadModal({
       if (result.ok && result.id) {
         const message =
           result.outcome === "EXISTING_LEAD"
-            ? result.message || "Lead already exists"
+            ? result.message || "Lead already exists — opening the existing record."
             : result.message || "Lead created successfully";
         setToast({ id: result.id, message });
         onClose();
+        // Navigate to the lead detail so active list filters cannot hide it.
+        router.push(`/admissions/leads/${result.id}`);
         router.refresh();
       }
       return result;

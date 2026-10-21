@@ -24,6 +24,7 @@ describe("admissions leads UI contracts", () => {
     expect(newLeadModal).toContain("Open Existing Lead");
     expect(newLeadModal).toContain("Create Lead");
     expect(newLeadModal).toContain("Possible existing lead");
+    expect(newLeadModal).toContain("router.push(`/admissions/leads/${result.id}`)");
     expect(workspace).toContain("My Leads");
     expect(workspace).toContain("Overdue");
     expect(workspace).toContain("Unassigned");
