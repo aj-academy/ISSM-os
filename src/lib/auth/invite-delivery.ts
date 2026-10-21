@@ -33,5 +33,28 @@ export function classifyAuthInviteFailure(error: {
     return "delivery_blocked";
   }
 
+  // Transport / platform failures — still fail closed (never silent createUser).
+  if (
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    /timeout|timed out|econnreset|econnrefused|fetch failed|network|socket/i.test(message)
+  ) {
+    return "delivery_blocked";
+  }
+
   return "other";
 }
+
+/**
+ * Operator guidance when Auth may have created an identity but invite email failed.
+ * Never auto-deletes Auth users from application code.
+ */
+export const AUTH_INVITE_ORPHAN_RECOVERY = [
+  "Do not assign Admissions/platform membership until invite email delivery succeeds.",
+  "Verify Supabase Auth SMTP (not application EMAIL_PROVIDER), Site URL, and redirect allowlist.",
+  "Retry the invite after Auth SMTP is healthy — never-activated Auth users get a resend attempt.",
+  "If an Auth orphan remains and must be removed, use the Supabase Auth admin console deliberately; the app will not delete production Auth users automatically.",
+  "After mailbox proof, prefer password-reset from Team Access only for users who already have authorized membership.",
+].join(" ");

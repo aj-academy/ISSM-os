@@ -32,6 +32,17 @@ describe("classifyAuthInviteFailure", () => {
     );
   });
 
+  it("treats network timeouts and 5xx as delivery_blocked (fail-closed)", () => {
+    expect(classifyAuthInviteFailure({ message: "fetch failed", status: 500 })).toBe(
+      "delivery_blocked",
+    );
+    expect(classifyAuthInviteFailure({ message: "Request timed out" })).toBe("delivery_blocked");
+    expect(classifyAuthInviteFailure({ message: "ECONNRESET" })).toBe("delivery_blocked");
+    expect(classifyAuthInviteFailure({ status: 503, message: "unavailable" })).toBe(
+      "delivery_blocked",
+    );
+  });
+
   it("defaults unknown errors to other (still fail-closed)", () => {
     expect(classifyAuthInviteFailure({ message: "unexpected auth admin failure" })).toBe("other");
     expect(classifyAuthInviteFailure(null)).toBe("other");
@@ -44,9 +55,12 @@ describe("fail-closed Auth invite provisioning", () => {
     expect(provision).toContain("INVITE_EMAIL_DELIVERY_FAILED");
     expect(provision).toContain("refusing silent createUser fallback");
     expect(provision).toContain("classifyAuthInviteFailure");
+    expect(provision).toContain("never_activated");
+    expect(provision).toContain("resend_never_activated");
     expect(provision).not.toMatch(/admin\.createUser\s*\(/);
     expect(provision).not.toMatch(/delivery\s*=\s*"INVITE_FALLBACK_NO_EMAIL"/);
     expect(inviteDelivery).toContain("over_email_send_rate_limit");
+    expect(inviteDelivery).toContain("AUTH_INVITE_ORPHAN_RECOVERY");
     // Success delivery union no longer includes silent fallback.
     expect(provision).toMatch(/export type AuthIdentityDelivery = "INVITE_SENT" \| "REUSED"/);
   });
@@ -56,6 +70,13 @@ describe("fail-closed Auth invite provisioning", () => {
     expect(staffInvite).not.toMatch(/Invite email could not be delivered.*Forgot Password/i);
     expect(globalInvite).not.toContain("INVITE_FALLBACK_NO_EMAIL");
     expect(globalInvite).not.toMatch(/Invite email could not be delivered — ask the user/i);
+  });
+
+  it("documents orphan Auth recovery without automatic Auth user deletion", () => {
+    const inviteDelivery = read("src/lib/auth/invite-delivery.ts");
+    expect(inviteDelivery).toMatch(/will not delete production Auth users/i);
+    expect(provision).toContain("orphanAuthMayExist");
+    expect(provision).not.toMatch(/auth\.admin\.deleteUser/);
   });
 
   it("keeps existing-user reuse and password-reset fail-closed paths", () => {
