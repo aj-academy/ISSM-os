@@ -129,6 +129,39 @@ export type BackupJobSummary = {
   failureClassification?: string | null;
 };
 
+export type RestoreDrillSummary = {
+  id: string;
+  backupJobId: string | null;
+  status: "PENDING" | "RUNNING" | "PASSED" | "FAILED" | "CANCELLED";
+  verificationStatus: BackupVerificationStatusUi;
+  durationMs: number | null;
+  databaseRestored: boolean;
+  storageObjectsVerified: number;
+  completedAt: string | null;
+  errorClass: string | null;
+};
+
+export type BackupAlertSummary = {
+  id: string;
+  kind: string;
+  severity: "INFO" | "WARNING" | "CRITICAL";
+  title: string;
+  message: string;
+  acknowledged: boolean;
+  deliveryStatus: string;
+  createdAt: string;
+};
+
+export type DrCenterRpoRtoView = {
+  targetRpoMs: number;
+  targetRtoMs: number;
+  recoveryPointAgeMs: number | null;
+  measuredRestoreDurationMs: number | null;
+  rpoWithinTarget: boolean | null;
+  rtoWithinTarget: boolean | null;
+  notes: string[];
+};
+
 export type DrCenterReadiness = {
   code: "OK" | "NOT_CONFIGURED" | "UNAVAILABLE";
   drCenterEnabled: boolean;
@@ -140,9 +173,22 @@ export type DrCenterReadiness = {
   databaseAdapterConfigured: boolean;
   storageAdapterConfigured: boolean;
   lastSuccessfulBackupAt: string | null;
+  lastSuccessfulDatabaseBackupAt: string | null;
+  lastRestoreTestAt: string | null;
+  lastRestoreTestStatus: BackupVerificationStatusUi | null;
   workerHeartbeatAt: string | null;
+  backupFreshnessMs: number | null;
+  overdueJobCount: number;
+  failedJobCount: number;
+  storageByteCoverage: "FULL" | "PARTIAL" | "NONE" | "NOT_CONFIGURED";
+  offsiteVerificationHistoryCount: number;
+  rpoRto: DrCenterRpoRtoView;
+  openAlertCount: number;
   recentJobs: BackupJobSummary[];
+  recentRestoreDrills: RestoreDrillSummary[];
+  openAlerts: BackupAlertSummary[];
   coverage: BackupCoverageEntry[];
+  coverageExclusions: BackupCoverageEntry[];
   warnings: string[];
 };
 

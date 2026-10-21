@@ -2,9 +2,16 @@ import "server-only";
 
 import {
   BACKUP_COVERAGE_CATALOG,
+  type BackupAlertSummary,
   type BackupJobSummary,
   type DrCenterReadiness,
+  type RestoreDrillSummary,
 } from "@/lib/disaster-recovery/backup-types";
+import {
+  formatDurationMs,
+  loadRpoRtoTargets,
+  measureRpoRto,
+} from "@/lib/disaster-recovery/rpo-rto";
 import { createDatabaseBackupAdapter } from "@/server/services/disaster-recovery/adapters/database-backup";
 import { createStorageBackupAdapter } from "@/server/services/disaster-recovery/adapters/storage-backup";
 import { isDrCenterEnabled } from "@/server/services/disaster-recovery/dr-center-gate";
@@ -13,10 +20,22 @@ import {
   loadBackupEncryptionKey,
 } from "@/server/services/disaster-recovery/keystore";
 import { resolveOffsiteBackupProvider } from "@/server/services/disaster-recovery/providers/resolve";
+import { S3_SINGLE_PUT_MAX_BYTES } from "@/server/services/disaster-recovery/providers/s3-sigv4";
+import { DEFAULT_WORKER_STALE_MS } from "@/server/services/disaster-recovery/worker/heartbeat";
 
 function parseBoolFlag(raw: string | undefined): boolean {
   const v = (raw ?? "").trim().toLowerCase();
   return v === "true" || v === "1" || v === "yes";
+}
+
+function isOffsiteVerifiedJob(j: BackupJobSummary): boolean {
+  return (
+    j.status === "COMPLETED" &&
+    j.offsiteVerified === true &&
+    (j.verificationStatus === "OFFSITE_VERIFIED" ||
+      j.verificationStatus === "RESTORE_TESTED" ||
+      j.verificationStatus == null)
+  );
 }
 
 /**
@@ -26,6 +45,11 @@ function parseBoolFlag(raw: string | undefined): boolean {
  */
 export function getDrCenterReadiness(input?: {
   recentJobs?: BackupJobSummary[];
+  recentRestoreDrills?: RestoreDrillSummary[];
+  openAlerts?: BackupAlertSummary[];
+  workerHeartbeatAt?: string | null;
+  measuredRestoreDurationMs?: number | null;
+  now?: Date;
 }): DrCenterReadiness {
   const enabled = isDrCenterEnabled();
   const encryptionConfigured = isBackupEncryptionConfigured();
@@ -36,14 +60,56 @@ export function getDrCenterReadiness(input?: {
   const scheduleEnabled = parseBoolFlag(process.env.ISSM_BACKUP_SCHEDULE_ENABLED);
   const workerEnabled = parseBoolFlag(process.env.ISSM_BACKUP_WORKER_ENABLED);
   const recentJobs = input?.recentJobs ?? [];
+  const recentRestoreDrills = input?.recentRestoreDrills ?? [];
+  const openAlerts = input?.openAlerts ?? [];
+  const now = input?.now ?? new Date();
+  const targets = loadRpoRtoTargets();
 
-  const lastSuccessful = recentJobs.find(
+  const lastSuccessful = recentJobs.find(isOffsiteVerifiedJob) ?? null;
+  const lastDb = recentJobs.find(
     (j) =>
-      j.status === "COMPLETED" &&
-      j.offsiteVerified === true &&
-      (j.verificationStatus === "OFFSITE_VERIFIED" ||
-        j.verificationStatus === "RESTORE_TESTED" ||
-        j.verificationStatus == null),
+      isOffsiteVerifiedJob(j) &&
+      (j.backupType === "DATABASE" || j.backupType === "COMBINED"),
+  );
+  const lastRestore = recentRestoreDrills.find((d) => d.status === "PASSED") ?? null;
+  const measuredRestore =
+    input?.measuredRestoreDurationMs ?? lastRestore?.durationMs ?? null;
+
+  const rpoRto = measureRpoRto({
+    lastSuccessfulBackupAt: lastSuccessful?.completedAt ?? null,
+    measuredRestoreDurationMs: measuredRestore,
+    targets,
+    now,
+  });
+
+  const failedJobCount = recentJobs.filter((j) => j.status === "FAILED").length;
+  const overdueJobCount =
+    lastSuccessful?.completedAt && rpoRto.rpoWithinTarget === false ? 1 : 0;
+
+  let storageByteCoverage: DrCenterReadiness["storageByteCoverage"] = "NOT_CONFIGURED";
+  if (storageAdapter.isConfigured()) {
+    const storageJobs = recentJobs.filter(
+      (j) => j.backupType === "STORAGE_OBJECTS" || j.backupType === "COMBINED",
+    );
+    if (storageJobs.some((j) => j.storageExportStatus === "OK" && isOffsiteVerifiedJob(j))) {
+      storageByteCoverage = "FULL";
+    } else if (
+      storageJobs.some(
+        (j) => j.storageExportStatus === "PARTIAL" || j.storageExportStatus === "OK",
+      )
+    ) {
+      storageByteCoverage = "PARTIAL";
+    } else {
+      storageByteCoverage = "NONE";
+    }
+  }
+
+  const offsiteVerificationHistoryCount = recentJobs.filter(
+    (j) => j.offsiteVerified === true || j.verificationStatus === "OFFSITE_VERIFIED",
+  ).length;
+
+  const coverageExclusions = BACKUP_COVERAGE_CATALOG.filter(
+    (e) => e.level === "UNSUPPORTED" || e.level === "PARTIAL",
   );
 
   const warnings: string[] = [];
@@ -79,6 +145,18 @@ export function getDrCenterReadiness(input?: {
   );
   warnings.push("Losing the backup encryption key makes ciphertext permanently unrecoverable.");
   warnings.push("No live restore button is available from this UI.");
+  warnings.push(
+    `S3 single-PUT limit ${S3_SINGLE_PUT_MAX_BYTES} bytes — oversized artifacts fail closed unless segmented upload is owner-enabled.`,
+  );
+  warnings.push(
+    `RPO target ${formatDurationMs(targets.targetRpoMs)}; RTO target ${formatDurationMs(targets.targetRtoMs)}. Lab measurements are not a production SLA.`,
+  );
+  if (
+    input?.workerHeartbeatAt &&
+    now.getTime() - Date.parse(input.workerHeartbeatAt) > DEFAULT_WORKER_STALE_MS
+  ) {
+    warnings.push("Worker heartbeat is stale.");
+  }
 
   const code: DrCenterReadiness["code"] = !enabled
     ? "NOT_CONFIGURED"
@@ -97,9 +175,30 @@ export function getDrCenterReadiness(input?: {
     databaseAdapterConfigured: databaseAdapter.isConfigured(),
     storageAdapterConfigured: storageAdapter.isConfigured(),
     lastSuccessfulBackupAt: lastSuccessful?.completedAt ?? null,
-    workerHeartbeatAt: null,
+    lastSuccessfulDatabaseBackupAt: lastDb?.completedAt ?? null,
+    lastRestoreTestAt: lastRestore?.completedAt ?? null,
+    lastRestoreTestStatus: lastRestore?.verificationStatus ?? null,
+    workerHeartbeatAt: input?.workerHeartbeatAt ?? null,
+    backupFreshnessMs: rpoRto.recoveryPointAgeMs,
+    overdueJobCount,
+    failedJobCount,
+    storageByteCoverage,
+    offsiteVerificationHistoryCount,
+    rpoRto: {
+      targetRpoMs: rpoRto.targetRpoMs,
+      targetRtoMs: rpoRto.targetRtoMs,
+      recoveryPointAgeMs: rpoRto.recoveryPointAgeMs,
+      measuredRestoreDurationMs: rpoRto.measuredRestoreDurationMs,
+      rpoWithinTarget: rpoRto.rpoWithinTarget,
+      rtoWithinTarget: rpoRto.rtoWithinTarget,
+      notes: rpoRto.notes,
+    },
+    openAlertCount: openAlerts.filter((a) => !a.acknowledged).length,
     recentJobs,
+    recentRestoreDrills,
+    openAlerts,
     coverage: [...BACKUP_COVERAGE_CATALOG],
+    coverageExclusions,
     warnings,
   };
 }

@@ -1,4 +1,4 @@
-# Phase 6B lab integration — disposable PostgreSQL + in-process S3 emulator.
+# Phase 6B/6C lab integration — disposable PostgreSQL + in-process S3 emulator.
 # NOT a production backup. Does not use production secrets.
 # Does not enable schedules. Synthetic data only.
 name: Disaster Recovery lab integration
@@ -10,7 +10,9 @@ on:
       - "src/server/services/disaster-recovery/**"
       - "src/lib/disaster-recovery/**"
       - "tests/integration/phase6b-**"
+      - "tests/integration/phase6c-**"
       - "tests/unit/data-protection-phase6b-**"
+      - "tests/unit/data-protection-phase6c-**"
       - ".github/workflows/disaster-recovery-integration.yml"
 
 jobs:
@@ -57,7 +59,7 @@ jobs:
           pg_dump --version
           pg_restore --version
       - run: npm ci
-      - name: Real pg_dump / encrypt / pg_restore lab
+      - name: Real pg_dump / encrypt / pg_restore lab (Phase 6B)
         env:
           ISSM_BACKUP_INTEGRATION: "1"
           ISSM_BACKUP_PG_DUMP_PATH: pg_dump
@@ -65,3 +67,14 @@ jobs:
           ISSM_BACKUP_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
           ISSM_BACKUP_RESTORE_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
         run: npx vitest run tests/integration/phase6b-postgres-dump-restore.test.ts
+      - name: Phase 6C restore-verification engine lab
+        env:
+          ISSM_BACKUP_INTEGRATION: "1"
+          ISSM_BACKUP_PG_DUMP_PATH: pg_dump
+          ISSM_BACKUP_PG_RESTORE_PATH: pg_restore
+          ISSM_BACKUP_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
+          ISSM_BACKUP_RESTORE_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
+          ISSM_DR_CENTER_ENABLED: ""
+          ISSM_BACKUP_SCHEDULE_ENABLED: ""
+          ISSM_BACKUP_WORKER_ENABLED: ""
+        run: npx vitest run tests/integration/phase6c-restore-verification.test.ts
