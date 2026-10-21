@@ -85,4 +85,25 @@ describe("fail-closed Auth invite provisioning", () => {
     expect(staffInvite).toContain("Password reset email could not be delivered");
     expect(staffInvite).toContain("ADMISSIONS_STAFF_PASSWORD_RESET_SENT");
   });
+
+  it("gates already_exists recovery on verified activation before REUSED", () => {
+    expect(provision).toContain("reuseActivatedOrResendInvite");
+    expect(provision).toContain("already_exists_activation_gate");
+    expect(provision).toContain('activation === "activated"');
+    // already_exists must not return REUSED without the activation helper.
+    const alreadyExistsBlock = provision.slice(
+      provision.indexOf('failureClass === "already_exists"'),
+      provision.indexOf("Fail-closed: never createUser"),
+    );
+    expect(alreadyExistsBlock).toContain("reuseActivatedOrResendInvite");
+    expect(alreadyExistsBlock).not.toMatch(/delivery:\s*"REUSED"/);
+  });
+
+  it("keeps cross-institution invite FORBIDDEN on Admissions staff caller", () => {
+    expect(staffInvite).toContain(
+      "This email belongs to a user in another institution and cannot be invited here.",
+    );
+    expect(staffInvite).toContain('inviteRedirectModule: "ADMISSIONS"');
+    expect(globalInvite).toContain("ensureAuthAppUser");
+  });
 });

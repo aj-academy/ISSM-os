@@ -79,7 +79,7 @@ async function sendAuthInviteEmail(input: {
 /**
  * never_activated: Auth identity exists but has never signed in (invite orphan risk).
  * activated: signed in at least once — safe to REUSE without re-invite.
- * unknown: cannot determine — treat as never_activated for fail-closed resend.
+ * unknown: cannot determine — must not REUSE; require resend or fail closed.
  */
 async function getAuthActivationState(
   userId: string,
@@ -95,6 +95,55 @@ async function getAuthActivationState(
   const lastSignIn = data.user.last_sign_in_at;
   if (lastSignIn) return "activated";
   return "never_activated";
+}
+
+/**
+ * Only verified activated Auth users may be REUSED without another invite.
+ * never_activated / unknown must attempt the established resend-safe invite flow
+ * (or fail closed on delivery/provider errors) so callers never grant membership
+ * solely because the email already exists in Auth.
+ */
+async function reuseActivatedOrResendInvite(input: {
+  authUserId: string;
+  email: string;
+  fullName: string;
+  inviteRedirectModule?: OsModule;
+  phase: string;
+}): Promise<ProvisionedAuthIdentity> {
+  await waitForAppUser(input.authUserId, {
+    failureCode: "AUTH_USER_SYNC_PENDING",
+  });
+
+  const activation = await getAuthActivationState(input.authUserId);
+  if (activation === "activated") {
+    return {
+      id: input.authUserId,
+      email: input.email,
+      reused: true,
+      provisioned: false,
+      delivery: "REUSED",
+    };
+  }
+
+  const resend = await sendAuthInviteEmail({
+    email: input.email,
+    fullName: input.fullName,
+    inviteRedirectModule: input.inviteRedirectModule,
+  });
+  if (resend.error) {
+    throwInviteDeliveryOrProvisionFailure(resend.error, {
+      orphanAuthUserId: input.authUserId,
+      phase: input.phase,
+    });
+  }
+
+  return {
+    id: input.authUserId,
+    email: input.email,
+    reused: true,
+    provisioned: false,
+    delivery: "INVITE_SENT",
+  };
 }
 
 function throwInviteDeliveryOrProvisionFailure(
@@ -198,9 +247,6 @@ export async function ensureAuthAppUser(input: {
 
   const existingAuthId = await findAuthUserIdByEmail(email);
   if (existingAuthId) {
-    await waitForAppUser(existingAuthId, {
-      failureCode: "AUTH_USER_SYNC_PENDING",
-    });
     const synced = await findAppUserByEmail(input.institutionId, email);
     if (synced && synced.id !== existingAuthId) {
       throw new AppError(
@@ -209,37 +255,14 @@ export async function ensureAuthAppUser(input: {
       );
     }
 
-    // Orphan / never-activated Auth users (e.g. prior invite email failure) must not
-    // silently become REUSED + privileged membership without another invite attempt.
-    const activation = await getAuthActivationState(existingAuthId);
-    if (activation === "never_activated") {
-      const resend = await sendAuthInviteEmail({
-        email,
-        fullName: input.fullName,
-        inviteRedirectModule: input.inviteRedirectModule,
-      });
-      if (resend.error) {
-        throwInviteDeliveryOrProvisionFailure(resend.error, {
-          orphanAuthUserId: existingAuthId,
-          phase: "resend_never_activated",
-        });
-      }
-      return {
-        id: existingAuthId,
-        email,
-        reused: true,
-        provisioned: false,
-        delivery: "INVITE_SENT",
-      };
-    }
-
-    return {
-      id: existingAuthId,
+    // Orphan / never-activated / unknown Auth users must not silently become REUSED.
+    return reuseActivatedOrResendInvite({
+      authUserId: existingAuthId,
       email,
-      reused: true,
-      provisioned: false,
-      delivery: "REUSED",
-    };
+      fullName: input.fullName,
+      inviteRedirectModule: input.inviteRedirectModule,
+      phase: "resend_never_activated",
+    });
   }
 
   const invite = await sendAuthInviteEmail({
@@ -257,21 +280,29 @@ export async function ensureAuthAppUser(input: {
     const partialUserId = data?.user?.id ?? (await findAuthUserIdByEmail(email));
 
     if (failureClass === "already_exists") {
+      // Lookup miss then already_exists: never REUSE solely because the email exists.
+      // Require verified activation; otherwise resend-safe invite or fail closed.
       const recoveredId =
         (await findAppUserByEmail(input.institutionId, email))?.id ??
         partialUserId ??
         (await findAuthUserIdByEmail(email));
-      if (recoveredId) {
-        await waitForAppUser(recoveredId, { failureCode: "AUTH_USER_SYNC_PENDING" });
-        return {
-          id: recoveredId,
-          email,
-          reused: true,
-          provisioned: false,
-          delivery: "REUSED",
-        };
+      if (!recoveredId) {
+        throw new AppError("CONFLICT", "An account already exists for this email.");
       }
-      throw new AppError("CONFLICT", "An account already exists for this email.");
+      const synced = await findAppUserByEmail(input.institutionId, email);
+      if (synced && synced.id !== recoveredId) {
+        throw new AppError(
+          "CONFLICT",
+          "An account already exists for this email in a conflicting identity state.",
+        );
+      }
+      return reuseActivatedOrResendInvite({
+        authUserId: recoveredId,
+        email,
+        fullName: input.fullName,
+        inviteRedirectModule: input.inviteRedirectModule,
+        phase: "already_exists_activation_gate",
+      });
     }
 
     // Fail-closed: never createUser(email_confirm) and never return an identity to
