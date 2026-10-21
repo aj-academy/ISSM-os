@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { assertProductionMigrationWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 
 const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const API = `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`;
@@ -278,6 +279,7 @@ if (mode === "tables") {
 }
 
 if (mode === "apply-one") {
+  assertProductionMigrationWriterRefused(PROJECT_REF);
   const file = process.argv[3];
   if (!file || !files.includes(file)) {
     console.error("usage: apply-one <migration-file.sql>");
@@ -373,6 +375,7 @@ if (mode !== "apply") {
   process.exit(1);
 }
 
+assertProductionMigrationWriterRefused(PROJECT_REF);
 for (const file of files) {
   const version = file.replace(/\.sql$/, "");
   const already =

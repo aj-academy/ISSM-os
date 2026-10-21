@@ -4,6 +4,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { assertProductionMigrationWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -54,6 +55,7 @@ if (!pat) {
 const query = readFileSync(abs, "utf8");
 const name = path.basename(abs, ".sql").replace(/^\d+_/, "").slice(0, 80);
 
+assertProductionMigrationWriterRefused(PROJECT_REF);
 console.log(`Applying migration name=${name} bytes=${query.length}`);
 
 const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`, {
