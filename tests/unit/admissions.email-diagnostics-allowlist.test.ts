@@ -7,7 +7,12 @@ import {
   isValidDiagnosticRecipientEmail,
   parseDiagnosticAllowlistEnv,
   resolveDiagnosticRecipientAllowlist,
+  sanitizeDiagnosticRecipientLabel,
 } from "@/lib/admissions/communications/email-diagnostics-policy";
+
+/** Exact Production env value proposed for release (not hardcoded into app). */
+const PROPOSED_PRODUCTION_ALLOWLIST =
+  "admission@issm.in|Internal ISSM,birthmarkbrahma@gmail.com|Gmail QA";
 
 describe("diagnostic allowlist security", () => {
   it("always includes the ISSM baseline recipient", () => {
@@ -16,7 +21,28 @@ describe("diagnostic allowlist security", () => {
     expect(isDiagnosticRecipientAllowed("admission@issm.in")).toBe(true);
   });
 
-  it("accepts exact optional env recipients with labels", () => {
+  it("resolves the proposed Production allowlist to Internal ISSM + Gmail QA only", () => {
+    const resolved = resolveDiagnosticRecipientAllowlist(PROPOSED_PRODUCTION_ALLOWLIST);
+    expect(resolved).toEqual([
+      {
+        email: "admission@issm.in",
+        label: "Internal ISSM",
+        mailboxKind: "internal",
+      },
+      {
+        email: "birthmarkbrahma@gmail.com",
+        label: "Gmail QA",
+        mailboxKind: "gmail",
+      },
+    ]);
+    expect(resolved.some((e) => e.mailboxKind === "outlook")).toBe(false);
+    expect(resolved.some((e) => e.mailboxKind === "yahoo")).toBe(false);
+    expect(isDiagnosticRecipientAllowed("outsider@gmail.com", PROPOSED_PRODUCTION_ALLOWLIST)).toBe(
+      false,
+    );
+  });
+
+  it("accepts exact optional env recipients and infers mailbox kinds", () => {
     const raw = [
       "admission@issm.in|Internal ISSM",
       "qa.gmail.issm@gmail.com|Gmail QA (ISSM-controlled)",
@@ -32,6 +58,19 @@ describe("diagnostic allowlist security", () => {
     expect(resolved.find((e) => e.email === "qa.yahoo.issm@yahoo.com")?.mailboxKind).toBe("yahoo");
     expect(isDiagnosticRecipientAllowed("qa.gmail.issm@gmail.com", raw)).toBe(true);
     expect(isDiagnosticRecipientAllowed("QA.Gmail.Issm@Gmail.com", raw)).toBe(true);
+  });
+
+  it("strips angle brackets from recipient labels", () => {
+    expect(sanitizeDiagnosticRecipientLabel('<img src=x onerror=alert(1)>QA')).toBe(
+      "img src=x onerror=alert(1)QA",
+    );
+    const resolved = resolveDiagnosticRecipientAllowlist(
+      'qa@issm.in|<script>alert(1)</script>Internal',
+    );
+    const entry = resolved.find((e) => e.email === "qa@issm.in");
+    expect(entry?.label).toBe("scriptalert(1)/scriptInternal");
+    expect(entry?.label.includes("<")).toBe(false);
+    expect(entry?.label.includes(">")).toBe(false);
   });
 
   it("rejects wildcards and domain opens from the env parser", () => {

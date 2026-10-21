@@ -52,6 +52,18 @@ export function normalizeDiagnosticRecipient(email: string) {
   return String(email ?? "").trim().toLowerCase();
 }
 
+/**
+ * Defense-in-depth for UI labels: strip angle brackets so env-supplied labels
+ * cannot form HTML-like tags if ever rendered unsafely. React text nodes remain primary XSS defense.
+ */
+export function sanitizeDiagnosticRecipientLabel(label: string): string {
+  return String(label ?? "")
+    .replace(/[<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
 export function inferDiagnosticMailboxKind(email: string): DiagnosticMailboxKind {
   const normalized = normalizeDiagnosticRecipient(email);
   const at = normalized.lastIndexOf("@");
@@ -134,9 +146,15 @@ export function parseDiagnosticAllowlistEnv(raw: string | undefined | null): Dia
     if (seen.has(email)) continue;
     seen.add(email);
     const mailboxKind = inferDiagnosticMailboxKind(email);
-    const label =
-      labelParts.join("|").trim() || defaultLabelFor(email, mailboxKind);
-    out.push({ email, label, mailboxKind });
+    const rawLabel = labelParts.join("|").trim();
+    const label = sanitizeDiagnosticRecipientLabel(
+      rawLabel || defaultLabelFor(email, mailboxKind),
+    );
+    out.push({
+      email,
+      label: label || defaultLabelFor(email, mailboxKind),
+      mailboxKind,
+    });
     if (out.length >= ADMISSION_EMAIL_DIAGNOSTIC_ALLOWLIST_MAX) break;
   }
 
@@ -156,7 +174,7 @@ export function resolveDiagnosticRecipientAllowlist(
     const mailboxKind = inferDiagnosticMailboxKind(normalized);
     byEmail.set(normalized, {
       email: normalized,
-      label: defaultLabelFor(normalized, mailboxKind),
+      label: sanitizeDiagnosticRecipientLabel(defaultLabelFor(normalized, mailboxKind)),
       mailboxKind,
     });
   }
