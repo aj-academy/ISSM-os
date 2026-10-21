@@ -1,4 +1,9 @@
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
+import {
+  TEACHING_ASSIGNMENT_TYPES,
+  type TeachingAssignmentTypeFilter,
+  type TeachingAssignmentsListQuery,
+} from "@/lib/teaching-assignments";
 import type { MappingListQuery } from "@/types/academic-mapping";
 
 function toPositiveInt(value: unknown, fallback: number) {
@@ -7,18 +12,42 @@ function toPositiveInt(value: unknown, fallback: number) {
   return Math.floor(parsed);
 }
 
-export function parseMappingQuery(input: Record<string, string | string[] | undefined>): MappingListQuery {
-  const status = input.status === "ENDED" || input.status === "ALL" ? input.status : "ACTIVE";
+function first(value: string | string[] | undefined) {
+  return typeof value === "string" ? value : Array.isArray(value) ? value[0] : undefined;
+}
+
+function optionalId(value: string | string[] | undefined) {
+  const text = first(value)?.trim();
+  return text ? text : undefined;
+}
+
+export function parseMappingQuery(
+  input: Record<string, string | string[] | undefined>,
+): TeachingAssignmentsListQuery {
+  const statusRaw = first(input.status);
+  const status = statusRaw === "ENDED" || statusRaw === "ALL" ? statusRaw : "ACTIVE";
+  const typeRaw = first(input.assignmentType);
+  const assignmentType: TeachingAssignmentTypeFilter = TEACHING_ASSIGNMENT_TYPES.includes(
+    typeRaw as TeachingAssignmentTypeFilter,
+  )
+    ? (typeRaw as TeachingAssignmentTypeFilter)
+    : "ALL";
+
   return {
-    page: toPositiveInt(input.page, DEFAULT_PAGE),
-    pageSize: Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE)),
-    search: typeof input.search === "string" ? input.search.trim() : "",
+    page: toPositiveInt(first(input.page), DEFAULT_PAGE),
+    pageSize: Math.min(MAX_PAGE_SIZE, toPositiveInt(first(input.pageSize), DEFAULT_PAGE_SIZE)),
+    search: first(input.search)?.trim() ?? "",
     status,
-    programmeId: typeof input.programmeId === "string" ? input.programmeId : undefined,
-    batchId: typeof input.batchId === "string" ? input.batchId : undefined,
-    semesterId: typeof input.semesterId === "string" ? input.semesterId : undefined,
-    sectionId: typeof input.sectionId === "string" ? input.sectionId : undefined,
-    subjectId: typeof input.subjectId === "string" ? input.subjectId : undefined,
-    facultyProfileId: typeof input.facultyProfileId === "string" ? input.facultyProfileId : undefined,
+    assignmentType,
+    academicYearId: optionalId(input.academicYearId),
+    programmeId: optionalId(input.programmeId),
+    batchId: optionalId(input.batchId),
+    semesterId: optionalId(input.semesterId),
+    sectionId: optionalId(input.sectionId),
+    subjectId: optionalId(input.subjectId),
+    facultyProfileId: optionalId(input.facultyProfileId),
   };
 }
+
+/** @deprecated Prefer TeachingAssignmentsListQuery; kept for call sites typed as MappingListQuery. */
+export type { MappingListQuery };

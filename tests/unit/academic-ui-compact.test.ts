@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -93,8 +93,8 @@ describe("Academics strict compact UI contracts", () => {
   it("ACADEMIC-COMPACT-11 Admin operational pages consistent", () => {
     expect(people).toContain("issm-table-wrap");
     expect(masters).toContain("academic-table");
-    expect(mappings).toContain("groupAssignments");
-    expect(mappings).toContain("Faculty Mapping");
+    expect(mappings).toContain("TeachingAssignmentsWorkspace");
+    expect(mappings).toContain("listTeachingAssignments");
     expect(pending).toContain("academic-table");
     expect(pending).not.toContain("Imported students with pending placement");
   });

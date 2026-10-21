@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -73,7 +73,7 @@ describe("Academics staff invitation + access flow", () => {
   });
 
   it("keeps Faculty subject mapping out of the invite path", () => {
-    expect(wizard).toContain("Faculty Mapping");
+    expect(wizard).toContain("Teaching Assignments");
     expect(service).toContain("facultyMappingRequired");
     expect(service).not.toContain("createFacultyAssignment");
   });

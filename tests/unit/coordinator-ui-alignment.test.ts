@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { coordinatorNavLinks } from "@/components/layout/app-nav-links";
@@ -16,6 +16,9 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   const coordDash = read("src/app/(protected)/coordinator/page.tsx");
   const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
   const mappings = read("src/app/(protected)/coordinator/mappings/page.tsx");
+  const teachingWorkspace = read(
+    "src/components/academic-mapping/teaching-assignments-workspace.tsx",
+  );
   const adminStudents = read("src/app/(protected)/academics/admin/students/page.tsx");
   const people = read("src/components/people/people-workspace.tsx");
 
@@ -40,7 +43,7 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
     expect(coordinatorNavLinks.length).toBeGreaterThan(0);
     for (const link of coordinatorNavLinks) {
       expect(link.icon, `${link.key} missing icon`).toBeTruthy();
-      expect(link.icon).not.toBe("•");
+      expect(link.icon).not.toBe("â€¢");
     }
     const resolved = resolveSidebarLinks("Faculty Coordinator", "ACADEMICS");
     expect(resolved.every((link) => Boolean(link.icon))).toBe(true);
@@ -66,8 +69,9 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   it("COORD-UI-07 Coordinator table body = 13px", () => {
     expect(css).toMatch(/--academic-table-size:\s*13px/);
     expect(enrolments).toContain("academic-table");
-    expect(mappings).toContain("groupAssignments");
-    expect(mappings).toContain("Faculty Mapping");
+    expect(mappings).toContain("TeachingAssignmentsWorkspace");
+    expect(mappings).toContain("listTeachingAssignments");
+    expect(teachingWorkspace).toContain("Teaching Assignments");
   });
 
   it("COORD-UI-08 Coordinator table header = 12px", () => {
@@ -75,14 +79,14 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   });
 
   it("COORD-UI-09 Coordinator buttons match compact Admin dimensions", () => {
-    expect(mappings).toContain('size="compact"');
+    expect(teachingWorkspace).toContain('size="compact"');
     expect(enrolments).toContain('size="row"');
     expect(read("src/components/ui/button.tsx")).toContain('compact: "h-8');
     expect(read("src/components/ui/button.tsx")).toContain('row: "h-7');
   });
 
   it("COORD-UI-10 Pagination uses shared DataTablePagination where applicable", () => {
-    expect(mappings).toContain("DataTablePagination");
+    expect(teachingWorkspace).toContain("DataTablePagination");
     expect(read("src/components/data-table/data-table-pagination.tsx")).toContain("‹ Previous");
   });
 

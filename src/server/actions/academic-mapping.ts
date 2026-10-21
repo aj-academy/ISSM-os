@@ -214,13 +214,20 @@ export async function assignAcademicHouseMentorAction(formData: FormData): Promi
 }
 
 export async function assignSectionClassTeacherAction(formData: FormData): Promise<MappingActionResult> {
-  return run("Class teacher updated.", SETUP_PATHS, () =>
-    assignSectionClassTeacher({
-      sectionId: fieldText(formData, "sectionId"),
-      facultyUserId: fieldText(formData, "facultyUserId"),
-      reason: fieldText(formData, "reason"),
-      clientCampusId: fieldText(formData, "campusId") || null,
-    }),
+  return run(
+    "Class teacher updated.",
+    [
+      ...SETUP_PATHS,
+      "/academics/admin/mappings",
+      "/academics/coordinator/mappings",
+    ],
+    () =>
+      assignSectionClassTeacher({
+        sectionId: fieldText(formData, "sectionId"),
+        facultyUserId: fieldText(formData, "facultyUserId"),
+        reason: fieldText(formData, "reason"),
+        clientCampusId: fieldText(formData, "campusId") || null,
+      }),
   );
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import {
   coordinatorScopedCount,
   countStudentsWithoutActiveEnrolment,
@@ -71,7 +71,7 @@ describe("DASH-CO coordinator scoped metrics", () => {
     expect(coordinatorScopedCount(scopeA, enrolments)).toBe(1);
   });
 
-  it("DASH-CO-02 sees only faculty mappings inside scope", () => {
+  it("DASH-CO-02 sees only Teaching Assignmentss inside scope", () => {
     expect(coordinatorScopedCount(scopeA, assignments)).toBe(1);
   });
 

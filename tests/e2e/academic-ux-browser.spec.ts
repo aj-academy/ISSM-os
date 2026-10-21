@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+﻿import { expect, test, type Page } from "@playwright/test";
 import { envCred, moduleLogin, logoutToGateway } from "../helpers/e2e-login";
 
 /**
@@ -63,7 +63,7 @@ test.describe("Academics final UX browser verification", () => {
       "Setup",
       "Students",
       "Faculty",
-      "Faculty Mapping",
+      "Teaching Assignments",
       "Assignments",
       "Staff Access",
       "Timetable",
@@ -213,10 +213,10 @@ test.describe("Academics final UX browser verification", () => {
     }
 
     await page.goto("/academics/admin/mappings");
-    await expect(page.getByRole("heading", { name: /Faculty Mapping/i, level: 1 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: /Teaching Assignments/i, level: 1 })).toBeVisible({
       timeout: 60_000,
     });
-    await page.getByRole("button", { name: "Add Mapping" }).click();
+    await page.getByRole("button", { name: "Add Assignment" }).click();
     await expect(page.locator("dialog.academic-dialog").getByRole("heading", { name: /Create mapping/i })).toBeVisible();
     await page.locator("dialog.academic-dialog").getByRole("button", { name: "Cancel" }).click();
 
@@ -268,7 +268,7 @@ test.describe("Academics final UX browser verification", () => {
 
     await sidebar.getByRole("link", { name: "Academic Mapping", exact: true }).click();
     await expect(page).toHaveURL(/\/academics\/coordinator\/mappings/, { timeout: 30_000 });
-    await expect(page.getByRole("button", { name: "Add Mapping" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Assignment" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Bulk Upload" })).toHaveCount(0);
 
     if (before > 0) {

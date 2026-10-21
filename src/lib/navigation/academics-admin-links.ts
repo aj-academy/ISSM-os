@@ -32,7 +32,7 @@ export const academicsAdminNavLinks: NavLink[] = [
   },
   {
     href: academicsPath("/academics/admin/mappings"),
-    label: "Faculty Mapping",
+    label: "Teaching Assignments",
     key: "mappings",
     icon: "Network",
     group: "Academic Setup",

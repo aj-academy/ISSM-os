@@ -172,7 +172,7 @@ export function AcademicsTeamWorkspace({
                         <td className="px-3 py-2">
                           {row.scopes.length > 1
                             ? `${row.scopes.length} assigned scopes`
-                            : primary?.programmeLabel ?? (row.role === "FACULTY" ? "Faculty Mapping" : "—")}
+                            : primary?.programmeLabel ?? (row.role === "FACULTY" ? "Teaching Assignments" : "—")}
                         </td>
                         <td className="px-3 py-2">{primary?.semesterLabel ?? "—"}</td>
                         <td className="px-3 py-2">{primary?.sectionLabel ?? "—"}</td>
@@ -243,7 +243,7 @@ export function AcademicsTeamWorkspace({
             </p>
             {viewMember.role === "FACULTY" ? (
               <p className="text-muted-foreground">
-                Class and subject access is managed in Faculty Mapping.
+                Class and subject access is managed in Teaching Assignments.
               </p>
             ) : null}
             {viewMember.scopes.length === 0 ? (

@@ -19,7 +19,7 @@ export const coordinatorNavLinks: NavLink[] = [
   },
   {
     href: academicsPath("/academics/coordinator/mappings"),
-    label: "Faculty Mapping",
+    label: "Teaching Assignments",
     key: "mappings",
     icon: "Network",
     group: "Academics",

@@ -31,6 +31,10 @@ describe("identity provisioning academic fixture safety", () => {
     expect(sql).toContain("TEST_BATCH_A");
     expect(sql).toContain("TEST_SEMESTER_1");
     expect(sql).toContain("TEST_SECTION_A");
+    // Opt-in must also reactivate previously archived TEST_* masters.
+    expect(sql).toMatch(
+      /update public\.programmes[\s\S]*code in \('TEST_PA', 'TEST_PB'\)[\s\S]*status = 'ACTIVE'/,
+    );
   });
 
   it("ENV opt-in PROVISION_ACADEMIC_TEST_FIXTURES=1 enables fixtures", () => {

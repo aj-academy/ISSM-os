@@ -72,6 +72,8 @@ export type MappingListQuery = {
   pageSize: number;
   search: string;
   status: "ACTIVE" | "ENDED" | "ALL";
+  assignmentType?: "SUBJECT" | "CLASS_TEACHER" | "ALL";
+  academicYearId?: string;
   programmeId?: string;
   batchId?: string;
   semesterId?: string;
