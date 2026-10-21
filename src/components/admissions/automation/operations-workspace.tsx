@@ -9,6 +9,10 @@ import {
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import {
+  AutomationStatusGlossary,
+  automationControlClassName,
+} from "@/components/admissions/automation/automation-shell";
+import {
   retryCommunicationJobAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
@@ -57,9 +61,10 @@ export function AutomationOperationsWorkspace({
 
   return (
     <div className="space-y-5">
-      <AdmissionsSectionCard title="Filters" description="Narrow outbound job history.">
+      <AutomationStatusGlossary />
+      <AdmissionsSectionCard title="Filters" description="Narrow outbound job history for this institution.">
         <form
-          className="flex flex-wrap gap-3"
+          className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -72,7 +77,12 @@ export function AutomationOperationsWorkspace({
             router.push(`/admissions/automation/operations${qs ? `?${qs}` : ""}`);
           }}
         >
-          <select name="status" defaultValue={statusFilter} className="rounded-md border px-3 py-2 text-sm">
+          <select
+            name="status"
+            defaultValue={statusFilter}
+            className={automationControlClassName}
+            aria-label="Filter by status"
+          >
             <option value="ALL">All statuses</option>
             {["PENDING", "PROCESSING", "SENT", "DELIVERED", "READ", "FAILED", "CANCELLED", "SKIPPED"].map(
               (s) => (
@@ -82,7 +92,12 @@ export function AutomationOperationsWorkspace({
               ),
             )}
           </select>
-          <select name="channel" defaultValue={channelFilter} className="rounded-md border px-3 py-2 text-sm">
+          <select
+            name="channel"
+            defaultValue={channelFilter}
+            className={automationControlClassName}
+            aria-label="Filter by channel"
+          >
             <option value="ALL">All channels</option>
             <option value="EMAIL">Email</option>
             <option value="WHATSAPP">WhatsApp</option>
@@ -100,11 +115,13 @@ export function AutomationOperationsWorkspace({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead>
-                <tr className="border-b text-[10px] uppercase text-[var(--issm-muted)]">
+                <tr className="border-b border-[var(--issm-line)] text-[10px] uppercase text-[var(--issm-muted)]">
                   <th className="py-2 pr-3 font-semibold">Created</th>
                   <th className="py-2 pr-3 font-semibold">Channel</th>
+                  <th className="py-2 pr-3 font-semibold">Trigger</th>
                   <th className="py-2 pr-3 font-semibold">Recipient</th>
                   <th className="py-2 pr-3 font-semibold">Status</th>
+                  <th className="py-2 pr-3 font-semibold">Attempts</th>
                   <th className="py-2 pr-3 font-semibold">Error</th>
                   <th className="py-2 font-semibold">Actions</th>
                 </tr>
@@ -129,18 +146,31 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
     null,
   );
 
+  const isDiagnostic = job.trigger_source === "DIAGNOSTIC";
+  const canRetry =
+    canManage &&
+    !isDiagnostic &&
+    (job.status === "FAILED" || job.status === "CANCELLED");
+
   return (
-    <tr className="border-b border-[var(--issm-border)] align-top">
-      <td className="py-2 pr-3">{formatDateTime(job.created_at)}</td>
-      <td className="py-2 pr-3">{job.channel}</td>
+    <tr className="border-b border-[var(--issm-line)] align-top">
+      <td className="py-2 pr-3 text-[12px]">{formatDateTime(job.created_at)}</td>
+      <td className="py-2 pr-3 text-[12px]">{job.channel}</td>
+      <td className="py-2 pr-3 text-[12px]">{job.trigger_source}</td>
       <td className="py-2 pr-3">
-        <div>{job.recipient_type}</div>
-        <div className="text-[var(--issm-muted)]">{job.recipient_address_redacted ?? "—"}</div>
+        <div className="text-[12px]">{job.recipient_type}</div>
+        <div className="text-[11px] text-[var(--issm-muted)]">
+          {job.recipient_address_redacted ?? "—"}
+        </div>
       </td>
       <td className="py-2 pr-3">
         <AdmissionsStatusBadge label={job.status} tone={toneForStatus(job.status)} />
       </td>
-      <td className="py-2 pr-3 text-[var(--issm-muted)]">
+      <td className="py-2 pr-3 tabular-nums text-[12px]">
+        {job.attempt_count}
+        {typeof job.max_attempts === "number" ? `/${job.max_attempts}` : ""}
+      </td>
+      <td className="py-2 pr-3 text-[12px] text-[var(--issm-muted)]">
         {job.last_error_category ?? "—"}
         {job.last_error_message ? (
           <div className="max-w-[220px] truncate" title={job.last_error_message}>
@@ -149,16 +179,18 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
         ) : null}
       </td>
       <td className="py-2">
-        {canManage && (job.status === "FAILED" || job.status === "CANCELLED") ? (
+        {canRetry ? (
           <form action={action}>
             <input type="hidden" name="jobId" value={job.id} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "…" : "Retry"}
             </Button>
             {result && !result.ok ? (
-              <p className="mt-1 text-xs text-red-700">{result.message}</p>
+              <p className="mt-1 text-xs text-[var(--issm-danger)]">{result.message}</p>
             ) : null}
           </form>
+        ) : isDiagnostic ? (
+          <span className="text-[11px] text-[var(--issm-muted)]">No retry</span>
         ) : (
           "—"
         )}

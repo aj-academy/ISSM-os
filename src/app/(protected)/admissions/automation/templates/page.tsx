@@ -1,5 +1,6 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
+import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -28,23 +29,21 @@ export default async function AdmissionsAutomationTemplatesPage() {
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Automation"
-        pageSubtitle="Templates"
-      />
-
-
-      <div className="space-y-6">
-        <AdmissionsPageHeader title="Communication Templates" description="Email and WhatsApp message templates." />
+      <ShellPageChrome pageTitle="Automation" pageSubtitle="Templates" />
+      <AutomationShell>
+        <AdmissionsPageHeader
+          size="compact"
+          title="Communication Templates"
+          description="Email and WhatsApp message templates with safe merge fields."
+        />
         <AutomationNav current="templates" />
-        {loadError ? <p className="text-sm text-red-700">{loadError}</p> : null}
+        {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
         <AutomationTemplatesWorkspace
           templates={templates}
           canManage={ctx.canManageLeadOps}
           institutionId={ctx.session.user.institution_id}
         />
-      </div>
-    
+      </AutomationShell>
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
+import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { AutomationOperationsWorkspace } from "@/components/admissions/automation/operations-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -43,24 +44,22 @@ export default async function AdmissionsAutomationOperationsPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Automation"
-        pageSubtitle="Operations"
-      />
-
-
-      <div className="space-y-6">
-        <AdmissionsPageHeader title="Communication Operations" description="Outbound job history and retries." />
+      <ShellPageChrome pageTitle="Automation" pageSubtitle="Operations" />
+      <AutomationShell>
+        <AdmissionsPageHeader
+          size="compact"
+          title="Communication Operations"
+          description="Outbound job history. SENT means the email service accepted — not mailbox proof."
+        />
         <AutomationNav current="operations" />
-        {loadError ? <p className="text-sm text-red-700">{loadError}</p> : null}
+        {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
         <AutomationOperationsWorkspace
           jobs={jobs}
           canManage={ctx.canManageLeadOps}
           statusFilter={statusFilter}
           channelFilter={channelFilter}
         />
-      </div>
-    
+      </AutomationShell>
     </>
   );
 }

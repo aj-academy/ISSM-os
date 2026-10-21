@@ -53,6 +53,8 @@ export type EmailDiagnosticsStatus = {
   previewSubject: string | null;
   previewBody: string | null;
   lastJob: AdmissionCommunicationJob | null;
+  /** Newest diagnostic jobs for this institution (read-only history). */
+  recentJobs: AdmissionCommunicationJob[];
   rateLimitPerHour: number;
 };
 
@@ -84,13 +86,15 @@ export async function getEmailDiagnosticsStatus(): Promise<EmailDiagnosticsStatu
     ? renderTemplate(template.body_text ?? "", vars)
     : null;
 
-  const { data: lastJobs } = await supabase
+  const { data: recentJobsRaw } = await supabase
     .from("admission_communication_jobs")
     .select("*")
     .eq("institution_id", institutionId)
     .eq("trigger_source", "DIAGNOSTIC")
     .order("created_at", { ascending: false })
-    .limit(1);
+    .limit(10);
+
+  const recentJobs = (recentJobsRaw ?? []) as AdmissionCommunicationJob[];
 
   const approvedRecipientEntries = resolveDiagnosticRecipientAllowlist(diagnosticAllowlistEnv());
 
@@ -105,7 +109,8 @@ export async function getEmailDiagnosticsStatus(): Promise<EmailDiagnosticsStatu
     templateActive: Boolean(template?.active),
     previewSubject,
     previewBody,
-    lastJob: (lastJobs?.[0] as AdmissionCommunicationJob | undefined) ?? null,
+    lastJob: recentJobs[0] ?? null,
+    recentJobs,
     rateLimitPerHour: ADMISSION_EMAIL_DIAGNOSTIC_RATE_LIMIT_PER_HOUR,
   };
 }
