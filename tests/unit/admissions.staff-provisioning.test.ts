@@ -19,7 +19,8 @@ describe("admissions staff provisioning", () => {
   it("reuses ensureAuthAppUser without assigning FACULTY/STUDENT or ACADEMICS for staff invite", () => {
     expect(provision).toContain("export async function ensureAuthAppUser");
     expect(provision).toContain("inviteUserByEmail");
-    expect(provision).toContain("INVITE_FALLBACK_NO_EMAIL");
+    expect(provision).toContain("INVITE_EMAIL_DELIVERY_FAILED");
+    expect(provision).not.toMatch(/admin\.createUser\s*\(/);
     expect(provision).not.toMatch(/password:/i);
     expect(staffInvite).toContain("ensureAuthAppUser");
     expect(staffInvite).toContain("assignAdmissionsStaffRole");

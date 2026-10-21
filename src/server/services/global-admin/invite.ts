@@ -114,9 +114,6 @@ function inviteSuccessMessage(
   if (reused || delivery === "REUSED") {
     return `User linked successfully. ${accessLine}${roleLine}${next}`;
   }
-  if (delivery === "INVITE_FALLBACK_NO_EMAIL") {
-    return `User created successfully. Invite email could not be delivered — ask the user to use Forgot Password. ${accessLine}${roleLine}${next}`;
-  }
   return `User created successfully. Invite sent so they can set their password. ${accessLine}${roleLine}${next}`;
 }
 
