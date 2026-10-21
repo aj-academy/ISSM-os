@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import {
+  getServerEnv,
   isOutboundEmailConfigured,
   isSmtpConfigured,
   resolveEmailProviderKind,
@@ -11,12 +12,13 @@ import { logger } from "@/lib/logger/logger";
 import {
   ADMISSION_EMAIL_DIAGNOSTIC_MAX_ATTEMPTS,
   ADMISSION_EMAIL_DIAGNOSTIC_RATE_LIMIT_PER_HOUR,
-  ADMISSION_EMAIL_DIAGNOSTIC_RECIPIENT_ALLOWLIST,
   ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE,
   diagnosticJobIdempotencyKey,
   isDiagnosticOperationKey,
   isDiagnosticRecipientAllowed,
   normalizeDiagnosticRecipient,
+  resolveDiagnosticRecipientAllowlist,
+  type DiagnosticRecipientEntry,
 } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { renderTemplate } from "@/lib/admissions/communications/policy";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -33,11 +35,18 @@ function requireConfigured() {
   }
 }
 
+function diagnosticAllowlistEnv() {
+  return getServerEnv().ADMISSIONS_EMAIL_DIAGNOSTIC_ALLOWLIST;
+}
+
 export type EmailDiagnosticsStatus = {
   providerKind: ReturnType<typeof resolveEmailProviderKind>;
   outboundConfigured: boolean;
   smtpConfigured: boolean;
+  /** Exact approved emails (selection values). */
   approvedRecipients: readonly string[];
+  /** Admin-facing labeled entries for the selection UI. */
+  approvedRecipientEntries: readonly DiagnosticRecipientEntry[];
   templateCode: typeof ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE;
   templateId: string | null;
   templateActive: boolean;
@@ -83,11 +92,14 @@ export async function getEmailDiagnosticsStatus(): Promise<EmailDiagnosticsStatu
     .order("created_at", { ascending: false })
     .limit(1);
 
+  const approvedRecipientEntries = resolveDiagnosticRecipientAllowlist(diagnosticAllowlistEnv());
+
   return {
     providerKind: resolveEmailProviderKind(),
     outboundConfigured: isOutboundEmailConfigured(),
     smtpConfigured: isSmtpConfigured(),
-    approvedRecipients: ADMISSION_EMAIL_DIAGNOSTIC_RECIPIENT_ALLOWLIST,
+    approvedRecipients: approvedRecipientEntries.map((e) => e.email),
+    approvedRecipientEntries,
     templateCode: ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE,
     templateId: template?.id ?? null,
     templateActive: Boolean(template?.active),
@@ -138,9 +150,11 @@ export async function queueEmailDiagnosticJob(
   }
 
   const recipient = normalizeDiagnosticRecipient(input.recipientEmail);
-  if (!isDiagnosticRecipientAllowed(recipient)) {
-    throw new AppError("FORBIDDEN", "Recipient is not on the internal QA allowlist.", {
-      fieldErrors: { recipientEmail: "Only approved internal QA addresses are allowed." },
+  if (!isDiagnosticRecipientAllowed(recipient, diagnosticAllowlistEnv())) {
+    throw new AppError("FORBIDDEN", "Recipient is not on the approved diagnostic QA allowlist.", {
+      fieldErrors: {
+        recipientEmail: "Only explicitly approved QA addresses are allowed (no wildcards).",
+      },
     });
   }
 
@@ -266,6 +280,9 @@ export async function queueEmailDiagnosticJob(
       recipient_redacted: redactRecipientAddress(recipient, "EMAIL"),
       max_attempts: ADMISSION_EMAIL_DIAGNOSTIC_MAX_ATTEMPTS,
       trigger_source: "DIAGNOSTIC",
+      mailbox_kind: resolveDiagnosticRecipientAllowlist(diagnosticAllowlistEnv()).find(
+        (e) => e.email === recipient,
+      )?.mailboxKind,
     },
   });
 

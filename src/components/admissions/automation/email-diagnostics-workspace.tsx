@@ -30,9 +30,18 @@ export function EmailDiagnosticsWorkspace({
   const router = useRouter();
   const confirmId = useId();
   const [operationKey] = useState(() => newOperationKey());
-  const defaultRecipient = status.approvedRecipients[0] ?? "";
+  const recipientEntries =
+    status.approvedRecipientEntries?.length > 0
+      ? status.approvedRecipientEntries
+      : status.approvedRecipients.map((email) => ({
+          email,
+          label: email,
+          mailboxKind: "other" as const,
+        }));
+  const defaultRecipient = recipientEntries[0]?.email ?? "";
   const [recipientEmail, setRecipientEmail] = useState(defaultRecipient);
   const [confirmSend, setConfirmSend] = useState(false);
+  const selectedEntry = recipientEntries.find((e) => e.email === recipientEmail) ?? recipientEntries[0];
 
   const providerLabel = useMemo(() => {
     if (status.providerKind === "smtp") return "smtp";
@@ -100,8 +109,20 @@ export function EmailDiagnosticsWorkspace({
             </dd>
           </div>
           <div>
-            <dt className="text-[var(--issm-muted)]">Allowlisted recipients</dt>
-            <dd className="font-medium">{status.approvedRecipients.join(", ")}</dd>
+            <dt className="text-[var(--issm-muted)]">Approved QA recipients</dt>
+            <dd className="font-medium">
+              <ul className="m-0 list-disc space-y-1 pl-4">
+                {recipientEntries.map((entry) => (
+                  <li key={entry.email}>
+                    <span className="font-semibold">{entry.label}</span>
+                    <span className="text-[var(--issm-muted)]"> — {entry.email}</span>
+                    <span className="ml-1 text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
+                      ({entry.mailboxKind})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
           </div>
           <div>
             <dt className="text-[var(--issm-muted)]">Resolved subject</dt>
@@ -130,7 +151,7 @@ export function EmailDiagnosticsWorkspace({
           <form action={action} className="space-y-3">
             <input type="hidden" name="operationKey" value={operationKey} />
             <label className="block text-sm">
-              Recipient (allowlist only)
+              Recipient (approved QA addresses only)
               <select
                 name="recipientEmail"
                 className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
@@ -138,13 +159,19 @@ export function EmailDiagnosticsWorkspace({
                 onChange={(e) => setRecipientEmail(e.target.value)}
                 required
               >
-                {status.approvedRecipients.map((email) => (
-                  <option key={email} value={email}>
-                    {email}
+                {recipientEntries.map((entry) => (
+                  <option key={entry.email} value={entry.email}>
+                    {entry.label} — {entry.email}
                   </option>
                 ))}
               </select>
             </label>
+            {selectedEntry ? (
+              <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                Selected mailbox kind: <strong>{selectedEntry.mailboxKind}</strong>. Each send creates
+                a separate job (max_attempts=1). SENT means provider accepted — not mailbox delivered.
+              </p>
+            ) : null}
             <label className="flex items-start gap-2 text-sm" htmlFor={confirmId}>
               <input
                 id={confirmId}
@@ -154,7 +181,7 @@ export function EmailDiagnosticsWorkspace({
                 onChange={(e) => setConfirmSend(e.target.checked)}
               />
               <span>
-                I confirm this sends one internal QA email to the selected allowlisted address and
+                I confirm this queues one diagnostic email to the selected approved QA address and
                 does not contact applicants.
               </span>
             </label>

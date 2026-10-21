@@ -192,6 +192,31 @@ describe("queueEmailDiagnosticJob", () => {
     );
   });
 
+  it("allows env-approved external QA mailbox and rejects others", async () => {
+    process.env.ADMISSIONS_EMAIL_DIAGNOSTIC_ALLOWLIST =
+      "qa.gmail.issm@gmail.com|Gmail QA (ISSM-controlled)";
+    const { queueEmailDiagnosticJob } = await import(
+      "@/server/services/admissions/communications/email-diagnostics"
+    );
+    await expect(
+      queueEmailDiagnosticJob({
+        operationKey: "22222222-2222-4222-8222-222222222222",
+        recipientEmail: "stranger@gmail.com",
+        confirmSend: true,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const result = await queueEmailDiagnosticJob({
+      operationKey: "33333333-3333-4333-8333-333333333333",
+      recipientEmail: "qa.gmail.issm@gmail.com",
+      confirmSend: true,
+    });
+    expect(result.created).toBe(true);
+    expect(result.job.recipient_key).toBe("custom:qa.gmail.issm@gmail.com");
+    expect(result.job.max_attempts).toBe(1);
+    delete process.env.ADMISSIONS_EMAIL_DIAGNOSTIC_ALLOWLIST;
+  });
+
   it("duplicate operation key creates at most one job", async () => {
     const { queueEmailDiagnosticJob } = await import(
       "@/server/services/admissions/communications/email-diagnostics"
