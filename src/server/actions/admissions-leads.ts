@@ -90,7 +90,6 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
           message:
             "A matching lead was found but is not visible in Lead Management. Check Deleted Leads or Duplicate Inbox.",
           outcome: "EXISTING_LEAD",
-          existingLeadId: result.existingLeadId,
         };
       }
       return {
