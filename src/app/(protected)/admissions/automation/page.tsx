@@ -39,7 +39,7 @@ export default async function AdmissionsAutomationPage() {
         <AdmissionsPageHeader
           size="compact"
           title="Communications Automation"
-          description="Operational overview for rules, templates, channels, and outbound jobs."
+          description="Rules, templates, channels, and outbound job health for this institution."
         />
         <AutomationNav current="overview" />
         {!configured ? (

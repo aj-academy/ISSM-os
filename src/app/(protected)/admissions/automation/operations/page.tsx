@@ -49,7 +49,7 @@ export default async function AdmissionsAutomationOperationsPage({
         <AdmissionsPageHeader
           size="compact"
           title="Communication Operations"
-          description="Outbound job history. SENT means provider accepted — not mailbox delivered."
+          description="Outbound job history. SENT means the email service accepted — not mailbox proof."
         />
         <AutomationNav current="operations" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}

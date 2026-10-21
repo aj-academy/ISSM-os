@@ -36,7 +36,7 @@ export default async function AdmissionsAutomationRulesPage() {
         <AdmissionsPageHeader
           size="compact"
           title="Automation Rules"
-          description="Event → channel → template mappings for this institution."
+          description="When an admissions event happens, choose the channel and message template."
         />
         <AutomationNav current="rules" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}

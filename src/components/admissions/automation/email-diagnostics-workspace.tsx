@@ -42,17 +42,17 @@ function toneForJobStatus(status: string): AdmissionsStatusTone {
 function statusMeaning(status: string) {
   switch (status) {
     case "PENDING":
-      return "Queued — waiting for the communication worker";
+      return "Queued — waiting to send";
     case "PROCESSING":
-      return "Worker is executing the send now";
+      return "Sending now";
     case "SENT":
-      return "SMTP provider accepted the message (not mailbox proof)";
+      return "Email service accepted the message (not mailbox proof)";
     case "FAILED":
-      return "Execution failed — see sanitized error";
+      return "Send failed — see error details";
     case "DELIVERED":
       return "Delivery evidence recorded";
     default:
-      return "Insufficient evidence for a stronger claim";
+      return "Status details unavailable";
   }
 }
 
@@ -107,11 +107,11 @@ function JobSummary({ job }: { job: AdmissionCommunicationJob }) {
       </div>
       <div>
         <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-          Attempts
+          Send attempts
         </p>
         <p className="m-0 mt-1 text-sm font-semibold tabular-nums text-[var(--issm-ink)]">
           {job.attempt_count}
-          {typeof job.max_attempts === "number" ? ` / ${job.max_attempts}` : ""}
+          {typeof job.max_attempts === "number" ? ` of ${job.max_attempts} allowed` : ""}
         </p>
       </div>
       <div>
@@ -159,7 +159,7 @@ function JobSummary({ job }: { job: AdmissionCommunicationJob }) {
       {job.provider_message_id ? (
         <div className="sm:col-span-2 lg:col-span-4">
           <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-            Provider message id
+            Provider reference
           </p>
           <p className="m-0 mt-1 break-all text-[12px] text-[var(--issm-ink)]">
             {job.provider_message_id}
@@ -233,17 +233,10 @@ export function EmailDiagnosticsWorkspace({
     (!recentCompleted || showAnother);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <AdmissionsStatusBadge label="Internal QA" tone="warning" />
-        <span className="text-[12px] text-[var(--issm-muted)]">
-          Safely test institutional outbound email · approved recipients only
-        </span>
-      </div>
-
+    <div className="space-y-5">
       <AdmissionsSectionCard
         title="Readiness"
-        description="Server configuration only. Secrets are never shown."
+        description="Checks outbound setup only. Secrets stay hidden."
         actions={
           <Button
             type="button"
@@ -259,7 +252,7 @@ export function EmailDiagnosticsWorkspace({
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Provider
+              Email service
             </dt>
             <dd className="m-0 mt-1 text-sm font-semibold text-[var(--issm-ink)]">{providerLabel}</dd>
           </div>
@@ -274,9 +267,9 @@ export function EmailDiagnosticsWorkspace({
               />
             </dd>
             <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-              Outbound {status.outboundConfigured ? "yes" : "no"} · credentials{" "}
-              {status.smtpConfigured ? "present" : "missing"} · template{" "}
-              {status.templateActive ? "active" : "missing"}
+              Outbound {status.outboundConfigured ? "ready" : "not ready"} · credentials{" "}
+              {status.smtpConfigured ? "set" : "missing"} · template{" "}
+              {status.templateActive ? "active" : "inactive"}
             </p>
           </div>
           <div>
@@ -296,10 +289,10 @@ export function EmailDiagnosticsWorkspace({
           </div>
           <div>
             <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Rate limit
+              Hourly send limit
             </dt>
             <dd className="m-0 mt-1 text-sm font-semibold text-[var(--issm-ink)]">
-              {status.rateLimitPerHour}/hour
+              {status.rateLimitPerHour} per hour
             </dd>
           </div>
         </dl>
@@ -326,12 +319,12 @@ export function EmailDiagnosticsWorkspace({
         <AdmissionsSectionCard
           className="lg:col-span-3"
           title="Approved message"
-          description="Template is fixed server-side. Recipient is chosen from the approved list only."
+          description="Fixed test message. Destination must be an approved Internal ISSM or Gmail QA mailbox."
         >
           <dl className="grid gap-3 sm:grid-cols-2">
             <div>
               <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                Available destinations
+                Approved destinations
               </dt>
               <dd className="m-0 mt-1 text-sm font-semibold text-[var(--issm-ink)]">
                 {recipientEntries.map((e) => e.label).join(" · ") || "—"}
@@ -342,7 +335,7 @@ export function EmailDiagnosticsWorkspace({
                 Template
               </dt>
               <dd className="m-0 mt-1 text-sm font-semibold text-[var(--issm-ink)]">
-                Live SMTP QA
+                Live email QA
                 {status.templateActive ? " · active" : " · inactive"}
               </dd>
             </div>
@@ -375,8 +368,8 @@ export function EmailDiagnosticsWorkspace({
             ) : null}
           </div>
           <p className="mt-3 text-[12px] text-[var(--issm-muted)]" role="note">
-            SENT means the email provider accepted the message. Confirm Inbox/Spam separately for
-            mailbox receipt.
+            SENT means the email service accepted the message — not mailbox proof. Confirm Inbox or
+            Spam separately for receipt.
           </p>
         </AdmissionsSectionCard>
 
@@ -391,7 +384,7 @@ export function EmailDiagnosticsWorkspace({
             </li>
             <li>Review approved message</li>
             <li>Select recipient and confirm</li>
-            <li>Queue one test (single attempt)</li>
+            <li>Queue one test (single send attempt)</li>
             <li>Track job below</li>
             <li>Confirm mailbox receipt offline</li>
           </ol>
@@ -414,8 +407,8 @@ export function EmailDiagnosticsWorkspace({
           inFlight
             ? "Sending is paused while the current job is PENDING or PROCESSING."
             : recentCompleted && !showAnother
-              ? "A diagnostic job already exists for this institution. Another send is a separate authorized action."
-              : "Creates one diagnostic job with a single provider attempt. The worker sends at most once."
+              ? "A diagnostic job already exists. Another send is a separate authorized action."
+              : "Creates one diagnostic job with a single send attempt. No automatic retries."
         }
       >
         {!canManage ? (
@@ -424,15 +417,15 @@ export function EmailDiagnosticsWorkspace({
           </p>
         ) : inFlight ? (
           <p className="m-0 text-sm text-[var(--issm-muted)]">
-            Wait for the latest job to finish, then refresh. No duplicate send is offered while a
-            job is in flight.
+            Wait for the latest job to finish, then refresh. Another send is not offered while a job
+            is in progress.
           </p>
         ) : recentCompleted && !showAnother ? (
           <div className="space-y-3">
             <p className="m-0 text-sm text-[var(--issm-ink)]">
               Latest result: <strong>{last?.status}</strong>. Confirm mailbox receipt for the
               selected destination before considering another test. Subject:{" "}
-              <strong>{status.previewSubject ?? "ISSM SMTP QA"}</strong>.
+              <strong>{status.previewSubject ?? "ISSM email QA"}</strong>.
             </p>
             <Button type="button" size="sm" variant="outline" onClick={() => setShowAnother(true)}>
               Prepare another authorized test
@@ -451,7 +444,7 @@ export function EmailDiagnosticsWorkspace({
               <select
                 id={recipientSelectId}
                 name="recipientEmail"
-                className="mt-1 w-full max-w-md rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-sm text-[var(--issm-ink)]"
+                className="mt-1 w-full max-w-md rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-sm text-[var(--issm-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--issm-brand)]"
                 value={recipientEmail}
                 onChange={(e) => {
                   setRecipientEmail(e.target.value);
@@ -471,7 +464,7 @@ export function EmailDiagnosticsWorkspace({
                 className="m-0 mt-1.5 text-[12px] text-[var(--issm-muted)]"
               >
                 {selectedEntry
-                  ? `Sends to the approved “${selectedEntry.label}” mailbox only. Each send creates a separate job.`
+                  ? `Sends only to the approved “${selectedEntry.label}” mailbox. Each send creates a separate job.`
                   : "No approved recipients configured."}
               </p>
             </div>
@@ -495,13 +488,13 @@ export function EmailDiagnosticsWorkspace({
             </Button>
             {!configReady ? (
               <p className="m-0 text-sm text-[var(--issm-amber)]" role="status">
-                Configuration is incomplete — fix provider/template readiness before sending.
+                Configuration is incomplete — finish email service and template setup before sending.
               </p>
             ) : null}
             {result?.ok ? (
               <p className="m-0 text-sm text-[var(--issm-green)]" role="status">
                 {result.message} Job ID: {result.jobId}
-                {result.duplicate ? " (idempotent replay)" : ""}
+                {result.duplicate ? " (already recorded — no duplicate send)" : ""}
               </p>
             ) : null}
             {result && !result.ok ? (

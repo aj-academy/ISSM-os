@@ -34,7 +34,7 @@ export default async function AdmissionsAutomationChannelsPage() {
         <AdmissionsPageHeader
           size="compact"
           title="Communication Channels"
-          description="WhatsApp Cloud API and Email. Secrets are write-only and never returned."
+          description="Configure WhatsApp and email delivery. Secrets are write-only and never shown again."
         />
         <AutomationNav current="channels" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}

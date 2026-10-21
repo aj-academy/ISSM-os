@@ -34,7 +34,7 @@ export default async function AdmissionsAutomationTemplatesPage() {
         <AdmissionsPageHeader
           size="compact"
           title="Communication Templates"
-          description="Email and WhatsApp message templates with allowlisted variables."
+          description="Email and WhatsApp message templates with safe merge fields."
         />
         <AutomationNav current="templates" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}

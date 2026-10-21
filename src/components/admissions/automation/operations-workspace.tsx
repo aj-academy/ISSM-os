@@ -8,7 +8,10 @@ import {
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
-import { AutomationStatusGlossary } from "@/components/admissions/automation/automation-shell";
+import {
+  AutomationStatusGlossary,
+  automationControlClassName,
+} from "@/components/admissions/automation/automation-shell";
 import {
   retryCommunicationJobAction,
   type AdmissionsCommunicationsActionResult,
@@ -57,11 +60,11 @@ export function AutomationOperationsWorkspace({
   const router = useRouter();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <AutomationStatusGlossary />
       <AdmissionsSectionCard title="Filters" description="Narrow outbound job history for this institution.">
         <form
-          className="flex flex-wrap gap-3"
+          className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -74,7 +77,12 @@ export function AutomationOperationsWorkspace({
             router.push(`/admissions/automation/operations${qs ? `?${qs}` : ""}`);
           }}
         >
-          <select name="status" defaultValue={statusFilter} className="rounded-md border px-3 py-2 text-sm">
+          <select
+            name="status"
+            defaultValue={statusFilter}
+            className={automationControlClassName}
+            aria-label="Filter by status"
+          >
             <option value="ALL">All statuses</option>
             {["PENDING", "PROCESSING", "SENT", "DELIVERED", "READ", "FAILED", "CANCELLED", "SKIPPED"].map(
               (s) => (
@@ -84,7 +92,12 @@ export function AutomationOperationsWorkspace({
               ),
             )}
           </select>
-          <select name="channel" defaultValue={channelFilter} className="rounded-md border px-3 py-2 text-sm">
+          <select
+            name="channel"
+            defaultValue={channelFilter}
+            className={automationControlClassName}
+            aria-label="Filter by channel"
+          >
             <option value="ALL">All channels</option>
             <option value="EMAIL">Email</option>
             <option value="WHATSAPP">WhatsApp</option>

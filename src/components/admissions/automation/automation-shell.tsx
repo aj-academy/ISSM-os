@@ -17,12 +17,16 @@ export function AutomationShell({
   );
 }
 
+/** Shared control chrome for Automation forms — ISSM tokens, not raw Tailwind border gray. */
+export const automationControlClassName =
+  "rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-sm text-[var(--issm-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--issm-brand)]";
+
 export function AutomationStatusGlossary() {
   return (
     <p className="m-0 text-[11px] leading-relaxed text-[var(--issm-muted)]">
       <span className="font-semibold text-[var(--issm-ink)]">Status meaning:</span> PENDING =
-      queued · PROCESSING = worker executing · SENT = provider accepted · FAILED = execution
-      failed · DELIVERED only when delivery evidence exists.
+      queued · PROCESSING = sending · SENT = email service accepted · FAILED = send failed ·
+      DELIVERED only when delivery evidence exists.
     </p>
   );
 }

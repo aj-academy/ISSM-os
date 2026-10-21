@@ -108,7 +108,7 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
           label="Sent (7 days)"
           value={overview.sentJobsRecent}
           href="/admissions/automation/operations?status=SENT"
-          hint="Provider accepted — not mailbox proof"
+          hint="Email service accepted — not mailbox proof"
           tone="success"
         />
         <AdmissionsStatCard

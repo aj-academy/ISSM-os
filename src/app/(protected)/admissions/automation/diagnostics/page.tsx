@@ -34,7 +34,7 @@ export default async function AdmissionsEmailDiagnosticsPage() {
         <AdmissionsPageHeader
           size="compact"
           title="Email Diagnostics"
-          description="Safely test institutional outbound email."
+          description="Safely test institutional outbound email to approved Internal ISSM / Gmail QA mailboxes."
           status={<AdmissionsStatusBadge label="Internal QA" tone="warning" />}
         />
         <AutomationNav current="diagnostics" />
