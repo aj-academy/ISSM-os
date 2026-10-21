@@ -53,6 +53,7 @@ import {
 } from "@/server/actions/admissions-crm";
 import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
+import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
 import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
@@ -115,6 +116,9 @@ export type LeadCrmWorkspaceProps = {
   canManageLeads: boolean;
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
+  /** Deny-by-default student-record email (server still enforces). */
+  canSendStudentRecordEmail?: boolean;
+  canScheduleStudentRecordEmail?: boolean;
   canManageLeadSources?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
@@ -1414,6 +1418,8 @@ export function LeadCrmWorkspace({
   canManageLeads,
   canManageApplications,
   canManageLeadOps = false,
+  canSendStudentRecordEmail = false,
+  canScheduleStudentRecordEmail = false,
   canManageLeadSources = false,
   assignmentEvents = [],
   crmEvents = [],
@@ -1426,6 +1432,8 @@ export function LeadCrmWorkspace({
   const router = useRouter();
   const [tab, setTab] = useState<CrmTab>("activity");
   const [modal, setModal] = useState<ModalState>(null);
+  const [emailComposerOpen, setEmailComposerOpen] = useState(false);
+  const [emailComposerKey, setEmailComposerKey] = useState(0);
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
   const [nowMs, setNowMs] = useState(0);
 
@@ -1686,7 +1694,20 @@ export function LeadCrmWorkspace({
                   Open phone
                 </a>
               )}
-              {hasEmail ? (
+              {canSendStudentRecordEmail && hasEmail ? (
+                <button
+                  type="button"
+                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
+                  onClick={() => {
+                    setEmailComposerKey((value) => value + 1);
+                    setEmailComposerOpen(true);
+                  }}
+                  title="Queue an Admissions email from this lead record"
+                >
+                  <Mail className="h-4 w-4" aria-hidden />
+                  Email
+                </button>
+              ) : hasEmail ? (
                 <a
                   href={`mailto:${lead.email}`}
                   className={cn(quickBtn, quickBtnEnabled)}
@@ -2425,7 +2446,19 @@ export function LeadCrmWorkspace({
             Open phone
           </a>
         )}
-        {hasEmail ? (
+        {canSendStudentRecordEmail && hasEmail ? (
+          <button
+            type="button"
+            className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
+            onClick={() => {
+              setEmailComposerKey((value) => value + 1);
+              setEmailComposerOpen(true);
+            }}
+          >
+            <Mail className="h-5 w-5" aria-hidden />
+            Email
+          </button>
+        ) : hasEmail ? (
           <a
             href={`mailto:${lead.email}`}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
@@ -2452,6 +2485,20 @@ export function LeadCrmWorkspace({
           </button>
         ) : null}
       </nav>
+
+      <StudentEmailComposer
+        key={emailComposerKey}
+        open={emailComposerOpen}
+        onClose={() => setEmailComposerOpen(false)}
+        stage="LEAD"
+        studentName={admissionLeadDisplayName(lead) || lead.lead_number}
+        stageLabel={lead.status}
+        recipientEmail={lead.email}
+        contextLabel={`${lead.lead_number}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`}
+        leadId={lead.id}
+        applicationId={lead.converted_application_id}
+        canSchedule={canScheduleStudentRecordEmail}
+      />
 
       {/* ------------------------------------------------------------------ */}
       {/* Modals                                                             */}

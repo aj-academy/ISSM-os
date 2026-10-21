@@ -379,6 +379,8 @@ export default async function AdmissionsApplicationDetailPage({
         interviewInvitationTemplates={interviewInvitationTemplates}
         communicationJobs={communicationJobs}
         canRetryCommunications={ctx.canManageLeadOps}
+        canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
+        canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
         metAttempts={metAttempts}
         metPublishedTests={metPublishedTests}
         metEmailTemplates={metEmailTemplates}
