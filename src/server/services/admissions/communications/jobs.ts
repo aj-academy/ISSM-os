@@ -245,6 +245,8 @@ export async function createManualJob(input: {
   applicationId?: string | null;
   customEmail?: string | null;
   scheduledFor?: string | null;
+  /** Stable key for double-submit protection. Omit for one-off workflow sends. */
+  idempotencyKey?: string | null;
   /** Allowlisted one-time vars (e.g. assessment_url, meeting_link). */
   variableOverrides?: Record<string, string> | null;
 }): Promise<AdmissionCommunicationJob> {
@@ -270,7 +272,9 @@ export async function createManualJob(input: {
   }
 
   const recipient = await resolveManualRecipient({ ...input, institutionId });
-  const idempotencyKey = `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
+  const idempotencyKey =
+    input.idempotencyKey?.trim() ||
+    `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
   const variableOverrides = sanitizeVariableOverrides(input.variableOverrides);
   const service = createServiceRoleClient();
   const { data, error } = await service
@@ -295,6 +299,15 @@ export async function createManualJob(input: {
     .select("*")
     .single();
   if (error) {
+    if (error.code === "23505" && input.idempotencyKey) {
+      const { data: existing } = await service
+        .from("admission_communication_jobs")
+        .select("*")
+        .eq("institution_id", institutionId)
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+      if (existing) return existing as AdmissionCommunicationJob;
+    }
     logger.error("createManualJob failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
@@ -311,10 +324,61 @@ export async function createManualJob(input: {
 }
 
 /**
- * Re-queues the same job (no duplicate communication). Attempt numbers keep
- * increasing so earlier attempt rows stay intact; `retry_attempt_base`
- * restarts the retry budget from the current attempt count.
+ * Cancel a PENDING/queued MANUAL student-record email before the worker claims it.
+ * Does not delete Auth identities or alter templates. Fail-closed if already processing/sent.
  */
+export async function cancelStudentRecordEmailJob(
+  jobId: string,
+  ctx?: Awaited<ReturnType<typeof requireAdmissionsLeadOpsManager>>,
+): Promise<AdmissionCommunicationJob> {
+  requireConfigured();
+  const auth = ctx ?? (await requireAdmissionsLeadOpsManager());
+  const institutionId = auth.session.user.institution_id;
+  const service = createServiceRoleClient();
+  const { data: existing } = await service
+    .from("admission_communication_jobs")
+    .select("*")
+    .eq("id", jobId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!existing) throw new AppError("NOT_FOUND", "Job was not found.");
+  if (existing.trigger_source !== "MANUAL") {
+    throw new AppError("FORBIDDEN", "Only manually queued student emails can be cancelled here.");
+  }
+  if (existing.status !== "PENDING") {
+    throw new AppError("CONFLICT", "Only pending scheduled or queued emails can be cancelled.");
+  }
+  const now = new Date().toISOString();
+  const { data, error } = await service
+    .from("admission_communication_jobs")
+    .update({
+      status: "CANCELLED",
+      claim_token: null,
+      updated_at: now,
+      last_error_category: "CANCELLED_BY_STAFF",
+      last_error_message: "Cancelled by authorized Admissions staff before send.",
+    })
+    .eq("id", jobId)
+    .eq("institution_id", institutionId)
+    .eq("status", "PENDING")
+    .select("*")
+    .maybeSingle();
+  if (error || !data) {
+    logger.error("cancelStudentRecordEmailJob failed", { code: error?.code ?? "missing" });
+    throw new AppError("CONFLICT", "The email could not be cancelled (it may already be sending).");
+  }
+  await writeAuditLog({
+    institutionId,
+    actorUserId: auth.session.user.id,
+    actorRole: (auth.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "STUDENT_RECORD_EMAIL_CANCELLED",
+    entityType: "ADMISSION_COMMUNICATION_JOB",
+    entityId: jobId,
+    after: { status: "CANCELLED" },
+  });
+  return data as AdmissionCommunicationJob;
+}
+
 export async function retryCommunicationJob(jobId: string): Promise<AdmissionCommunicationJob> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();

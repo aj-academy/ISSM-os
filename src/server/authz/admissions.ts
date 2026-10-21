@@ -48,6 +48,10 @@ import { requireModule } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { SessionUser } from "@/server/authz/require-user";
 import {
+  resolveStudentCommunicationCapabilities,
+  type StudentCommunicationCapabilities,
+} from "@/lib/admissions/student-communication-permissions";
+import {
   isAdmissionsStaffRole,
   type AdmissionsStaffMembership,
   type AdmissionsStaffRole,
@@ -79,6 +83,8 @@ export type AdmissionsAccessContext = {
   canManageCrmOperations: boolean;
   canViewReports: boolean;
   canViewTeamReports: boolean;
+  /** Deny-by-default student-record email hub capabilities (Wave 1 role defaults). */
+  studentCommunication: StudentCommunicationCapabilities;
 };
 
 export {
@@ -151,6 +157,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageCrmOperations: true,
     canViewReports: true,
     canViewTeamReports: true,
+    studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps: true }),
   };
 }
 
@@ -188,6 +195,13 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
   if (!isAdmissionsStaffRole(data.role_code)) {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
+
+  const canManageLeadOps = canManageAdmissionsLeadOps(
+    session.roles,
+    true,
+    session.moduleRoles,
+    data.role_code,
+  );
 
   return {
     session,
@@ -278,12 +292,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
-    canManageLeadOps: canManageAdmissionsLeadOps(
-      session.roles,
-      true,
-      session.moduleRoles,
-      data.role_code,
-    ),
+    canManageLeadOps,
     canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,
       true,
@@ -303,6 +312,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
+    studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
   };
 }
 

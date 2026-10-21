@@ -355,3 +355,86 @@ export async function listCommunicationJobsAction(filters: {
     channel: (filters.channel as "ALL") ?? "ALL",
   });
 }
+
+export type QueueStudentRecordEmailActionResult =
+  | {
+      ok: true;
+      message: string;
+      jobId: string;
+      mode: "SEND_NOW" | "SCHEDULED";
+      status: string;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+/**
+ * Queue an individual student-record email (Send Now or Schedule Later).
+ * Recipient address is resolved server-side — never trust client email overrides.
+ */
+export async function queueStudentRecordEmailAction(
+  formData: FormData,
+): Promise<QueueStudentRecordEmailActionResult> {
+  try {
+    const { queueStudentRecordEmail } = await import(
+      "@/server/services/admissions/communications/student-record-email"
+    );
+    const result = await queueStudentRecordEmail({
+      leadId: String(formData.get("leadId") ?? "").trim() || null,
+      applicationId: String(formData.get("applicationId") ?? "").trim() || null,
+      stage: String(formData.get("stage") ?? "LEAD") as
+        | "LEAD"
+        | "APPLICATION"
+        | "MET"
+        | "INTERVIEW"
+        | "OFFER"
+        | "ADMISSION",
+      templateId: String(formData.get("templateId") ?? ""),
+      scheduledFor: String(formData.get("scheduledFor") ?? "").trim() || null,
+      clientRequestId: String(formData.get("clientRequestId") ?? ""),
+      customSubject: String(formData.get("customSubject") ?? "").trim() || null,
+      customBody: String(formData.get("customBody") ?? "").trim() || null,
+    });
+    revalidateAutomationPaths();
+    if (result.job.lead_id) revalidatePath(`/admissions/leads/${result.job.lead_id}`);
+    if (result.job.application_id) {
+      revalidatePath(`/admissions/applications/${result.job.application_id}`);
+    }
+    return {
+      ok: true,
+      message:
+        result.mode === "SCHEDULED"
+          ? "Email scheduled. It will send when due if still valid — provider acceptance is not mailbox delivery."
+          : "Email queued. Provider acceptance is not mailbox delivery confirmation.",
+      jobId: result.job.id,
+      mode: result.mode,
+      status: result.job.status,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function listStudentRecordEmailTemplatesAction(stage: string) {
+  const { listStudentRecordEmailTemplates } = await import(
+    "@/server/services/admissions/communications/student-record-email"
+  );
+  return listStudentRecordEmailTemplates({
+    stage: stage as "LEAD" | "APPLICATION" | "MET" | "INTERVIEW" | "OFFER" | "ADMISSION",
+  });
+}
+
+export async function cancelStudentRecordEmailAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { cancelQueuedStudentRecordEmail } = await import(
+      "@/server/services/admissions/communications/student-record-email"
+    );
+    await cancelQueuedStudentRecordEmail(String(formData.get("jobId") ?? ""));
+    revalidateAutomationPaths();
+    return { ok: true, message: "Scheduled email cancelled." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}

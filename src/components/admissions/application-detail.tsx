@@ -29,6 +29,7 @@ import { ApplicationAdmissionPanel } from "@/components/admissions/application-a
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
+import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import {
   businessJourneySnapshotFromPanels,
   deriveBusinessJourney,
@@ -128,6 +129,8 @@ export function AdmissionsApplicationDetail({
   interviewInvitationTemplates = [],
   communicationJobs = [],
   canRetryCommunications = false,
+  canSendStudentRecordEmail = false,
+  canScheduleStudentRecordEmail = false,
   metPublishedTests = [],
   metAttempts = [],
   metEmailTemplates = [],
@@ -175,6 +178,8 @@ export function AdmissionsApplicationDetail({
   interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
   canRetryCommunications?: boolean;
+  canSendStudentRecordEmail?: boolean;
+  canScheduleStudentRecordEmail?: boolean;
   metPublishedTests?: MetPublishedTestOption[];
   metAttempts?: MetAttemptStaffRow[];
   metEmailTemplates?: Array<{ id: string; name: string }>;
@@ -184,6 +189,8 @@ export function AdmissionsApplicationDetail({
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [emailComposerOpen, setEmailComposerOpen] = useState(false);
+  const [emailComposerKey, setEmailComposerKey] = useState(0);
   const allowed = ADMISSION_APPLICATION_TRANSITIONS[application.status];
   const applicantName = admissionApplicantDisplayName({
     first_name: application.applicant_first_name,
@@ -599,11 +606,38 @@ export function AdmissionsApplicationDetail({
             <Button asChild size="sm" variant="outline">
               <Link href={`/admissions/applicants/${application.applicant_id}`}>Applicant</Link>
             </Button>
+            {canSendStudentRecordEmail ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEmailComposerKey((value) => value + 1);
+                  setEmailComposerOpen(true);
+                }}
+              >
+                Email
+              </Button>
+            ) : null}
             <Button asChild size="sm">
               <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
             </Button>
           </div>
         }
+      />
+
+      <StudentEmailComposer
+        key={emailComposerKey}
+        open={emailComposerOpen}
+        onClose={() => setEmailComposerOpen(false)}
+        stage="APPLICATION"
+        studentName={applicantName || application.application_number}
+        stageLabel={currentStage?.label ?? application.status}
+        recipientEmail={application.applicant_email}
+        contextLabel={`${application.application_number} · ${application.programme_name}`}
+        leadId={null}
+        applicationId={application.id}
+        canSchedule={canScheduleStudentRecordEmail}
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
