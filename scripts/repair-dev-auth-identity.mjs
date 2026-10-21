@@ -9,6 +9,7 @@
  *   node scripts/repair-dev-auth-identity.mjs unauthorized-student
  */
 import { createClient } from "@supabase/supabase-js";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -77,6 +78,7 @@ async function findAuthUserByEmail(admin, email) {
 }
 
 async function main() {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const key = process.argv[2];
   const target = TARGETS[key];
   if (!target) {

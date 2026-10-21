@@ -10,6 +10,7 @@
  * Does not print secrets. Safe to re-run (tagged DEV-UAT rows).
  */
 import { createClient } from "@supabase/supabase-js";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -65,6 +66,7 @@ async function userIdByEmail(admin, email) {
 }
 
 async function main() {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const env = {
     ...loadEnvFile(path.join(ROOT, ".env")),
     ...loadEnvFile(path.join(ROOT, ".env.local")),

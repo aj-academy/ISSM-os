@@ -1,36 +1,25 @@
 /**
- * Fail closed before any Management API migration write to the known production project.
+ * Hard block for DEV identity, identity-reset, and demo-seed scripts.
  *
- * Identity provision, identity reset, demo seed, and remote migration apply scripts
- * historically treated ulfpefapjpglqrqbmgxp as the allowed "DEV" project. That project
- * is production. A URL check that requires the production ref therefore does not
- * protect production.
+ * ulfpefapjpglqrqbmgxp is production. These scripts must not target it.
+ * There is no environment variable or CLI override.
  *
- * Break-glass (explicit, never a default):
- *   ISSM_ALLOW_PRODUCTION_MIGRATION_WRITER=I_UNDERSTAND_THIS_IS_PRODUCTION
- *   and CLI flag --allow-production-project
+ * Approved production schema changes stay on the separate Session Pooler
+ * procedure. They do not pass through this guard.
  */
 export const PRODUCTION_PROJECT_REF = "ulfpefapjpglqrqbmgxp";
-const BREAK_GLASS = "I_UNDERSTAND_THIS_IS_PRODUCTION";
 
-export function assertProductionMigrationWriterRefused(projectRef, argv = process.argv) {
+export function assertProductionIdentityWriterRefused(projectRef) {
   if (String(projectRef) !== PRODUCTION_PROJECT_REF) return;
-  const allowed =
-    process.env.ISSM_ALLOW_PRODUCTION_MIGRATION_WRITER === BREAK_GLASS &&
-    argv.includes("--allow-production-project");
-  if (allowed) {
-    console.error(
-      "warning=PRODUCTION_MIGRATION_WRITER_BREAK_GLASS project=" + PRODUCTION_PROJECT_REF,
-    );
-    return;
-  }
   throw new Error(
-    "refused: this script would record a migration on production project " +
+    "refused: DEV identity and demo-seed scripts cannot target production project " +
       PRODUCTION_PROJECT_REF +
-      ". Identity, seed, and remote migration writers are blocked. " +
-      "Point them at a non-production project. Break-glass requires " +
-      "ISSM_ALLOW_PRODUCTION_MIGRATION_WRITER=" +
-      BREAK_GLASS +
-      " and --allow-production-project.",
+      ". No override is accepted. Use a non-production Supabase project. " +
+      "Approved production migrations use the separate Session Pooler procedure.",
   );
+}
+
+/** @deprecated Use assertProductionIdentityWriterRefused. Still hard-refuses production. */
+export function assertProductionMigrationWriterRefused(projectRef) {
+  assertProductionIdentityWriterRefused(projectRef);
 }
