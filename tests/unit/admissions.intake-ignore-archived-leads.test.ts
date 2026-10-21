@@ -70,6 +70,8 @@ describe("P0 intake ignores archived leads", () => {
     expect(restore).toContain("security definer");
     expect(restore).toContain("set search_path = public");
     expect(restore).toContain("revoke all on function public.data_protection_lead_restore_code");
+    expect(restore).toContain("':m:' || coalesce(nullif(v_lead.mobile_canonical, ''), v_lead.id::text)");
+    expect(restore).toContain("grant execute on function public.restore_admission_deleted_lead");
   });
 
   it("post-create optional field patch uses authorized service client", () => {
