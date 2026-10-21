@@ -14,6 +14,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 
 const APPLY = process.argv.includes("--apply");
 
@@ -66,6 +67,9 @@ async function upsertMaster(admin, table, match, row) {
 
 async function main() {
   const env = loadEnv();
+  if (String(env.NEXT_PUBLIC_SUPABASE_URL || "").includes("ulfpefapjpglqrqbmgxp")) {
+    assertProductionIdentityWriterRefused("ulfpefapjpglqrqbmgxp");
+  }
   const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

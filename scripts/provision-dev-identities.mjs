@@ -35,6 +35,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -513,6 +514,7 @@ function generatePassword() {
 }
 
 async function applySql(pat, name, query) {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`, {
     method: "POST",
     headers: {
@@ -1076,6 +1078,7 @@ function printHandoff(uiWithPasswords) {
 }
 
 async function main() {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const envMap = loadEnvFile();
   applyEnv(envMap);
   const pat = required("SUPABASE_ACCESS_TOKEN");
