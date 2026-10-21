@@ -11,6 +11,7 @@
  * Target: development project only (ulfpefapjpglqrqbmgxp) unless ISSM_ALLOW_DEV_PROVISION=1
  */
 import { createClient } from "@supabase/supabase-js";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -124,6 +125,7 @@ async function ensureAuthUser(admin, identity, password) {
 }
 
 async function main() {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const env = { ...loadEnvFile(ENV_FILE), ...loadEnvFile(ENV_LOCAL) };
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
   const secret = env.SUPABASE_SECRET_KEY;

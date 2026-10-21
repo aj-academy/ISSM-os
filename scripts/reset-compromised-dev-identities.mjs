@@ -19,6 +19,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -125,6 +126,7 @@ async function runQuery(pat, query) {
 }
 
 async function applySql(pat, name, query) {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`, {
     method: "POST",
     headers: {
@@ -358,6 +360,7 @@ end $$;
 }
 
 async function main() {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const envMap = loadEnvFile();
   applyEnv(envMap);
 

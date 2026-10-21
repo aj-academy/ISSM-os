@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -992,6 +993,7 @@ async function verifySession(url, apiKey, token, summary, role) {
 }
 
 async function main() {
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const env = { ...loadEnvFile(ENV_FILE), ...loadEnvFile(IDENTITIES_ENV_FILE) };
   const pat = env.SUPABASE_ACCESS_TOKEN;
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
