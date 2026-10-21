@@ -10,17 +10,21 @@ const source = readFileSync(
 describe("controlled user provisioning", () => {
   it("SEC-01 does not generate or store plaintext passwords", () => {
     expect(source).toContain("inviteUserByEmail");
-    expect(source).toContain("createUser");
     expect(source).not.toMatch(/123456|welcome123|student@123|generatePassword|plaintext/i);
     expect(source).not.toContain("password:");
   });
 
-  it("falls back to createUser when invite email delivery is blocked", () => {
-    expect(source).toContain("over_email_send_rate_limit");
-    expect(source).toContain("email_address_invalid");
-    expect(source).toContain("email_confirm: true");
-    expect(source).toContain("INVITE_FALLBACK_NO_EMAIL");
-    expect(source).toMatch(/deliveryBlocked|invite delivery blocked/i);
+  it("fails closed when invite email delivery is blocked (no silent createUser)", () => {
+    const inviteDelivery = readFileSync(
+      path.resolve(process.cwd(), "src/lib/auth/invite-delivery.ts"),
+      "utf8",
+    );
+    expect(inviteDelivery).toContain("over_email_send_rate_limit");
+    expect(inviteDelivery).toContain("email_address_invalid");
+    expect(source).toContain("INVITE_EMAIL_DELIVERY_FAILED");
+    expect(source).toContain("refusing silent createUser fallback");
+    expect(source).not.toMatch(/admin\.createUser\s*\(/);
+    expect(source).not.toMatch(/delivery\s*=\s*"INVITE_FALLBACK_NO_EMAIL"/);
   });
 
   it("passes redirectTo on inviteUserByEmail using resolveAppUrl", () => {

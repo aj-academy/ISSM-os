@@ -27,15 +27,17 @@ describe("admissions auth provisioning hardening", () => {
   });
 
   it("makes Auth provisioning idempotent and resume-safe", () => {
+    const inviteDelivery = read("src/lib/auth/invite-delivery.ts");
     expect(provision).toContain("inviteUserByEmail");
-    expect(provision).toContain("createUser");
-    expect(provision).toContain("over_email_send_rate_limit");
+    expect(inviteDelivery).toContain("over_email_send_rate_limit");
+    expect(provision).toContain("INVITE_EMAIL_DELIVERY_FAILED");
     expect(provision).toContain("existingUserId");
     expect(provision).toContain("findAuthUserIdByEmail");
     expect(provision).toContain("findAppUserByEmail");
     expect(provision).toContain("AUTH_USER_SYNC_PENDING");
     expect(provision).toContain("reused");
     expect(provision).toContain("provisioned");
+    expect(provision).not.toMatch(/admin\.createUser\s*\(/);
     expect(provision).not.toMatch(/password:/i);
     expect(provision).not.toMatch(/generatePassword|plaintext/i);
     expect(provision).not.toContain("SUPABASE_SECRET_KEY");

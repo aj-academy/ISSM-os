@@ -608,7 +608,7 @@ export function AdmissionsTeamWorkspace({
         open={addOpen}
         onClose={() => setAddOpen(false)}
         title="Add Staff"
-        description="Send an invite. The user sets their own password. Administrators never set or see staff passwords. Campus is assigned automatically from your campus."
+        description="Send an Auth invite email. If delivery fails, no account or Admissions access is created — fix Supabase Auth SMTP (separate from application email diagnostics), then retry. Existing users are linked without a second invite. Campus is assigned from yours."
         size="sm"
         footer={
           <AdmissionsDialogActions>

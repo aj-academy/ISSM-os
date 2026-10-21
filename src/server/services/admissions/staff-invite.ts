@@ -69,9 +69,6 @@ function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, r
   if (reused || delivery === "REUSED") {
     return `Admissions access assigned as ${roleLabel}. Existing account was reused — no duplicate identity created.`;
   }
-  if (delivery === "INVITE_FALLBACK_NO_EMAIL") {
-    return `Staff account created as ${roleLabel}. Invite email could not be delivered (provider unavailable or rate-limited). Ask the user to use Forgot Password, or send a password reset from Team Access.`;
-  }
   return `Invite sent. ${roleLabel} membership is active once the user sets their password from the invite email.`;
 }
 

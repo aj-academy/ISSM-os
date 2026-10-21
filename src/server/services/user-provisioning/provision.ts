@@ -1,5 +1,6 @@
 import "server-only";
 
+import { classifyAuthInviteFailure } from "@/lib/auth/invite-delivery";
 import { authInviteRedirectTo } from "@/lib/env/app-url";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
@@ -9,6 +10,7 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { RoleCode } from "@/types/roles";
 
 export { authInviteRedirectTo };
+export { classifyAuthInviteFailure } from "@/lib/auth/invite-delivery";
 
 export { userStatusForFaculty, userStatusForStudent } from "@/lib/people/account-status";
 
@@ -19,11 +21,15 @@ export type ProvisionedAuthUser = {
   provisioned: boolean;
 };
 
-/** How Auth identity was obtained — never includes passwords or links. */
-export type AuthIdentityDelivery =
-  | "INVITE_SENT"
-  | "INVITE_FALLBACK_NO_EMAIL"
-  | "REUSED";
+/**
+ * How Auth identity was obtained — never includes passwords or links.
+ * Fail-closed: invite email delivery failures do not create confirmed users.
+ * Historical audits may still record INVITE_FALLBACK_NO_EMAIL from older builds.
+ */
+export type AuthIdentityDelivery = "INVITE_SENT" | "REUSED";
+
+/** @deprecated Never returned after fail-closed invite hardening. Kept for audit history reads. */
+export type LegacyAuthIdentityDelivery = AuthIdentityDelivery | "INVITE_FALLBACK_NO_EMAIL";
 
 export type ProvisionedAuthIdentity = ProvisionedAuthUser & {
   delivery: AuthIdentityDelivery;
@@ -110,7 +116,7 @@ export async function ensureAuthAppUser(input: {
   const supabase = createServiceRoleClient();
   let data: { user: { id: string } | null } | null = null;
   let error: { message?: string; code?: string; status?: number } | null = null;
-  let delivery: AuthIdentityDelivery = "INVITE_SENT";
+  const delivery: AuthIdentityDelivery = "INVITE_SENT";
 
   const invite = await supabase.auth.admin.inviteUserByEmail(email, {
     data: { full_name: input.fullName },
@@ -121,12 +127,9 @@ export async function ensureAuthAppUser(input: {
 
   if (error || !data?.user) {
     logger.error("Auth invite failed", { code: error?.code ?? "invite" });
-    const already =
-      error?.message?.toLowerCase().includes("already") ||
-      error?.code === "email_exists" ||
-      error?.status === 422;
+    const failureClass = classifyAuthInviteFailure(error);
 
-    if (already) {
+    if (failureClass === "already_exists") {
       const recoveredId =
         (await findAppUserByEmail(input.institutionId, email))?.id ??
         (await findAuthUserIdByEmail(email));
@@ -143,54 +146,27 @@ export async function ensureAuthAppUser(input: {
       throw new AppError("CONFLICT", "An account already exists for this email.");
     }
 
-    const deliveryBlocked =
-      error?.code === "over_email_send_rate_limit" ||
-      error?.code === "email_address_invalid" ||
-      error?.status === 429 ||
-      /rate.?limit|smtp|email.*(not|un)configured|error sending|unable to send/i.test(
-        error?.message ?? "",
-      );
-
-    if (deliveryBlocked) {
-      logger.error("Auth invite delivery blocked; creating confirmed Auth user without password", {
+    // Fail-closed: never create a confirmed Auth user without a delivered invite email.
+    // Prior silent createUser fallback granted privilege paths without mailbox proof.
+    if (failureClass === "delivery_blocked") {
+      logger.error("Auth invite delivery blocked; refusing silent createUser fallback", {
         code: error?.code ?? "invite_delivery",
       });
-      const created = await supabase.auth.admin.createUser({
-        email,
-        email_confirm: true,
-        user_metadata: { full_name: input.fullName },
-      });
-      if (created.error || !created.data.user) {
-        logger.error("Auth createUser fallback failed", {
-          code: created.error?.code ?? "createUser",
-        });
-        const createAlready =
-          created.error?.message?.toLowerCase().includes("already") ||
-          created.error?.code === "email_exists" ||
-          created.error?.status === 422;
-        if (createAlready) {
-          const recoveredId =
-            (await findAppUserByEmail(input.institutionId, email))?.id ??
-            (await findAuthUserIdByEmail(email));
-          if (recoveredId) {
-            await waitForAppUser(recoveredId, { failureCode: "AUTH_USER_SYNC_PENDING" });
-            return {
-              id: recoveredId,
-              email,
-              reused: true,
-              provisioned: false,
-              delivery: "REUSED",
-            };
-          }
-        }
-        throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.");
-      }
-      data = created.data;
-      error = null;
-      delivery = "INVITE_FALLBACK_NO_EMAIL";
-    } else {
-      throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.");
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Invitation email could not be delivered. No account or access was created. Verify Supabase Auth SMTP (not application EMAIL_PROVIDER), then retry the invite.",
+        {
+          fieldErrors: {
+            failureCode: "INVITE_EMAIL_DELIVERY_FAILED",
+            recovery: "RETRY_INVITE_AFTER_AUTH_SMTP",
+          },
+        },
+      );
     }
+
+    throw new AppError("INTERNAL_ERROR", "The account could not be provisioned.", {
+      fieldErrors: { failureCode: "INVITE_PROVISION_FAILED" },
+    });
   }
 
   const userId = data.user!.id;
