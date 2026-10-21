@@ -57,6 +57,21 @@ describe("P0 intake ignores archived leads", () => {
     expect(modal).toContain("mobile");
   });
 
+  it("restore conflict uses canonical mobile, not the 91-prefix form", () => {
+    const restore = read(
+      "supabase/migrations/20261024130000_admissions_restore_canonical_mobile_conflict.sql",
+    );
+    expect(restore).toContain("other.mobile_canonical = v_lead.mobile_canonical");
+    expect(restore).not.toContain("mobile_normalized");
+    expect(restore).toContain("other.institution_id = v_lead.institution_id");
+    expect(restore).toContain("other.deleted_at is null");
+    expect(restore).toContain("email_normalized");
+    expect(restore).toContain("external_lead_id");
+    expect(restore).toContain("security definer");
+    expect(restore).toContain("set search_path = public");
+    expect(restore).toContain("revoke all on function public.data_protection_lead_restore_code");
+  });
+
   it("post-create optional field patch uses authorized service client", () => {
     expect(leads).toContain("Manual lead post-create patch failed after create");
     expect(leads).toContain(".is(\"deleted_at\", null)");
