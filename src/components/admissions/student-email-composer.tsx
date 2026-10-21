@@ -114,13 +114,28 @@ export function StudentEmailComposer({
     formData.set("leadId", leadId ?? "");
     formData.set("applicationId", applicationId ?? "");
     formData.set("stage", stage);
+    if (!recipientEmail) {
+      setResult({
+        ok: false,
+        message: "This record has no email address. Add one before sending.",
+      });
+      setPending(false);
+      return;
+    }
+    if (mode === "SCHEDULE" && !scheduledLocal) {
+      setResult({
+        ok: false,
+        message: "Choose a future date and time in the institution timezone.",
+        fieldErrors: { scheduledFor: "Required." },
+      });
+      setPending(false);
+      return;
+    }
     formData.set("templateId", templateId);
     formData.set("clientRequestId", requestId);
-    if (mode === "SCHEDULE" && scheduledLocal) {
-      const parsed = new Date(scheduledLocal);
-      if (!Number.isNaN(parsed.getTime())) {
-        formData.set("scheduledFor", parsed.toISOString());
-      }
+    formData.set("mode", mode === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW");
+    if (mode === "SCHEDULE") {
+      formData.set("scheduledFor", scheduledLocal);
     }
     const next = await queueStudentRecordEmailAction(formData);
     setResult(next);
@@ -140,7 +155,11 @@ export function StudentEmailComposer({
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Close
           </Button>
-          <Button type="submit" form={formId} disabled={pending || loading || !templateId || !confirmed}>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={pending || loading || !templateId || !confirmed || !recipientEmail}
+          >
             {pending ? "Submitting…" : mode === "SCHEDULE" ? "Schedule email" : "Send now"}
           </Button>
         </div>
@@ -219,7 +238,7 @@ export function StudentEmailComposer({
               Schedule later
             </label>
             {mode === "SCHEDULE" ? (
-              <AdmissionsField id={`${formId}-when`} label="Scheduled date and time (your local time)">
+              <AdmissionsField id={`${formId}-when`} label="Scheduled date and time (institution timezone)">
                 <input
                   id={`${formId}-when`}
                   type="datetime-local"
