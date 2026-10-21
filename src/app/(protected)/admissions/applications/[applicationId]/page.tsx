@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AdmissionsApplicationDetail } from "@/components/admissions/application-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS, admissionApplicantDisplayName } from "@/types/admissions";
+import { ADMISSIONS_STAFF_ROLE_LABELS, admissionApplicantDisplayName, type AdmissionCommunicationJob } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { isDocumentRecoveryEnabled } from "@/server/services/data-protection/document-recovery-gate";
 import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
@@ -25,8 +25,8 @@ import { getApplicationCounsellorPanel } from "@/server/services/admissions/coun
 import { getApplicationFeePanel } from "@/server/services/admissions/fee-discussions";
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
-import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
+import { listStudentRecordCommunicationHistory } from "@/server/services/admissions/communications/student-record-email";
 import {
   listFormAttachmentsForApplication,
   type AdmissionFormAttachment,
@@ -192,7 +192,7 @@ export default async function AdmissionsApplicationDetailPage({
     canExecute: false,
   };
   let eligiblePanelMembers: Awaited<ReturnType<typeof listEligiblePanelMembers>> = [];
-  let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let communicationJobs: AdmissionCommunicationJob[] = [];
   let interviewInvitationTemplates: Array<{ id: string; name: string; channel: string }> = [];
   let sourceAttribution = buildSourceAttributionView({ lead: null });
   let offeringUniversities: Array<{ id: string; name: string; code: string }> = [];
@@ -241,9 +241,11 @@ export default async function AdmissionsApplicationDetailPage({
     ctx.canScheduleInterviews
       ? listEligiblePanelMembers()
       : Promise.resolve([] as Awaited<ReturnType<typeof listEligiblePanelMembers>>),
-    ctx.canManageLeadOps
-      ? listCommunicationJobs({ applicationId, limit: 20 })
-      : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationJobs>>),
+    ctx.studentCommunication.canViewStudentCommunicationHistory
+      ? listStudentRecordCommunicationHistory({ applicationId, limit: 20 }).catch(
+          () => [] as AdmissionCommunicationJob[],
+        )
+      : Promise.resolve([] as AdmissionCommunicationJob[]),
     ctx.canManageLeadOps
       ? listCommunicationTemplates({ channel: "EMAIL", activeOnly: true })
       : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationTemplates>>),

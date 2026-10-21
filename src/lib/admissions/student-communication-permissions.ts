@@ -35,11 +35,58 @@ export const DENIED_STUDENT_COMMUNICATION_CAPABILITIES: StudentCommunicationCapa
 };
 
 /**
- * Wave 1 role defaults: Lead Ops (Admin/Manager/GSA path) may send/schedule with
- * approved templates and view history. Counsellors remain denied until Wave 3
- * grants are securely stored and enforced.
+ * Stored capability names. Explicit staff overrides use these keys.
+ * Role defaults stay in code so an empty grant table preserves Lead Ops.
  */
-export function resolveStudentCommunicationCapabilities(input: {
+export const STUDENT_COMMUNICATION_CAPABILITIES = [
+  "view_history",
+  "send_individual",
+  "use_templates",
+  "write_custom",
+  "schedule",
+  "cancel_scheduled",
+  "send_selected_group",
+  "run_bulk",
+  "manage_templates",
+  "manage_grants",
+] as const;
+
+export type StudentCommunicationCapability = (typeof STUDENT_COMMUNICATION_CAPABILITIES)[number];
+
+export type StaffCommunicationOverride = {
+  capability: StudentCommunicationCapability;
+  allowed: boolean;
+};
+
+const CAPABILITY_FLAG: Record<
+  StudentCommunicationCapability,
+  keyof StudentCommunicationCapabilities
+> = {
+  view_history: "canViewStudentCommunicationHistory",
+  send_individual: "canSendStudentRecordEmail",
+  use_templates: "canUseApprovedEmailTemplates",
+  write_custom: "canWriteCustomEmailContent",
+  schedule: "canScheduleStudentRecordEmail",
+  cancel_scheduled: "canCancelScheduledStudentEmail",
+  send_selected_group: "canSendSelectedStudentGroupEmail",
+  run_bulk: "canRunBulkEmailCampaigns",
+  manage_templates: "canManageEmailTemplates",
+  manage_grants: "canManageCommunicationPermissions",
+};
+
+export function isStudentCommunicationCapability(
+  value: string,
+): value is StudentCommunicationCapability {
+  return (STUDENT_COMMUNICATION_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * Role defaults. Lead Ops keeps Wave 1 send/schedule/template/history/cancel
+ * and template/grant management. Custom content, selected groups and bulk
+ * stay denied until an explicit override allows them.
+ * Everyone else, including counsellors, stays denied.
+ */
+export function roleStudentCommunicationCapabilities(input: {
   canManageLeadOps: boolean;
 }): StudentCommunicationCapabilities {
   if (!input.canManageLeadOps) {
@@ -49,7 +96,6 @@ export function resolveStudentCommunicationCapabilities(input: {
     canViewStudentCommunicationHistory: true,
     canSendStudentRecordEmail: true,
     canUseApprovedEmailTemplates: true,
-    // Custom free-text subject/body stays deny-by-default until Wave 3 grants.
     canWriteCustomEmailContent: false,
     canScheduleStudentRecordEmail: true,
     canCancelScheduledStudentEmail: true,
@@ -58,6 +104,92 @@ export function resolveStudentCommunicationCapabilities(input: {
     canManageEmailTemplates: true,
     canManageCommunicationPermissions: true,
   };
+}
+
+/** Explicit staff rows replace the role default for that capability only. */
+export function applyStaffCommunicationOverrides(
+  defaults: StudentCommunicationCapabilities,
+  overrides: readonly StaffCommunicationOverride[],
+): StudentCommunicationCapabilities {
+  const next = { ...defaults };
+  for (const row of overrides) {
+    const flag = CAPABILITY_FLAG[row.capability];
+    if (!flag) continue;
+    next[flag] = row.allowed === true;
+  }
+  return next;
+}
+
+/**
+ * Effective permission. Missing override rows keep the role default.
+ * An explicit override wins even when it denies a Lead Ops default.
+ */
+export function resolveStudentCommunicationCapabilities(input: {
+  canManageLeadOps: boolean;
+  overrides?: readonly StaffCommunicationOverride[];
+}): StudentCommunicationCapabilities {
+  return applyStaffCommunicationOverrides(
+    roleStudentCommunicationCapabilities({ canManageLeadOps: input.canManageLeadOps }),
+    input.overrides ?? [],
+  );
+}
+
+export function capabilityFlag(
+  capability: StudentCommunicationCapability,
+): keyof StudentCommunicationCapabilities {
+  return CAPABILITY_FLAG[capability];
+}
+
+/**
+ * Revoking send or template use cancels every pending manual student-record
+ * job. Revoking only schedule cancels future-dated jobs and leaves a send-now
+ * queue item that is already due.
+ */
+export function pendingStudentEmailCancelMode(
+  before: StudentCommunicationCapabilities,
+  after: StudentCommunicationCapabilities,
+): "NONE" | "ALL_PENDING" | "FUTURE_ONLY" {
+  const couldSend = before.canSendStudentRecordEmail && before.canUseApprovedEmailTemplates;
+  const canStillSend = after.canSendStudentRecordEmail && after.canUseApprovedEmailTemplates;
+  if (couldSend && !canStillSend) return "ALL_PENDING";
+  if (before.canScheduleStudentRecordEmail && !after.canScheduleStudentRecordEmail) {
+    return "FUTURE_ONLY";
+  }
+  return "NONE";
+}
+
+export function assertCanManageCommunicationGrants(caps: StudentCommunicationCapabilities) {
+  if (!caps.canManageCommunicationPermissions) {
+    throw new AppError("FORBIDDEN", "You do not have permission to manage communication grants.");
+  }
+}
+
+/**
+ * Grant edits are server-side. Callers must pass the session user id and the
+ * membership institution, never a client-supplied institution or actor.
+ * Counsellors cannot edit grants, including their own row.
+ * manage_grants cannot be turned on for a role that does not already have it.
+ */
+export function assertStaffCommunicationGrantChange(input: {
+  actorUserId: string;
+  targetUserId: string;
+  actorCanManageGrants: boolean;
+  capability: StudentCommunicationCapability;
+  allowed: boolean;
+  targetRoleCanManageGrants: boolean;
+}) {
+  if (!input.actorCanManageGrants) {
+    throw new AppError("FORBIDDEN", "You do not have permission to manage communication grants.");
+  }
+  if (!input.actorUserId || input.actorUserId === input.targetUserId) {
+    throw new AppError("FORBIDDEN", "You cannot change your own communication permissions.");
+  }
+  if (input.capability === "manage_grants" && input.allowed && !input.targetRoleCanManageGrants) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Grant management cannot be given to a role that does not already administer Admissions.",
+    );
+  }
 }
 
 /** Official offer / admission templates — not for casual counsellor follow-ups. */
@@ -71,11 +203,6 @@ export const RESTRICTED_STUDENT_EMAIL_TEMPLATE_CODES = [
 
 export type RestrictedStudentEmailTemplateCode =
   (typeof RESTRICTED_STUDENT_EMAIL_TEMPLATE_CODES)[number];
-
-export function isRestrictedStudentEmailTemplateCode(code: string | null | undefined): boolean {
-  if (!code) return false;
-  return (RESTRICTED_STUDENT_EMAIL_TEMPLATE_CODES as readonly string[]).includes(code);
-}
 
 export function assertCanSendStudentRecordEmail(caps: StudentCommunicationCapabilities) {
   if (!caps.canSendStudentRecordEmail || !caps.canUseApprovedEmailTemplates) {
@@ -121,3 +248,81 @@ export function assertCanSendSelectedStudentGroup(caps: StudentCommunicationCapa
     );
   }
 }
+
+export function assertCanRunBulkEmailCampaigns(caps: StudentCommunicationCapabilities) {
+  if (!caps.canRunBulkEmailCampaigns) {
+    throw new AppError("FORBIDDEN", "Bulk email campaigns are not enabled for your role.");
+  }
+}
+
+export type OfficialStudentEmailTemplateScope =
+  | "MET"
+  | "INTERVIEW"
+  | "OFFER"
+  | "ADMISSION"
+  | "FINANCIAL";
+
+/** Official MET, interview, offer, admission and fee templates need a separate scope. */
+export function officialStudentEmailTemplateScope(
+  code: string | null | undefined,
+): OfficialStudentEmailTemplateScope | null {
+  if (!code) return null;
+  const value = code.trim().toUpperCase();
+  if (!value) return null;
+  if (value.startsWith("MET_") || value === "MET") return "MET";
+  if (value.startsWith("INTERVIEW_")) return "INTERVIEW";
+  if (value.startsWith("FEE_") || value.includes("FINANCIAL")) return "FINANCIAL";
+  if (
+    value.startsWith("OFFER_") ||
+    value === "OFFER_ISSUED" ||
+    value === "OFFER_EXPIRY_REMINDER"
+  ) {
+    return "OFFER";
+  }
+  if (
+    value.startsWith("ADMISSION_") ||
+    value === "ADMISSION_CONFIRMATION_PENDING" ||
+    value === "ADMISSION_CONFIRMED" ||
+    value === "STUDENT_ONBOARDING"
+  ) {
+    return "ADMISSION";
+  }
+  return null;
+}
+
+export function isRestrictedStudentEmailTemplateCode(code: string | null | undefined): boolean {
+  if (!code) return false;
+  if ((RESTRICTED_STUDENT_EMAIL_TEMPLATE_CODES as readonly string[]).includes(code)) return true;
+  return officialStudentEmailTemplateScope(code) !== null;
+}
+
+export function actorCanUseOfficialTemplate(
+  scope: OfficialStudentEmailTemplateScope,
+  actor: {
+    canManageLeadOps: boolean;
+    canManageApplications: boolean;
+    canManageInterviews: boolean;
+    canManageOffers: boolean;
+    canManageConfirmations: boolean;
+  },
+) {
+  if (actor.canManageLeadOps) return true;
+  if (scope === "MET") return actor.canManageApplications;
+  if (scope === "INTERVIEW") return actor.canManageInterviews;
+  if (scope === "OFFER") return actor.canManageOffers;
+  if (scope === "ADMISSION") return actor.canManageConfirmations;
+  return false;
+}
+
+export const STAFF_COMMUNICATION_CAPABILITY_LABELS: Record<StudentCommunicationCapability, string> = {
+  view_history: "View history",
+  send_individual: "Send individual email",
+  use_templates: "Use approved templates",
+  write_custom: "Write custom content",
+  schedule: "Schedule for later",
+  cancel_scheduled: "Cancel scheduled email",
+  send_selected_group: "Email a selected group",
+  run_bulk: "Run bulk campaigns",
+  manage_templates: "Manage templates",
+  manage_grants: "Manage grants",
+};
