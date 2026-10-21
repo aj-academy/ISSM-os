@@ -388,6 +388,7 @@ export async function queueStudentRecordEmailAction(
         | "OFFER"
         | "ADMISSION",
       templateId: String(formData.get("templateId") ?? ""),
+      mode: String(formData.get("mode") ?? "SEND_NOW") === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW",
       scheduledFor: String(formData.get("scheduledFor") ?? "").trim() || null,
       clientRequestId: String(formData.get("clientRequestId") ?? ""),
       customSubject: String(formData.get("customSubject") ?? "").trim() || null,

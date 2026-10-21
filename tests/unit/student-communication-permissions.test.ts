@@ -8,6 +8,7 @@ import {
   isRestrictedStudentEmailTemplateCode,
   resolveStudentCommunicationCapabilities,
 } from "@/lib/admissions/student-communication-permissions";
+import { resolveStudentEmailSchedule } from "@/lib/admissions/student-email-schedule";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
@@ -54,6 +55,41 @@ describe("student communication permissions", () => {
     expect(provision).not.toMatch(/admin\.createUser\s*\(/);
   });
 
+  it("does not treat a missing schedule as send-now and uses the institution timezone", () => {
+    const now = Date.parse("2026-10-21T12:00:00.000Z");
+    expect(
+      resolveStudentEmailSchedule({
+        mode: "SEND_NOW",
+        civilDateTime: "2026-10-22T09:30",
+        timeZone: "Asia/Kolkata",
+        nowMs: now,
+      }),
+    ).toBeNull();
+    expect(() =>
+      resolveStudentEmailSchedule({
+        mode: "SCHEDULE",
+        civilDateTime: "",
+        timeZone: "Asia/Kolkata",
+        nowMs: now,
+      }),
+    ).toThrow(AppError);
+    expect(() =>
+      resolveStudentEmailSchedule({
+        mode: "SCHEDULE",
+        civilDateTime: "2026-10-22T09:30:00.000Z",
+        timeZone: "Asia/Kolkata",
+        nowMs: now,
+      }),
+    ).toThrow(AppError);
+    const iso = resolveStudentEmailSchedule({
+      mode: "SCHEDULE",
+      civilDateTime: "2026-10-22T09:30",
+      timeZone: "Asia/Kolkata",
+      nowMs: now,
+    });
+    expect(iso).toBe("2026-10-22T04:00:00.000Z");
+  });
+
   it("wires the same composer into Lead Desk and Application detail", () => {
     const lead = read("src/components/admissions/lead-crm-workspace.tsx");
     const application = read("src/components/admissions/application-detail.tsx");
@@ -61,5 +97,10 @@ describe("student communication permissions", () => {
     expect(lead).toContain('stage="LEAD"');
     expect(application).toContain("StudentEmailComposer");
     expect(application).toContain('stage="APPLICATION"');
+    const composer = read("src/components/admissions/student-email-composer.tsx");
+    expect(composer).toContain("institution timezone");
+    expect(composer).toContain('formData.set("mode"');
+    expect(composer).toContain("no email address");
+    expect(composer).not.toContain("toISOString()");
   });
 });

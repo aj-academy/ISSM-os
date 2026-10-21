@@ -11,6 +11,11 @@ import {
   assertCanWriteCustomEmailContent,
   isRestrictedStudentEmailTemplateCode,
 } from "@/lib/admissions/student-communication-permissions";
+import {
+  resolveStudentEmailSchedule,
+  type StudentEmailSendMode,
+} from "@/lib/admissions/student-email-schedule";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsUser, type AdmissionsAccessContext } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -53,22 +58,6 @@ function stableClientRequestId(raw: string | null | undefined): string {
     });
   }
   return value;
-}
-
-function parseScheduleIso(input: string | null | undefined, requireFuture: boolean): string | null {
-  if (!input || !String(input).trim()) return null;
-  const date = new Date(String(input).trim());
-  if (Number.isNaN(date.getTime())) {
-    throw new AppError("VALIDATION_ERROR", "Enter a valid scheduled date and time.", {
-      fieldErrors: { scheduledFor: "Invalid date/time." },
-    });
-  }
-  if (requireFuture && date.getTime() <= Date.now() + 30_000) {
-    throw new AppError("VALIDATION_ERROR", "Scheduled time must be at least 30 seconds in the future.", {
-      fieldErrors: { scheduledFor: "Choose a future time." },
-    });
-  }
-  return date.toISOString();
 }
 
 async function assertRecordAccess(
@@ -152,6 +141,8 @@ export async function queueStudentRecordEmail(input: {
   applicationId?: string | null;
   stage: StudentRecordEmailStage;
   templateId: string;
+  mode?: StudentEmailSendMode;
+  /** Naive institution-local datetime when mode is SCHEDULE. */
   scheduledFor?: string | null;
   clientRequestId: string;
   /** Wave 1: rejected unless canWriteCustomEmailContent. */
@@ -169,7 +160,13 @@ export async function queueStudentRecordEmail(input: {
     assertCanWriteCustomEmailContent(ctx.studentCommunication);
   }
 
-  const scheduleIso = parseScheduleIso(input.scheduledFor, true);
+  const mode: StudentEmailSendMode = input.mode === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW";
+  const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+  const scheduleIso = resolveStudentEmailSchedule({
+    mode,
+    civilDateTime: input.scheduledFor,
+    timeZone,
+  });
   if (scheduleIso) {
     assertCanScheduleStudentRecordEmail(ctx.studentCommunication);
   }
