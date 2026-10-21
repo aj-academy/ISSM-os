@@ -33,14 +33,14 @@ describe("Academic Documents foundation", () => {
     expect(studentNavLinks.find((l) => l.key === "documents")?.href).toBe(
       "/academics/student/documents",
     );
-    for (const file of [
-      "src/app/(protected)/academics/admin/documents/page.tsx",
-      "src/app/(protected)/coordinator/documents/page.tsx",
-      "src/app/(protected)/faculty/documents/page.tsx",
-      "src/app/(protected)/student/documents/page.tsx",
-    ]) {
-      expect(read(file)).toContain("DocumentsWorkspace");
-    }
+    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain("DocumentsWorkspace");
+    expect(read("src/app/(protected)/academics/admin/documents/page.tsx")).toContain(
+      "ComplianceHub",
+    );
+    expect(read("src/app/(protected)/coordinator/documents/page.tsx")).toContain("ComplianceHub");
+    expect(read("src/app/(protected)/student/documents/page.tsx")).toContain(
+      "StudentComplianceWorkspace",
+    );
   });
 
   it("validates MIME + extension together and rejects unsafe names", () => {

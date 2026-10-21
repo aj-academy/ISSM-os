@@ -1,7 +1,7 @@
-import { DocumentsWorkspace } from "@/components/academic-documents/documents-workspace";
-import { parseDocumentsListQuery } from "@/lib/academic/documents-list-query";
+import { StudentComplianceWorkspace } from "@/components/academic-document-compliance/student-compliance-workspace";
+import { parseComplianceChecklistQuery } from "@/lib/academic/document-compliance-query";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { loadDocumentsListPage } from "@/server/services/academic-documents/workspace";
+import { loadStudentCompliancePage } from "@/server/services/academic-document-compliance/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +14,13 @@ export default async function StudentDocumentsPage({
 }) {
   const session = await guardRoleRoute(["STUDENT"]);
   const params = await searchParams;
-  const query = parseDocumentsListQuery(params);
-  const data = await loadDocumentsListPage(session, "STUDENT", query, LIST_BASE);
+  const checklistQuery = parseComplianceChecklistQuery(params);
+  const data = await loadStudentCompliancePage({
+    session,
+    listBasePath: LIST_BASE,
+    searchParams: params,
+    checklistQuery,
+  });
 
-  return <DocumentsWorkspace {...data} />;
+  return <StudentComplianceWorkspace {...data} />;
 }

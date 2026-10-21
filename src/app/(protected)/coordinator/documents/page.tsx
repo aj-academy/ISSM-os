@@ -1,7 +1,13 @@
-import { DocumentsWorkspace } from "@/components/academic-documents/documents-workspace";
-import { parseDocumentsListQuery } from "@/lib/academic/documents-list-query";
+import { ComplianceHub } from "@/components/academic-document-compliance/compliance-hub";
+import {
+  parseComplianceHubTab,
+  parseComplianceQueueQuery,
+  parseComplianceRequirementsQuery,
+  parseComplianceTrackerQuery,
+} from "@/lib/academic/document-compliance-query";
+import { ACADEMIC_COMPLIANCE_HUB_TABS } from "@/types/academic-document-compliance";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { loadDocumentsListPage } from "@/server/services/academic-documents/workspace";
+import { loadComplianceHubPage } from "@/server/services/academic-document-compliance/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +20,19 @@ export default async function CoordinatorDocumentsPage({
 }) {
   const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const params = await searchParams;
-  const query = parseDocumentsListQuery(params);
-  const data = await loadDocumentsListPage(session, "FACULTY_COORDINATOR", query, LIST_BASE);
+  const allowedTabs = ACADEMIC_COMPLIANCE_HUB_TABS.filter((tab) => tab !== "requirements");
+  const tab = parseComplianceHubTab(params, allowedTabs, "repository");
+  const data = await loadComplianceHubPage({
+    session,
+    role: "FACULTY_COORDINATOR",
+    listBasePath: LIST_BASE,
+    searchParams: params,
+    tab,
+    requirementsQuery: parseComplianceRequirementsQuery({ ...params, tab: "requirements" }),
+    trackerQuery: parseComplianceTrackerQuery({ ...params, tab: "tracker" }),
+    queueQuery: parseComplianceQueueQuery({ ...params, tab: "queue" }),
+    showRequirementsTab: false,
+  });
 
-  return <DocumentsWorkspace {...data} initialOwnerKey={query.ownerKey} />;
+  return <ComplianceHub {...data} />;
 }
