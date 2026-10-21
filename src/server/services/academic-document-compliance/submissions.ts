@@ -425,15 +425,20 @@ export async function listAcademicDocumentSubmissionVersions(
 }
 
 export async function listAcademicDocumentReviewEvents(
-  submissionId: string,
+  submissionIds: string | string[],
 ): Promise<AcademicDocumentReviewEvent[]> {
+  const ids = (Array.isArray(submissionIds) ? submissionIds : [submissionIds])
+    .map((id) => String(id ?? "").trim())
+    .filter(Boolean);
+  if (ids.length === 0) return [];
+
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("academic_document_review_events")
     .select(
       "id, institution_id, submission_id, from_status, to_status, reason, actor_user_id, actor_role, created_at",
     )
-    .eq("submission_id", submissionId)
+    .in("submission_id", ids)
     .order("created_at", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR", "Review history could not be loaded.");
   return (data ?? []).map((row) => toReviewEvent(row as ReviewEventRow));
@@ -514,7 +519,7 @@ export async function listAcademicDocumentVerificationQueue(
   const studentById = new Map((students ?? []).map((row) => [String(row.id), row]));
 
   const q = query.q.trim().toLowerCase();
-  let items: AcademicComplianceQueueRow[] = [];
+  const items: AcademicComplianceQueueRow[] = [];
   for (const row of rows) {
     const requirement = requirementById.get(row.requirement_id);
     const student = studentById.get(row.student_profile_id);

@@ -114,12 +114,20 @@ export async function uploadAcademicDocumentSubmissionAction(formData: FormData)
   }
   const requirementId = String(formData.get("requirementId") ?? "");
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const lowerName = file.name.toLowerCase();
+  const mimeFromName = lowerName.endsWith(".pdf")
+    ? "application/pdf"
+    : lowerName.endsWith(".png")
+      ? "image/png"
+      : lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")
+        ? "image/jpeg"
+        : "";
   const result = await uploadAcademicDocumentSubmission(
     role,
     {
       requirementId,
       fileName: file.name,
-      mimeType: file.type || String(formData.get("mimeType") || ""),
+      mimeType: file.type || String(formData.get("mimeType") || "") || mimeFromName,
       byteSize: file.size,
     },
     bytes,
@@ -169,10 +177,7 @@ export async function listAcademicDocumentVersionHistoryAction(input: {
   await requireActiveUser();
   try {
     const versions = await listAcademicDocumentSubmissionVersions(input);
-    const events =
-      input.submissionId || versions[0]?.id
-        ? await listAcademicDocumentReviewEvents(input.submissionId || versions[0]!.id)
-        : [];
+    const events = await listAcademicDocumentReviewEvents(versions.map((row) => row.id));
     return { ok: true as const, versions, events };
   } catch {
     return { ok: false as const, message: "Version history could not be loaded." };

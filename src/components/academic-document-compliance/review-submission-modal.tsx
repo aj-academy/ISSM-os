@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import {
   academicFeedbackMessage,
@@ -39,6 +40,7 @@ export function ReviewSubmissionModal({
   row: AcademicComplianceQueueRow;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState("");
@@ -83,6 +85,7 @@ export function ReviewSubmissionModal({
       if (result.ok) {
         toast.success(`Submission marked as ${ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS[toStatus]}.`);
         onClose();
+        router.refresh();
       } else {
         toast.error(academicFeedbackMessage(result.message, "Unable to update submission."));
       }

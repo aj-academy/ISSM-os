@@ -136,7 +136,19 @@ export function VerificationQueueWorkspace({
                     {ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS[row.status]}
                   </td>
                   <td className="px-3 py-2">{row.version}</td>
-                  <td className="px-3 py-2">{new Date(row.uploadedAt).toLocaleString()}</td>
+                  <td className="px-3 py-2">
+                    {new Date(row.uploadedAt).toLocaleString("en-GB", {
+                      timeZone: "UTC",
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                      hour12: false,
+                    })}{" "}
+                    UTC
+                  </td>
                   <td className="px-3 py-2 text-right">
                     <AcademicIconActions>
                       <AcademicIconAction

@@ -9,7 +9,18 @@ import {
 function formatWhen(value: string | null | undefined) {
   if (!value) return "—";
   try {
-    return new Date(value).toLocaleString();
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return `${date.toLocaleString("en-GB", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    })} UTC`;
   } catch {
     return value;
   }
@@ -91,7 +102,10 @@ export function VersionHistory({
                     : ""}
                   {ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS[event.toStatus]}
                 </p>
-                <p className="text-[var(--issm-muted)]">{formatWhen(event.createdAt)}</p>
+                <p className="text-[var(--issm-muted)]">
+                  {formatWhen(event.createdAt)}
+                  {event.actorRole ? ` · ${event.actorRole}` : ""}
+                </p>
                 {event.reason ? (
                   <p className="mt-1 text-[var(--issm-muted)]">Reason: {event.reason}</p>
                 ) : null}

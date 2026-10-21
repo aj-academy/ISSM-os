@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import {
   academicFeedbackMessage,
@@ -20,6 +21,7 @@ export function UploadSubmissionModal({
   item: AcademicComplianceChecklistItem;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
@@ -55,6 +57,7 @@ export function UploadSubmissionModal({
             if (result.ok) {
               toast.success("Document submitted successfully.");
               onClose();
+              router.refresh();
             } else {
               const lower = (result.message ?? "").toLowerCase();
               const msg =

@@ -302,6 +302,7 @@ export function RequirementsWorkspace({
                 if (result.ok) {
                   toast.success("Requirement saved.");
                   setEditor(null);
+                  router.refresh();
                 } else {
                   toast.error(academicFeedbackMessage(result.message, "Unable to save requirement."));
                 }
@@ -502,8 +503,12 @@ export function RequirementsWorkspace({
             startTransition(async () => {
               const result = await deactivateAcademicDocumentRequirementAction(deactivateId);
               setDeactivateId(null);
-              if (result.ok) toast.success("Requirement deactivated.");
-              else toast.error(academicFeedbackMessage(result.message, "Unable to deactivate."));
+              if (result.ok) {
+                toast.success("Requirement deactivated.");
+                router.refresh();
+              } else {
+                toast.error(academicFeedbackMessage(result.message, "Unable to deactivate."));
+              }
             });
           }}
         />
