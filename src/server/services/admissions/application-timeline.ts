@@ -96,6 +96,12 @@ export async function getApplicationTimeline(
       .select("id, event_type, to_decision, reason, remarks, performed_at")
       .eq("institution_id", institutionId)
       .eq("application_id", applicationId)
+          .order("performed_at", { ascending: false }),
+    supabase
+      .from("admission_r1_decision_events")
+      .select("id, event_type, basis, reason, evidence_result, evidence_score, performed_at")
+      .eq("institution_id", institutionId)
+      .eq("application_id", applicationId)
       .order("performed_at", { ascending: false }),
   ]);
 
@@ -131,6 +137,7 @@ export async function getApplicationTimeline(
     offerEventsResult,
     confirmationEventsResult,
     handoverEventsResult,
+    r1EventsResult,
   ] = await Promise.all([
     documentIds.length > 0
       ? supabase
@@ -182,6 +189,12 @@ export async function getApplicationTimeline(
           .eq("handover_id", handoverId)
           .order("performed_at", { ascending: false })
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    supabase
+      .from("admission_r1_decision_events")
+      .select("id, event_type, basis, reason, evidence_result, evidence_score, performed_at")
+      .eq("institution_id", institutionId)
+      .eq("application_id", applicationId)
+      .order("performed_at", { ascending: false }),
   ]);
 
   const documentEvents = (documentEventsResult.data ?? []).map((row) => ({
@@ -241,6 +254,17 @@ export async function getApplicationTimeline(
       performed_at: String(row.performed_at),
     })),
     metAttempts,
+    r1Events: r1EventsResult.error
+      ? []
+      : (r1EventsResult.data ?? []).map((row) => ({
+          id: String(row.id),
+          event_type: String(row.event_type),
+          basis: (row.basis as string | null) ?? null,
+          reason: (row.reason as string | null) ?? null,
+          evidence_result: (row.evidence_result as string | null) ?? null,
+          evidence_score: row.evidence_score == null ? null : Number(row.evidence_score),
+          performed_at: String(row.performed_at),
+        })),
     interviewEvents: (interviewEventsResult.data ?? []).map((row) => ({
       id: String(row.id),
       interview_id: String(row.interview_id),

@@ -329,7 +329,7 @@ export async function createMetAttemptAndInvite(
 
 function mapStaffAttempt(
   row: Record<string, unknown>,
-  test: { code: string | null; title: string | null } | undefined,
+  test: { code: string | null; title: string | null; pass_mark?: number | null } | undefined,
 ): MetAttemptStaffRow {
   return {
     id: row.id as string,
@@ -350,6 +350,7 @@ function mapStaffAttempt(
     result: (row.result as "PASS" | "FAIL" | null) ?? null,
     auto_submitted: Boolean(row.auto_submitted),
     created_at: row.created_at as string,
+    pass_mark: test?.pass_mark == null ? null : Number(test.pass_mark),
   };
 }
 
@@ -362,11 +363,11 @@ async function loadTestLabels(
   institutionId: string,
   testIds: string[],
 ) {
-  const map = new Map<string, { code: string | null; title: string | null }>();
+  const map = new Map<string, { code: string | null; title: string | null; pass_mark: number | null }>();
   if (testIds.length === 0) return map;
   const { data, error } = await supabase
     .from("admission_met_tests")
-    .select("id, code, title")
+    .select("id, code, title, pass_mark")
     .eq("institution_id", institutionId)
     .in("id", testIds);
   if (error) throw new AppError("INTERNAL_ERROR");
@@ -374,6 +375,7 @@ async function loadTestLabels(
     map.set(row.id as string, {
       code: (row.code as string | null) ?? null,
       title: (row.title as string | null) ?? null,
+      pass_mark: row.pass_mark == null ? null : Number(row.pass_mark),
     });
   }
   return map;

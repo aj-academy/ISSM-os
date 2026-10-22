@@ -18,6 +18,7 @@ import { getApplicationInterviewPanel } from "@/server/services/admissions/inter
 import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
 import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
 import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
+import { getApplicationR1JourneySignals } from "@/server/services/admissions/r1-progression";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -65,6 +66,17 @@ export async function getApplicationJourney(
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
 
+  let metAttempts: Awaited<ReturnType<typeof getApplicationR1JourneySignals>>["metAttempts"] = [];
+  let r1Decision: Awaited<ReturnType<typeof getApplicationR1JourneySignals>>["decision"] = null;
+  try {
+    const signals = await getApplicationR1JourneySignals(applicationId);
+    metAttempts = signals.metAttempts;
+    r1Decision = signals.decision;
+  } catch {
+    metAttempts = [];
+    r1Decision = null;
+  }
+
   return buildApplicationJourney({
     application,
     documentCompleteness: documentChecklist.completeness,
@@ -77,5 +89,7 @@ export async function getApplicationJourney(
     handoverPanel,
     counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
     feeDiscussionStatus: feePanel.discussion?.status ?? null,
+    metAttempts,
+    r1Decision,
   });
 }
