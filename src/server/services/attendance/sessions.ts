@@ -62,11 +62,14 @@ export async function createTwiceDailyAttendanceSession(
     batchId: parsed.data.batchId,
     semesterId: parsed.data.semesterId,
     sectionId: parsed.data.sectionId,
+    attendanceDate: parsed.data.attendanceDate,
+    mode: "TWICE_DAILY",
     facultyAssignmentId: parsed.data.facultyAssignmentId,
+    classTeacherAssignmentId: parsed.data.classTeacherAssignmentId,
   });
 
   const supabase = await createAuthenticatedServerClient();
-  const row = {
+  const row: Record<string, unknown> = {
     institution_id: session.user.institution_id,
     attendance_date: parsed.data.attendanceDate,
     mode: "TWICE_DAILY" as const,
@@ -81,6 +84,11 @@ export async function createTwiceDailyAttendanceSession(
     status: "DRAFT" as const,
     created_by: session.user.id,
   };
+  if (parsed.data.classTeacherAssignmentId) {
+    row.class_teacher_assignment_id = parsed.data.classTeacherAssignmentId;
+    row.faculty_assignment_id = null;
+    row.subject_id = null;
+  }
 
   const { data, error } = await supabase
     .from("academic_attendance_sessions")
@@ -214,7 +222,10 @@ export async function submitAttendanceSession(sessionId: string) {
     batchId: current.batch_id,
     semesterId: current.semester_id,
     sectionId: current.section_id,
+    attendanceDate: current.attendance_date,
+    mode: current.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
     facultyAssignmentId: current.faculty_assignment_id,
+    classTeacherAssignmentId: current.class_teacher_assignment_id,
   });
 
   const { data, error } = await supabase

@@ -1,4 +1,5 @@
 import "server-only";
+import { classTeacherAssignmentAuthorizesDate } from "@/lib/attendance/class-teacher-access";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -17,6 +18,7 @@ import { assertFacultyAssignmentAccess } from "@/server/authz/academic-access";
 import {
 
   assertAttendanceSectionScope,
+  findAuthorizedClassTeacherAssignment,
   requireAttendanceMarker,
 } from "@/server/authz/attendance-access";
 import { requireRole } from "@/server/authz/require-user";
@@ -33,7 +35,7 @@ import {
 } from "@/server/services/attendance/sessions";
 import { listSectionRosterForAttendance } from "@/server/services/attendance/entries";
 import { resolveOwnFacultyWeek } from "@/server/services/timetable/resolve";
-import { institutionCivilToday } from "@/server/services/timetable/timezone";
+import { getInstitutionTimezone, institutionCivilToday } from "@/server/services/timetable/timezone";
 import type { AcademicAttendanceEntry, AcademicAttendanceSession } from "@/types/attendance";
 
 function requireConfigured() {
@@ -117,6 +119,8 @@ export async function listFacultyAttendanceSectionOptions(): Promise<FacultyAtte
     const subject = nameOf(row.subjects);
     bySection.set(key, {
       facultyAssignmentId: String(row.id),
+      classTeacherAssignmentId: null,
+      accessSource: "SUBJECT_FACULTY",
       programmeId,
       batchId,
       semesterId,
@@ -250,19 +254,107 @@ export async function findPeriodWiseSession(input: {
   return (data as AcademicAttendanceSession | null) ?? null;
 }
 
+async function loadOwnClassTeacherScope(assignmentId: string, attendanceDate: string) {
+  const actor = await requireRole(["FACULTY"]);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("section_class_teacher_assignments")
+    .select(
+      "id, section_id, sections!inner(batch_id, semester_id, batches!inner(programme_id))",
+    )
+    .eq("id", assignmentId)
+    .eq("faculty_user_id", actor.user.id)
+    .eq("institution_id", actor.user.institution_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const section = Array.isArray(data?.sections) ? data.sections[0] : data?.sections;
+  const batch = section && (Array.isArray(section.batches) ? section.batches[0] : section.batches);
+  if (!data || !section || !batch?.programme_id) {
+    throw new AppError("FORBIDDEN", "Faculty must mark attendance through an assigned class.");
+  }
+  const authorized = await findAuthorizedClassTeacherAssignment({
+    programmeId: String(batch.programme_id),
+    batchId: String(section.batch_id),
+    semesterId: String(section.semester_id),
+    sectionId: String(data.section_id),
+    attendanceDate,
+    classTeacherAssignmentId: assignmentId,
+  });
+  if (!authorized) {
+    throw new AppError("FORBIDDEN", "Faculty must mark attendance through an assigned class.");
+  }
+  return {
+    id: authorized.id,
+    programmeId: String(batch.programme_id),
+    batchId: String(section.batch_id),
+    semesterId: String(section.semester_id),
+    sectionId: String(data.section_id),
+  };
+}
+
 export async function openOrCreateTwiceDailySession(input: {
   attendanceDate: string;
   dailySlot: AttendanceDailySlot;
-  facultyAssignmentId: string;
+  facultyAssignmentId?: string;
+  classTeacherAssignmentId?: string;
 }) {
   requireConfigured();
   const actor = await requireRole(["FACULTY"]);
   await assertAttendanceDateNotFuture(actor.user.institution_id, input.attendanceDate);
-  const assignment = await assertFacultyAssignmentAccess(input.facultyAssignmentId);
-  await assertNoCollegeLeave(input.attendanceDate, assignment.section_id);
+  if (Boolean(input.facultyAssignmentId) === Boolean(input.classTeacherAssignmentId)) {
+    throw new AppError("VALIDATION_ERROR", "Choose one attendance authorization.");
+  }
+
+  if (input.facultyAssignmentId) {
+    const assignment = await assertFacultyAssignmentAccess(input.facultyAssignmentId);
+    await assertNoCollegeLeave(input.attendanceDate, assignment.section_id);
+    const existing = await findTwiceDailySession({
+      attendanceDate: input.attendanceDate,
+      sectionId: assignment.section_id,
+      dailySlot: input.dailySlot,
+    });
+    if (existing) {
+      await assertAttendanceSectionScope({
+        programmeId: existing.programme_id,
+        batchId: existing.batch_id,
+        semesterId: existing.semester_id,
+        sectionId: existing.section_id,
+        attendanceDate: input.attendanceDate,
+        mode: "TWICE_DAILY",
+        facultyAssignmentId: input.facultyAssignmentId,
+      });
+      return existing;
+    }
+    try {
+      return await createTwiceDailyAttendanceSession({
+        attendanceDate: input.attendanceDate,
+        dailySlot: input.dailySlot,
+        programmeId: assignment.programme_id,
+        batchId: assignment.batch_id,
+        semesterId: assignment.semester_id,
+        sectionId: assignment.section_id,
+        facultyAssignmentId: assignment.id,
+        subjectId: assignment.subject_id,
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.code === "CONFLICT") {
+        const raced = await findTwiceDailySession({
+          attendanceDate: input.attendanceDate,
+          sectionId: assignment.section_id,
+          dailySlot: input.dailySlot,
+        });
+        if (raced) return raced;
+      }
+      throw error;
+    }
+  }
+
+  const scope = await loadOwnClassTeacherScope(input.classTeacherAssignmentId!, input.attendanceDate);
+  await assertNoCollegeLeave(input.attendanceDate, scope.sectionId);
   const existing = await findTwiceDailySession({
     attendanceDate: input.attendanceDate,
-    sectionId: assignment.section_id,
+    sectionId: scope.sectionId,
     dailySlot: input.dailySlot,
   });
   if (existing) {
@@ -271,7 +363,9 @@ export async function openOrCreateTwiceDailySession(input: {
       batchId: existing.batch_id,
       semesterId: existing.semester_id,
       sectionId: existing.section_id,
-      facultyAssignmentId: input.facultyAssignmentId,
+      attendanceDate: input.attendanceDate,
+      mode: "TWICE_DAILY",
+      classTeacherAssignmentId: scope.id,
     });
     return existing;
   }
@@ -279,18 +373,17 @@ export async function openOrCreateTwiceDailySession(input: {
     return await createTwiceDailyAttendanceSession({
       attendanceDate: input.attendanceDate,
       dailySlot: input.dailySlot,
-      programmeId: assignment.programme_id,
-      batchId: assignment.batch_id,
-      semesterId: assignment.semester_id,
-      sectionId: assignment.section_id,
-      facultyAssignmentId: assignment.id,
-      subjectId: assignment.subject_id,
+      programmeId: scope.programmeId,
+      batchId: scope.batchId,
+      semesterId: scope.semesterId,
+      sectionId: scope.sectionId,
+      classTeacherAssignmentId: scope.id,
     });
   } catch (error) {
     if (error instanceof AppError && error.code === "CONFLICT") {
       const raced = await findTwiceDailySession({
         attendanceDate: input.attendanceDate,
-        sectionId: assignment.section_id,
+        sectionId: scope.sectionId,
         dailySlot: input.dailySlot,
       });
       if (raced) return raced;
@@ -319,6 +412,8 @@ export async function openOrCreatePeriodWiseSession(input: {
       batchId: existing.batch_id,
       semesterId: existing.semester_id,
       sectionId: existing.section_id,
+      attendanceDate: input.attendanceDate,
+      mode: "PERIOD_WISE",
       facultyAssignmentId: input.facultyAssignmentId,
     });
     return existing;
@@ -390,7 +485,11 @@ export async function getAttendanceWorkspace(sessionId: string): Promise<Attenda
     batchId: session.batch_id,
     semesterId: session.semester_id,
     sectionId: session.section_id,
+    attendanceDate: session.attendance_date,
+    mode: session.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
     facultyAssignmentId: matchingAssignment?.facultyAssignmentId ?? session.faculty_assignment_id,
+    classTeacherAssignmentId:
+      matchingAssignment?.classTeacherAssignmentId ?? session.class_teacher_assignment_id,
   });
   const collegeLeaveRow = await findCollegeLeaveForSection({
     attendanceDate: session.attendance_date,
@@ -476,7 +575,10 @@ export async function saveAttendanceDraftMarks(input: {
     batchId: session.batch_id,
     semesterId: session.semester_id,
     sectionId: session.section_id,
+    attendanceDate: session.attendance_date,
+    mode: session.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
     facultyAssignmentId: session.faculty_assignment_id,
+    classTeacherAssignmentId: session.class_teacher_assignment_id,
   });
 
   const supabase = await createAuthenticatedServerClient();
@@ -584,6 +686,56 @@ export async function listFacultyTwiceDailySummaries(input: {
   await assertAttendanceDateNotFuture(actor.user.institution_id, input.attendanceDate);
   const sections = await listFacultyAttendanceSectionOptions();
   const supabase = await createAuthenticatedServerClient();
+  const timeZone = await getInstitutionTimezone(actor.user.institution_id);
+  if (timeZone) {
+    const { data: classTeachers, error: classTeacherError } = await supabase
+      .from("section_class_teacher_assignments")
+      .select(
+        "id, section_id, status, effective_from, effective_to, sections!inner(name, batch_id, semester_id, batches!inner(name, programme_id, programmes(name)), semesters(name))",
+      )
+      .eq("faculty_user_id", actor.user.id)
+      .eq("institution_id", actor.user.institution_id)
+      .eq("status", "ACTIVE")
+      .limit(100);
+    if (classTeacherError) {
+      logger.error("Class teacher attendance sections failed", { code: classTeacherError.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const seen = new Set(sections.map((section) => section.sectionId));
+    for (const row of classTeachers ?? []) {
+      if (
+        !classTeacherAssignmentAuthorizesDate({
+          status: String(row.status),
+          effectiveFrom: String(row.effective_from),
+          effectiveTo: row.effective_to ? String(row.effective_to) : null,
+          attendanceDate: input.attendanceDate,
+          timeZone,
+        })
+      ) {
+        continue;
+      }
+      const sectionId = String(row.section_id);
+      if (seen.has(sectionId)) continue;
+      const section = Array.isArray(row.sections) ? row.sections[0] : row.sections;
+      const batch = section && (Array.isArray(section.batches) ? section.batches[0] : section.batches);
+      const programme = batch && (Array.isArray(batch.programmes) ? batch.programmes[0] : batch.programmes);
+      const semester = section && (Array.isArray(section.semesters) ? section.semesters[0] : section.semesters);
+      if (!section || !batch?.programme_id || !section.batch_id || !section.semester_id) continue;
+      seen.add(sectionId);
+      sections.push({
+        facultyAssignmentId: null,
+        classTeacherAssignmentId: String(row.id),
+        accessSource: "CLASS_TEACHER",
+        programmeId: String(batch.programme_id),
+        batchId: String(section.batch_id),
+        semesterId: String(section.semester_id),
+        sectionId,
+        subjectId: null,
+        subjectName: "Class Teacher",
+        label: [programme?.name, batch.name, semester?.name, section.name].filter(Boolean).join(" · ") || "Section",
+      });
+    }
+  }
   const sectionIds = sections.map((s) => s.sectionId);
   const bySection = new Map<string, AcademicAttendanceSession>();
   if (sectionIds.length > 0) {
@@ -614,6 +766,8 @@ export async function listFacultyTwiceDailySummaries(input: {
       leaveSections.has(section.sectionId) || existing?.conduct_status === "COLLEGE_LEAVE";
     return {
       facultyAssignmentId: section.facultyAssignmentId,
+      classTeacherAssignmentId: section.classTeacherAssignmentId,
+      accessSource: section.accessSource,
       label: section.label,
       subjectName: section.subjectName,
       sessionId: existing?.id ?? null,

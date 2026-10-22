@@ -1,0 +1,112 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  classTeacherAssignmentAuthorizesDate,
+  classTeacherCanAuthorizeMode,
+} from "@/lib/attendance/class-teacher-access";
+import { openPeriodWiseSessionSchema, openTwiceDailySessionSchema } from "@/lib/validation/attendance";
+
+const zone = "Asia/Kolkata";
+
+describe("class teacher twice-daily authorization", () => {
+  it("allows an active class teacher only for TWICE_DAILY dates inside the window", () => {
+    expect(classTeacherCanAuthorizeMode("TWICE_DAILY")).toBe(true);
+    expect(classTeacherCanAuthorizeMode("PERIOD_WISE")).toBe(false);
+    expect(
+      classTeacherAssignmentAuthorizesDate({
+        status: "ACTIVE",
+        effectiveFrom: "2026-10-01T00:00:00.000Z",
+        effectiveTo: null,
+        attendanceDate: "2026-10-22",
+        timeZone: zone,
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects a closed class teacher even for a date inside the old window", () => {
+    expect(
+      classTeacherAssignmentAuthorizesDate({
+        status: "CLOSED",
+        effectiveFrom: "2026-01-01T00:00:00.000Z",
+        effectiveTo: "2026-12-31T00:00:00.000Z",
+        attendanceDate: "2026-10-22",
+        timeZone: zone,
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects a future-dated class teacher assignment for an earlier attendance date", () => {
+    expect(
+      classTeacherAssignmentAuthorizesDate({
+        status: "ACTIVE",
+        effectiveFrom: "2026-11-01T00:00:00.000Z",
+        effectiveTo: null,
+        attendanceDate: "2026-10-22",
+        timeZone: zone,
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects an attendance date after the assignment ends", () => {
+    expect(
+      classTeacherAssignmentAuthorizesDate({
+        status: "ACTIVE",
+        effectiveFrom: "2026-10-01T00:00:00.000Z",
+        effectiveTo: "2026-10-10T18:30:00.000Z",
+        attendanceDate: "2026-10-22",
+        timeZone: zone,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps period-wise tied to a subject faculty assignment id", () => {
+    expect(
+      openPeriodWiseSessionSchema.safeParse({
+        attendanceDate: "2026-10-22",
+        timetableEntryId: "11111111-1111-4111-8111-111111111111",
+        facultyAssignmentId: "22222222-2222-4222-8222-222222222222",
+      }).success,
+    ).toBe(true);
+    expect(
+      openTwiceDailySessionSchema.safeParse({
+        attendanceDate: "2026-10-22",
+        dailySlot: "MORNING",
+        facultyAssignmentId: "22222222-2222-4222-8222-222222222222",
+        classTeacherAssignmentId: "33333333-3333-4333-8333-333333333333",
+      }).success,
+    ).toBe(false);
+    expect(
+      openTwiceDailySessionSchema.safeParse({
+        attendanceDate: "2026-10-22",
+        dailySlot: "AFTERNOON",
+        classTeacherAssignmentId: "33333333-3333-4333-8333-333333333333",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("keeps PERIOD_WISE on subject faculty assignment in the migration", () => {
+    const sql = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261025120000_academic_attendance_class_teacher_twice_daily.sql",
+      ),
+      "utf8",
+    );
+    expect(sql).toContain("when p_mode = 'PERIOD_WISE' then public.faculty_has_assignment");
+    expect(sql).toContain("faculty_is_active_class_teacher_for_section");
+    expect(sql).toContain("assignment.faculty_user_id = auth.uid()");
+    expect(sql).toContain("assignment.institution_id = public.current_app_user_institution_id()");
+    expect(sql).toContain("assignment.status = 'ACTIVE'");
+    expect(sql).toContain("operational_row_campus_visible");
+    expect(sql).toContain("class_teacher_assignment_id is null or mode = 'TWICE_DAILY'");
+    expect(sql).toContain("owned.faculty_profile_id = public.current_faculty_profile_id()");
+    expect(sql).toContain("owned.id = academic_attendance_sessions.faculty_assignment_id");
+    expect(sql).toContain("faculty_assignment_id is null");
+    expect(sql).toContain("student_academic_enrolments_select_class_teacher");
+    expect(sql).not.toContain("create or replace function public.faculty_has_assignment");
+    expect(sql).not.toContain("create or replace function public.faculty_can_access_student");
+    expect(sql).not.toContain("drop index");
+    expect(sql).not.toMatch(/on public\.student_profiles[\s\S]*for insert/);
+  });
+});

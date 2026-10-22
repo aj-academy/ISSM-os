@@ -10,6 +10,7 @@ import {
 } from "@/lib/validation/attendance";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
+  assertAttendanceSectionScope,
   requireAttendanceCorrectionReviewer,
   requireAttendanceMarker,
 } from "@/server/authz/attendance-access";
@@ -39,7 +40,7 @@ export async function requestAttendanceCorrection(
 
   const { data: entry, error: entryError } = await supabase
     .from("academic_attendance_entries")
-    .select("*, academic_attendance_sessions!attendance_session_id!inner(id, status, programme_id, batch_id, semester_id, section_id)")
+    .select("*, academic_attendance_sessions!attendance_session_id!inner(id, status, mode, attendance_date, programme_id, batch_id, semester_id, section_id, faculty_assignment_id)")
     .eq("id", parsed.data.entryId)
     .maybeSingle();
 
@@ -53,7 +54,33 @@ export async function requestAttendanceCorrection(
 
   const attendanceSession = entry.academic_attendance_sessions as {
     status: string;
+    mode?: string;
+    attendance_date?: string;
+    programme_id?: string;
+    batch_id?: string;
+    semester_id?: string;
+    section_id?: string;
+    faculty_assignment_id?: string | null;
+    class_teacher_assignment_id?: string | null;
   };
+  if (
+    attendanceSession.programme_id &&
+    attendanceSession.batch_id &&
+    attendanceSession.semester_id &&
+    attendanceSession.section_id &&
+    attendanceSession.attendance_date
+  ) {
+    await assertAttendanceSectionScope({
+      programmeId: attendanceSession.programme_id,
+      batchId: attendanceSession.batch_id,
+      semesterId: attendanceSession.semester_id,
+      sectionId: attendanceSession.section_id,
+      attendanceDate: attendanceSession.attendance_date,
+      mode: attendanceSession.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
+      facultyAssignmentId: attendanceSession.faculty_assignment_id,
+      classTeacherAssignmentId: attendanceSession.class_teacher_assignment_id,
+    });
+  }
   if (!["SUBMITTED", "LOCKED"].includes(attendanceSession.status)) {
     throw new AppError(
       "VALIDATION_ERROR",

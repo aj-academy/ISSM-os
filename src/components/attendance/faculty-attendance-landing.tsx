@@ -190,7 +190,9 @@ export function FacultyAttendanceLanding({
 
         dailySlot: initialMode === "AFTERNOON" ? "AFTERNOON" : "MORNING",
 
-        facultyAssignmentId: row.facultyAssignmentId,
+        ...(row.accessSource === "CLASS_TEACHER" && row.classTeacherAssignmentId
+          ? { classTeacherAssignmentId: row.classTeacherAssignmentId }
+          : { facultyAssignmentId: row.facultyAssignmentId ?? undefined }),
 
       });
 
@@ -420,7 +422,7 @@ export function FacultyAttendanceLanding({
               No classes are scheduled for this date
             </p>
             <p className="text-[13px] text-[var(--issm-muted)]">
-              Pick another date above, or switch to Morning / Afternoon if your institution uses twice-daily attendance.
+              Pick another date above, or switch to Morning / Afternoon if your institution uses twice-daily attendance. Period-wise attendance stays limited to subject assignments.
             </p>
             <Button asChild size="compact" variant="outline">
               <Link href="/academics/faculty/timetable">View my timetable</Link>
@@ -563,7 +565,7 @@ export function FacultyAttendanceLanding({
             No assigned sections for this slot
           </p>
           <p className="text-[13px] text-[var(--issm-muted)]">
-            You need a faculty mapping for the selected date and mode before attendance can start.
+            You need a subject faculty mapping or an active Class Teacher assignment for this section. Period-wise attendance is not opened from a Class Teacher assignment alone.
           </p>
           <Button asChild size="compact" variant="outline">
             <Link href="/academics/faculty/timetable">View my timetable</Link>
@@ -608,7 +610,7 @@ export function FacultyAttendanceLanding({
 
                 return (
 
-                  <tr key={row.facultyAssignmentId}>
+                  <tr key={row.classTeacherAssignmentId ?? row.facultyAssignmentId ?? row.sectionId}>
 
                     <td>{row.label}</td>
 

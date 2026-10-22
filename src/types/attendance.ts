@@ -61,6 +61,7 @@ export type AcademicAttendanceSession = {
   semester_id: string;
   section_id: string;
   faculty_assignment_id: string | null;
+  class_teacher_assignment_id?: string | null;
   subject_id: string | null;
   status: AttendanceSessionStatus;
   conduct_status: AttendanceConductStatus;
@@ -159,7 +160,9 @@ export type AttendanceRosterStudent = {
 };
 
 export type FacultyAttendanceSectionOption = {
-  facultyAssignmentId: string;
+  facultyAssignmentId: string | null;
+  classTeacherAssignmentId: string | null;
+  accessSource: "SUBJECT_FACULTY" | "CLASS_TEACHER";
   programmeId: string;
   batchId: string;
   semesterId: string;
@@ -192,7 +195,9 @@ export type FacultyPeriodClassOption = {
 };
 
 export type FacultyTwiceDailySessionSummary = {
-  facultyAssignmentId: string;
+  facultyAssignmentId: string | null;
+  classTeacherAssignmentId: string | null;
+  accessSource: "SUBJECT_FACULTY" | "CLASS_TEACHER";
   label: string;
   subjectName: string;
   sessionId: string | null;

@@ -57,7 +57,10 @@ export async function markAttendanceEntry(input: z.infer<typeof markAttendanceEn
     batchId: attendanceSession.batch_id,
     semesterId: attendanceSession.semester_id,
     sectionId: attendanceSession.section_id,
+    attendanceDate: attendanceSession.attendance_date,
+    mode: attendanceSession.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
     facultyAssignmentId: attendanceSession.faculty_assignment_id,
+    classTeacherAssignmentId: attendanceSession.class_teacher_assignment_id,
   });
 
   const supabase = await createAuthenticatedServerClient();
