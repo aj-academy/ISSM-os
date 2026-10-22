@@ -455,9 +455,14 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 
 .issm-shell-admissions .issm-nav-btn {
   font-size: 12px;
-  padding: 8px 10px;
-  min-height: 40px;
+  padding: 6px 10px;
+  min-height: 34px;
+  margin: 1px 0;
   gap: 10px;
+}
+
+.issm-shell-admissions .issm-nav-group-toggle {
+  padding: 3px 8px;
 }
 
 /* Prevent wide sticky table headers from creating page-level horizontal scroll. */
@@ -486,7 +491,7 @@ body:has(.issm-shell-admissions) {
   line-height: 1.45;
 }
 
-/* Team / long pages: sidebar stays viewport-fixed; nav scrolls; identity stays visible. */
+/* Sidebar is viewport-fixed. Sections open one at a time, so the nav does not scroll. */
 .issm-shell-admissions .issm-sidebar {
   height: 100dvh;
   max-height: 100dvh;
@@ -500,8 +505,12 @@ body:has(.issm-shell-admissions) {
 .issm-shell-admissions .issm-sidebar > .min-h-0 {
   min-height: 0;
   flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar > .min-h-0 {
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .issm-shell-admissions .issm-side-user {
@@ -589,24 +598,34 @@ body:has(.issm-shell-admissions) {
 .issm-sidebar-collapse {
   display: none;
   align-items: center;
-  gap: 8px;
-  margin: 4px 4px 8px;
-  padding: 8px 10px;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 2px 4px 6px auto;
+  padding: 0;
   border: 1px solid var(--issm-line);
   border-radius: 8px;
   background: #fff;
   color: var(--issm-muted);
-  font-size: 11px;
-  font-weight: 700;
   cursor: pointer;
-  min-height: 36px;
+  flex-shrink: 0;
+}
+
+.issm-sidebar-collapse:hover {
+  color: var(--issm-navy);
+  border-color: var(--issm-brand);
+  background: var(--issm-brand-soft);
 }
 
 .issm-shell-admissions .issm-sidebar-collapse {
   display: inline-flex;
 }
 
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar-collapse-label,
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar-collapse {
+  margin-right: auto;
+  margin-left: auto;
+}
+
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main > div {
   display: none;
 }
@@ -1046,6 +1065,11 @@ body:has(.issm-shell-admissions) {
     transition: transform 160ms ease;
     box-shadow: 0 18px 50px rgba(16, 24, 40, 0.18);
     background: #fff;
+  }
+
+  .issm-shell-admissions .issm-sidebar > .min-h-0 {
+    overflow-y: auto;
+    scrollbar-width: none;
   }
 
   .issm-shell-admissions[data-nav-open="true"] .issm-sidebar {

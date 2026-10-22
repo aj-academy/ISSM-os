@@ -38,6 +38,7 @@ export function IssmSidebarNav({
   collapsed = false,
   onNavigate,
   accordionGroups = false,
+  exclusiveGroups = false,
 }: {
   links: NavLink[];
   current: string;
@@ -45,6 +46,8 @@ export function IssmSidebarNav({
   onNavigate?: () => void;
   /** When true, group headings expand/collapse their child links. */
   accordionGroups?: boolean;
+  /** Only one group stays open, so a fixed sidebar does not need its own scroll. */
+  exclusiveGroups?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -68,21 +71,31 @@ export function IssmSidebarNav({
 
   useEffect(() => {
     if (!accordionGroups || !hasGroups) return;
-    const stored = readGroupState();
+    const stored = exclusiveGroups ? {} : readGroupState();
     const initial: Record<string, boolean> = {};
     for (const group of groups) {
       const hasActive = group.items.some((item) => item.key === activeKey);
-      if (hasActive) initial[group.label] = true;
+      if (exclusiveGroups) initial[group.label] = hasActive;
+      else if (hasActive) initial[group.label] = true;
       else if (group.label in stored) initial[group.label] = stored[group.label]!;
       else initial[group.label] = true;
     }
+    if (exclusiveGroups && !Object.values(initial).some(Boolean) && groups[0]) {
+      initial[groups[0].label] = true;
+    }
     const timeoutId = window.setTimeout(() => setOpenGroups(initial), 0);
     return () => window.clearTimeout(timeoutId);
-  }, [accordionGroups, hasGroups, groups, activeKey]);
+  }, [accordionGroups, exclusiveGroups, hasGroups, groups, activeKey]);
 
   function toggleGroup(label: string) {
     setOpenGroups((prev) => {
-      const next = { ...prev, [label]: !(prev[label] ?? true) };
+      const currentlyOpen = prev[label] ?? !exclusiveGroups;
+      if (exclusiveGroups) {
+        const next: Record<string, boolean> = {};
+        for (const group of groups) next[group.label] = group.label === label ? !currentlyOpen : false;
+        return next;
+      }
+      const next = { ...prev, [label]: !currentlyOpen };
       writeGroupState(next);
       return next;
     });
@@ -159,7 +172,7 @@ export function IssmSidebarNav({
   return (
     <nav className="mt-2 flex flex-col gap-2" aria-label="Module navigation">
       {groups.map((group) => {
-        const open = collapsed ? true : (openGroups[group.label] ?? true);
+        const open = collapsed ? true : (openGroups[group.label] ?? !exclusiveGroups);
         const panelId = `issm-nav-group-${group.label.replace(/\s+/g, "-").toLowerCase()}`;
         return (
           <div key={group.label} className="issm-nav-group">
