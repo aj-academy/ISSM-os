@@ -2,12 +2,17 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { ConfirmedAdmissionsWorkspace } from "@/components/admissions/confirmed-admissions-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import {
+  isCommandCenterFilterEmpty,
+  parseCommandCenterFilters,
+} from "@/lib/admissions/command-center-filters";
 import { admissionConfirmationListFilterSchema } from "@/lib/validation/admissions";
 import {
   ADMISSIONS_STAFF_ROLE_LABELS,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAdmissionConfirmations } from "@/server/services/admissions/admission-confirmations";
+import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 
 export const dynamic = "force-dynamic";
@@ -38,8 +43,25 @@ export default async function AdmissionsConfirmedPage({
   let universities: Array<{ id: string; code: string; name: string }> = [];
 
   if (configured) {
+    const commandFilters = parseCommandCenterFilters(params);
+    let drillError: string | undefined;
+    let drill: Awaited<ReturnType<typeof commandCenterDrillDownForParams>> = null;
+    if (!isCommandCenterFilterEmpty(commandFilters)) {
+      try {
+        drill = await commandCenterDrillDownForParams(params);
+      } catch (error) {
+        drillError = isAppError(error)
+          ? error.safeMessage
+          : "Confirmed admissions could not be loaded.";
+      }
+    }
     const [listResult, universityRows] = await Promise.all([
-      listAdmissionConfirmations(query)
+      drillError
+        ? Promise.resolve({
+            rows: [] as Awaited<ReturnType<typeof listAdmissionConfirmations>>,
+            error: drillError,
+          })
+        : listAdmissionConfirmations(query, drill ? { applicationIds: drill.applicationIds } : null)
         .then((rows) => ({ rows, error: undefined as string | undefined }))
         .catch((error: unknown) => ({
           rows: [] as Awaited<ReturnType<typeof listAdmissionConfirmations>>,

@@ -53,17 +53,18 @@ function parseOrThrow<T>(
  * tasks into a single, chronologically-sortable work queue view for the
  * requested scope (mine/team) and bucket (today/overdue/upcoming/completed).
  */
-export async function getWorkQueue(input: unknown): Promise<AdmissionWorkQueueItem[]> {
+export async function getWorkQueue(input: unknown, leadIds?: string[] | null): Promise<AdmissionWorkQueueItem[]> {
   requireConfigured();
   await requireAdmissionsUser();
+  if (leadIds && leadIds.length === 0) return [];
   const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
 
   const includeFollowups = query.activityType === "ALL" || query.activityType === "FOLLOW_UP";
   const includeTasks = query.activityType === "ALL" || query.activityType === "TASK";
 
   const [followups, tasks] = await Promise.all([
-    includeFollowups ? listFollowups(query) : Promise.resolve([]),
-    includeTasks ? listCrmTasksForWorkQueue(query) : Promise.resolve([]),
+    includeFollowups ? listFollowups(query, leadIds) : Promise.resolve([]),
+    includeTasks ? listCrmTasksForWorkQueue(query, leadIds) : Promise.resolve([]),
   ]);
 
   const followupItems: AdmissionWorkQueueItem[] = followups.map((row) => ({
@@ -235,9 +236,13 @@ export async function getWorkQueueCounts(
     activityType?: "FOLLOW_UP" | "TASK" | "ALL";
     date?: string;
   } = {},
+  leadIds?: string[] | null,
 ) {
   requireConfigured();
   await requireAdmissionsUser();
+  if (leadIds && leadIds.length === 0) {
+    return { TODAY: 0, OVERDUE: 0, UPCOMING: 0, COMPLETED: 0 };
+  }
   const activityType = filters.activityType ?? "ALL";
   const includeFollowups = activityType === "ALL" || activityType === "FOLLOW_UP";
   const includeTasks = activityType === "ALL" || activityType === "TASK";
@@ -246,8 +251,8 @@ export async function getWorkQueueCounts(
   async function countBucket(bucket: (typeof buckets)[number]) {
     const query = { scope, bucket, ...filters };
     const [followupCount, taskCount] = await Promise.all([
-      includeFollowups ? countFollowupsForWorkQueue(query) : Promise.resolve(0),
-      includeTasks ? countCrmTasksForWorkQueue(query) : Promise.resolve(0),
+      includeFollowups ? countFollowupsForWorkQueue(query, leadIds) : Promise.resolve(0),
+      includeTasks ? countCrmTasksForWorkQueue(query, leadIds) : Promise.resolve(0),
     ]);
     return followupCount + taskCount;
   }

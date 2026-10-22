@@ -1,5 +1,8 @@
 -- ISSM College OS
 -- R1 MET → R2 progression decisions.
+-- Version 20261024150000. An earlier draft used 20261024120000, which main
+-- already uses for admissions_intake_ignore_archived_leads. This file has not
+-- been applied, so the version was moved before the two histories merged.
 -- Additive. Does not rewrite MET attempts or programme-assessment scores.
 -- A COMPLETED row can only cite a real SUBMITTED PASS; the trigger copies
 -- score, percentage, result and submitted_at from that attempt.

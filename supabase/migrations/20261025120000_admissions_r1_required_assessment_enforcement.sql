@@ -1,4 +1,4 @@
--- Forward repair for 20261024120000_admissions_r1_progression.sql.
+-- Forward repair for 20261024150000_admissions_r1_progression.sql.
 --
 -- The original BEFORE INSERT trigger copied a cited MET or legacy PASS and
 -- returned before checking the rest of the offering. A closer could insert
@@ -8,7 +8,7 @@
 --
 -- This replaces the trigger function in place. It does not rewrite stored
 -- decisions and it does not add an update grant or a delete grant. There is no down migration.
--- Recovery: apply this file after 20261024120000. Decisions already stored
+-- Recovery: apply this file after 20261024150000. Decisions already stored
 -- under the old function are not re-checked; none are expected because that
 -- migration had not been applied when this repair was written. Do not add a
 -- delete grant to remove a bad row.

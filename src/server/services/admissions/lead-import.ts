@@ -286,6 +286,7 @@ export async function previewLeadImport(
       .from("admission_leads")
       .select("id, mobile_canonical")
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .in("mobile_canonical", [...validMobiles])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) {
@@ -307,6 +308,7 @@ export async function previewLeadImport(
       .from("admission_leads")
       .select("id, email_normalized")
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .in("email_normalized", [...validEmails])
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) {

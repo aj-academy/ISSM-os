@@ -1,0 +1,638 @@
+import "server-only";
+
+import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
+import {
+  buildBusinessFunnelStages,
+  BUSINESS_QUEUE_STAGE_ORDER,
+  computeSeatCapacityHealth,
+  countBusinessFunnelFromSnapshots,
+  countBusinessOverviewFromSnapshots,
+  countBusinessQueueFromSnapshots,
+  getCurrentBusinessRound,
+} from "@/lib/admissions/business-journey";
+import {
+  applyCommandCenterPopulation,
+  isCommandCenterFilterEmpty,
+  parseCommandCenterFilters,
+  type CommandCenterApplicationRow,
+  type CommandCenterFilters,
+  type CommandCenterLeadRow,
+  type CommandCenterOfferingRef,
+} from "@/lib/admissions/command-center-filters";
+import {
+  ADMISSION_DATE_RANGE_PRESET_LABELS,
+  resolveDateRangePreset,
+} from "@/lib/admissions/date-range-presets";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { requireAdmissionsReportsViewer } from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
+import { getAdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
+import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
+import type { AdmissionApplicationStatus } from "@/types/admissions";
+
+const PAGE_SIZE = 500;
+const OPEN_LEAD_STATUSES = new Set(["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"]);
+
+function nested<T>(value: T | T[] | null | undefined): T | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
+async function loadInstitutionLeads(institutionId: string): Promise<CommandCenterLeadRow[]> {
+  const supabase = await createAuthenticatedServerClient();
+  const select =
+    "id, status, source, primary_source_id, assigned_to_user_id, programme_id, admission_program_offering_id, created_at, converted_application_id, next_follow_up_at";
+  try {
+    return await collectBoundedPages(
+      async (from, to) => {
+        const { data, error } = await supabase
+          .from("admission_leads")
+          .select(select)
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (error) {
+          return { rows: [], error: { code: error.code, message: error.message } };
+        }
+        return {
+          rows: (data ?? []).map((row) => ({
+            id: String(row.id),
+            status: String(row.status),
+            source: String(row.source ?? ""),
+            primarySourceId: (row.primary_source_id as string | null) ?? null,
+            assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
+            programmeId: (row.programme_id as string | null) ?? null,
+            offeringId: (row.admission_program_offering_id as string | null) ?? null,
+            createdAt: String(row.created_at),
+            convertedApplicationId: (row.converted_application_id as string | null) ?? null,
+            nextFollowUpAt: (row.next_follow_up_at as string | null) ?? null,
+          })),
+        };
+      },
+      { pageSize: PAGE_SIZE },
+    );
+  } catch (error) {
+    if (error instanceof BoundedPageFetchError) {
+      logger.error("Command Center lead filter fetch failed", { code: error.causeError?.code });
+      throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+    }
+    throw error;
+  }
+}
+
+async function loadOfferings(institutionId: string): Promise<Map<string, CommandCenterOfferingRef>> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_program_offerings")
+    .select(
+      "id, programme_id, admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner(admission_cycle_id)",
+    )
+    .eq("institution_id", institutionId);
+  if (error) {
+    logger.error("Command Center offering filter fetch failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+  }
+  const map = new Map<string, CommandCenterOfferingRef>();
+  for (const row of data ?? []) {
+    const intake = nested(
+      row.admission_intakes as { admission_cycle_id: string } | { admission_cycle_id: string }[] | null,
+    );
+    map.set(String(row.id), {
+      programmeId: (row.programme_id as string | null) ?? null,
+      cycleId: intake?.admission_cycle_id ?? null,
+    });
+  }
+  return map;
+}
+
+async function loadApplications(institutionId: string): Promise<
+  Array<CommandCenterApplicationRow & { offeringId: string; status: AdmissionApplicationStatus }>
+> {
+  const supabase = await createAuthenticatedServerClient();
+  const select = `
+    id,
+    status,
+    created_at,
+    admission_program_offering_id,
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+      programme_id,
+      admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
+        admission_cycle_id
+      )
+    )
+  `;
+  try {
+    return await collectBoundedPages(
+      async (from, to) => {
+        const { data, error } = await supabase
+          .from("admission_applications")
+          .select(select)
+          .eq("institution_id", institutionId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (error) return { rows: [], error: { code: error.code, message: error.message } };
+        return {
+          rows: (data ?? []).map((row) => {
+            const offering = nested(
+              row.admission_program_offerings as unknown as
+                | {
+                    programme_id: string | null;
+                    admission_intakes:
+                      | { admission_cycle_id: string }
+                      | { admission_cycle_id: string }[]
+                      | null;
+                  }
+                | {
+                    programme_id: string | null;
+                    admission_intakes:
+                      | { admission_cycle_id: string }
+                      | { admission_cycle_id: string }[]
+                      | null;
+                  }[]
+                | null,
+            );
+            const intake = nested(offering?.admission_intakes ?? null);
+            return {
+              id: String(row.id),
+              status: row.status as AdmissionApplicationStatus,
+              programmeId: offering?.programme_id ?? null,
+              cycleId: intake?.admission_cycle_id ?? null,
+              createdAt: String(row.created_at),
+              currentRound: null,
+              confirmationStatus: null,
+              offeringId: String(row.admission_program_offering_id),
+            };
+          }),
+        };
+      },
+      { pageSize: PAGE_SIZE },
+    );
+  } catch (error) {
+    if (error instanceof BoundedPageFetchError) {
+      logger.error("Command Center application filter fetch failed", { code: error.causeError?.code });
+      throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+    }
+    throw error;
+  }
+}
+
+async function countChunked(
+  ids: string[],
+  run: (chunk: string[]) => PromiseLike<{ count: number | null; error: { code?: string } | null }>,
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  let total = 0;
+  for (let index = 0; index < ids.length; index += 100) {
+    const { count, error } = await run(ids.slice(index, index + 100));
+    if (error) {
+      logger.error("Command Center filtered count failed", { code: error.code });
+      continue;
+    }
+    total += count ?? 0;
+  }
+  return total;
+}
+
+type FilteredPopulation = {
+  institutionId: string;
+  todayStart: string;
+  todayEnd: string;
+  population: { leads: CommandCenterLeadRow[]; applications: CommandCenterApplicationRow[] };
+  populationSnapshots: NonNullable<Awaited<ReturnType<typeof loadBusinessJourneySnapshots>> extends Map<string, infer V> ? V : never>[];
+  scope: { cycleId?: string; programmeId?: string } | null;
+};
+
+/**
+ * Institution-scoped population for an active filter.
+ * The caller cannot pass another institution id. RLS stays on the authenticated client.
+ */
+async function selectCommandCenterPopulation(filters: CommandCenterFilters): Promise<FilteredPopulation> {
+  const ctx = await requireAdmissionsReportsViewer();
+  const institutionId = ctx.session.user.institution_id;
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const timeZone = await getInstitutionTimezone(institutionId);
+  const today = resolveDateRangePreset("TODAY", null, null, new Date(), timeZone);
+  const created =
+    filters.datePreset === "ALL"
+      ? null
+      : resolveDateRangePreset(filters.datePreset, filters.from, filters.to, new Date(), timeZone);
+
+  const [leadRows, offeringMap, applicationRows] = await Promise.all([
+    loadInstitutionLeads(institutionId),
+    loadOfferings(institutionId),
+    loadApplications(institutionId),
+  ]);
+
+  const vendorCodes = new Set<string>();
+  if (filters.vendorIds.length > 0) {
+    const supabase = await createAuthenticatedServerClient();
+    const { data } = await supabase
+      .from("admission_lead_sources")
+      .select("code")
+      .eq("institution_id", institutionId)
+      .in("id", filters.vendorIds);
+    for (const row of data ?? []) {
+      if (row.code) vendorCodes.add(String(row.code));
+    }
+  }
+  const createdRange =
+    created?.from && created.to ? { fromIso: created.from, toIso: created.to } : null;
+  const columnFiltered = applyCommandCenterPopulation({
+    leads: leadRows,
+    applications: applicationRows.map((row) => ({ ...row, currentRound: null, confirmationStatus: null })),
+    filters: { ...filters, stages: [], outcomes: [] },
+    offerings: offeringMap,
+    vendorCodes,
+    createdRange,
+  });
+
+  const snapshots = await loadBusinessJourneySnapshots({
+    institutionId,
+    applications: columnFiltered.applications.map((app) => {
+      const full = applicationRows.find((row) => row.id === app.id);
+      return {
+        id: app.id,
+        status: (full?.status ?? app.status) as AdmissionApplicationStatus,
+        offeringId: full?.offeringId ?? null,
+      };
+    }),
+  });
+
+  const withJourney: CommandCenterApplicationRow[] = columnFiltered.applications.map((app) => {
+    const snapshot = snapshots.get(app.id);
+    return {
+      ...app,
+      currentRound: snapshot ? getCurrentBusinessRound(snapshot) : null,
+      confirmationStatus: snapshot?.confirmationStatus ?? null,
+    };
+  });
+
+  const population = applyCommandCenterPopulation({
+    leads: columnFiltered.leads,
+    applications: withJourney,
+    filters,
+    offerings: offeringMap,
+    vendorCodes,
+    createdRange,
+  });
+
+  const populationSnapshots = population.applications
+    .map((app) => snapshots.get(app.id))
+    .filter((snapshot): snapshot is NonNullable<typeof snapshot> => Boolean(snapshot));
+  const scope =
+    filters.cycleIds.length === 1 || filters.programmeIds.length === 1
+      ? {
+          cycleId: filters.cycleIds.length === 1 ? filters.cycleIds[0] : undefined,
+          programmeId: filters.programmeIds.length === 1 ? filters.programmeIds[0] : undefined,
+        }
+      : null;
+  const todayStart = today.from ?? new Date(0).toISOString();
+  const todayEnd = today.to ?? new Date().toISOString();
+  return {
+    institutionId,
+    todayStart,
+    todayEnd,
+    population,
+    populationSnapshots,
+    scope,
+  };
+}
+
+export type CommandCenterDrillDown = {
+  leadIds: string[];
+  applicationIds: string[];
+  journey: AdmissionsCommandCenterMetrics["businessJourney"];
+};
+
+/**
+ * Same population the dashboard counted. Empty id lists mean no matches.
+ * Null means no command-center filter is active.
+ */
+export async function commandCenterDrillDownForParams(
+  params: Record<string, string | string[] | undefined>,
+): Promise<CommandCenterDrillDown | null> {
+  return resolveCommandCenterDrillDown(parseCommandCenterFilters(params));
+}
+
+export async function resolveCommandCenterDrillDown(
+  filters: CommandCenterFilters,
+): Promise<CommandCenterDrillDown | null> {
+  if (isCommandCenterFilterEmpty(filters)) return null;
+  const selected = await selectCommandCenterPopulation(filters);
+  const funnelCounts = countBusinessFunnelFromSnapshots(selected.populationSnapshots);
+  const queueCounts = countBusinessQueueFromSnapshots(selected.populationSnapshots);
+  const overview = countBusinessOverviewFromSnapshots(selected.populationSnapshots);
+  return {
+    leadIds: selected.population.leads.map((lead) => lead.id),
+    applicationIds: selected.population.applications.map((app) => app.id),
+    journey: {
+      overview: {
+        totalLeads: selected.population.leads.length,
+        applications: overview.applications,
+        inAdmissionRounds: overview.inAdmissionRounds,
+        activeInJourney: overview.activeInJourney,
+        readyToConfirm: overview.readyToConfirm,
+        confirmed: overview.confirmed,
+        conversionPercent: overview.conversionPercent,
+      },
+      seatHealth: computeSeatCapacityHealth({ capacities: [], confirmed: overview.confirmed }),
+      scope: selected.scope ?? {},
+      funnel: buildBusinessFunnelStages(funnelCounts, selected.scope),
+      processQueue: BUSINESS_QUEUE_STAGE_ORDER.map((stage) => ({
+        key: stage.key,
+        label: stage.label,
+        value: queueCounts[stage.key] ?? 0,
+        href: `/admissions/applications?businessRound=${encodeURIComponent(stage.roundId)}`,
+      })),
+    },
+  };
+}
+
+/**
+ * Unfiltered dashboard keeps the existing reporting queries.
+ * Any active filter rebuilds lead metrics and application metrics separately,
+ * then intersects them. RLS stays on the authenticated client.
+ */
+export async function getCommandCenterMetrics(
+  filters: CommandCenterFilters,
+  names?: { counsellors?: Map<string, string>; programmes?: Map<string, string> },
+): Promise<AdmissionsCommandCenterMetrics> {
+  if (isCommandCenterFilterEmpty(filters)) {
+    return getAdmissionsCommandCenterMetrics(null);
+  }
+
+  const { institutionId, todayStart, todayEnd, population, populationSnapshots, scope } =
+    await selectCommandCenterPopulation(filters);
+  const funnelCounts = countBusinessFunnelFromSnapshots(populationSnapshots);
+  const queueCounts = countBusinessQueueFromSnapshots(populationSnapshots);
+  const overview = countBusinessOverviewFromSnapshots(populationSnapshots);
+
+  const leadIds = population.leads.map((lead) => lead.id);
+  const applicationIds = population.applications.map((app) => app.id);
+  const openLeads = population.leads.filter((lead) => OPEN_LEAD_STATUSES.has(lead.status));
+  const supabase = await createAuthenticatedServerClient();
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const [
+    pendingDocuments,
+    upcomingInterviews,
+    openTasks,
+    tasksDueToday,
+    callbacksDue,
+    recentConfirmations,
+  ] = await Promise.all([
+    countChunked(applicationIds, (chunk) =>
+      supabase
+        .from("admission_application_documents")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("application_id", chunk)
+        .eq("is_current", true)
+        .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
+    ),
+    countChunked(applicationIds, (chunk) =>
+      supabase
+        .from("admission_interviews")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("application_id", chunk)
+        .in("status", ["SCHEDULED", "IN_PROGRESS"])
+        .gte("scheduled_at", todayStart),
+    ),
+    countChunked(leadIds, (chunk) =>
+      supabase
+        .from("admission_crm_tasks")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("lead_id", chunk)
+        .in("status", ["OPEN", "IN_PROGRESS"]),
+    ),
+    countChunked(leadIds, (chunk) =>
+      supabase
+        .from("admission_crm_tasks")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("lead_id", chunk)
+        .in("status", ["OPEN", "IN_PROGRESS"])
+        .gte("due_at", todayStart)
+        .lte("due_at", todayEnd),
+    ),
+    countChunked(leadIds, (chunk) =>
+      supabase
+        .from("admission_lead_followups")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("lead_id", chunk)
+        .eq("status", "OPEN")
+        .eq("follow_up_type", "CALL")
+        .gte("due_at", todayStart)
+        .lte("due_at", todayEnd),
+    ),
+    countChunked(applicationIds, (chunk) =>
+      supabase
+        .from("admission_confirmations")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("application_id", chunk)
+        .eq("status", "CONFIRMED")
+        .gte("confirmed_at", weekAgo),
+    ),
+  ]);
+
+  const confirmedIds = new Set(
+    population.applications
+      .filter((app) => app.confirmationStatus === "CONFIRMED")
+      .map((app) => app.id),
+  );
+  const programmeNames = new Map(names?.programmes ?? []);
+  const counsellorNames = new Map(names?.counsellors ?? []);
+  const programmeIds = [
+    ...new Set(population.leads.map((lead) => lead.programmeId).filter((id): id is string => Boolean(id))),
+  ].filter((id) => !programmeNames.has(id));
+  if (programmeIds.length > 0) {
+    const { data } = await supabase
+      .from("programmes")
+      .select("id, name")
+      .eq("institution_id", institutionId)
+      .in("id", programmeIds.slice(0, 200));
+    for (const row of data ?? []) programmeNames.set(String(row.id), String(row.name));
+  }
+  const counsellorIds = [
+    ...new Set(
+      population.leads.map((lead) => lead.assignedToUserId).filter((id): id is string => Boolean(id)),
+    ),
+  ].filter((id) => !counsellorNames.has(id));
+  if (counsellorIds.length > 0) {
+    const { data } = await supabase
+      .from("admissions_staff_memberships")
+      .select("user_id, users!admissions_staff_memberships_user_id_fkey(full_name)")
+      .eq("institution_id", institutionId)
+      .in("user_id", counsellorIds.slice(0, 200));
+    for (const row of data ?? []) {
+      const user = Array.isArray(row.users) ? row.users[0] : row.users;
+      counsellorNames.set(String(row.user_id), user?.full_name ?? "Team member");
+    }
+  }
+
+  const completedFollowUpsByLead = new Map<string, number>();
+  for (let offset = 0; offset < leadIds.length; offset += 100) {
+    const chunk = leadIds.slice(offset, offset + 100);
+    const { data } = await supabase
+      .from("admission_lead_followups")
+      .select("lead_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "COMPLETED")
+      .in("lead_id", chunk);
+    for (const row of data ?? []) {
+      const leadId = String(row.lead_id);
+      completedFollowUpsByLead.set(leadId, (completedFollowUpsByLead.get(leadId) ?? 0) + 1);
+    }
+  }
+
+  const bySource = new Map<string, { leads: number; confirmed: number }>();
+  const byProgramme = new Map<string, { name: string; leads: number; confirmed: number }>();
+  const byCounsellor = new Map<string, { name: string; assigned: number; followUps: number; overdue: number; apps: number; confirmed: number }>();
+
+  for (const lead of population.leads) {
+    const source = bySource.get(lead.source) ?? { leads: 0, confirmed: 0 };
+    source.leads += 1;
+    if (lead.convertedApplicationId && confirmedIds.has(lead.convertedApplicationId)) source.confirmed += 1;
+    bySource.set(lead.source, source);
+
+    if (lead.programmeId) {
+      const programme = byProgramme.get(lead.programmeId) ?? {
+        name: programmeNames.get(lead.programmeId) ?? "Programme",
+        leads: 0,
+        confirmed: 0,
+      };
+      programme.leads += 1;
+      if (lead.convertedApplicationId && confirmedIds.has(lead.convertedApplicationId)) programme.confirmed += 1;
+      byProgramme.set(lead.programmeId, programme);
+    }
+
+    if (lead.assignedToUserId) {
+      const counsellor = byCounsellor.get(lead.assignedToUserId) ?? {
+        name: counsellorNames.get(lead.assignedToUserId) ?? "Team member",
+        assigned: 0,
+        followUps: 0,
+        overdue: 0,
+        apps: 0,
+        confirmed: 0,
+      };
+      counsellor.assigned += 1;
+      counsellor.followUps += completedFollowUpsByLead.get(lead.id) ?? 0;
+      if (lead.nextFollowUpAt && lead.nextFollowUpAt < todayStart && OPEN_LEAD_STATUSES.has(lead.status)) {
+        counsellor.overdue += 1;
+      }
+      if (lead.convertedApplicationId) counsellor.apps += 1;
+      if (lead.convertedApplicationId && confirmedIds.has(lead.convertedApplicationId)) counsellor.confirmed += 1;
+      byCounsellor.set(lead.assignedToUserId, counsellor);
+    }
+  }
+
+  const dateRangeLabel =
+    filters.datePreset === "CUSTOM" && (filters.from || filters.to)
+      ? `${filters.from ?? "…"} – ${filters.to ?? "…"}`
+      : ADMISSION_DATE_RANGE_PRESET_LABELS[filters.datePreset];
+
+  const selected = populationSnapshots.filter((snapshot) => snapshot.selectionDecision === "SELECTED").length;
+  const offersIssued = populationSnapshots.filter((snapshot) => snapshot.offerStatus === "ISSUED").length;
+  const pendingEligibility = populationSnapshots.filter((snapshot) =>
+    ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"].includes(snapshot.eligibilityStatus ?? ""),
+  ).length;
+  const pendingHandovers = populationSnapshots.filter((snapshot) =>
+    ["PENDING", "NEEDS_RETRY", "NEEDS_REVIEW", "FAILED"].includes(snapshot.handoverStatus ?? ""),
+  ).length;
+
+  return {
+    kpis: {
+      totalLeads: population.leads.length,
+      newLeads: population.leads.filter((lead) => lead.status === "NEW").length,
+      applications: overview.applications,
+      selected,
+      offersIssued,
+      confirmedAdmissions: overview.confirmed,
+      pendingDocuments,
+      pendingEligibility,
+      upcomingInterviews,
+      pendingHandovers,
+    },
+    queues: {
+      followUpsToday: openLeads.filter(
+        (lead) => lead.nextFollowUpAt != null && lead.nextFollowUpAt >= todayStart && lead.nextFollowUpAt <= todayEnd,
+      ).length,
+      overdueFollowUps: openLeads.filter(
+        (lead) => lead.nextFollowUpAt != null && lead.nextFollowUpAt < todayStart,
+      ).length,
+      unassignedLeads: openLeads.filter((lead) => lead.assignedToUserId == null).length,
+      upcomingInterviews,
+      pendingOffers: populationSnapshots.filter((snapshot) =>
+        snapshot.offerStatus === "DRAFT" || snapshot.offerStatus === "ISSUED",
+      ).length,
+      recentConfirmations,
+      openTasks,
+      tasksDueToday,
+      callbacksDue,
+    },
+    funnel: [],
+    businessJourney: {
+      overview: {
+        totalLeads: population.leads.length,
+        applications: overview.applications,
+        inAdmissionRounds: overview.inAdmissionRounds,
+        activeInJourney: overview.activeInJourney,
+        readyToConfirm: overview.readyToConfirm,
+        confirmed: overview.confirmed,
+        conversionPercent: overview.conversionPercent,
+      },
+      seatHealth: computeSeatCapacityHealth({ capacities: [], confirmed: overview.confirmed }),
+      scope: scope ?? {},
+      funnel: buildBusinessFunnelStages(funnelCounts, scope),
+      processQueue: BUSINESS_QUEUE_STAGE_ORDER.map((stage) => ({
+        key: stage.key,
+        label: stage.label,
+        value: queueCounts[stage.key] ?? 0,
+        href: `/admissions/applications?businessRound=${encodeURIComponent(stage.roundId)}`,
+      })),
+    },
+    performance: {
+      dateRangeLabel,
+      topSources: [...bySource.entries()]
+        .sort((a, b) => b[1].leads - a[1].leads)
+        .slice(0, 5)
+        .map(([source, row]) => ({
+          source,
+          leads: row.leads,
+          confirmedAdmissions: row.confirmed,
+        })),
+      topProgrammes: [...byProgramme.entries()]
+        .sort((a, b) => b[1].leads - a[1].leads)
+        .slice(0, 5)
+        .map(([programmeId, row]) => ({
+          programmeId,
+          programme: row.name,
+          leads: row.leads,
+          confirmed: row.confirmed,
+          conversionRate: row.leads > 0 ? Math.round((row.confirmed / row.leads) * 1000) / 10 : 0,
+        })),
+      topCounsellors: [...byCounsellor.entries()]
+        .sort((a, b) => b[1].assigned - a[1].assigned)
+        .slice(0, 8)
+        .map(([userId, row]) => ({
+          counsellorUserId: userId,
+          counsellor: row.name,
+          assignedLeads: row.assigned,
+          followUpsCompleted: row.followUps,
+          overdueFollowUps: row.overdue,
+          applications: row.apps,
+          confirmedAdmissions: row.confirmed,
+          conversionRate: row.assigned > 0 ? Math.round((row.confirmed / row.assigned) * 1000) / 10 : 0,
+        })),
+    },
+  };
+}

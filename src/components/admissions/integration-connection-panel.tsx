@@ -31,6 +31,12 @@ function isPortalProvider(provider: string): provider is AdmissionPortalProvider
 
 const SECRET_MASK = "••••••••••••";
 
+export function spreadsheetIdFromInput(value: string) {
+  const trimmed = value.trim();
+  const match = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return match?.[1] ?? trimmed;
+}
+
 function toneForStatus(status: string) {
   switch (status) {
     case "CONNECTED":
@@ -49,7 +55,7 @@ function readinessCopy(integration: AdmissionIntegrationPublic) {
   if (integration.status === "CONNECTED" && integration.enabled) {
     return {
       label: "Configured",
-      detail: "Provider credentials are present and the integration is enabled.",
+      detail: "Credentials are saved and this connection is turned on.",
     };
   }
   if (integration.status === "ERROR") {
@@ -239,10 +245,12 @@ export function IntegrationConnectionPanel({
   integration,
   canConfigure,
   fieldMappings,
+  focus = "all",
 }: {
   integration: AdmissionIntegrationPublic;
   canConfigure: boolean;
   fieldMappings: IntegrationFieldMapping[];
+  focus?: "all" | "connection" | "test" | "activate";
 }) {
   const [configResult, configAction, configPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
@@ -278,6 +286,10 @@ export function IntegrationConnectionPanel({
   const readiness = readinessCopy(integration);
   const secretsConfigured = integration.secrets_configured === true;
   const portalProvider = isPortalProvider(provider);
+  const showConnection = focus === "all" || focus === "connection";
+  const showActivate = focus === "all" || focus === "activate";
+  const showTest = focus === "all" || focus === "test";
+  const showMappings = focus === "all";
 
   return (
     <AdmissionsSectionCard
@@ -286,15 +298,18 @@ export function IntegrationConnectionPanel({
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <AdmissionsStatusBadge label={readiness.label} tone={toneForStatus(integration.status)} />
-          <AdmissionsStatusBadge label={integration.status} tone={toneForStatus(integration.status)} />
+          {focus === "all" ? (
+            <AdmissionsStatusBadge label={integration.status} tone={toneForStatus(integration.status)} />
+          ) : null}
         </div>
       }
     >
       <p className="m-0 mb-3 text-sm text-[var(--issm-muted)]">{readiness.detail}</p>
+      {showConnection ? (
       <div className="grid gap-3 text-sm md:grid-cols-4">
         <div>
           <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-            Secrets
+            Credentials
           </p>
           <p className="m-0 font-semibold">
             {secretsConfigured ? SECRET_MASK : integration.secrets_status}
@@ -319,7 +334,9 @@ export function IntegrationConnectionPanel({
           <p className="m-0">{integration.last_error_summary ?? "—"}</p>
         </div>
       </div>
+      ) : null}
 
+      {showConnection ? (
       <div className="mt-3 grid grid-cols-5 gap-2 text-center text-xs">
         <div className="rounded border border-[var(--issm-line)] px-2 py-1">
           <div className="font-bold">{integration.received_count}</div>
@@ -342,6 +359,7 @@ export function IntegrationConnectionPanel({
           <div className="text-[var(--issm-muted)]">Failed</div>
         </div>
       </div>
+      ) : null}
 
       {canConfigure ? (
         <div className="mt-4 space-y-3 border-t border-[var(--issm-line)] pt-3">
@@ -352,6 +370,7 @@ export function IntegrationConnectionPanel({
             </p>
           ) : null}
 
+          {showActivate ? (
           <form action={configAction} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="integrationId" value={integration.id} />
             <input
@@ -365,7 +384,7 @@ export function IntegrationConnectionPanel({
               value={integration.enabled ? "DISABLED" : "DISCONNECTED"}
             />
             <Button type="submit" size="sm" variant="outline" disabled={configPending}>
-              {integration.enabled ? "Disable" : "Enable"}
+              {integration.enabled ? "Turn off" : "Turn on"}
             </Button>
             {configResult ? (
               <span
@@ -375,8 +394,9 @@ export function IntegrationConnectionPanel({
               </span>
             ) : null}
           </form>
+          ) : null}
 
-          {provider === "META_LEAD_ADS" ? (
+          {showConnection && provider === "META_LEAD_ADS" ? (
             <form action={secretAction} className="grid gap-2 md:grid-cols-3">
               <input type="hidden" name="integrationId" value={integration.id} />
               <SecretField
@@ -395,7 +415,7 @@ export function IntegrationConnectionPanel({
                 configured={secretsConfigured}
               />
               <Button type="submit" size="sm" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save secrets"}
+                {secretPending ? "Saving…" : "Save"}
               </Button>
               {secretResult ? (
                 <span className={`text-xs ${secretResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -405,16 +425,16 @@ export function IntegrationConnectionPanel({
             </form>
           ) : null}
 
-          {provider === "GOOGLE_ADS_LEAD_FORMS" ? (
+          {showConnection && provider === "GOOGLE_ADS_LEAD_FORMS" ? (
             <form action={secretAction} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <SecretField
                 name="secret_webhook_key"
-                placeholder="Webhook key"
+                placeholder="Lead form key"
                 configured={secretsConfigured}
               />
               <Button type="submit" size="sm" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save webhook key"}
+                {secretPending ? "Saving…" : "Save lead form key"}
               </Button>
               {secretResult ? (
                 <span className={`text-xs ${secretResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -424,7 +444,7 @@ export function IntegrationConnectionPanel({
             </form>
           ) : null}
 
-          {portalProvider ? (
+          {showConnection && portalProvider ? (
             <form action={secretAction} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <SecretField
@@ -438,7 +458,7 @@ export function IntegrationConnectionPanel({
                 configured={secretsConfigured}
               />
               <Button type="submit" size="sm" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save secrets"}
+                {secretPending ? "Saving…" : "Save"}
               </Button>
               {secretResult ? (
                 <span
@@ -452,10 +472,15 @@ export function IntegrationConnectionPanel({
 
           {provider === "GOOGLE_SHEETS" ? (
             <div className="space-y-2">
+              {showConnection ? (
+              <>
+              <p className="m-0 text-xs text-[var(--issm-muted)]">
+                A Google Sheet link does not connect this source. ISSM can copy the spreadsheet ID
+                out of a link, then reads the tab with a service account or access token saved on
+                the server. Nothing is imported until Sync now.
+              </p>
               <form action={configAction} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id} />
-                <input type="hidden" name="enabled" value="true" />
-                <input type="hidden" name="status" value="DISCONNECTED" />
                 <input
                   type="hidden"
                   name="configJson"
@@ -470,23 +495,29 @@ export function IntegrationConnectionPanel({
                 <input
                   name="spreadsheet_id_ui"
                   placeholder="Spreadsheet ID"
+                  aria-label="Spreadsheet ID"
                   defaultValue={
                     (integration.config as { spreadsheet_id?: string }).spreadsheet_id ?? ""
                   }
                   className="h-9 min-w-[220px] rounded border border-[var(--issm-border)] px-2 text-sm"
                   onChange={(event) => {
+                    const spreadsheetId = spreadsheetIdFromInput(event.target.value);
+                    if (spreadsheetId !== event.target.value.trim()) {
+                      event.target.value = spreadsheetId;
+                    }
                     const el = document.getElementById(
                       `sheets-config-${integration.id}`,
                     ) as HTMLInputElement | null;
                     if (!el) return;
                     const current = JSON.parse(el.value || "{}") as Record<string, string>;
-                    current.spreadsheet_id = event.target.value;
+                    current.spreadsheet_id = spreadsheetId;
                     el.value = JSON.stringify(current);
                   }}
                 />
                 <input
                   name="sheet_name_ui"
-                  placeholder="Sheet name"
+                  placeholder="Tab name"
+                  aria-label="Tab name"
                   defaultValue={
                     (integration.config as { sheet_name?: string }).sheet_name ?? "Sheet1"
                   }
@@ -502,24 +533,45 @@ export function IntegrationConnectionPanel({
                   }}
                 />
                 <Button type="submit" size="sm" variant="outline" disabled={configPending}>
-                  Save sheet config
+                  Save sheet
                 </Button>
+              </form>
+              <form action={secretAction} className="flex flex-col gap-2">
+                <input type="hidden" name="integrationId" value={integration.id} />
+                <label className="text-xs text-[var(--issm-muted)]">
+                  Service account JSON
+                  <textarea
+                    name="secret_service_account_json"
+                    rows={4}
+                    placeholder={secretsConfigured ? SECRET_MASK : "Paste service account JSON"}
+                    autoComplete="off"
+                    className="mt-1 w-full rounded border border-[var(--issm-border)] px-2 py-1 font-mono text-xs"
+                  />
+                </label>
+                <div>
+                  <Button type="submit" size="sm" disabled={secretPending}>
+                    {secretPending ? "Saving…" : "Save service account"}
+                  </Button>
+                </div>
               </form>
               <form action={secretAction} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id} />
                 <SecretField
                   name="secret_access_token"
-                  placeholder="OAuth access token"
+                  placeholder="Google access token"
                   configured={secretsConfigured}
                 />
-                <Button type="submit" size="sm" disabled={secretPending}>
-                  Save token
+                <Button type="submit" size="sm" variant="outline" disabled={secretPending}>
+                  Save access token
                 </Button>
               </form>
+              </>
+              ) : null}
+              {showTest ? (
               <form action={syncAction}>
                 <input type="hidden" name="integrationId" value={integration.id} />
                 <Button type="submit" size="sm" disabled={syncPending}>
-                  {syncPending ? "Syncing…" : "Sync Now"}
+                  {syncPending ? "Syncing…" : "Sync now"}
                 </Button>
                 {syncResult ? (
                   <span className={`ml-2 text-xs ${syncResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -527,10 +579,11 @@ export function IntegrationConnectionPanel({
                   </span>
                 ) : null}
               </form>
+              ) : null}
             </div>
           ) : null}
 
-          {provider === "WEBSITE_API" ? (
+          {showConnection && provider === "WEBSITE_API" ? (
             <div className="space-y-2 rounded border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3 text-xs text-[var(--issm-muted)]">
               <p className="m-0 font-semibold text-[var(--issm-ink)]">Application Intake API</p>
               <p className="m-0">
@@ -544,11 +597,11 @@ export function IntegrationConnectionPanel({
             </div>
           ) : null}
 
-          {provider === "WEBSITE_API" ? (
+          {showMappings && provider === "WEBSITE_API" ? (
             <FieldMappingEditor integrationId={integration.id} initialMappings={fieldMappings} />
           ) : null}
 
-          {provider === "WEBSITE_API" ? (
+          {showConnection && provider === "WEBSITE_API" ? (
             <form action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" disabled={keyPending}>
@@ -572,6 +625,8 @@ export function IntegrationConnectionPanel({
             </form>
           ) : null}
 
+          {showTest ? (
+          <>
           <div className="flex flex-wrap gap-2">
             <form action={testAction}>
               <input type="hidden" name="integrationId" value={integration.id} />
@@ -589,6 +644,8 @@ export function IntegrationConnectionPanel({
             <p className={`m-0 text-xs ${testResult.ok ? "text-[var(--issm-green)]" : "text-amber-800"}`}>
               {testResult.message}
             </p>
+          ) : null}
+          </>
           ) : null}
         </div>
       ) : null}

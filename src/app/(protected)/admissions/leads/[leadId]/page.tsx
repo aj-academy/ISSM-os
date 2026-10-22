@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { AdmissionsLeadDetail } from "@/components/admissions/lead-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS, admissionLeadDisplayName } from "@/types/admissions";
+import {
+  ADMISSIONS_STAFF_ROLE_LABELS,
+  admissionLeadDisplayName,
+  type AdmissionCommunicationJob,
+} from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
 import { listActiveOfferingUniversityOptions } from "@/server/services/admissions/awarding-universities";
@@ -20,7 +24,6 @@ import {
   listCrmEvents,
   listIntakeReceiptsForLead,
 } from "@/server/services/admissions/crm-events";
-import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 import {
   listLeadSourceAttributions,
   listLeadSources,
@@ -48,7 +51,7 @@ export default async function AdmissionsLeadDetailPage({
   let tasks: Awaited<ReturnType<typeof listTasksForLead>> = [];
   let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
   let intakeReceipts: Awaited<ReturnType<typeof listIntakeReceiptsForLead>> = [];
-  let communicationJobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
+  let communicationJobs: AdmissionCommunicationJob[] = [];
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
 
@@ -96,9 +99,12 @@ export default async function AdmissionsLeadDetailPage({
     intakeReceipts = receiptRows;
     sourceAttributions = attributionRows;
     activeSources = catalogueSources;
-    if (ctx.canManageLeadOps) {
+    if (ctx.studentCommunication.canViewStudentCommunicationHistory) {
       try {
-        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
+        const { listStudentRecordCommunicationHistory } = await import(
+          "@/server/services/admissions/communications/student-record-email"
+        );
+        communicationJobs = await listStudentRecordCommunicationHistory({ leadId, limit: 20 });
       } catch {
         communicationJobs = [];
       }
@@ -146,6 +152,7 @@ export default async function AdmissionsLeadDetailPage({
         canManageLeadOps={ctx.canManageLeadOps}
         canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
         canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+        canViewCommunicationHistory={ctx.studentCommunication.canViewStudentCommunicationHistory}
         canManageLeadSources={ctx.canManageLeadSources}
         assignmentEvents={assignmentEvents}
         crmEvents={crmEvents}

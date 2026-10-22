@@ -1,11 +1,13 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { OperationalQueueWorkspace } from "@/components/admissions/operational-queue-workspace";
+import { retainAllowedIds } from "@/lib/admissions/command-center-filters";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ELIGIBILITY_QUEUE_HREF } from "@/lib/navigation/module-links";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { normalizeOperationalQueueUniversityId } from "@/lib/admissions/operational-queue";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 import {
   listEligibilityQueue,
@@ -56,7 +58,12 @@ export default async function AdmissionsEligibilityQueuePage({
       universities = [];
     }
     try {
-      rows = await listEligibilityQueue({ queue, awardingUniversityId });
+      const drill = await commandCenterDrillDownForParams(params);
+      rows = retainAllowedIds(
+        await listEligibilityQueue({ queue, awardingUniversityId }),
+        (row) => row.applicationId,
+        drill ? drill.applicationIds : null,
+      );
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage

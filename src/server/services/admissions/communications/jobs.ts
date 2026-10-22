@@ -15,7 +15,7 @@ import {
 } from "@/lib/admissions/communications/policy";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { writeAuditLog } from "@/server/audit/write-audit";
-import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
+import { requireAdmissionsLeadOpsManager, type AdmissionsAccessContext } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
@@ -247,18 +247,29 @@ export async function createManualJob(input: {
   scheduledFor?: string | null;
   /** Stable key for double-submit protection. Omit for one-off workflow sends. */
   idempotencyKey?: string | null;
+  /** Set only for student-record emails. Other manual jobs leave this null. */
+  manualStage?: string | null;
   /** Allowlisted one-time vars (e.g. assessment_url, meeting_link). */
   variableOverrides?: Record<string, string> | null;
+  /**
+   * Already-authorized Admissions actor. Student-record email passes the
+   * session from requireAdmissionsUser after capability checks. Other callers
+   * omit this and remain Lead Ops only.
+   */
+  authorized?: AdmissionsAccessContext;
 }): Promise<AdmissionCommunicationJob> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = input.authorized ?? (await requireAdmissionsLeadOpsManager());
+  if (input.authorized && input.authorized.session.user.institution_id !== ctx.session.user.institution_id) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
   const institutionId = ctx.session.user.institution_id;
   if (!ADMISSION_COMMUNICATION_RECIPIENT_TYPES.includes(input.recipientType)) {
     throw new AppError("VALIDATION_ERROR", "Invalid recipient type.");
   }
-  const supabase = await createAuthenticatedServerClient();
+  const service = createServiceRoleClient();
 
-  const { data: template } = await supabase
+  const { data: template } = await service
     .from("admission_communication_templates")
     .select("id, channel, active")
     .eq("id", input.templateId)
@@ -276,7 +287,6 @@ export async function createManualJob(input: {
     input.idempotencyKey?.trim() ||
     `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
   const variableOverrides = sanitizeVariableOverrides(input.variableOverrides);
-  const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_communication_jobs")
     .insert({
@@ -295,6 +305,8 @@ export async function createManualJob(input: {
       scheduled_for: input.scheduledFor ?? new Date().toISOString(),
       trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
       variable_overrides: variableOverrides,
+      created_by_user_id: ctx.session.user.id,
+      manual_stage: input.manualStage ?? null,
     })
     .select("*")
     .single();

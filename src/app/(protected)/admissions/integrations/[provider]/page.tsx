@@ -7,6 +7,7 @@ import { resolveProviderFromSlug } from "@/lib/admissions/integration-hub-slug";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import {
+  ensureDefaultIntegrations,
   listFieldMappings,
   listIntakeHistory,
   listIntegrations,
@@ -43,9 +44,19 @@ export default async function AdmissionsIntegrationProviderPage({
   > = {};
   let programmes: Array<{ id: string; name: string; code: string }> = [];
 
+  const ensuredProviders = new Set([
+    "META_LEAD_ADS",
+    "GOOGLE_ADS_LEAD_FORMS",
+    "GOOGLE_SHEETS",
+    "WEBSITE_API",
+  ]);
+
   if (configured && ctx.canManageLeadOps) {
     try {
-      integrations = await listIntegrations();
+      integrations =
+        provider.dbProvider && ensuredProviders.has(provider.dbProvider)
+          ? await ensureDefaultIntegrations()
+          : await listIntegrations();
       const providerIntegrations = integrations.filter(
         (row) => provider.dbProvider != null && row.provider === provider.dbProvider,
       );
@@ -98,7 +109,7 @@ export default async function AdmissionsIntegrationProviderPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle={provider.name} pageSubtitle="Integration detail" />
+      <ShellPageChrome pageTitle={provider.name} pageSubtitle="Connection, mapping, test, and health" />
 
       <div className="space-y-6">
         <AdmissionsPageHeader
@@ -119,6 +130,7 @@ export default async function AdmissionsIntegrationProviderPage({
           recentEvents={recentEvents}
           canConfigure={ctx.canManageLeadOps}
           configured={configured}
+          institutionId={ctx.session.user.institution_id}
         />
       </div>
     </>

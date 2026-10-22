@@ -10,6 +10,7 @@ import {
   countBusinessOverviewFromSnapshots,
   countBusinessQueueFromSnapshots,
   deriveBusinessJourney,
+  documentCompletenessWithoutUploads,
   getCurrentBusinessRound,
   hasReachedBusinessRound,
   isActiveInJourney,
@@ -79,6 +80,64 @@ describe("business journey projection", () => {
     );
     expect(journey.currentRound?.id).toBe("PRE_SCREENING");
     expect(journey.nextAction.tabId).toBe("documents");
+  });
+
+  it("points a document-complete pre-screen at eligibility", () => {
+    const journey = deriveBusinessJourney(
+      baseSnapshot({
+        documentsState: "COMPLETE",
+        documentsSummary: "No documents required",
+        eligibilityStatus: null,
+        assessmentState: "not_required",
+        interviewState: "not_required",
+      }),
+    );
+    expect(journey.currentRound?.id).toBe("PRE_SCREENING");
+    expect(journey.nextAction.label).toBe("Complete eligibility review");
+    expect(journey.nextAction.tabId).toBe("eligibility");
+  });
+
+  it("skips not-required MET and interview after pre-screening", () => {
+    const journey = deriveBusinessJourney(
+      baseSnapshot({
+        documentsState: "COMPLETE",
+        documentsSummary: "No documents required",
+        eligibilityStatus: "ELIGIBLE",
+        assessmentState: "not_required",
+        interviewState: "not_required",
+      }),
+    );
+    expect(journey.rounds.find((round) => round.id === "PRE_SCREENING")?.state).toBe("completed");
+    expect(journey.rounds.find((round) => round.id === "ROUND_1_MET")?.state).toBe("not_required");
+    expect(journey.rounds.find((round) => round.id === "ROUND_2_INTERVIEW")?.state).toBe(
+      "not_required",
+    );
+    expect(journey.currentRound?.id).toBe("ROUND_3_COUNSELLING");
+    expect(journey.nextAction.tabId).toBe("counselling");
+  });
+
+  it("treats zero required documents with no uploads as complete", () => {
+    expect(documentCompletenessWithoutUploads(0)).toEqual({
+      state: "COMPLETE",
+      summary: "No documents required",
+    });
+    expect(documentCompletenessWithoutUploads(3)).toEqual({
+      state: "INCOMPLETE",
+      summary: "0 / 3 required verified",
+    });
+  });
+
+  it("wires the applications queue to the zero-upload document helper", () => {
+    const source = readFileSync(
+      path.join(
+        process.cwd(),
+        "src/server/services/admissions/business-journey-snapshots.ts",
+      ),
+      "utf8",
+    );
+    expect(source).toContain("documentCompletenessWithoutUploads");
+    expect(source).toContain("admission_document_requirements");
+    expect(source).toContain("requirement_level");
   });
 
   it("requires completed counsellor discussion for R3", () => {

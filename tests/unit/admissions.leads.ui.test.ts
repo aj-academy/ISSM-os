@@ -24,6 +24,7 @@ describe("admissions leads UI contracts", () => {
     expect(newLeadModal).toContain("Open Existing Lead");
     expect(newLeadModal).toContain("Create Lead");
     expect(newLeadModal).toContain("Possible existing lead");
+    expect(newLeadModal).toContain("router.push(`/admissions/leads/${result.id}`)");
     expect(workspace).toContain("My Leads");
     expect(workspace).toContain("Overdue");
     expect(workspace).toContain("Unassigned");
@@ -100,7 +101,7 @@ describe("admissions leads UI contracts", () => {
     expect(nav).toContain('href: "/admissions/leads"');
     expect(nav).toContain('label: "Leads"');
     expect(nav).toContain('href: "/admissions/calls"');
-    expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
+    expect(dashboard).toContain("getCommandCenterMetrics");
     expect(commandCenter).toContain("/admissions/leads");
     expect(workspace).toContain("Lead Command Desk");
     expect(workspace).toContain("AdmissionsLeadWorkspaceDrawer");

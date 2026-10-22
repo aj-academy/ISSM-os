@@ -154,5 +154,10 @@ describe("admissions documents authz and validation", () => {
 
     items[1]!.checklist_status = "VERIFIED";
     expect(computeAdmissionDocumentCompleteness(items).state).toBe("COMPLETE");
+
+    const noneRequired = computeAdmissionDocumentCompleteness([]);
+    expect(noneRequired.state).toBe("COMPLETE");
+    expect(noneRequired.requiredTotal).toBe(0);
+    expect(noneRequired.summary).toBe("No documents required");
   });
 });

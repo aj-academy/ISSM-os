@@ -9,6 +9,7 @@ import {
 } from "@/lib/admissions/integration-crypto";
 import {
   applyFieldMappings,
+  canonicalIntakeMobile,
   isValidIntakeEmail,
   isValidIntakeSource,
   normalizeIntakeMobile,
@@ -43,6 +44,13 @@ describe("intake field mapping + validation helpers", () => {
 
   it("normalizes mobile digits and validates email/source", () => {
     expect(normalizeIntakeMobile("+91 98765-43210")).toBe("919876543210");
+    expect(canonicalIntakeMobile("+91 98765-43210")).toBe("9876543210");
+    expect(canonicalIntakeMobile("919876543210")).toBe("9876543210");
+    expect(canonicalIntakeMobile("09876543210")).toBe("9876543210");
+    expect(canonicalIntakeMobile("9876543210")).toBe("9876543210");
+    expect(normalizeIntakeMobile("+91 98765-43210")).not.toBe(
+      canonicalIntakeMobile("+91 98765-43210"),
+    );
     expect(isValidIntakeEmail("a@b.com")).toBe(true);
     expect(isValidIntakeEmail("not-an-email")).toBe(false);
     expect(isValidIntakeSource("META_LEAD_ADS")).toBe(true);

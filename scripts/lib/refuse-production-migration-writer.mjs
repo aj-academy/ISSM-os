@@ -23,3 +23,36 @@ export function assertProductionIdentityWriterRefused(projectRef) {
 export function assertProductionMigrationWriterRefused(projectRef) {
   assertProductionIdentityWriterRefused(projectRef);
 }
+
+/** Project ref from a bare ref or a https://<ref>.supabase.co URL. Empty when it cannot be proven. */
+export function projectRefFromSupabaseUrl(value) {
+  const text = String(value ?? "").trim();
+  if (/^[a-z0-9]{20}$/i.test(text)) return text.toLowerCase();
+  const match = text.match(/https?:\/\/([a-z0-9]{20})\.supabase\.co/i);
+  return match ? match[1].toLowerCase() : "";
+}
+
+/**
+ * Fail closed for communication test migrations, fake-SMTP runs and DEV writes.
+ * Missing target, production ref, and any URL containing the production ref are refused.
+ * There is no environment variable or CLI override.
+ */
+export function assertCommunicationTestTargetRefused(target) {
+  const text = String(target ?? "");
+  if (text.toLowerCase().includes(PRODUCTION_PROJECT_REF)) {
+    throw new Error(
+      "refused: communication test migrations and writes cannot target production project " +
+        PRODUCTION_PROJECT_REF +
+        ". No override is accepted.",
+    );
+  }
+  const ref = projectRefFromSupabaseUrl(text);
+  if (!ref || ref === PRODUCTION_PROJECT_REF) {
+    throw new Error(
+      "refused: communication tests require an explicit non-production Supabase project. " +
+        "Production project " +
+        PRODUCTION_PROJECT_REF +
+        " is refused. No override is accepted.",
+    );
+  }
+}

@@ -161,6 +161,25 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
   };
 }
 
+async function withStoredCommunicationOverrides(
+  ctx: AdmissionsAccessContext,
+): Promise<AdmissionsAccessContext> {
+  const { loadStaffCommunicationOverrides } = await import(
+    "@/server/services/admissions/communications/staff-communication-overrides"
+  );
+  const overrides = await loadStaffCommunicationOverrides(
+    ctx.session.user.institution_id,
+    ctx.session.user.id,
+  );
+  return {
+    ...ctx,
+    studentCommunication: resolveStudentCommunicationCapabilities({
+      canManageLeadOps: ctx.canManageLeadOps,
+      overrides,
+    }),
+  };
+}
+
 export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
   const session = await requireModule("ADMISSIONS");
   const canManageTeam = canManageAdmissionsTeam(
@@ -169,7 +188,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     session.moduleRoles,
   );
   if (isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
-    return adminContext(session, canManageTeam);
+    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
   }
 
   const supabase = await createAuthenticatedServerClient();
@@ -203,7 +222,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     data.role_code,
   );
 
-  return {
+  const staff: AdmissionsAccessContext = {
     session,
     membership: data as AdmissionsStaffMembership,
     admissionsRole: data.role_code,
@@ -314,6 +333,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     ),
     studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
   };
+  return withStoredCommunicationOverrides(staff);
 }
 
 export async function requireAdmissionsRole(

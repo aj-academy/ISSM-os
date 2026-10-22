@@ -1119,7 +1119,10 @@ export function computeAdmissionDocumentCompleteness(
     requiredRejected,
     requiredUnderReview,
     state,
-    summary: `${requiredVerified} / ${required.length} required verified`,
+    summary:
+      required.length === 0
+        ? "No documents required"
+        : `${requiredVerified} / ${required.length} required verified`,
   };
 }
 
@@ -3229,6 +3232,10 @@ export type AdmissionCommunicationJob = {
   last_error_message: string | null;
   scheduled_for: string;
   trigger_source: AdmissionCommunicationTriggerSource;
+  /** Server actor for a manual job. Null on automation and jobs queued before grants. */
+  created_by_user_id?: string | null;
+  /** Student-record stage captured when a manual email was queued. */
+  manual_stage?: string | null;
   variable_overrides: Record<string, string>;
   sent_at: string | null;
   delivered_at: string | null;

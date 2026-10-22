@@ -254,8 +254,12 @@ describe("admissions UI foundation — command center", () => {
     const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
     const commandCenter = read("src/components/admissions/command-center.tsx");
     const service = read("src/server/services/admissions/command-center.ts");
+    const population = read("src/server/services/admissions/command-center-population.ts");
     const reportingService = read("src/server/services/admissions/reporting/index.ts");
-    expect(dashboard).toContain("getAdmissionsCommandCenterMetrics");
+    expect(dashboard).toContain("getCommandCenterMetrics");
+    expect(population).toContain("getAdmissionsCommandCenterMetrics");
+    expect(commandCenter).toContain("visibleCommandCenterFunnelStages");
+    expect(commandCenter).toContain("CommandCenterFiltersPanel");
     expect(dashboard).toContain("AdmissionsCommandCenter");
     expect(commandCenter).toContain("Admissions Command Center");
     expect(commandCenter).toContain("Five-round admissions funnel");
