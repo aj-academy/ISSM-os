@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   businessRoundPresentation,
+  documentCompletenessWithoutUploads,
   resolveBatchAssessmentState,
   resolveBatchInterviewState,
   type BusinessJourneySnapshot,
@@ -71,6 +72,7 @@ export async function loadBusinessJourneySnapshots(input: {
     handovers,
     requiredAssessments,
     requiredInterviewRounds,
+    requiredDocuments,
   ] = await Promise.all([
     supabase
       .from("admission_application_documents")
@@ -140,6 +142,15 @@ export async function loadBusinessJourneySnapshots(input: {
           .in("admission_program_offering_id", offeringIds)
           .eq("status", "ACTIVE")
           .eq("is_required", true),
+    offeringIds.length === 0
+      ? Promise.resolve({ data: [] as Array<{ admission_program_offering_id: string }>, error: null })
+      : supabase
+          .from("admission_document_requirements")
+          .select("admission_program_offering_id")
+          .eq("institution_id", inst)
+          .in("admission_program_offering_id", offeringIds)
+          .eq("status", "ACTIVE")
+          .eq("requirement_level", "REQUIRED"),
   ]);
 
   const requiredAssessmentOfferings = new Set(
@@ -169,6 +180,27 @@ export async function loadBusinessJourneySnapshots(input: {
     }
     snap.documentsState = state;
     snap.documentsSummary = `${statuses.filter((st) => st === "VERIFIED").length} / ${statuses.length} uploaded verified`;
+  }
+
+  // No upload rows must still honour the offering requirement count.
+  // Zero required documents is complete, matching the application detail checklist.
+  // A failed requirements query leaves the state unset so the queue cannot skip the gate.
+  if (!requiredDocuments.error) {
+    const requiredDocumentCounts = new Map<string, number>();
+    for (const row of requiredDocuments.data ?? []) {
+      const offeringId = row.admission_program_offering_id as string;
+      requiredDocumentCounts.set(offeringId, (requiredDocumentCounts.get(offeringId) ?? 0) + 1);
+    }
+    for (const app of input.applications) {
+      if (docByApp.has(app.id) || !app.offeringId) continue;
+      const snap = map.get(app.id);
+      if (!snap) continue;
+      const resolved = documentCompletenessWithoutUploads(
+        requiredDocumentCounts.get(app.offeringId) ?? 0,
+      );
+      snap.documentsState = resolved.state;
+      snap.documentsSummary = resolved.summary;
+    }
   }
 
   for (const row of eligibility.data ?? []) {
