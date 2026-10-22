@@ -18,6 +18,7 @@ export const ADMISSION_DEFAULT_TEMPLATE_CODES = [
   "ELIGIBILITY_UPDATE",
   "MET_INVITATION",
   "MET_REMINDER",
+  "ASSESSMENT_SUBMITTED",
   "INTERVIEW_INVITATION_STUDENT",
   "INTERVIEW_ASSIGNMENT_PANEL",
   "INTERVIEW_REMINDER",
@@ -91,6 +92,13 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     bodyText:
       "Dear {{applicant_name}},\n\nYour Round 1 — Management Entrance Test (MET) has been scheduled for {{programme_name}}.\n\nAvailable from: {{assessment_at}}\nApplication Number: {{application_number}}\n\nOpen your secure personal test link:\n{{assessment_url}}\n\nDo not forward this link. It is unique to you and expires. Please be ready at least 10 minutes before the scheduled time." +
       SIGN_OFF,
+  },
+  {
+    code: "ASSESSMENT_SUBMITTED",
+    name: "Assessment Submitted",
+    subject: "Your Admission Assessment Has Been Submitted Successfully",
+    bodyText:
+      "Dear {{applicant_name}},\n\nYour admission assessment has been successfully submitted.\n\nAssessment: {{assessment_name}}\n\nSubmission Date: {{assessment_at}}\n\nStatus: Submitted Successfully\n\nOur Admissions Team will review your assessment and contact you regarding the next steps.\n\nThank you,\n{{institution_name}} Admissions Team",
   },
   {
     code: "MET_REMINDER",

@@ -50,6 +50,11 @@ export type MetRunnerSession = {
   /** Server clock at response time, for client skew correction. */
   serverNow: string;
   totalMarks: number;
+  deliveryMode: "NATIVE" | "HTML";
+  htmlDocument: string | null;
+  cameraRequired: boolean;
+  monitorTabSwitch: boolean;
+  monitorFullscreen: boolean;
   questions: MetRunnerQuestion[];
   /** Previously autosaved answers, keyed by question id. */
   answers: Record<string, string[]>;
@@ -58,11 +63,11 @@ export type MetRunnerSession = {
 export type MetResultSummary = {
   title: string;
   status: "SUBMITTED" | "PENDING_REVIEW";
-  /** Null while PENDING_REVIEW. */
-  score: number | null;
-  maxScore: number | null;
-  percentage: number | null;
-  result: "PASS" | "FAIL" | null;
+  /** Always null for applicants. Official marks stay on the staff record. */
+  score: null;
+  maxScore: null;
+  percentage: null;
+  result: null;
   submittedAt: string | null;
   autoSubmitted: boolean;
 };
@@ -75,6 +80,11 @@ export type MetPublicView = {
   durationMinutes: number;
   questionCount: number;
   totalMarks: number;
+  deliveryMode: "NATIVE" | "HTML";
+  instructions: string | null;
+  cameraRequired: boolean;
+  monitorTabSwitch: boolean;
+  monitorFullscreen: boolean;
   availableFrom: string | null;
   availableUntil: string | null;
   serverNow: string;
@@ -107,6 +117,9 @@ export type MetAttemptStaffRow = {
   max_score: number | null;
   percentage: number | null;
   result: "PASS" | "FAIL" | null;
+  score_verification: "SERVER" | "PENDING_REVIEW" | "UNVERIFIED" | null;
+  client_reported_score: number | null;
+  monitoring_events: number;
   auto_submitted: boolean;
   created_at: string;
   /** Configured test pass mark, used to re-check a stored result. */

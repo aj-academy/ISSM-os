@@ -23,7 +23,8 @@ import { requireAdmissionsApplicationsWriter } from "@/server/authz/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import { buildHtmlAssessmentDocument, parseHtmlExamSubmission } from "@/lib/admissions/html-assessment";
+import { createManualJob, queueAssessmentSubmittedEmail } from "@/server/services/admissions/communications/jobs";
 import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import { consumeAdmissionApiRateLimit } from "@/server/services/admissions/rate-limit";
 import type { RoleCode } from "@/types/roles";
@@ -157,7 +158,7 @@ export async function createMetAttemptAndInvite(
   const { data: test, error: testError } = await supabase
     .from("admission_met_tests")
     .select(
-      "id, code, title, status, duration_minutes, attempts_allowed, available_from, available_until",
+      "id, code, title, status, duration_minutes, attempts_allowed, available_from, available_until, delivery_mode" as "id, code, title, status, duration_minutes, attempts_allowed, available_from, available_until",
     )
     .eq("id", input.metTestId)
     .eq("institution_id", institutionId)
@@ -174,7 +175,7 @@ export async function createMetAttemptAndInvite(
     .eq("institution_id", institutionId)
     .eq("test_id", test.id);
   if (countError) throw new AppError("INTERNAL_ERROR");
-  if (!questionCount) {
+  if ((test as { delivery_mode?: string }).delivery_mode !== "HTML" && !questionCount) {
     throw new AppError("CONFLICT", "This MET test has no questions.");
   }
 
@@ -348,6 +349,11 @@ function mapStaffAttempt(
     max_score: toNumber(row.max_score),
     percentage: toNumber(row.percentage),
     result: (row.result as "PASS" | "FAIL" | null) ?? null,
+    score_verification:
+      (row.score_verification as MetAttemptStaffRow["score_verification"]) ??
+      (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
+    client_reported_score: toNumber(row.client_reported_score),
+    monitoring_events: Number(row.monitoring_events ?? 0),
     auto_submitted: Boolean(row.auto_submitted),
     created_at: row.created_at as string,
     pass_mark: test?.pass_mark == null ? null : Number(test.pass_mark),
@@ -356,7 +362,7 @@ function mapStaffAttempt(
 
 // token_hash is deliberately never selected for staff views.
 const STAFF_ATTEMPT_COLUMNS =
-  "id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at";
+  "id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at, score_verification, client_reported_score";
 
 async function loadTestLabels(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
@@ -389,14 +395,25 @@ export async function listMetAttemptsForApplication(
   const institutionId = ctx.session.user.institution_id;
   if (!UUID_RE.test(applicationId ?? "")) return [];
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const extended = await supabase
     .from("admission_met_attempts")
-    .select(STAFF_ATTEMPT_COLUMNS)
+    .select(STAFF_ATTEMPT_COLUMNS as "id, met_test_id, attempt_number, status, created_at")
     .eq("institution_id", institutionId)
     .eq("application_id", applicationId)
     .order("created_at", { ascending: false });
-  if (error) throw new AppError("INTERNAL_ERROR");
-  const rows = (data ?? []) as Record<string, unknown>[];
+  const result =
+    extended.error && /column|schema cache/i.test(extended.error.message ?? "")
+      ? await supabase
+          .from("admission_met_attempts")
+          .select(
+            "id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at",
+          )
+          .eq("institution_id", institutionId)
+          .eq("application_id", applicationId)
+          .order("created_at", { ascending: false })
+      : extended;
+  if (result.error) throw new AppError("INTERNAL_ERROR");
+  const rows = (result.data ?? []) as unknown as Record<string, unknown>[];
   const labels = await loadTestLabels(
     supabase,
     institutionId,
@@ -414,7 +431,7 @@ export async function getMetAttemptForStaff(attemptId: string): Promise<MetAttem
 
   const { data: row, error } = await supabase
     .from("admission_met_attempts")
-    .select(STAFF_ATTEMPT_COLUMNS)
+    .select(STAFF_ATTEMPT_COLUMNS as "id, met_test_id, attempt_number, status, created_at")
     .eq("id", attemptId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -499,7 +516,9 @@ export async function listPublishedMetTestsForSend(): Promise<MetPublishedTestOp
   const supabase = await createAuthenticatedServerClient();
   const { data: tests, error } = await supabase
     .from("admission_met_tests")
-    .select("id, code, title, duration_minutes, pass_mark, attempts_allowed, available_from, available_until")
+    .select(
+      "id, code, title, duration_minutes, pass_mark, attempts_allowed, available_from, available_until, delivery_mode" as "id, code, title, duration_minutes, pass_mark, attempts_allowed, available_from, available_until",
+    )
     .eq("institution_id", institutionId)
     .eq("status", "PUBLISHED")
     .order("title");
@@ -538,8 +557,9 @@ export async function listPublishedMetTestsForSend(): Promise<MetPublishedTestOp
       available_until: (t.available_until as string | null) ?? null,
       question_count: stats.get(t.id as string)?.count ?? 0,
       has_short_text: stats.get(t.id as string)?.shortText ?? false,
+      delivery_mode: (t as { delivery_mode?: string }).delivery_mode === "HTML" ? "HTML" : "NATIVE",
     }))
-    .filter((t) => t.question_count > 0);
+    .filter((t) => t.delivery_mode === "HTML" || t.question_count > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -549,6 +569,8 @@ export async function listPublishedMetTestsForSend(): Promise<MetPublishedTestOp
 type AttemptRow = {
   id: string;
   institution_id: string;
+  application_id: string | null;
+  applicant_id: string | null;
   met_test_id: string;
   status: string;
   token_expires_at: string;
@@ -571,6 +593,12 @@ type TestRow = {
   duration_minutes: number;
   auto_submit_on_timeout: boolean;
   randomize_questions: boolean;
+  delivery_mode: "NATIVE" | "HTML";
+  html_source: string | null;
+  instructions: string | null;
+  camera_required: boolean;
+  monitor_tab_switch: boolean;
+  monitor_fullscreen: boolean;
 };
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
@@ -588,7 +616,7 @@ async function loadAttemptByHash(service: ServiceClient, tokenHash: string): Pro
   const { data, error } = await service
     .from("admission_met_attempts")
     .select(
-      "id, institution_id, met_test_id, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted",
+      "id, institution_id, application_id, applicant_id, met_test_id, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted",
     )
     .eq("token_hash", tokenHash)
     .maybeSingle();
@@ -603,12 +631,41 @@ async function loadAttemptByHash(service: ServiceClient, tokenHash: string): Pro
 async function loadTest(service: ServiceClient, attempt: AttemptRow): Promise<TestRow> {
   const { data, error } = await service
     .from("admission_met_tests")
-    .select("id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions")
+    .select(
+      "id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions, delivery_mode, html_source, instructions, camera_required, monitor_tab_switch, monitor_fullscreen" as "id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions",
+    )
     .eq("id", attempt.met_test_id)
     .eq("institution_id", attempt.institution_id)
     .maybeSingle();
+  if (error && /column|schema cache/i.test(error.message ?? "")) {
+    const fallback = await service
+      .from("admission_met_tests")
+      .select("id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions")
+      .eq("id", attempt.met_test_id)
+      .eq("institution_id", attempt.institution_id)
+      .maybeSingle();
+    if (fallback.error || !fallback.data) throw new AppError("NOT_FOUND", INVALID_LINK);
+    return {
+      ...(fallback.data as unknown as TestRow),
+      delivery_mode: "NATIVE",
+      html_source: null,
+      instructions: null,
+      camera_required: false,
+      monitor_tab_switch: true,
+      monitor_fullscreen: false,
+    };
+  }
   if (error || !data) throw new AppError("NOT_FOUND", INVALID_LINK);
-  return data as unknown as TestRow;
+  const row = data as unknown as TestRow;
+  return {
+    ...row,
+    delivery_mode: row.delivery_mode === "HTML" ? "HTML" : "NATIVE",
+    html_source: row.html_source ?? null,
+    instructions: row.instructions ?? null,
+    camera_required: Boolean(row.camera_required),
+    monitor_tab_switch: row.monitor_tab_switch == null ? true : Boolean(row.monitor_tab_switch),
+    monitor_fullscreen: Boolean(row.monitor_fullscreen),
+  };
 }
 
 function mapRpcError(error: { message?: string; code?: string }): never {
@@ -643,13 +700,31 @@ function summaryFromRow(attempt: AttemptRow, title: string): MetResultSummary {
   return {
     title,
     status: pending ? "PENDING_REVIEW" : "SUBMITTED",
-    score: pending ? null : toNumber(attempt.score),
-    maxScore: toNumber(attempt.max_score),
-    percentage: pending ? null : toNumber(attempt.percentage),
-    result: pending ? null : ((attempt.result as "PASS" | "FAIL" | null) ?? null),
+    score: null,
+    maxScore: null,
+    percentage: null,
+    result: null,
     submittedAt: attempt.submitted_at,
     autoSubmitted: Boolean(attempt.auto_submitted),
   };
+}
+
+async function acknowledgeSubmission(attempt: AttemptRow, title: string) {
+  if (!attempt.application_id || !attempt.applicant_id) return;
+  try {
+    await queueAssessmentSubmittedEmail({
+      institutionId: attempt.institution_id,
+      applicationId: attempt.application_id,
+      applicantId: attempt.applicant_id,
+      attemptId: attempt.id,
+      assessmentName: title,
+      submittedAt: attempt.submitted_at ?? new Date().toISOString(),
+    });
+  } catch (error) {
+    logger.warn("Assessment acknowledgment was not queued", {
+      code: error instanceof AppError ? error.code : "UNKNOWN",
+    });
+  }
 }
 
 async function runSubmitRpc(service: ServiceClient, tokenHash: string, auto: boolean) {
@@ -709,6 +784,11 @@ async function buildPublicView(
     durationMinutes: Number(test.duration_minutes),
     questionCount: stats.questionCount,
     totalMarks: stats.totalMarks,
+    deliveryMode: test.delivery_mode,
+    instructions: test.instructions,
+    cameraRequired: test.camera_required,
+    monitorTabSwitch: test.monitor_tab_switch,
+    monitorFullscreen: test.monitor_fullscreen,
     availableFrom: attempt.available_from,
     availableUntil: attempt.available_until,
     serverNow: new Date(now).toISOString(),
@@ -727,6 +807,8 @@ async function buildPublicView(
     case "EXPIRED":
       if (attempt.started_at && test.auto_submit_on_timeout && depth < 1) {
         await runSubmitRpc(service, tokenHash, true);
+        const fresh = await loadAttemptByHash(service, tokenHash);
+        await acknowledgeSubmission(fresh, test.title);
         return buildPublicView(service, tokenHash, depth + 1);
       }
       return unavailable("EXPIRED", "This test attempt has expired. Contact Admissions.");
@@ -735,6 +817,8 @@ async function buildPublicView(
       if (deadline !== null && deadline < now) {
         if (test.auto_submit_on_timeout && depth < 1) {
           await runSubmitRpc(service, tokenHash, true);
+          const fresh = await loadAttemptByHash(service, tokenHash);
+          await acknowledgeSubmission(fresh, test.title);
           return buildPublicView(service, tokenHash, depth + 1);
         }
         await markExpired(service, attempt.id);
@@ -794,16 +878,11 @@ export async function resolveMetAttemptByToken(rawToken: string): Promise<MetRes
   const attemptId = String(payload.attempt_id);
   const testId = String(payload.met_test_id);
   const institutionId = String(payload.institution_id);
-  const [attempt, test] = await Promise.all([
-    loadAttemptByHash(service, tokenHash),
-    service
-      .from("admission_met_tests")
-      .select("id, title, description, duration_minutes, randomize_questions")
-      .eq("id", testId)
-      .eq("institution_id", institutionId)
-      .maybeSingle(),
-  ]);
-  if (test.error || !test.data) throw new AppError("NOT_FOUND", INVALID_LINK);
+  const attempt = await loadAttemptByHash(service, tokenHash);
+  const test = await loadTest(service, attempt);
+  if (test.id !== testId || attempt.institution_id !== institutionId) {
+    throw new AppError("NOT_FOUND", INVALID_LINK);
+  }
 
   // Explicit allow-list of columns: answer key and explanation are never selected.
   const { data: questionRows, error: qError } = await service
@@ -823,7 +902,9 @@ export async function resolveMetAttemptByToken(rawToken: string): Promise<MetRes
     marks: Number(q.marks ?? 0),
     section_label: (q.section_label as string | null) ?? null,
   }));
-  if (test.data.randomize_questions) questions = seededShuffle(questions, attemptId);
+  if (test.randomize_questions && test.delivery_mode !== "HTML") {
+    questions = seededShuffle(questions, attemptId);
+  }
 
   const { data: answerRows, error: aError } = await service
     .from("admission_met_attempt_answers")
@@ -838,14 +919,22 @@ export async function resolveMetAttemptByToken(rawToken: string): Promise<MetRes
 
   const session: MetRunnerSession = {
     attemptId,
-    title: String(test.data.title),
-    description: (test.data.description as string | null) ?? null,
-    durationMinutes: Number(test.data.duration_minutes),
+    title: test.title,
+    description: test.description,
+    durationMinutes: Number(test.duration_minutes),
     startedAt: (payload.started_at as string | null) ?? attempt.started_at,
     deadlineAt: String(payload.deadline_at),
     serverNow: new Date().toISOString(),
     totalMarks: questions.reduce((sum, q) => sum + q.marks, 0),
-    questions,
+    deliveryMode: test.delivery_mode,
+    htmlDocument:
+      test.delivery_mode === "HTML" && test.html_source
+        ? buildHtmlAssessmentDocument(test.html_source)
+        : null,
+    cameraRequired: test.camera_required,
+    monitorTabSwitch: test.monitor_tab_switch,
+    monitorFullscreen: test.monitor_fullscreen,
+    questions: test.delivery_mode === "HTML" ? [] : questions,
     answers,
   };
   return { state: "IN_PROGRESS", session };
@@ -962,6 +1051,7 @@ export async function submitMetAttempt(
     return { state: "UNAVAILABLE", reason: "CANCELLED", message: "This attempt has been cancelled." };
   }
   if (attempt.status === "SUBMITTED" || attempt.status === "PENDING_REVIEW") {
+    await acknowledgeSubmission(attempt, test.title);
     return { state: "COMPLETED", summary: summaryFromRow(attempt, test.title) };
   }
   if (attempt.status === "SCHEDULED") {
@@ -989,7 +1079,77 @@ export async function submitMetAttempt(
 
   await runSubmitRpc(service, tokenHash, Boolean(options.auto) || late || attempt.status === "EXPIRED");
   attempt = await loadAttemptByHash(service, tokenHash);
+  await acknowledgeSubmission(attempt, test.title);
   return { state: "COMPLETED", summary: summaryFromRow(attempt, test.title) };
+}
+
+const MONITORING_EVENT_TYPES = new Set([
+  "CAMERA_GRANTED",
+  "CAMERA_DENIED",
+  "CAMERA_DISCONNECTED",
+  "TAB_HIDDEN",
+  "WINDOW_BLUR",
+  "FULLSCREEN_EXIT",
+  "CONNECTION_LOST",
+  "ATTEMPT_RESUMED",
+]);
+
+export async function recordMetMonitoringEvent(rawToken: string, eventType: string) {
+  if (!MONITORING_EVENT_TYPES.has(eventType)) return;
+  requireConfigured();
+  const tokenHash = tokenHashOrThrow(rawToken);
+  await enforceRateLimit("monitor", tokenHash, 60);
+  const service = createServiceRoleClient();
+  const attempt = await loadAttemptByHash(service, tokenHash);
+  if (attempt.status !== "IN_PROGRESS") return;
+  const { error } = await service.from("admission_met_monitoring_events").insert({
+    institution_id: attempt.institution_id,
+    attempt_id: attempt.id,
+    event_type: eventType,
+  });
+  if (error && !/relation|schema cache|does not exist/i.test(error.message ?? "")) {
+    logger.warn("MET monitoring event was not stored", { code: error.code ?? "UNKNOWN" });
+  }
+}
+
+export async function submitHtmlMetAttempt(rawToken: string, payload: unknown): Promise<SubmitMetAttemptResult> {
+  requireConfigured();
+  const parsed = parseHtmlExamSubmission(payload);
+  if (!parsed.ok) throw new AppError("VALIDATION_ERROR", parsed.message);
+  const tokenHash = tokenHashOrThrow(rawToken);
+  await enforceRateLimit("submit", tokenHash, 20);
+  const service = createServiceRoleClient();
+  const attempt = await loadAttemptByHash(service, tokenHash);
+  const test = await loadTest(service, attempt);
+  if (test.delivery_mode !== "HTML") {
+    throw new AppError("VALIDATION_ERROR", "This assessment does not accept an HTML submission.");
+  }
+  if (attempt.status === "SUBMITTED" || attempt.status === "PENDING_REVIEW") {
+    await acknowledgeSubmission(attempt, test.title);
+    return { state: "COMPLETED", summary: summaryFromRow(attempt, test.title) };
+  }
+  const { error } = await service.rpc("admissions_met_submit_html_attempt", {
+    p_token_hash: tokenHash,
+    p_payload: {
+      answers: parsed.value.answers,
+      score: parsed.value.score,
+      maxMarks: parsed.value.maxMarks,
+      durationSeconds: parsed.value.durationSeconds,
+      completedAt: parsed.value.completedAt,
+    },
+  });
+  if (error) {
+    if (/function|schema cache|does not exist/i.test(error.message ?? "")) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "HTML submission is not available until the assessment center migration is applied.",
+      );
+    }
+    mapRpcError(error);
+  }
+  const fresh = await loadAttemptByHash(service, tokenHash);
+  await acknowledgeSubmission(fresh, test.title);
+  return { state: "COMPLETED", summary: summaryFromRow(fresh, test.title) };
 }
 
 /**

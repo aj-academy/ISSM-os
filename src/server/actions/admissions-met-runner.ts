@@ -14,6 +14,8 @@ import {
   getMetResultSummary,
   resolveMetAttemptByToken,
   saveMetAnswer,
+  recordMetMonitoringEvent,
+  submitHtmlMetAttempt,
   submitMetAttempt,
   type SaveMetAnswerResult,
   type SubmitMetAttemptResult,
@@ -112,6 +114,27 @@ export async function saveMetAnswerAction(
 export type SubmitMetAttemptActionResult =
   | ({ ok: true } & SubmitMetAttemptResult)
   | Failure;
+
+export async function submitHtmlMetAttemptAction(
+  token: string,
+  payload: unknown,
+): Promise<SubmitMetAttemptActionResult> {
+  try {
+    const result = await submitHtmlMetAttempt(token, payload);
+    return { ok: true, ...result };
+  } catch (error) {
+    return failure(error, "submitHtmlMetAttempt");
+  }
+}
+
+export async function recordMetMonitoringEventAction(token: string, eventType: string) {
+  try {
+    await recordMetMonitoringEvent(token, eventType);
+    return { ok: true as const };
+  } catch (error) {
+    return failure(error, "recordMetMonitoringEvent");
+  }
+}
 
 export async function submitMetAttemptAction(
   token: string,

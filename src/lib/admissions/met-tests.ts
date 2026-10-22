@@ -10,6 +10,8 @@ export type AdmissionMetTestStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
 export type AdmissionMetQuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "NUMBER" | "SHORT_TEXT";
 
+export type AdmissionMetDeliveryMode = "NATIVE" | "HTML";
+
 export type AdmissionMetQuestion = {
   id?: string;
   question_type: AdmissionMetQuestionType;
@@ -21,6 +23,7 @@ export type AdmissionMetQuestion = {
   explanation?: string | null;
   section_label?: string | null;
   difficulty?: string | null;
+  is_required?: boolean;
   sort_order?: number;
 };
 
@@ -38,6 +41,13 @@ export type AdmissionMetTestListItem = {
   available_until: string | null;
   auto_submit_on_timeout: boolean;
   randomize_questions: boolean;
+  delivery_mode: AdmissionMetDeliveryMode;
+  html_source: string | null;
+  instructions: string | null;
+  camera_required: boolean;
+  monitor_tab_switch: boolean;
+  monitor_fullscreen: boolean;
+  content_version: number;
   created_at: string;
   updated_at: string;
 };

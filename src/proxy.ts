@@ -15,6 +15,13 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const { response, user, cookiesToSet } = await refreshSession(request);
 
+  response.headers.set(
+    "Permissions-Policy",
+    pathname.startsWith("/met/")
+      ? "camera=(self), microphone=(), geolocation=(), payment=()"
+      : "camera=(), microphone=(), geolocation=(), payment=()",
+  );
+
   if (isProtectedModulePath(pathname) && !user) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = loginPathForNext(pathname);
