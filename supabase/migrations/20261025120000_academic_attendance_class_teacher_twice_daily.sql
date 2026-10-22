@@ -21,6 +21,58 @@ create index if not exists academic_attendance_sessions_class_teacher_idx
   on public.academic_attendance_sessions (class_teacher_assignment_id)
   where class_teacher_assignment_id is not null;
 
+-- Identity and assignment provenance are fixed at insert.
+-- DRAFT to SUBMITTED, conduct marking, cancellation, and college leave may still
+-- change lifecycle and conduct columns. They must not move the session onto
+-- another institution, section, date, mode, slot, timetable row, or assignment.
+-- app.academic_attendance_allow_identity_maintenance = 'on' is reserved for a
+-- future separately authorized maintenance procedure. This migration does not
+-- grant any function that sets it. Existing historical rows stay valid because
+-- the guard compares old and new values and does not backfill provenance.
+create or replace function public.academic_attendance_sessions_protect_identity()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  if current_setting('app.academic_attendance_allow_identity_maintenance', true) = 'on' then
+    return new;
+  end if;
+
+  if new.institution_id is distinct from old.institution_id
+    or new.programme_id is distinct from old.programme_id
+    or new.batch_id is distinct from old.batch_id
+    or new.semester_id is distinct from old.semester_id
+    or new.section_id is distinct from old.section_id
+    or new.attendance_date is distinct from old.attendance_date
+    or new.mode is distinct from old.mode
+    or new.daily_slot is distinct from old.daily_slot
+    or new.timetable_entry_id is distinct from old.timetable_entry_id
+    or new.faculty_assignment_id is distinct from old.faculty_assignment_id
+    or new.class_teacher_assignment_id is distinct from old.class_teacher_assignment_id
+    or new.subject_id is distinct from old.subject_id
+  then
+    raise exception 'ATTENDANCE_SESSION_IDENTITY_IMMUTABLE'
+      using errcode = 'P0001',
+        hint = 'Session institution, academic scope, date, mode, slot, timetable, and assignment provenance cannot change after insert.';
+  end if;
+
+  return new;
+end;
+$$;
+
+comment on function public.academic_attendance_sessions_protect_identity() is
+  'Rejects changes to attendance session identity and assignment provenance. Does not block status, submission, conduct, or updated_at changes. Does not replace academic_attendance_sessions_protect_submitted or the entry lock trigger.';
+
+revoke all on function public.academic_attendance_sessions_protect_identity() from public, anon;
+grant execute on function public.academic_attendance_sessions_protect_identity() to authenticated;
+
+drop trigger if exists academic_attendance_sessions_protect_identity on public.academic_attendance_sessions;
+create trigger academic_attendance_sessions_protect_identity
+before update on public.academic_attendance_sessions
+for each row execute function public.academic_attendance_sessions_protect_identity();
+
 create or replace function public.faculty_is_active_class_teacher_for_section(
   p_programme_id uuid,
   p_batch_id uuid,
@@ -360,7 +412,10 @@ create policy student_academic_enrolments_select_class_teacher
 on public.student_academic_enrolments
 for select to authenticated
 using (
-  public.faculty_is_current_class_teacher(programme_id, batch_id, semester_id, section_id)
+  public.current_app_user_is_active()
+  and status = 'ACTIVE'
+  and institution_id = public.current_app_user_institution_id()
+  and public.faculty_is_current_class_teacher(programme_id, batch_id, semester_id, section_id)
 );
 
 drop policy if exists student_profiles_select_class_teacher on public.student_profiles;
@@ -368,10 +423,13 @@ create policy student_profiles_select_class_teacher
 on public.student_profiles
 for select to authenticated
 using (
-  exists (
+  public.current_app_user_is_active()
+  and institution_id = public.current_app_user_institution_id()
+  and exists (
     select 1
     from public.student_academic_enrolments enrolment
     where enrolment.student_profile_id = student_profiles.id
+      and enrolment.institution_id = student_profiles.institution_id
       and enrolment.status = 'ACTIVE'
       and public.faculty_is_current_class_teacher(
         enrolment.programme_id,

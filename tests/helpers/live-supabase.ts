@@ -1,4 +1,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+  isolatedDevDatabaseWriteAllowed,
+} from "../../scripts/lib/isolated-dev-write-target.mjs";
 
 export const LIVE_IDENTITY_KEYS = [
   "superAdmin",
@@ -63,11 +68,29 @@ function firstEnv(names: string[]) {
   return "";
 }
 
+function connectionTargets() {
+  return [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  );
+}
+
+function assertLiveDatabaseTarget() {
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: connectionTargets(),
+  });
+}
+
 export function liveSupabaseConfigured() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const publishable = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
   const secret = process.env.SUPABASE_SECRET_KEY ?? "";
-  return url.startsWith("https://") && publishable.length > 0 && secret.length > 0;
+  return (
+    url.startsWith("https://") &&
+    publishable.length > 0 &&
+    secret.length > 0 &&
+    isolatedDevDatabaseWriteAllowed(connectionTargets())
+  );
 }
 
 export function liveIdentityConfigured(key: LiveIdentityKey) {
@@ -87,6 +110,7 @@ export function identityCredentials(key: LiveIdentityKey) {
 const signedInClients = new Map<LiveIdentityKey, Promise<SupabaseClient>>();
 
 export function createLiveUserClient() {
+  assertLiveDatabaseTarget();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
   return createClient(url, key, {
@@ -95,6 +119,7 @@ export function createLiveUserClient() {
 }
 
 export function createLivePrivilegedClient() {
+  assertLiveDatabaseTarget();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const key = process.env.SUPABASE_SECRET_KEY ?? "";
   return createClient(url, key, {

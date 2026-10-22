@@ -8,6 +8,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+  isolatedDevDatabaseWriteAllowed,
+} from "../../scripts/lib/isolated-dev-write-target.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -19,7 +24,18 @@ import {
   type BusinessJourneySnapshot,
 } from "@/lib/admissions/business-journey";
 
-const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
+function connectionTargets() {
+  return [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  );
+}
+
+function assertIsolatedDevTarget() {
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: connectionTargets(),
+  });
+}
 
 function loadEnvFile(file: string) {
   const map: Record<string, string> = {};
@@ -45,15 +61,15 @@ function loadEnv() {
 loadEnv();
 
 function liveReady() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const secret = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
-  return url.includes(PROJECT_REF) && secret.length > 0;
+  return secret.length > 0 && isolatedDevDatabaseWriteAllowed(connectionTargets());
 }
 
 function adminClient() {
   if (!liveReady()) {
     throw new Error("adminClient requires configured DEV Supabase env");
   }
+  assertIsolatedDevTarget();
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     (process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY)!,
@@ -67,6 +83,7 @@ async function signInAs(emailKey: string, passwordKey: string): Promise<Supabase
   const publishable =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!email || !password || !publishable) return null;
+  assertIsolatedDevTarget();
   const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, publishable, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -81,6 +98,7 @@ async function signInAs(emailKey: string, passwordKey: string): Promise<Supabase
 async function queryForceRls() {
   const pat = process.env.SUPABASE_ACCESS_TOKEN;
   if (!pat) return null;
+  assertIsolatedDevTarget();
   const sql = `
     select c.relname as table_name,
            c.relrowsecurity as rls_enabled,
@@ -92,7 +110,7 @@ async function queryForceRls() {
     order by 1;
   `;
   const res = await fetch(
-    `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`,
+    `https://api.supabase.com/v1/projects/${ISOLATED_DEV_PROJECT_REF}/database/query`,
     {
       method: "POST",
       headers: {

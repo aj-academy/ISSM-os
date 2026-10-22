@@ -4,21 +4,34 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+  isolatedDevDatabaseWriteAllowed,
+} from "../../scripts/lib/isolated-dev-write-target.mjs";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 vi.mock("server-only", () => ({}));
 
-const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const STATE_PATH = path.resolve("scripts/.tmp-attribution-qa-state.json");
 
+function connectionTargets() {
+  return [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  );
+}
+
 function liveReady() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const secret = process.env.SUPABASE_SECRET_KEY ?? "";
-  return url.includes(PROJECT_REF) && secret.length > 0;
+  return secret.length > 0 && isolatedDevDatabaseWriteAllowed(connectionTargets());
 }
 
 function adminClient() {
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: connectionTargets(),
+  });
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

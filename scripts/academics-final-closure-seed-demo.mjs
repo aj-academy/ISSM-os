@@ -15,6 +15,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const APPLY = process.argv.includes("--apply");
 
@@ -67,6 +71,12 @@ async function upsertMaster(admin, table, match, row) {
 
 async function main() {
   const env = loadEnv();
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
   if (String(env.NEXT_PUBLIC_SUPABASE_URL || "").includes("ulfpefapjpglqrqbmgxp")) {
     assertProductionIdentityWriterRefused("ulfpefapjpglqrqbmgxp");
   }

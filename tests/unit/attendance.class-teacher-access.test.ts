@@ -104,6 +104,35 @@ describe("class teacher twice-daily authorization", () => {
     expect(sql).toContain("owned.id = academic_attendance_sessions.faculty_assignment_id");
     expect(sql).toContain("faculty_assignment_id is null");
     expect(sql).toContain("student_academic_enrolments_select_class_teacher");
+    expect(sql).toContain("and status = 'ACTIVE'");
+    expect(sql).toContain("and enrolment.status = 'ACTIVE'");
+    expect(sql).toContain("enrolment.institution_id = student_profiles.institution_id");
+    expect(sql).toContain("institution_id = public.current_app_user_institution_id()");
+    expect(sql).toContain("public.academic_attendance_sessions_protect_identity()");
+    expect(sql).toContain("before update on public.academic_attendance_sessions");
+    expect(sql).toContain("ATTENDANCE_SESSION_IDENTITY_IMMUTABLE");
+    expect(sql).toContain("app.academic_attendance_allow_identity_maintenance");
+    for (const column of [
+      "institution_id",
+      "programme_id",
+      "batch_id",
+      "semester_id",
+      "section_id",
+      "attendance_date",
+      "mode",
+      "daily_slot",
+      "timetable_entry_id",
+      "faculty_assignment_id",
+      "class_teacher_assignment_id",
+      "subject_id",
+    ]) {
+      expect(sql).toContain(`new.${column} is distinct from old.${column}`);
+    }
+    expect(sql).not.toContain("new.status is distinct from old.status");
+    expect(sql).not.toContain("new.submitted_by is distinct from old.submitted_by");
+    expect(sql).not.toContain("new.conduct_status is distinct from old.conduct_status");
+    expect(sql).not.toContain("create or replace function public.academic_attendance_sessions_protect_submitted");
+    expect(sql).not.toContain("drop trigger if exists academic_attendance_entries_enforce_lock");
     expect(sql).not.toContain("create or replace function public.faculty_has_assignment");
     expect(sql).not.toContain("create or replace function public.faculty_can_access_student");
     expect(sql).not.toContain("drop index");
