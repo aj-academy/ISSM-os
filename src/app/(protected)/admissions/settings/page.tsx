@@ -228,6 +228,13 @@ export default async function AdmissionsSettingsPage({
 
 
       <div className="space-y-8">
+        {ctx.studentCommunication.canManageCommunicationPermissions ? (
+          <p className="text-sm">
+            <a className="underline" href="/admissions/settings/communication-permissions">
+              Staff communication permissions
+            </a>
+          </p>
+        ) : null}
         <AdmissionsSetupWorkspace
           cycles={cycles}
           intakes={

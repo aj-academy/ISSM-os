@@ -9,6 +9,8 @@ import {
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
+import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-revalidation";
+import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { sendCommunicationEmail } from "@/server/services/admissions/communications/email-adapter";
 import {
@@ -523,6 +525,20 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
 
   if (!(await isJobWithinInstitution(service, job))) {
     return failPermanently(job, "INVALID_DATA", "Job references data outside its institution");
+  }
+
+  if (isManualStudentRecordJob(job)) {
+    const decision = await revalidateClaimedManualStudentEmail(service, job);
+    if (!decision.dispatch) {
+      const suppressed = await service.rpc("admissions_suppress_claimed_communication_job", {
+        p_job_id: job.id,
+        p_claim_token: job.claim_token,
+        p_category: decision.category,
+        p_message: decision.message,
+      });
+      if (!suppressed.error && suppressed.data === true) return "skipped" as const;
+      return failPermanently(job, "INVALID_DATA", decision.message);
+    }
   }
 
   const template = await loadTemplate(job.institution_id, job.template_id);

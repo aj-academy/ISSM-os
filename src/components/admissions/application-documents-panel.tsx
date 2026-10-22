@@ -204,8 +204,8 @@ export function ApplicationDocumentsPanel({
 
         {items.length === 0 ? (
           <AdmissionsEmptyState
-            title="No document requirements"
-            description="No document requirements are configured for this programme offering. Configure them in Admissions Setup."
+            title="No documents required"
+            description="This programme offering has no required documents. Document review does not block the journey. Requirements can be added in Admissions Setup for later applications."
             className="py-5"
           />
         ) : null}

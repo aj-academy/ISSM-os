@@ -31,7 +31,52 @@ import { ApplicationAdmissionPanel } from "@/components/admissions/application-a
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
 import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
-import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
+import { StudentEmailComposer, type StudentEmailComposerStage } from "@/components/admissions/student-email-composer";
+
+function StageContactActions({
+  stage,
+  label,
+  canSend,
+  mobile,
+  whatsappHref,
+  onEmail,
+}: {
+  stage: StudentEmailComposerStage;
+  label: string;
+  canSend: boolean;
+  mobile: string | null | undefined;
+  whatsappHref: string | null;
+  onEmail: (stage: StudentEmailComposerStage) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${label} contact`}>
+      {canSend ? (
+        <Button type="button" size="sm" variant="outline" onClick={() => onEmail(stage)}>
+          Email
+        </Button>
+      ) : (
+        <p className="m-0 text-xs text-[var(--issm-muted)]">Email is not enabled for your account.</p>
+      )}
+      {mobile ? (
+        <Button asChild size="sm" variant="outline">
+          <a href={`tel:${mobile}`}>Call</a>
+        </Button>
+      ) : null}
+      {whatsappHref ? (
+        <Button asChild size="sm" variant="outline">
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noreferrer"
+            title="Opens WhatsApp. ISSM OS does not send this message."
+          >
+            WhatsApp
+          </a>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 import {
   businessJourneySnapshotFromPanels,
   deriveBusinessJourney,
@@ -200,6 +245,7 @@ export function AdmissionsApplicationDetail({
   const [editing, setEditing] = useState(false);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
+  const [emailStage, setEmailStage] = useState<StudentEmailComposerStage>("APPLICATION");
   const allowed = ADMISSION_APPLICATION_TRANSITIONS[application.status];
   const applicantName = admissionApplicantDisplayName({
     first_name: application.applicant_first_name,
@@ -234,6 +280,15 @@ export function AdmissionsApplicationDetail({
     metAttempts: r1MetAttempts,
     decision: r1Decision?.decision ?? null,
   });
+  function openStudentEmail(stage: StudentEmailComposerStage) {
+    setEmailStage(stage);
+    setEmailComposerKey((value) => value + 1);
+    setEmailComposerOpen(true);
+  }
+
+  const mobileDigits = (application.applicant_mobile ?? "").replace(/\D/g, "");
+  const whatsappHref = mobileDigits.length >= 8 ? `https://wa.me/${mobileDigits}` : null;
+
   const businessJourney = deriveBusinessJourney(
     businessJourneySnapshotFromPanels({
       application,
@@ -649,10 +704,7 @@ export function AdmissionsApplicationDetail({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  setEmailComposerKey((value) => value + 1);
-                  setEmailComposerOpen(true);
-                }}
+                onClick={() => openStudentEmail("APPLICATION")}
               >
                 Email
               </Button>
@@ -668,7 +720,7 @@ export function AdmissionsApplicationDetail({
         key={emailComposerKey}
         open={emailComposerOpen}
         onClose={() => setEmailComposerOpen(false)}
-        stage="APPLICATION"
+        stage={emailStage}
         studentName={applicantName || application.application_number}
         stageLabel={currentStage?.label ?? application.status}
         recipientEmail={application.applicant_email}
@@ -775,6 +827,14 @@ export function AdmissionsApplicationDetail({
             label: "Assessment",
             content: (
               <div className="space-y-4">
+                <StageContactActions
+                  stage="MET"
+                  label="MET assessment"
+                  canSend={canSendStudentRecordEmail}
+                  mobile={application.applicant_mobile}
+                  whatsappHref={whatsappHref}
+                  onEmail={openStudentEmail}
+                />
                 <ApplicationMetPanel
                   applicationId={application.id}
                   tests={metPublishedTests}
@@ -799,7 +859,16 @@ export function AdmissionsApplicationDetail({
             id: "interview",
             label: "Interview",
             content: (
-              <ApplicationInterviewPanel
+              <div className="space-y-4">
+                <StageContactActions
+                  stage="INTERVIEW"
+                  label="Personal interview"
+                  canSend={canSendStudentRecordEmail}
+                  mobile={application.applicant_mobile}
+                  whatsappHref={whatsappHref}
+                  onEmail={openStudentEmail}
+                />
+                <ApplicationInterviewPanel
                 applicationId={application.id}
                 institutionId={institutionId}
                 panel={interviewPanel}
@@ -808,6 +877,7 @@ export function AdmissionsApplicationDetail({
                 canSchedule={canScheduleInterviews}
                 canManage={canManageInterviews}
               />
+              </div>
             ),
           },
           {
@@ -860,6 +930,14 @@ export function AdmissionsApplicationDetail({
                 <p className="m-0 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
                   Formal commercial offer after R4 Fee Discussion. Not the same as fee negotiation.
                 </p>
+                <StageContactActions
+                  stage="OFFER"
+                  label="Offer"
+                  canSend={canSendStudentRecordEmail}
+                  mobile={application.applicant_mobile}
+                  whatsappHref={whatsappHref}
+                  onEmail={openStudentEmail}
+                />
                 <ApplicationOfferPanel
                   applicationId={application.id}
                   institutionId={institutionId}
@@ -873,7 +951,16 @@ export function AdmissionsApplicationDetail({
             id: "confirmation",
             label: "Confirmation",
             content: (
-              <ApplicationAdmissionPanel
+              <div className="space-y-3">
+                <StageContactActions
+                  stage="ADMISSION"
+                  label="Admission confirmation"
+                  canSend={canSendStudentRecordEmail}
+                  mobile={application.applicant_mobile}
+                  whatsappHref={whatsappHref}
+                  onEmail={openStudentEmail}
+                />
+                <ApplicationAdmissionPanel
                 applicationId={application.id}
                 institutionId={institutionId}
                 panel={confirmationPanel}
@@ -885,6 +972,7 @@ export function AdmissionsApplicationDetail({
                   acceptedOffer?.offer_number ?? offerPanel.confirmation.offerNumber
                 }
               />
+              </div>
             ),
           },
           {

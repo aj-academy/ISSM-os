@@ -126,6 +126,7 @@ export type LeadCrmWorkspaceProps = {
   sourceAttributions?: AdmissionLeadSourceAttributionView[];
   activeSources?: AdmissionLeadSourceOption[];
   communicationJobs?: AdmissionCommunicationJob[];
+  canViewCommunicationHistory?: boolean;
   roleLabel: string;
 };
 
@@ -1427,6 +1428,7 @@ export function LeadCrmWorkspace({
   sourceAttributions = [],
   activeSources = [],
   communicationJobs = [],
+  canViewCommunicationHistory = false,
   roleLabel,
 }: LeadCrmWorkspaceProps) {
   const router = useRouter();
@@ -2212,7 +2214,9 @@ export function LeadCrmWorkspace({
             </div>
           </section>
 
-          {canManageLeadOps ? <CommunicationsHistorySection jobs={communicationJobs} /> : null}
+          {canManageLeadOps || canViewCommunicationHistory ? (
+            <CommunicationsHistorySection jobs={communicationJobs} canRetry={canManageLeadOps} />
+          ) : null}
         </div>
 
         {/* ------------------------ Lead Intelligence ---------------------- */}

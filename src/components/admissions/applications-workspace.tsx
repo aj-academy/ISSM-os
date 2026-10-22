@@ -157,6 +157,15 @@ function contextualRowAction(row: AdmissionApplicationListItem) {
   if (row.status === "CANCELLED") return null;
   const roundId = row.business_round_id as AdmissionBusinessRoundId | null | undefined;
   if (!roundId) return null;
+  if (
+    roundId === "PRE_SCREENING" &&
+    /eligibility review/i.test(row.business_next_action ?? "")
+  ) {
+    return {
+      label: "Review eligibility",
+      href: `${BASE}/${row.id}?tab=eligibility`,
+    };
+  }
   const mapped = ROUND_ACTION[roundId];
   if (!mapped) return null;
   return {

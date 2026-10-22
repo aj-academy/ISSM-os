@@ -43,6 +43,24 @@ export const ADMISSION_BUSINESS_ROUNDS = [
 
 export type AdmissionBusinessRoundId = (typeof ADMISSION_BUSINESS_ROUNDS)[number];
 
+/**
+ * Document gate for an application that has no uploaded document rows.
+ * Zero configured required documents is complete, matching the detail checklist.
+ * A positive required count with no uploads stays incomplete.
+ */
+export function documentCompletenessWithoutUploads(requiredCount: number): {
+  state: "COMPLETE" | "INCOMPLETE";
+  summary: string;
+} {
+  if (requiredCount <= 0) {
+    return { state: "COMPLETE", summary: "No documents required" };
+  }
+  return {
+    state: "INCOMPLETE",
+    summary: `0 / ${requiredCount} required verified`,
+  };
+}
+
 export const ADMISSION_BUSINESS_ROUND_LABELS: Record<AdmissionBusinessRoundId, string> = {
   APPLICATION: "Application",
   PRE_SCREENING: "Pre-Screening",
@@ -514,9 +532,17 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
       tone: "info",
     };
   } else if (
-    currentRound?.id === "ROUND_1_MET" &&
-    currentRound.detail === R1_CONFIRM_DETAIL
+    currentRound?.id === "PRE_SCREENING" &&
+    snapshot.documentsState === "COMPLETE" &&
+    !eligibilityOk &&
+    !eligibilityBlocked
   ) {
+    nextAction = {
+      label: "Complete eligibility review",
+      tabId: "eligibility",
+      tone: "info",
+    };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_CONFIRM_DETAIL) {
     nextAction = {
       label: "Complete R1 & Move to R2",
       tabId: "assessment",

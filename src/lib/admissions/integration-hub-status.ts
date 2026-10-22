@@ -54,6 +54,38 @@ export function deriveHubCardStatus(
     (row) => def.dbProvider != null && row.provider === def.dbProvider,
   );
 
+  if (def.providerContractRequired) {
+    const receivedCount = rows.reduce((sum, row) => sum + (row.received_count ?? 0), 0);
+    const createdCount = rows.reduce((sum, row) => sum + (row.created_count ?? 0), 0);
+    const matchedExistingCount = rows.reduce((sum, row) => sum + (row.duplicate_count ?? 0), 0);
+    const lastActivityAt = latestIso(rows.map((row) => row.last_success_at));
+    const primary = rows[0] ?? null;
+    if (rows.length > 0 && rows.every((row) => row.status === "DISABLED")) {
+      return {
+        status: "DISABLED",
+        label: INTEGRATION_HUB_CARD_STATUS_LABELS.DISABLED,
+        lastActivityAt,
+        connectionCount: rows.length,
+        primaryIntegrationId: primary?.id ?? null,
+        receivedCount,
+        createdCount,
+        matchedExistingCount,
+        needsReviewHint: false,
+      };
+    }
+    return {
+      status: "SETUP_REQUIRED",
+      label: INTEGRATION_HUB_CARD_STATUS_LABELS.SETUP_REQUIRED,
+      lastActivityAt,
+      connectionCount: rows.length,
+      primaryIntegrationId: primary?.id ?? null,
+      receivedCount,
+      createdCount,
+      matchedExistingCount,
+      needsReviewHint: true,
+    };
+  }
+
   if (rows.length === 0) {
     return {
       status: "NOT_CONNECTED",
@@ -133,7 +165,7 @@ export function deriveHubCardStatus(
     };
   }
 
-  if (rows.every((row) => row.status === "DISABLED" || !row.enabled)) {
+  if (rows.every((row) => row.status === "DISABLED")) {
     return {
       status: "DISABLED",
       label: INTEGRATION_HUB_CARD_STATUS_LABELS.DISABLED,
@@ -223,6 +255,8 @@ export function hubCardCta(status: IntegrationHubCardStatus): {
       return { label: "Reconnect", action: "reconnect" };
     case "DISABLED":
       return { label: "Enable", action: "enable" };
+    case "SETUP_REQUIRED":
+      return { label: "Configure", action: "connect" };
     case "COMING_SOON":
       return { label: "Coming Soon", action: "none" };
     default:
@@ -249,6 +283,7 @@ export type IntegrationHealthSummary = {
   connected: number;
   needsAttention: number;
   available: number;
+  setupRequired: number;
   comingSoon: number;
   disabled: number;
 };
@@ -260,6 +295,7 @@ export function summarizeIntegrationHealth(
     connected: 0,
     needsAttention: 0,
     available: 0,
+    setupRequired: 0,
     comingSoon: 0,
     disabled: 0,
   };
@@ -271,6 +307,9 @@ export function summarizeIntegrationHealth(
       case "NEEDS_ATTENTION":
       case "ERROR":
         summary.needsAttention += 1;
+        break;
+      case "SETUP_REQUIRED":
+        summary.setupRequired += 1;
         break;
       case "COMING_SOON":
         summary.comingSoon += 1;

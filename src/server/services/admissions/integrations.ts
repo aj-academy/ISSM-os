@@ -803,6 +803,27 @@ export async function testIntegrationConnection(integrationId: string): Promise<
     };
   }
 
+  if (
+    integration.provider === "META_LEAD_ADS" ||
+    integration.provider === "GOOGLE_ADS_LEAD_FORMS"
+  ) {
+    return {
+      ok: true,
+      liveVerified: false,
+      message:
+        "Credentials are saved on the server. This check does not call Meta or Google. The first real lead confirms delivery.",
+    };
+  }
+
+  if (integration.provider === "COLLEGEDUNIA") {
+    return {
+      ok: false,
+      liveVerified: false,
+      message:
+        "Provider Setup Required. Collegedunia has no official API or webhook contract in ISSM.",
+    };
+  }
+
   if (integration.provider === "WEBSITE_API") {
     const secrets = await loadIntegrationSecrets(
       ctx.session.user.institution_id,

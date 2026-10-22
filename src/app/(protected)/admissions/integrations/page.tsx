@@ -4,7 +4,10 @@ import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { listIntegrations } from "@/server/services/admissions/integrations";
+import {
+  ensureDefaultIntegrations,
+  listIntegrations,
+} from "@/server/services/admissions/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +20,7 @@ export default async function AdmissionsIntegrationsPage() {
 
   if (configured && ctx.canManageLeadOps) {
     try {
-      integrations = await listIntegrations();
+      integrations = await ensureDefaultIntegrations();
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Integrations could not be loaded.";
     }
@@ -29,13 +32,13 @@ export default async function AdmissionsIntegrationsPage() {
     <>
       <ShellPageChrome
         pageTitle="Integrations"
-        pageSubtitle="Connect your admissions ecosystem with ISSM."
+        pageSubtitle="Connect the six lead sources used by ISSM."
       />
 
       <div className="space-y-6">
         <AdmissionsPageHeader
           title="Integrations"
-          description="Connect your admissions ecosystem with ISSM."
+          description="Meta Lead Ads, Google Ads, Google Sheets, your website, Shiksha, and Collegedunia."
         />
         <AdmissionsIntegrationHubWorkspace
           integrations={integrations}
