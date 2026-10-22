@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { deriveBusinessJourney } from "@/lib/admissions/business-journey";
+import { deriveBusinessJourney, resolveBatchAssessmentState } from "@/lib/admissions/business-journey";
 import {
   buildR1CompleteDraft,
   buildR1WaiverDraft,
@@ -35,9 +35,12 @@ function legacy(overrides: Partial<R1LegacyAttemptInput> = {}): R1LegacyAttemptI
   return {
     id: "33333333-3333-4333-8333-333333333333",
     programAssessmentId: MAP,
+    attemptNumber: 1,
+    attemptStatus: "COMPLETED",
     result: "PASS",
     score: 70,
     evaluatedAt: "2026-10-21T08:00:00.000Z",
+    passMarks: 40,
     ...overrides,
   };
 }
@@ -252,5 +255,77 @@ describe("R1 MET progression", () => {
     expect(source).not.toMatch(/from\("admission_met_attempts"\)[\s\S]{0,200}\.insert/);
     expect(source).not.toMatch(/from\("admission_assessment_attempts"\)[\s\S]{0,200}\.insert/);
     expect(source).not.toMatch(/evidence_score:\s*\d/);
+  });
+
+  it("keeps R1 open when a MET pass leaves another required assessment unmet", () => {
+    const other = "44444444-4444-4444-8444-444444444444";
+    const evaluation = ready({
+      requiredAssessmentIds: [MAP, other],
+      legacyAttempts: [legacy()],
+    });
+    expect(evaluation.canComplete).toBe(false);
+    expect(evaluation.unmetRequiredAssessment).toBe(true);
+    expect(evaluation.round.detail).toBe("Required assessments outstanding");
+    expect(deriveBusinessJourney(snapshot(evaluation.round)).nextAction.label).toBe(
+      "Complete remaining required assessments.",
+    );
+    const listed = resolveBatchAssessmentState({
+      requiredAssessmentIds: [MAP, other],
+      attempts: [legacy()],
+      metAttempts: [met()],
+    });
+    expect(listed).toMatchObject(evaluation.round);
+  });
+
+  it("does not treat an earlier PASS as current when a later attempt failed", () => {
+    const evaluation = ready({
+      metAttempts: [],
+      requiredAssessmentIds: [MAP],
+      legacyAttempts: [
+        legacy({ attemptNumber: 1, result: "PASS", score: 80 }),
+        legacy({
+          id: "55555555-5555-4555-8555-555555555555",
+          attemptNumber: 2,
+          result: "FAIL",
+          score: 10,
+        }),
+      ],
+    });
+    expect(evaluation.legacyAutoCompleted).toBe(false);
+    expect(evaluation.round).toMatchObject({ state: "blocked", detail: "Failed attempt" });
+    expect(deriveBusinessJourney(snapshot(evaluation.round)).nextAction.label).toBe(
+      "Required assessment result is a fail.",
+    );
+  });
+
+  it("names the blocked MET outcome instead of offering completion", () => {
+    const failed = ready({
+      metAttempts: [met({ result: "FAIL", score: 8, percentage: 30, passMark: 40 })],
+    });
+    expect(deriveBusinessJourney(snapshot(failed.round)).nextAction.label).toBe(
+      "MET result is a fail.",
+    );
+    const review = ready({
+      metAttempts: [
+        met({
+          status: "PENDING_REVIEW",
+          result: null,
+          score: null,
+          percentage: null,
+          submittedAt: "2026-10-22T08:00:00.000Z",
+        }),
+      ],
+    });
+    expect(deriveBusinessJourney(snapshot(review.round)).nextAction.label).toBe(
+      "Assessment pending review.",
+    );
+    const scheduled = ready({
+      metAttempts: [
+        met({ status: "SCHEDULED", result: null, score: null, percentage: null, submittedAt: null }),
+      ],
+    });
+    expect(deriveBusinessJourney(snapshot(scheduled.round)).nextAction.label).toBe(
+      "Awaiting MET completion.",
+    );
   });
 });
