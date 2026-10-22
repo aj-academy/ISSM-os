@@ -261,9 +261,14 @@ export function AdmissionsTeamWorkspace({
         title="Team Access"
         description="Manage Admissions staff, roles and access."
         actions={
-          <Button type="button" disabled={!configured} onClick={() => setAddOpen(true)}>
-            + Add Staff
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <a href="/admissions/settings/communication-permissions">Communication permissions</a>
+            </Button>
+            <Button type="button" disabled={!configured} onClick={() => setAddOpen(true)}>
+              + Add Staff
+            </Button>
+          </div>
         }
       />
 
