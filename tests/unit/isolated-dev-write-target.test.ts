@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ISOLATED_DEV_PROJECT_REF,
@@ -80,5 +82,51 @@ describe("isolated DEV database write guard", () => {
     expect(message).toMatch(/production project/);
     expect(message).not.toContain(password);
     expect(message).not.toContain("postgresql://");
+  });
+
+  it("places the isolated DEV guard before every reviewed writer opens a client", () => {
+    const writers = [
+      "scripts/apply-remote-migrations.mjs",
+      "scripts/audit-auth-identities.mjs",
+      "scripts/academics-final-closure-faculty-map.mjs",
+      "scripts/academics-final-closure-inspect.mjs",
+      "scripts/academics-final-closure-status.mjs",
+      "scripts/academics-final-closure-verify.mjs",
+      "scripts/academics-final-closure-inventory.mjs",
+      "scripts/academics-final-closure-role-smoke.mjs",
+      "scripts/academics-final-closure-seed-demo.mjs",
+      "scripts/_e4-demo-scope.mjs",
+      "scripts/admissions-encrypt-integration-secrets.mjs",
+      "scripts/check-secret-auth.mjs",
+      "scripts/check-signin.mjs",
+      "scripts/verify-remote-tables.mjs",
+      "scripts/provision-dev-identities.mjs",
+      "scripts/provision-must-campus-qa.mjs",
+      "scripts/provision-admissions-uat-identities.mjs",
+      "scripts/repair-dev-auth-identity.mjs",
+      "scripts/reset-compromised-dev-identities.mjs",
+      "scripts/seed-admissions-uat-data.mjs",
+      "scripts/seed-placement-demo-data.mjs",
+      "scripts/seed-academics-client-review-demo.mjs",
+      "tests/helpers/live-supabase.ts",
+      "tests/integration/gsa.live.test.ts",
+      "tests/integration/admissions.attribution-live.test.ts",
+      "tests/integration/admissions.r3-r4-discussions-live.test.ts",
+      "playwright.config.ts",
+      "playwright.table-ux.config.ts",
+    ];
+    for (const file of writers) {
+      const source = readFileSync(path.resolve(process.cwd(), file), "utf8");
+      const guardAt = source.indexOf("assertIsolatedDevDatabaseWrite");
+      const openAt = Math.min(
+        ...["createClient(", "database/query", "new Client("]
+          .map((marker) => source.indexOf(marker))
+          .filter((index) => index >= 0),
+      );
+      expect(guardAt, file).toBeGreaterThanOrEqual(0);
+      if (Number.isFinite(openAt)) {
+        expect(guardAt, file).toBeLessThan(openAt);
+      }
+    }
   });
 });

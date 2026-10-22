@@ -12,6 +12,10 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -65,12 +69,12 @@ function loadEnvFile(file) {
 }
 
 function assertDevProject(url) {
-  const host = new URL(url).host;
-  if (host.includes(PROJECT_REF)) return;
-  if (process.env.ISSM_ALLOW_DEV_PROVISION === "1") return;
-  throw new Error(
-    `refused: NEXT_PUBLIC_SUPABASE_URL host must contain ${PROJECT_REF} (or set ISSM_ALLOW_DEV_PROVISION=1)`,
-  );
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [url, process.env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
 }
 
 function generatePassword() {

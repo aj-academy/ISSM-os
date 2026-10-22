@@ -14,6 +14,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -84,15 +88,12 @@ function redact(text, secrets) {
 }
 
 function assertDevProject(supabaseUrl) {
-  let host = "";
-  try {
-    host = new URL(supabaseUrl).hostname;
-  } catch {
-    throw new Error("NEXT_PUBLIC_SUPABASE_URL is not a valid URL");
-  }
-  if (!host.includes(PROJECT_REF)) {
-    throw new Error(`refused: NEXT_PUBLIC_SUPABASE_URL host must contain ${PROJECT_REF}`);
-  }
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [supabaseUrl, process.env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
 }
 
 function upsertIdentityKeys(updates) {
@@ -830,6 +831,13 @@ where must_campus.code = 'MUST' and must_campus.status = 'ACTIVE';
 }
 
 async function querySql(pat, query, secrets) {
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
     method: "POST",
     headers: {

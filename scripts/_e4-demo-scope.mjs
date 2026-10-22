@@ -4,6 +4,10 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const OUT = path.join(process.cwd(), ".tmp-e4-demo-scope.json");
@@ -26,6 +30,15 @@ if (!pat || !email) {
   console.error("MISSING_PAT_OR_STUDENT_EMAIL");
   process.exit(1);
 }
+
+assertIsolatedDevDatabaseWrite({
+  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+  targets: [
+    `https://${PROJECT_REF}.supabase.co`,
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.SUPABASE_DB_URL,
+  ].filter((value) => typeof value === "string" && value.trim() !== ""),
+});
 
 async function q(query) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {

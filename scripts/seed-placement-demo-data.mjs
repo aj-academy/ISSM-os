@@ -88,6 +88,13 @@ async function applySql(pat, name, query) {
 }
 
 async function querySql(pat, query) {
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
+  assertProductionIdentityWriterRefused(PROJECT_REF);
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
     method: "POST",
     headers: {

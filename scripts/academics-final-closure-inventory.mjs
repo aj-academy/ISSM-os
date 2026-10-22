@@ -15,6 +15,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const APPLY = process.argv.includes("--apply");
 const CLIENT_CODES = new Set(["MBA", "PGPM"]);
@@ -79,6 +83,11 @@ async function main() {
     console.error("NOT_CONFIGURED");
     process.exit(1);
   }
+
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [url, env.SUPABASE_DB_URL].filter((value) => typeof value === "string" && value.trim() !== ""),
+  });
 
   const admin = createClient(url, secret, {
     auth: { persistSession: false, autoRefreshToken: false },

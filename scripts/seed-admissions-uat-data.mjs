@@ -11,6 +11,10 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -30,10 +34,12 @@ function loadEnvFile(file) {
 }
 
 function assertDevProject(url) {
-  const host = new URL(url).host;
-  if (host.includes(PROJECT_REF)) return;
-  if (process.env.ISSM_ALLOW_DEV_PROVISION === "1") return;
-  throw new Error(`refused: DEV project only (${PROJECT_REF})`);
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [url, process.env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
 }
 
 async function tableExists(admin, name) {

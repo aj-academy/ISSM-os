@@ -111,7 +111,9 @@ describe("class teacher twice-daily authorization", () => {
     expect(sql).toContain("public.academic_attendance_sessions_protect_identity()");
     expect(sql).toContain("before update on public.academic_attendance_sessions");
     expect(sql).toContain("ATTENDANCE_SESSION_IDENTITY_IMMUTABLE");
-    expect(sql).toContain("app.academic_attendance_allow_identity_maintenance");
+    expect(sql).not.toContain("academic_attendance_allow_identity_maintenance");
+    expect(sql).not.toContain("current_setting(");
+    expect(sql).not.toContain("set_config(");
     for (const column of [
       "institution_id",
       "programme_id",

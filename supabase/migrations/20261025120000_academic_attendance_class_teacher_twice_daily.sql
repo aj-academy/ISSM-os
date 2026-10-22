@@ -25,10 +25,11 @@ create index if not exists academic_attendance_sessions_class_teacher_idx
 -- DRAFT to SUBMITTED, conduct marking, cancellation, and college leave may still
 -- change lifecycle and conduct columns. They must not move the session onto
 -- another institution, section, date, mode, slot, timetable row, or assignment.
--- app.academic_attendance_allow_identity_maintenance = 'on' is reserved for a
--- future separately authorized maintenance procedure. This migration does not
--- grant any function that sets it. Existing historical rows stay valid because
--- the guard compares old and new values and does not backfill provenance.
+-- There is no bypass. A custom GUC is not authorization: any session can set one.
+-- An exceptional repair, if separately approved later, must be its own audited
+-- SECURITY DEFINER procedure, executable only by a dedicated maintenance role,
+-- and must not be added to this trigger. Existing historical rows stay valid
+-- because the guard compares old and new values and does not backfill provenance.
 create or replace function public.academic_attendance_sessions_protect_identity()
 returns trigger
 language plpgsql
@@ -36,10 +37,6 @@ security invoker
 set search_path = public
 as $$
 begin
-  if current_setting('app.academic_attendance_allow_identity_maintenance', true) = 'on' then
-    return new;
-  end if;
-
   if new.institution_id is distinct from old.institution_id
     or new.programme_id is distinct from old.programme_id
     or new.batch_id is distinct from old.batch_id
@@ -63,7 +60,7 @@ end;
 $$;
 
 comment on function public.academic_attendance_sessions_protect_identity() is
-  'Rejects changes to attendance session identity and assignment provenance. Does not block status, submission, conduct, or updated_at changes. Does not replace academic_attendance_sessions_protect_submitted or the entry lock trigger.';
+  'Unconditionally rejects changes to attendance session identity and assignment provenance. No custom setting can bypass it. Does not block status, submission, conduct, or updated_at changes. Does not replace academic_attendance_sessions_protect_submitted or the entry lock trigger.';
 
 revoke all on function public.academic_attendance_sessions_protect_identity() from public, anon;
 grant execute on function public.academic_attendance_sessions_protect_identity() to authenticated;

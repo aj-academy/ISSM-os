@@ -2,6 +2,11 @@ import { createClient } from "@supabase/supabase-js";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+  isolatedDevDatabaseWriteAllowed,
+} from "../../scripts/lib/isolated-dev-write-target.mjs";
 
 function loadEnv() {
   const file = path.join(process.cwd(), ".env.local");
@@ -19,7 +24,17 @@ const env = { ...loadEnv(), ...process.env };
 const url = env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const anon = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 
+function connectionTargets() {
+  return [url, env.SUPABASE_DB_URL].filter(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  );
+}
+
 function client() {
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: connectionTargets(),
+  });
   return createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
@@ -45,7 +60,9 @@ async function signIn(emailKeys: string[], passwordKeys: string[]) {
   return sb;
 }
 
-describe("Phase 8F live GSA authorization", () => {
+describe.skipIf(!isolatedDevDatabaseWriteAllowed([url].filter((value) => value.trim() !== "")))(
+  "Phase 8F live GSA authorization",
+  () => {
   it("AUTH-GSA helpers exist and GSA is recognized", async () => {
     const sb = await signIn(
       ["SECURITY_E2E_GSA_EMAIL", "DEV_GSA_EMAIL", "E2E_SUPER_ADMIN_EMAIL", "E2E_GLOBAL_SUPER_ADMIN_EMAIL"],

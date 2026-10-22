@@ -24,6 +24,10 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const apply = process.argv.includes("--apply");
 
@@ -141,6 +145,11 @@ if (!selfTestPasses()) {
   console.log("status=BLOCKED reason=ENCRYPTION_SELF_TEST_FAILED");
   process.exit(1);
 }
+
+assertIsolatedDevDatabaseWrite({
+  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+  targets: [url, env.SUPABASE_DB_URL].filter((value) => typeof value === "string" && value.trim() !== ""),
+});
 
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 

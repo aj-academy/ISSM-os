@@ -1,5 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const API = `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`;
@@ -34,6 +38,13 @@ const headers = {
   Accept: "application/json",
   "Content-Type": "application/json",
 };
+
+assertIsolatedDevDatabaseWrite({
+  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+  targets: [API, env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_DB_URL].filter(
+    (value) => typeof value === "string" && value.trim() !== "",
+  ),
+});
 
 const listRes = await fetch(API, { headers });
 console.log(`list_status=${listRes.status}`);

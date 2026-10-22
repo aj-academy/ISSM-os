@@ -10,6 +10,10 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -91,9 +95,12 @@ async function main() {
   const url = local.NEXT_PUBLIC_SUPABASE_URL;
   const secret = local.SUPABASE_SECRET_KEY;
   if (!url || !secret) throw new Error("missing supabase env");
-  if (!new URL(url).hostname.includes(PROJECT_REF) && process.env.ISSM_ALLOW_DEV_PROVISION !== "1") {
-    throw new Error("refused: not DEV project");
-  }
+  assertIsolatedDevDatabaseWrite({
+    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+    targets: [url, process.env.SUPABASE_DB_URL].filter(
+      (value) => typeof value === "string" && value.trim() !== "",
+    ),
+  });
 
   const email = (ids[target.emailKey] || target.emailFallback).toLowerCase();
   let password = ids[target.passwordKey];
