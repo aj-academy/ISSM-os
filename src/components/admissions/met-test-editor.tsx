@@ -13,25 +13,26 @@ import {
 } from "@/components/admissions/ui";
 import {
   archiveMetTestAction,
+  duplicateMetTestAction,
   publishMetTestAction,
   saveMetQuestionsAction,
   updateMetTestDraftAction,
   type AdmissionsMetTestActionResult,
 } from "@/server/actions/admissions-met-tests";
 import {
+  ASSESSMENT_QUESTION_KINDS,
+  ASSESSMENT_QUESTION_KIND_LABELS,
+  applyQuestionKind,
+  questionKindOf,
+  type AssessmentQuestionKind,
+} from "@/lib/admissions/assessment-center";
+import { HTML_ASSESSMENT_GUIDE, buildHtmlAssessmentDocument, htmlAssessmentPublishErrors } from "@/lib/admissions/html-assessment";
+import {
   MET_RUNNER_READY,
   type AdmissionMetQuestion,
-  type AdmissionMetQuestionType,
   type AdmissionMetTestDetail,
 } from "@/lib/admissions/met-tests";
 import { MET_SHORT_TEXT_WARNING } from "@/lib/admissions/met-runner";
-
-const Q_TYPES: AdmissionMetQuestionType[] = [
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "NUMBER",
-  "SHORT_TEXT",
-];
 
 function blankQuestion(index: number): AdmissionMetQuestion {
   return {
@@ -60,7 +61,11 @@ export function AdmissionsMetTestEditor({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const hasShortText = questions.some((q) => q.question_type === "SHORT_TEXT");
+  const [htmlSource, setHtmlSource] = useState(test.html_source ?? "");
+  const [htmlPreview, setHtmlPreview] = useState(false);
+  const [htmlFullscreen, setHtmlFullscreen] = useState(false);
+  const hasShortText = questions.some((q) => questionKindOf(q) === "DESCRIPTIVE" || questionKindOf(q) === "SHORT_ANSWER");
+  const htmlProblems = test.delivery_mode === "HTML" ? htmlAssessmentPublishErrors(htmlSource) : [];
 
   const run = async (
     action: (formData: FormData) => Promise<AdmissionsMetTestActionResult>,
@@ -153,6 +158,30 @@ export function AdmissionsMetTestEditor({
             <AdmissionsField id="passMark" label="Pass mark">
               <Input id="passMark" name="passMark" type="number" defaultValue={test.pass_mark} />
             </AdmissionsField>
+            <AdmissionsField id="instructions" label="Candidate instructions" className="md:col-span-2">
+              <textarea
+                id="instructions"
+                name="instructions"
+                className={admissionsControlClassName}
+                rows={3}
+                defaultValue={test.instructions ?? ""}
+              />
+            </AdmissionsField>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="hidden" name="cameraRequired" value="false" />
+              <input type="checkbox" name="cameraRequired" value="true" defaultChecked={test.camera_required} />
+              Camera required
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="hidden" name="monitorTabSwitch" value="false" />
+              <input type="checkbox" name="monitorTabSwitch" value="true" defaultChecked={test.monitor_tab_switch} />
+              Tab-switch monitoring
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="hidden" name="monitorFullscreen" value="false" />
+              <input type="checkbox" name="monitorFullscreen" value="true" defaultChecked={test.monitor_fullscreen} />
+              Fullscreen monitoring
+            </label>
             <div className="md:col-span-2">
               <Button type="submit" size="sm">
                 Save draft
@@ -162,7 +191,114 @@ export function AdmissionsMetTestEditor({
         </AdmissionsSectionCard>
       ) : null}
 
-      <AdmissionsSectionCard title="Question bank" description="Prefer auto-scorable types (single choice, multiple choice, number). Correct answers must match an option exactly.">
+      {test.delivery_mode === "HTML" && canManage && test.status === "DRAFT" ? (
+        <AdmissionsSectionCard title="Custom HTML" description={HTML_ASSESSMENT_GUIDE}>
+          <form
+            className="space-y-3"
+            action={async (formData) => {
+              formData.set("htmlSource", htmlSource);
+              await run(updateMetTestDraftAction, formData);
+            }}
+          >
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="id" value={test.id} />
+            <label className="block text-sm font-medium" htmlFor="htmlSource">
+              Assessment HTML
+            </label>
+            <textarea
+              id="htmlSource"
+              value={htmlSource}
+              onChange={(event) => setHtmlSource(event.target.value)}
+              spellCheck={false}
+              className={`${admissionsControlClassName} min-h-80 font-mono text-xs`}
+            />
+            {htmlProblems.length > 0 ? (
+              <ul className="m-0 list-disc pl-5 text-sm text-amber-900">
+                {htmlProblems.map((problem) => (
+                  <li key={problem}>{problem}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="m-0 text-sm text-emerald-800">The submission contract is present.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm">
+                Save draft
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setHtmlPreview((value) => !value)}>
+                {htmlPreview ? "Hide preview" : "Preview"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setHtmlFullscreen(true)}>
+                Fullscreen preview
+              </Button>
+            </div>
+          </form>
+          <form
+            className="mt-3"
+            action={async (formData) => {
+              if (!window.confirm("Publish this HTML assessment? It cannot be edited in place after publishing.")) return;
+              await run(publishMetTestAction, formData);
+            }}
+          >
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="testId" value={test.id} />
+            <Button type="submit" size="sm">
+              Publish
+            </Button>
+          </form>
+          {htmlPreview ? (
+            <iframe
+              title="HTML assessment preview"
+              sandbox="allow-scripts"
+              srcDoc={buildHtmlAssessmentDocument(htmlSource)}
+              className="mt-3 h-96 w-full rounded border bg-white"
+            />
+          ) : null}
+          {htmlFullscreen ? (
+            <div className="fixed inset-0 z-50 flex flex-col bg-background p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <p className="m-0 text-sm">Preview only. A submission here is not saved.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => setHtmlFullscreen(false)}>
+                  Close
+                </Button>
+              </div>
+              <iframe
+                title="Fullscreen HTML assessment preview"
+                sandbox="allow-scripts"
+                srcDoc={buildHtmlAssessmentDocument(htmlSource)}
+                className="min-h-0 flex-1 rounded border bg-white"
+              />
+            </div>
+          ) : null}
+        </AdmissionsSectionCard>
+      ) : null}
+
+      {test.status !== "DRAFT" ? (
+        <AdmissionsSectionCard
+          title="Published version"
+          description="Published assessments are locked. Duplicate creates a new draft version; it does not change attempts already sent."
+        >
+          <form
+            className="flex flex-wrap items-end gap-2"
+            action={async (formData) => {
+              const result = await run(duplicateMetTestAction, formData);
+              if (result.ok && result.id) router.push(`/admissions/applications/met-tests/${result.id}`);
+            }}
+          >
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="testId" value={test.id} />
+            <AdmissionsField id="versionCode" label="New code">
+              <Input id="versionCode" name="code" defaultValue={`${test.code}-V${test.content_version + 1}`} required />
+            </AdmissionsField>
+            <Button type="submit" size="sm">
+              New version
+            </Button>
+          </form>
+        </AdmissionsSectionCard>
+      ) : null}
+
+      {test.delivery_mode === "HTML" ? null : (
+      <AdmissionsSectionCard title="Question bank" description="Objective questions are marked on the server. Descriptive answers stay pending until a counsellor reviews them.">
         <div className="space-y-3">
           {questions.map((question, index) => (
             <div
@@ -184,27 +320,23 @@ export function AdmissionsMetTestEditor({
                 <select
                   id={`type-${index}`}
                   className={admissionsControlClassName}
-                  value={question.question_type}
+                  value={questionKindOf(question)}
                   onChange={(e) => {
                     const next = [...questions];
-                    next[index] = {
-                      ...question,
-                      question_type: e.target.value as AdmissionMetQuestionType,
-                    };
+                    next[index] = applyQuestionKind(question, e.target.value as AssessmentQuestionKind);
                     setQuestions(next);
                   }}
                 >
-                  {Q_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type === "SHORT_TEXT" ? "SHORT_TEXT (manual review — not recommended)" : type}
+                  {ASSESSMENT_QUESTION_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {ASSESSMENT_QUESTION_KIND_LABELS[kind]}
                     </option>
                   ))}
                 </select>
               </AdmissionsField>
-              {question.question_type === "SHORT_TEXT" ? (
+              {questionKindOf(question) === "DESCRIPTIVE" ? (
                 <p className="text-xs text-amber-900 md:col-span-2" role="note">
-                  SHORT_TEXT forces PENDING_REVIEW for every attempt. Use SINGLE_CHOICE,
-                  MULTIPLE_CHOICE or NUMBER for production tests.
+                  Descriptive answers stay pending until an authorised reviewer marks them.
                 </p>
               ) : null}
               <AdmissionsField id={`marks-${index}`} label="Marks">
@@ -274,6 +406,13 @@ export function AdmissionsMetTestEditor({
               </form>
               <form
                 action={async (formData) => {
+                  if (
+                    !window.confirm(
+                      "Publish this assessment? Published tests cannot be edited in place. Use New version after publishing.",
+                    )
+                  ) {
+                    return;
+                  }
                   await run(publishMetTestAction, formData);
                 }}
               >
@@ -298,6 +437,7 @@ export function AdmissionsMetTestEditor({
           ) : null}
         </div>
       </AdmissionsSectionCard>
+      )}
     </div>
   );
 }

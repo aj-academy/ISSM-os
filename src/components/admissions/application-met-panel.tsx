@@ -309,16 +309,21 @@ export function ApplicationMetPanel({
                         : ""}
                     </p>
                   ) : null}
-                  {attempt.status === "SUBMITTED" ? (
+                  {attempt.status === "SUBMITTED" && attempt.score_verification !== "UNVERIFIED" ? (
                     <p className="mt-1">
-                      Score {attempt.score ?? "—"} / {attempt.max_score ?? "—"} ·{" "}
-                      {attempt.percentage ?? "—"}% · <strong>{attempt.result ?? "—"}</strong>
+                      Official score {attempt.score ?? "—"} / {attempt.max_score ?? "—"} ·{" "}
+                      {attempt.percentage ?? "—"}% · Pass mark {attempt.pass_mark ?? "—"} ·{" "}
+                      <strong>{attempt.result ?? "Pending"}</strong>
                     </p>
                   ) : null}
-                  {attempt.status === "PENDING_REVIEW" ? (
+                  {attempt.status === "PENDING_REVIEW" || attempt.score_verification === "UNVERIFIED" ? (
                     <p className="mt-1 text-amber-900">
-                      Contains SHORT_TEXT answers — manual scoring required (max{" "}
-                      {attempt.max_score ?? "—"}).
+                      {attempt.score_verification === "UNVERIFIED"
+                        ? `Unverified client score ${attempt.client_reported_score ?? "—"} / ${attempt.max_score ?? attempt.client_reported_score ?? "—"}. Pending review. This is not an official pass.`
+                        : `Pending evaluation. Maximum ${attempt.max_score ?? "—"}. Not an official pass yet.`}
+                      {attempt.monitoring_events > 0
+                        ? ` Monitoring alerts: ${attempt.monitoring_events}. These do not fail the candidate automatically.`
+                        : ""}
                     </p>
                   ) : null}
                   {canSend && (attempt.status === "SCHEDULED" || attempt.status === "IN_PROGRESS") ? (

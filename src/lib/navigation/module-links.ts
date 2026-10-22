@@ -17,6 +17,7 @@ import {
 export const DOCUMENT_QUEUE_HREF = "/admissions/queues/documents";
 export const ELIGIBILITY_QUEUE_HREF = "/admissions/queues/eligibility";
 export const ASSESSMENT_QUEUE_HREF = "/admissions/queues/assessments";
+export const ASSESSMENTS_HREF = "/admissions/assessments";
 
 export type AdmissionsNavProfile =
   | "counsellor"
@@ -268,8 +269,8 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
-      href: ASSESSMENT_QUEUE_HREF,
-      label: "Assessment",
+      href: ASSESSMENTS_HREF,
+      label: "Assessments",
       key: "assessment-queue",
       icon: "GraduationCap",
       group: "Admissions Process",
