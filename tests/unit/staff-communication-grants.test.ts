@@ -250,7 +250,7 @@ describe("manual student-record worker revalidation", () => {
 
 describe("communication grant migration and existing safeguards", () => {
   it("denies authenticated writes, scopes rows to the institution, and leaves automation jobs alone", () => {
-    const sql = read("supabase/migrations/20261024120000_admission_staff_communication_grants.sql");
+    const sql = read("supabase/migrations/20261024140000_admission_staff_communication_grants.sql");
     expect(sql).toContain("force row level security");
     expect(sql).toContain("revoke all on table public.admission_staff_communication_overrides");
     expect(sql).not.toMatch(/for insert[\s\S]{0,80}to authenticated/i);

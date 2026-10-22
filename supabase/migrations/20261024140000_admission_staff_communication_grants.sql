@@ -1,3 +1,7 @@
+-- Version 20261024140000. The original 20261024120000 prefix collided with
+-- 20261024120000_admissions_intake_ignore_archived_leads.sql, which already
+-- owns that history version. The SQL below is unchanged.
+--
 -- Staff communication overrides and manual-job actor metadata.
 --
 -- Precedence (application code): explicit staff override, else role default, else deny.
