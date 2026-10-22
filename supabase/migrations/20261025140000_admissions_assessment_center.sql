@@ -1,3 +1,4 @@
+-- Version 20261025140000. 20261025120000 belongs to R1 required-assessment enforcement.
 -- Assessment Center extensions on the existing MET bank.
 -- Does not create a second assessment, attempt, or email system.
 -- HTML client scores are stored as unverified and cannot become PASS here.

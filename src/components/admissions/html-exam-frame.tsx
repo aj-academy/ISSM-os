@@ -16,7 +16,6 @@ export function HtmlExamFrame({
   htmlDocument,
   deadlineAt,
   serverNow,
-  cameraRequired,
   monitorTabSwitch,
   monitorFullscreen,
   onDone,
@@ -27,7 +26,6 @@ export function HtmlExamFrame({
   htmlDocument: string;
   deadlineAt: string;
   serverNow: string;
-  cameraRequired: boolean;
   monitorTabSwitch: boolean;
   monitorFullscreen: boolean;
   onDone: (summary: MetResultSummary) => void;
@@ -100,7 +98,7 @@ export function HtmlExamFrame({
       window.removeEventListener("offline", onOffline);
       window.clearInterval(timer);
     };
-  }, [cameraRequired, deadlineAt, monitorFullscreen, monitorTabSwitch, onDone, onUnavailable, token]);
+  }, [deadlineAt, monitorFullscreen, monitorTabSwitch, onDone, onUnavailable, token]);
 
   return (
     <section className="mt-4" aria-label={title}>
@@ -119,7 +117,6 @@ export function HtmlExamFrame({
         title={title}
         sandbox="allow-scripts"
         srcDoc={htmlDocument}
-        allow={cameraRequired ? "camera" : undefined}
         className="mt-4 h-[70vh] w-full rounded-lg border bg-white"
       />
     </section>

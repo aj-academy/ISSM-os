@@ -8,6 +8,7 @@ import type {
   MetResolveResult,
   MetResultSummary,
 } from "@/lib/admissions/met-runner";
+import { recordAssessmentEvaluation } from "@/server/services/admissions/assessment-evaluation";
 import {
   cancelMetAttempt,
   createMetAttemptAndInvite,
@@ -157,5 +158,23 @@ export async function getMetResultSummaryAction(token: string): Promise<MetResul
     return { ok: true, summary: await getMetResultSummary(token) };
   } catch (error) {
     return failure(error, "getMetResultSummary");
+  }
+}
+
+export async function recordAssessmentEvaluationAction(formData: FormData) {
+  try {
+    const result = await recordAssessmentEvaluation(formData);
+    const attemptId = String(formData.get("attemptId") ?? "");
+    const applicationId = String(formData.get("applicationId") ?? "");
+    if (attemptId) revalidatePath(`/admissions/assessments/attempts/${attemptId}`);
+    if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    revalidatePath("/admissions/assessments");
+    const saved =
+      result.evaluationStatus === "FINAL"
+        ? `Official result saved${result.result ? `: ${result.result}` : ""}.`
+        : "Evaluation draft saved.";
+    return { ok: true as const, message: saved, result };
+  } catch (error) {
+    return failure(error, "recordAssessmentEvaluation");
   }
 }

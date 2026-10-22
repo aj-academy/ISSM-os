@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertCorrectionReason,
+  assertHtmlOfficialMarks,
+  htmlSubmissionPreview,
+  isCounselorOfficialScore,
+  isManualReviewQuestion,
+  officialPercentage,
+  officialResult,
+  sumNativeMarks,
+} from "@/lib/admissions/assessment-evaluation";
+import {
   applyQuestionKind,
   candidateAssessmentStatus,
   isOfficialPass,
@@ -8,6 +18,7 @@ import {
   type AssessmentAttemptSnapshot,
   type AssessmentTestSnapshot,
 } from "@/lib/admissions/assessment-center";
+import { redactApplicantAssessmentResult } from "@/lib/admissions/met-runner";
 import {
   buildHtmlAssessmentDocument,
   htmlAssessmentPublishErrors,
@@ -110,6 +121,11 @@ describe("custom HTML assessment contract", () => {
     expect(htmlAssessmentPublishErrors("<button onclick=\"ISSMExam.submit({answers:[]})\">Done</button>")).toEqual(
       [],
     );
+    expect(
+      htmlAssessmentPublishErrors("<button onclick=\"ISSMExam.submit({answers:[]})\">Done</button>", {
+        cameraRequired: true,
+      })[0],
+    ).toMatch(/cannot be required/);
   });
 
   it("builds a document that does not include a token and does not trust the client score", () => {
@@ -137,5 +153,74 @@ describe("custom HTML assessment contract", () => {
     expect(isHtmlExamMessage({ source: "issm-exam", version: 1, type: "submit", payload: {} })).toBe(true);
     expect(isHtmlExamMessage({ source: "other", version: 1, type: "submit" })).toBe(false);
     expect(parseHtmlExamSubmission({ score: -1 }).ok).toBe(false);
+    const document = buildHtmlAssessmentDocument("<p>Exam</p>");
+    expect(document).not.toContain("allow-same-origin");
+    expect(document).not.toContain("camera");
+  });
+});
+
+describe("official evaluation", () => {
+  it("keeps an HTML client score out of the official result", () => {
+    expect(
+      assertHtmlOfficialMarks({ officialScore: null, officialMax: null, clientReportedScore: 100 }),
+    ).toMatch(/not official/);
+    expect(assertHtmlOfficialMarks({ officialScore: 8, officialMax: 10, clientReportedScore: 100 })).toBeNull();
+    expect(officialPercentage(8, 10)).toBe(80);
+    expect(officialResult(80, 40)).toBe("PASS");
+    expect(officialResult(39, 40)).toBe("FAIL");
+    expect(assertCorrectionReason("short")).toMatch(/reason/);
+    expect(assertCorrectionReason("Awarded the written answer after review.")).toBeNull();
+  });
+
+  it("requires marks for written answers and ignores a blank optional one", () => {
+    expect(isManualReviewQuestion({ question_type: "SHORT_TEXT", difficulty: "DESCRIPTIVE" })).toBe(true);
+    expect(isManualReviewQuestion({ question_type: "SHORT_TEXT", difficulty: "SHORT_ANSWER" })).toBe(false);
+    expect(
+      sumNativeMarks([
+        { marks: 1, awarded: 1, manual: false, required: true },
+        { marks: 5, awarded: null, manual: true, required: true },
+      ]).missing,
+    ).toBe(true);
+    expect(
+      sumNativeMarks([
+        { marks: 1, awarded: 1, manual: false, required: true },
+        { marks: 5, awarded: 4, manual: true, required: true },
+      ]),
+    ).toMatchObject({ score: 5, max: 6, missing: false });
+  });
+
+  it("shows finalized counselor marks and hides them from applicants", () => {
+    expect(
+      isCounselorOfficialScore({
+        status: "PENDING_REVIEW",
+        score_verification: "UNVERIFIED",
+        result: "PASS",
+      }),
+    ).toBe(false);
+    expect(
+      isCounselorOfficialScore({ status: "SUBMITTED", score_verification: "SERVER", result: "PASS" }),
+    ).toBe(true);
+    const summary = redactApplicantAssessmentResult({
+      title: "Written test",
+      status: "SUBMITTED",
+      submittedAt: "2026-10-22T00:00:00Z",
+      autoSubmitted: false,
+      score: 87,
+      maxScore: 100,
+      percentage: 87,
+      result: "PASS",
+      evaluatorRemarks: "Strong written answer",
+      clientReportedScore: 99,
+    });
+    const encoded = JSON.stringify(summary);
+    expect(summary.score).toBeNull();
+    expect(summary.result).toBeNull();
+    expect(encoded).not.toContain("Strong written answer");
+    expect(encoded).not.toContain("87");
+    expect(encoded).not.toContain("99");
+    expect(htmlSubmissionPreview({ answers: [{ id: "q1", value: "Because" }], score: 99, result: "PASS" })).toBe(
+      JSON.stringify([{ id: "q1", value: "Because" }], null, 2),
+    );
+    expect(htmlSubmissionPreview({ answers: [{ id: "q1", value: "Because" }], score: 99 })).not.toContain("99");
   });
 });

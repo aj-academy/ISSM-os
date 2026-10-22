@@ -27,7 +27,7 @@ export const HTML_ASSESSMENT_GUIDE = [
   "Do not load external scripts, iframes, or network calls. The sandbox blocks them.",
   "Do not show marks inside the pasted page. Applicants are not allowed to see scores.",
   "A score sent by the page is untrusted. Admissions staff must review it before it can count.",
-  "Camera access is available only when this assessment has Camera required turned on, and only after the candidate consents. Microphone access is not granted.",
+  "Camera cannot be required. The page runs in an opaque sandbox with no access to cookies, tokens, or the parent application, so a camera stream cannot be shared with it safely. Use a native assessment when a camera is required.",
   "The server still closes the attempt at the deadline even if the page's timer is changed.",
 ].join(" ");
 
@@ -39,9 +39,17 @@ export type HtmlExamSubmission = {
   completedAt: string | null;
 };
 
-export function htmlAssessmentPublishErrors(source: string | null | undefined) {
+export function htmlAssessmentPublishErrors(
+  source: string | null | undefined,
+  options?: { cameraRequired?: boolean },
+) {
   const html = source ?? "";
   const errors: string[] = [];
+  if (options?.cameraRequired) {
+    errors.push(
+      "Camera cannot be required on a custom HTML assessment. The sandboxed page cannot receive a camera stream without access to the parent application. Use a native assessment when a camera is required.",
+    );
+  }
   if (!html.trim()) errors.push("Paste the assessment HTML before publishing.");
   if (html.length > HTML_ASSESSMENT_MAX_CHARS) {
     errors.push("HTML is too large to publish.");

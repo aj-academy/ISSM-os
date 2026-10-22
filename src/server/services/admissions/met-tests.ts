@@ -431,7 +431,9 @@ export async function publishMetTest(testId: string, clientInstitutionId: string
 
   const deliveryMode = test.delivery_mode === "HTML" ? "HTML" : "NATIVE";
   if (deliveryMode === "HTML") {
-    const problems = htmlAssessmentPublishErrors((test.html_source as string | null) ?? null);
+    const problems = htmlAssessmentPublishErrors((test.html_source as string | null) ?? null, {
+      cameraRequired: Boolean(test.camera_required),
+    });
     if (problems.length > 0) throw new AppError("VALIDATION_ERROR", problems[0]);
   } else {
     const { count, error: countError } = await supabase

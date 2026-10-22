@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   canonicalizeMetAnswer,
+  redactApplicantAssessmentResult,
   seededShuffle,
   type MetAttemptStaffDetail,
   type MetAttemptStaffRow,
@@ -23,6 +24,7 @@ import { requireAdmissionsApplicationsWriter } from "@/server/authz/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { htmlSubmissionPreview } from "@/lib/admissions/assessment-evaluation";
 import { buildHtmlAssessmentDocument, parseHtmlExamSubmission } from "@/lib/admissions/html-assessment";
 import { createManualJob, queueAssessmentSubmittedEmail } from "@/server/services/admissions/communications/jobs";
 import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
@@ -357,12 +359,24 @@ function mapStaffAttempt(
     auto_submitted: Boolean(row.auto_submitted),
     created_at: row.created_at as string,
     pass_mark: test?.pass_mark == null ? null : Number(test.pass_mark),
+    application_id: (row.application_id as string | null) ?? null,
+    client_reported_max: toNumber(row.client_reported_max),
+    evaluation_status:
+      row.evaluation_status === "DRAFT" || row.evaluation_status === "FINAL"
+        ? row.evaluation_status
+        : "NONE",
+    evaluator_remarks: typeof row.evaluator_remarks === "string" ? row.evaluator_remarks : null,
+    draft_score: toNumber(row.draft_score),
+    draft_max_score: toNumber(row.draft_max_score),
   };
 }
 
 // token_hash is deliberately never selected for staff views.
 const STAFF_ATTEMPT_COLUMNS =
-  "id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at, score_verification, client_reported_score";
+  "id, application_id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at, score_verification, client_reported_score, client_reported_max, evaluation_status, evaluator_remarks, draft_score, draft_max_score";
+
+const STAFF_ATTEMPT_COLUMNS_BASE =
+  "id, application_id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at";
 
 async function loadTestLabels(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
@@ -387,6 +401,26 @@ async function loadTestLabels(
   return map;
 }
 
+async function loadMonitoringCounts(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  attemptIds: string[],
+) {
+  const counts = new Map<string, number>();
+  if (attemptIds.length === 0) return counts;
+  const { data, error } = await supabase
+    .from("admission_met_monitoring_events")
+    .select("attempt_id")
+    .eq("institution_id", institutionId)
+    .in("attempt_id", attemptIds);
+  if (error) return counts;
+  for (const row of data ?? []) {
+    const id = row.attempt_id as string;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export async function listMetAttemptsForApplication(
   applicationId: string,
 ): Promise<MetAttemptStaffRow[]> {
@@ -405,9 +439,7 @@ export async function listMetAttemptsForApplication(
     extended.error && /column|schema cache/i.test(extended.error.message ?? "")
       ? await supabase
           .from("admission_met_attempts")
-          .select(
-            "id, met_test_id, attempt_number, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, created_at",
-          )
+          .select(STAFF_ATTEMPT_COLUMNS_BASE)
           .eq("institution_id", institutionId)
           .eq("application_id", applicationId)
           .order("created_at", { ascending: false })
@@ -419,7 +451,16 @@ export async function listMetAttemptsForApplication(
     institutionId,
     Array.from(new Set(rows.map((r) => r.met_test_id as string))),
   );
-  return rows.map((row) => mapStaffAttempt(row, labels.get(row.met_test_id as string)));
+  const attempts = rows.map((row) => mapStaffAttempt(row, labels.get(row.met_test_id as string)));
+  const counts = await loadMonitoringCounts(
+    supabase,
+    institutionId,
+    attempts.map((attempt) => attempt.id),
+  );
+  return attempts.map((attempt) => ({
+    ...attempt,
+    monitoring_events: counts.get(attempt.id) ?? attempt.monitoring_events,
+  }));
 }
 
 export async function getMetAttemptForStaff(attemptId: string): Promise<MetAttemptStaffDetail> {
@@ -429,50 +470,102 @@ export async function getMetAttemptForStaff(attemptId: string): Promise<MetAttem
   if (!UUID_RE.test(attemptId ?? "")) throw new AppError("NOT_FOUND", "MET attempt was not found.");
   const supabase = await createAuthenticatedServerClient();
 
-  const { data: row, error } = await supabase
+  const extended = await supabase
     .from("admission_met_attempts")
-    .select(STAFF_ATTEMPT_COLUMNS as "id, met_test_id, attempt_number, status, created_at")
+    .select(
+      `${STAFF_ATTEMPT_COLUMNS}, submission_payload` as "id, met_test_id, attempt_number, status, created_at",
+    )
     .eq("id", attemptId)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  if (error) throw new AppError("INTERNAL_ERROR");
-  if (!row) throw new AppError("NOT_FOUND", "MET attempt was not found.");
+  const result =
+    extended.error && /column|schema cache/i.test(extended.error.message ?? "")
+      ? await supabase
+          .from("admission_met_attempts")
+          .select(STAFF_ATTEMPT_COLUMNS_BASE)
+          .eq("id", attemptId)
+          .eq("institution_id", institutionId)
+          .maybeSingle()
+      : extended;
+  if (result.error) throw new AppError("INTERNAL_ERROR");
+  if (!result.data) throw new AppError("NOT_FOUND", "MET attempt was not found.");
 
-  const attemptRow = row as Record<string, unknown>;
+  const attemptRow = result.data as unknown as Record<string, unknown>;
   const labels = await loadTestLabels(supabase, institutionId, [attemptRow.met_test_id as string]);
+  const testId = attemptRow.met_test_id as string;
 
-  const [{ data: questions, error: qError }, { data: answers, error: aError }] = await Promise.all([
-    supabase
-      .from("admission_met_questions")
-      .select("id, question_type, prompt, marks, correct_answer, sort_order, created_at")
-      .eq("institution_id", institutionId)
-      .eq("test_id", attemptRow.met_test_id as string)
-      .order("sort_order")
-      .order("created_at"),
-    supabase
-      .from("admission_met_attempt_answers")
-      .select("question_id, answer, marks_awarded, is_correct")
-      .eq("institution_id", institutionId)
-      .eq("attempt_id", attemptId),
-  ]);
-  if (qError || aError) throw new AppError("INTERNAL_ERROR");
+  const questionSelect = await supabase
+    .from("admission_met_questions")
+    .select("id, question_type, prompt, marks, correct_answer, difficulty, is_required, sort_order, created_at")
+    .eq("institution_id", institutionId)
+    .eq("test_id", testId)
+    .order("sort_order")
+    .order("created_at");
+  const questionsResult =
+    questionSelect.error && /column|schema cache/i.test(questionSelect.error.message ?? "")
+      ? await supabase
+          .from("admission_met_questions")
+          .select("id, question_type, prompt, marks, correct_answer, difficulty, sort_order, created_at")
+          .eq("institution_id", institutionId)
+          .eq("test_id", testId)
+          .order("sort_order")
+          .order("created_at")
+      : questionSelect;
+  const answerSelect = await supabase
+    .from("admission_met_attempt_answers")
+    .select("question_id, answer, marks_awarded, is_correct, proposed_marks, evaluator_note")
+    .eq("institution_id", institutionId)
+    .eq("attempt_id", attemptId);
+  const answersResult =
+    answerSelect.error && /column|schema cache/i.test(answerSelect.error.message ?? "")
+      ? await supabase
+          .from("admission_met_attempt_answers")
+          .select("question_id, answer, marks_awarded, is_correct")
+          .eq("institution_id", institutionId)
+          .eq("attempt_id", attemptId)
+      : answerSelect;
+  if (questionsResult.error || answersResult.error) throw new AppError("INTERNAL_ERROR");
+
+  const modeResult = await supabase
+    .from("admission_met_tests")
+    .select("delivery_mode" as "id")
+    .eq("institution_id", institutionId)
+    .eq("id", testId)
+    .maybeSingle();
+  const deliveryMode =
+    !modeResult.error && (modeResult.data as { delivery_mode?: string } | null)?.delivery_mode === "HTML"
+      ? "HTML"
+      : "NATIVE";
 
   const byQuestion = new Map<string, Record<string, unknown>>();
-  for (const a of answers ?? []) byQuestion.set(a.question_id as string, a as Record<string, unknown>);
+  for (const answer of (answersResult.data ?? []) as unknown as Record<string, unknown>[]) {
+    byQuestion.set(answer.question_id as string, answer);
+  }
+  const counts = await loadMonitoringCounts(supabase, institutionId, [attemptId]);
+  const mapped = mapStaffAttempt(attemptRow, labels.get(testId));
 
   return {
-    ...mapStaffAttempt(attemptRow, labels.get(attemptRow.met_test_id as string)),
-    answers: (questions ?? []).map((q) => {
-      const a = byQuestion.get(q.id as string);
+    ...mapped,
+    monitoring_events: counts.get(attemptId) ?? mapped.monitoring_events,
+    delivery_mode: deliveryMode,
+    submission_preview: htmlSubmissionPreview(attemptRow.submission_payload),
+    answers: ((questionsResult.data ?? []) as unknown as Record<string, unknown>[]).map((question) => {
+      const answer = byQuestion.get(question.id as string);
       return {
-        question_id: q.id as string,
-        prompt: q.prompt as string,
-        question_type: q.question_type as string,
-        marks: Number(q.marks ?? 0),
-        answer: Array.isArray(a?.answer) ? (a?.answer as unknown[]) : [],
-        correct_answer: Array.isArray(q.correct_answer) ? (q.correct_answer as unknown[]) : [],
-        marks_awarded: toNumber(a?.marks_awarded),
-        is_correct: typeof a?.is_correct === "boolean" ? a.is_correct : null,
+        question_id: question.id as string,
+        prompt: question.prompt as string,
+        question_type: question.question_type as string,
+        marks: Number(question.marks ?? 0),
+        answer: Array.isArray(answer?.answer) ? (answer.answer as unknown[]) : [],
+        correct_answer: Array.isArray(question.correct_answer)
+          ? (question.correct_answer as unknown[])
+          : [],
+        marks_awarded: toNumber(answer?.marks_awarded),
+        is_correct: typeof answer?.is_correct === "boolean" ? answer.is_correct : null,
+        difficulty: (question.difficulty as string | null) ?? null,
+        is_required: question.is_required !== false,
+        proposed_marks: toNumber(answer?.proposed_marks),
+        evaluator_note: typeof answer?.evaluator_note === "string" ? answer.evaluator_note : null,
       };
     }),
   };
@@ -696,17 +789,19 @@ function mapRpcError(error: { message?: string; code?: string }): never {
 }
 
 function summaryFromRow(attempt: AttemptRow, title: string): MetResultSummary {
-  const pending = attempt.status === "PENDING_REVIEW";
-  return {
+  return redactApplicantAssessmentResult({
     title,
-    status: pending ? "PENDING_REVIEW" : "SUBMITTED",
-    score: null,
-    maxScore: null,
-    percentage: null,
-    result: null,
+    status: attempt.status,
     submittedAt: attempt.submitted_at,
     autoSubmitted: Boolean(attempt.auto_submitted),
-  };
+    score: toNumber(attempt.score),
+    maxScore: toNumber(attempt.max_score),
+    percentage: toNumber(attempt.percentage),
+    result: attempt.result,
+    clientReportedScore: toNumber(
+      (attempt as AttemptRow & { client_reported_score?: number | null }).client_reported_score,
+    ),
+  });
 }
 
 async function acknowledgeSubmission(attempt: AttemptRow, title: string) {

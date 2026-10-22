@@ -167,11 +167,20 @@ export function AdmissionsMetTestEditor({
                 defaultValue={test.instructions ?? ""}
               />
             </AdmissionsField>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="hidden" name="cameraRequired" value="false" />
-              <input type="checkbox" name="cameraRequired" value="true" defaultChecked={test.camera_required} />
-              Camera required
-            </label>
+            {test.delivery_mode === "HTML" ? (
+              <p className="text-sm text-[var(--issm-muted)] md:col-span-2">
+                Camera cannot be required for a custom HTML assessment. The sandbox cannot receive a
+                camera stream without access to cookies, tokens, or this application. Use a native
+                assessment when a camera is required.
+                <input type="hidden" name="cameraRequired" value="false" />
+              </p>
+            ) : (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="hidden" name="cameraRequired" value="false" />
+                <input type="checkbox" name="cameraRequired" value="true" defaultChecked={test.camera_required} />
+                Camera required
+              </label>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input type="hidden" name="monitorTabSwitch" value="false" />
               <input type="checkbox" name="monitorTabSwitch" value="true" defaultChecked={test.monitor_tab_switch} />

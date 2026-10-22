@@ -100,7 +100,6 @@ export function MetRunner({ token, initialView }: { token: string; initialView: 
           htmlDocument={phase.session.htmlDocument}
           deadlineAt={phase.session.deadlineAt}
           serverNow={phase.session.serverNow}
-          cameraRequired={phase.session.cameraRequired}
           monitorTabSwitch={phase.session.monitorTabSwitch}
           monitorFullscreen={phase.session.monitorFullscreen}
           onDone={(summary) => setPhase({ kind: "DONE", summary })}
