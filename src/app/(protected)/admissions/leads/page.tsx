@@ -4,6 +4,11 @@ import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspa
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import {
+  commandCenterListSuppressions,
+  isCommandCenterFilterEmpty,
+  parseCommandCenterFilters,
+} from "@/lib/admissions/command-center-filters";
 import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -33,6 +38,7 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import {
   listLeadSourceAttributionExtrasForLeads,
   listLeadSources,
@@ -186,10 +192,26 @@ export default async function AdmissionsLeadsPage({
 
   if (configured) {
     try {
+      const commandFilters = parseCommandCenterFilters(params);
+      const suppressions = commandCenterListSuppressions(commandFilters);
+      const drill = isCommandCenterFilterEmpty(commandFilters)
+        ? null
+        : await commandCenterDrillDownForParams(params);
       const supabase = await createAuthenticatedServerClient();
       const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts, sources] =
         await Promise.all([
-          listLeads(query),
+          listLeads(
+            query,
+            drill
+              ? {
+                  leadIds: drill.leadIds,
+                  suppressSource: suppressions.leadSource,
+                  suppressStatus: suppressions.leadStatus,
+                  suppressProgramme: suppressions.leadProgramme,
+                  suppressCreated: suppressions.leadCreated,
+                }
+              : null,
+          ),
           listAssignableLeadStaff(),
           listOpenOfferingsForApplications(),
           supabase
@@ -202,7 +224,17 @@ export default async function AdmissionsLeadsPage({
             ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
             : Promise.resolve({ leads: [], applicants: [] }),
           deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
-          countLeadQueues().catch(() => queueCounts),
+          countLeadQueues(
+            drill
+              ? {
+                  leadIds: drill.leadIds,
+                  suppressSource: suppressions.leadSource,
+                  suppressStatus: suppressions.leadStatus,
+                  suppressProgramme: suppressions.leadProgramme,
+                  suppressCreated: suppressions.leadCreated,
+                }
+              : null,
+          ).catch(() => queueCounts),
           listLeadSources({ activeOnly: true }).catch(() => [] as Awaited<ReturnType<typeof listLeadSources>>),
         ]);
       leads = leadRows;

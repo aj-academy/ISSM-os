@@ -14,6 +14,7 @@ import {
   commandCenterFilterCount,
   commandCenterFiltersHref,
   EMPTY_COMMAND_CENTER_FILTERS,
+  isLatestNavigation,
   withoutCommandCenterFilterValue,
   type CommandCenterFilterChip,
   type CommandCenterFilterOption,
@@ -104,7 +105,7 @@ export function CommandCenterFiltersPanel({
     const token = ++requestId.current;
     const href = commandCenterFiltersHref("/admissions/dashboard", next);
     startTransition(() => {
-      if (token !== requestId.current) return;
+      if (!isLatestNavigation(token, requestId.current)) return;
       router.push(href);
       setOpen(false);
     });

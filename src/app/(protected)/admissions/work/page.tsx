@@ -2,9 +2,16 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsCrmWorkQueueWorkspace } from "@/components/admissions/crm-work-queue-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import {
+  commandCenterListSuppressions,
+  isCommandCenterFilterEmpty,
+  parseCommandCenterFilters,
+  retainAllowedIds,
+} from "@/lib/admissions/command-center-filters";
 import { admissionWorkQueueQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
 import {
@@ -39,6 +46,8 @@ export default async function AdmissionsWorkQueuePage({
     date: first(params.date),
   });
   const followUpType = (first(params.followUpType) ?? "").trim().toUpperCase();
+  const commandFilters = parseCommandCenterFilters(params);
+  const suppressions = commandCenterListSuppressions(commandFilters);
   const scope = query.scope === "TEAM" && !ctx.canManageLeadOps ? "MY" : query.scope;
   const effectiveQuery = { ...query, scope };
 
@@ -59,15 +68,26 @@ export default async function AdmissionsWorkQueuePage({
 
   if (configured) {
     try {
+      const drill = isCommandCenterFilterEmpty(commandFilters)
+        ? null
+        : await commandCenterDrillDownForParams(params);
+      const leadIds = drill?.leadIds ?? null;
+      const programmeId = drill && suppressions.leadProgramme ? "" : query.programmeId;
+      const counsellorId = drill && suppressions.leadAssignee ? "" : query.counsellorId;
+      const scopedQuery = { ...effectiveQuery, programmeId, counsellorId };
       const supabase = await createAuthenticatedServerClient();
       const [rows, bucketCounts, staff, awaiting, programmeRows] = await Promise.all([
-        getWorkQueue(effectiveQuery),
-        getWorkQueueCounts(scope, {
-          counsellorId: query.counsellorId || undefined,
-          programmeId: query.programmeId || undefined,
-          activityType: query.activityType,
-          date: query.date || undefined,
-        }),
+        getWorkQueue(scopedQuery, leadIds),
+        getWorkQueueCounts(
+          scope,
+          {
+            counsellorId: counsellorId || undefined,
+            programmeId: programmeId || undefined,
+            activityType: query.activityType,
+            date: query.date || undefined,
+          },
+          leadIds,
+        ),
         ctx.canManageLeadOps ? listAssignableLeadStaff() : Promise.resolve([]),
         listLeadsAwaitingFirstContact(scope),
         supabase
@@ -80,7 +100,10 @@ export default async function AdmissionsWorkQueuePage({
       items = rows;
       counts = bucketCounts;
       staffOptions = staff;
-      awaitingFirstContact = awaiting;
+      awaitingFirstContact = {
+        ...awaiting,
+        items: retainAllowedIds(awaiting.items, (item) => item.id, leadIds),
+      };
       programmes = (programmeRows.data ?? []) as typeof programmes;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Work queue could not be loaded.";
