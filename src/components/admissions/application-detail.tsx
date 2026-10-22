@@ -273,9 +273,12 @@ export function AdmissionsApplicationDetail({
     legacyAttempts: assessmentPanel.attempts.map((attempt) => ({
       id: attempt.id,
       programAssessmentId: attempt.program_assessment_id,
+      attemptNumber: attempt.attempt_number,
+      attemptStatus: attempt.attempt_status,
       result: attempt.result,
       score: attempt.score,
       evaluatedAt: attempt.evaluated_at,
+      passMarks: attempt.pass_marks,
     })),
     metAttempts: r1MetAttempts,
     decision: r1Decision?.decision ?? null,

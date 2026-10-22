@@ -12,8 +12,22 @@ import {
 } from "@/lib/admissions/application-next-action";
 import {
   R1_CONFIRM_DETAIL,
+  R1_FAILED_DETAIL,
+  R1_IN_PROGRESS_DETAIL,
+  R1_MET_FAILED_DETAIL,
+  R1_NEXT_ASSESSMENT_FAILED,
+  R1_NEXT_AWAITING_MET,
+  R1_NEXT_COMPLETE,
+  R1_NEXT_MET_FAILED,
+  R1_NEXT_PENDING_REVIEW,
+  R1_NEXT_REMAINING_ASSESSMENTS,
+  R1_REMAINING_ASSESSMENTS_DETAIL,
+  R1_REVIEW_DETAIL,
+  R1_SCHEDULED_DETAIL,
+  projectRequiredAssessmentRound,
   resolveR1AssessmentState,
   type R1DecisionValue,
+  type R1LegacyAttemptInput,
   type R1MetAttemptInput,
 } from "@/lib/admissions/r1-progression";
 import type {
@@ -191,8 +205,8 @@ function round(
  * Do not treat empty attempts alone as not_required — requirement comes from offering config.
  */
 export function resolveBatchAssessmentState(input: {
-  hasRequiredMapping: boolean;
-  attempts: Array<{ result: string | null }>;
+  requiredAssessmentIds: string[];
+  attempts: R1LegacyAttemptInput[];
   metAttempts?: Array<{
     status: string;
     result: string | null;
@@ -206,7 +220,17 @@ export function resolveBatchAssessmentState(input: {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
 } {
-  return resolveR1AssessmentState(input);
+  const legacyState = projectRequiredAssessmentRound({
+    requiredAssessmentIds: input.requiredAssessmentIds,
+    attempts: input.attempts,
+  });
+  return resolveR1AssessmentState({
+    hasRequiredMapping: input.requiredAssessmentIds.length > 0,
+    attempts: input.attempts,
+    metAttempts: input.metAttempts,
+    r1Decision: input.r1Decision,
+    legacyState,
+  });
 }
 
 /**
@@ -243,29 +267,23 @@ function deriveAssessmentState(
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
 } {
-  const requiredAssessments = panel.mappings.filter(
-    (m) => m.requirement_level === "REQUIRED" && m.status === "ACTIVE",
-  );
-  const attempts = panel.attempts;
-  let legacy: { state: BusinessJourneySnapshot["assessmentState"]; detail?: string | null };
-  if (requiredAssessments.length === 0 && attempts.length === 0) {
-    legacy = { state: "not_required", detail: "Not required" };
-  } else {
-    const passedRequired = requiredAssessments.every((mapping) =>
-      attempts.some(
-        (attempt) =>
-          attempt.program_assessment_id === mapping.id && attempt.result === "PASS",
-      ),
-    );
-    const anyFail = attempts.some((attempt) => attempt.result === "FAIL");
-    if (passedRequired && requiredAssessments.length > 0) legacy = { state: "completed" };
-    else if (anyFail) legacy = { state: "blocked", detail: "Failed attempt" };
-    else if (attempts.length > 0) legacy = { state: "pending", detail: "In progress" };
-    else legacy = { state: "pending" };
-  }
+  const requiredAssessmentIds = panel.mappings
+    .filter((mapping) => mapping.requirement_level === "REQUIRED" && mapping.status === "ACTIVE")
+    .map((mapping) => mapping.id);
+  const attempts: R1LegacyAttemptInput[] = panel.attempts.map((attempt) => ({
+    id: attempt.id,
+    programAssessmentId: attempt.program_assessment_id,
+    attemptNumber: attempt.attempt_number,
+    attemptStatus: attempt.attempt_status,
+    result: attempt.result,
+    score: attempt.score,
+    evaluatedAt: attempt.evaluated_at,
+    passMarks: attempt.pass_marks,
+  }));
+  const legacy = projectRequiredAssessmentRound({ requiredAssessmentIds, attempts });
   if (!signals?.metAttempts && signals?.r1Decision == null) return legacy;
   return resolveR1AssessmentState({
-    hasRequiredMapping: requiredAssessments.length > 0,
+    hasRequiredMapping: requiredAssessmentIds.length > 0,
     attempts,
     metAttempts: signals.metAttempts,
     r1Decision: signals.r1Decision,
@@ -543,11 +561,27 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
       tone: "info",
     };
   } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_CONFIRM_DETAIL) {
+    nextAction = { label: R1_NEXT_COMPLETE, tabId: "assessment", tone: "info" };
+  } else if (
+    currentRound?.id === "ROUND_1_MET" &&
+    currentRound.detail === R1_REMAINING_ASSESSMENTS_DETAIL
+  ) {
     nextAction = {
-      label: "Complete R1 & Move to R2",
+      label: R1_NEXT_REMAINING_ASSESSMENTS,
       tabId: "assessment",
-      tone: "info",
+      tone: "warning",
     };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_REVIEW_DETAIL) {
+    nextAction = { label: R1_NEXT_PENDING_REVIEW, tabId: "assessment", tone: "warning" };
+  } else if (
+    currentRound?.id === "ROUND_1_MET" &&
+    (currentRound.detail === R1_SCHEDULED_DETAIL || currentRound.detail === R1_IN_PROGRESS_DETAIL)
+  ) {
+    nextAction = { label: R1_NEXT_AWAITING_MET, tabId: "assessment", tone: "info" };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_MET_FAILED_DETAIL) {
+    nextAction = { label: R1_NEXT_MET_FAILED, tabId: "assessment", tone: "danger" };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_FAILED_DETAIL) {
+    nextAction = { label: R1_NEXT_ASSESSMENT_FAILED, tabId: "assessment", tone: "danger" };
   } else if (currentRound) {
     const id = currentRound.id as AdmissionBusinessRoundId;
     const tone =

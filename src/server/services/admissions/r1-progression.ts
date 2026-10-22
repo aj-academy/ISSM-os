@@ -258,9 +258,12 @@ async function loadContext(applicationId: string, institutionId: string) {
   const legacyAttempts: R1LegacyAttemptInput[] = assessment.attempts.map((attempt) => ({
     id: attempt.id,
     programAssessmentId: attempt.program_assessment_id,
+    attemptNumber: attempt.attempt_number,
+    attemptStatus: attempt.attempt_status,
     result: attempt.result,
     score: attempt.score,
     evaluatedAt: attempt.evaluated_at,
+    passMarks: attempt.pass_marks,
   }));
 
   const existing = decision.data
