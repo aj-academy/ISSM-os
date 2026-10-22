@@ -1119,7 +1119,10 @@ export function computeAdmissionDocumentCompleteness(
     requiredRejected,
     requiredUnderReview,
     state,
-    summary: `${requiredVerified} / ${required.length} required verified`,
+    summary:
+      required.length === 0
+        ? "No documents required"
+        : `${requiredVerified} / ${required.length} required verified`,
   };
 }
 

@@ -68,7 +68,7 @@ export default async function AdmissionsApplicationDetailPage({
       requiredRejected: 0,
       requiredUnderReview: 0,
       state: "COMPLETE",
-      summary: "0 / 0 required verified",
+      summary: "No documents required",
     },
   };
   let eligibilityDetail: Awaited<ReturnType<typeof getEligibilityReview>> = {
