@@ -482,21 +482,60 @@ describe("funnel reached-stage vs process queue current-stage", () => {
 
   it("resolves batch MET / Interview not_required from offering config", () => {
     expect(
-      resolveBatchAssessmentState({ hasRequiredMapping: false, attempts: [] }).state,
+      resolveBatchAssessmentState({ requiredAssessmentIds: [], attempts: [] }).state,
     ).toBe("not_required");
     expect(
-      resolveBatchAssessmentState({ hasRequiredMapping: true, attempts: [] }).state,
+      resolveBatchAssessmentState({ requiredAssessmentIds: ["map-1"], attempts: [] }).state,
     ).toBe("pending");
     expect(
       resolveBatchAssessmentState({
-        hasRequiredMapping: true,
-        attempts: [{ result: "PASS" }],
+        requiredAssessmentIds: ["map-1", "map-2"],
+        attempts: [
+          {
+            id: "attempt-1",
+            programAssessmentId: "map-1",
+            attemptNumber: 1,
+            attemptStatus: "COMPLETED",
+            result: "PASS",
+            score: 80,
+            evaluatedAt: "2026-10-21T08:00:00.000Z",
+            passMarks: 40,
+          },
+        ],
+      }).state,
+    ).toBe("pending");
+    expect(
+      resolveBatchAssessmentState({
+        requiredAssessmentIds: ["map-1"],
+        attempts: [
+          {
+            id: "attempt-1",
+            programAssessmentId: "map-1",
+            attemptNumber: 1,
+            attemptStatus: "COMPLETED",
+            result: "PASS",
+            score: 80,
+            evaluatedAt: "2026-10-21T08:00:00.000Z",
+            passMarks: 40,
+          },
+        ],
       }).state,
     ).toBe("completed");
     expect(
       resolveBatchAssessmentState({
-        hasRequiredMapping: true,
-        attempts: [{ result: "FAIL" }],
+        requiredAssessmentIds: ["map-1"],
+        attempts: [
+          {
+            id: "attempt-1",
+            programAssessmentId: "map-1",
+            attemptNumber: 1,
+            attemptStatus: "COMPLETED",
+            result: "FAIL",
+            score: 10,
+            evaluatedAt: "2026-10-21T08:00:00.000Z",
+            passMarks: 40,
+          },
+        ],
       }).state,
     ).toBe("blocked");
 

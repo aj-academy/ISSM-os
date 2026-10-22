@@ -88,7 +88,9 @@ export async function loadBusinessJourneySnapshots(input: {
       .in("application_id", ids),
     supabase
       .from("admission_assessment_attempts")
-      .select("application_id, result, attempt_status")
+      .select(
+        "application_id, program_assessment_id, attempt_number, attempt_status, result, score, evaluated_at, pass_marks",
+      )
       .eq("institution_id", inst)
       .in("application_id", ids),
     supabase
@@ -127,10 +129,13 @@ export async function loadBusinessJourneySnapshots(input: {
       .eq("institution_id", inst)
       .in("application_id", ids),
     offeringIds.length === 0
-      ? Promise.resolve({ data: [] as Array<{ admission_program_offering_id: string }>, error: null })
+      ? Promise.resolve({
+          data: [] as Array<{ id: string; admission_program_offering_id: string }>,
+          error: null,
+        })
       : supabase
           .from("admission_program_assessments")
-          .select("admission_program_offering_id")
+          .select("id, admission_program_offering_id")
           .eq("institution_id", inst)
           .in("admission_program_offering_id", offeringIds)
           .eq("status", "ACTIVE")
@@ -165,9 +170,13 @@ export async function loadBusinessJourneySnapshots(input: {
       .in("application_id", ids),
   ]);
 
-  const requiredAssessmentOfferings = new Set(
-    (requiredAssessments.data ?? []).map((row) => row.admission_program_offering_id as string),
-  );
+  const requiredAssessmentsByOffering = new Map<string, string[]>();
+  for (const row of requiredAssessments.data ?? []) {
+    const offeringId = row.admission_program_offering_id as string;
+    const list = requiredAssessmentsByOffering.get(offeringId) ?? [];
+    list.push(row.id as string);
+    requiredAssessmentsByOffering.set(offeringId, list);
+  }
   const requiredInterviewOfferings = new Set(
     (requiredInterviewRounds.data ?? []).map((row) => row.admission_program_offering_id as string),
   );
@@ -220,11 +229,32 @@ export async function loadBusinessJourneySnapshots(input: {
     if (snap) snap.eligibilityStatus = String(row.status);
   }
 
-  const attemptsByApp = new Map<string, Array<{ result: string | null }>>();
+  const attemptsByApp = new Map<
+    string,
+    Array<{
+      id: string;
+      programAssessmentId: string;
+      attemptNumber: number;
+      attemptStatus: string;
+      result: string | null;
+      score: number | null;
+      evaluatedAt: string | null;
+      passMarks: number | null;
+    }>
+  >();
   for (const row of attempts.data ?? []) {
     const id = row.application_id as string;
     const list = attemptsByApp.get(id) ?? [];
-    list.push({ result: (row.result as string | null) ?? null });
+    list.push({
+      id: `${id}:${row.program_assessment_id}:${row.attempt_number}`,
+      programAssessmentId: String(row.program_assessment_id),
+      attemptNumber: Number(row.attempt_number),
+      attemptStatus: String(row.attempt_status),
+      result: (row.result as string | null) ?? null,
+      score: row.score == null ? null : Number(row.score),
+      evaluatedAt: (row.evaluated_at as string | null) ?? null,
+      passMarks: row.pass_marks == null ? null : Number(row.pass_marks),
+    });
     attemptsByApp.set(id, list);
   }
 
@@ -271,7 +301,7 @@ export async function loadBusinessJourneySnapshots(input: {
     if (!snap) continue;
     const offeringId = app.offeringId ?? "";
     const assessment = resolveBatchAssessmentState({
-      hasRequiredMapping: offeringId ? requiredAssessmentOfferings.has(offeringId) : false,
+      requiredAssessmentIds: offeringId ? (requiredAssessmentsByOffering.get(offeringId) ?? []) : [],
       attempts: attemptsByApp.get(app.id) ?? [],
       metAttempts: metByApp.get(app.id) ?? [],
       r1Decision: r1ByApp.get(app.id) ?? null,

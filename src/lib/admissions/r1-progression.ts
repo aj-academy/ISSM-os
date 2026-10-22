@@ -24,12 +24,20 @@ export const R1_WAIVER_REASON_MIN = 10;
 export const R1_WAIVER_REASON_MAX = 1000;
 
 export const R1_CONFIRM_DETAIL = "MET passed — confirm R1";
+export const R1_REMAINING_ASSESSMENTS_DETAIL = "Required assessments outstanding";
 export const R1_SCHEDULED_DETAIL = "MET scheduled";
 export const R1_IN_PROGRESS_DETAIL = "MET in progress";
 export const R1_REVIEW_DETAIL = "Awaiting MET review";
 export const R1_EXPIRED_DETAIL = "MET expired";
 export const R1_FAILED_DETAIL = "Failed attempt";
+export const R1_MET_FAILED_DETAIL = "MET failed";
 export const R1_NOT_REQUIRED_DETAIL = "Not required";
+export const R1_NEXT_COMPLETE = "Complete R1 & Move to R2";
+export const R1_NEXT_REMAINING_ASSESSMENTS = "Complete remaining required assessments.";
+export const R1_NEXT_PENDING_REVIEW = "Assessment pending review.";
+export const R1_NEXT_AWAITING_MET = "Awaiting MET completion.";
+export const R1_NEXT_MET_FAILED = "MET result is a fail.";
+export const R1_NEXT_ASSESSMENT_FAILED = "Required assessment result is a fail.";
 export const R1_SCORE_MISSING_DETAIL = "MET result not recorded";
 export const R1_PASS_MARK_DETAIL = "MET result does not meet the pass mark";
 
@@ -55,9 +63,12 @@ export type R1MetAttemptInput = {
 export type R1LegacyAttemptInput = {
   id: string;
   programAssessmentId: string;
+  attemptNumber: number;
+  attemptStatus: string;
   result: string | null;
   score: number | null;
   evaluatedAt: string | null;
+  passMarks: number | null;
 };
 
 export type MetPassEvidence = {
@@ -130,19 +141,88 @@ export function findMetPassEvidence(attempts: R1MetAttemptInput[]): {
   };
 }
 
-export function legacyRequiredAssessmentsPassed(
+/**
+ * Latest COMPLETED attempt for one mapping. Mirrors
+ * admission_required_assessments_satisfied: highest attempt_number,
+ * attempt_status COMPLETED, same mapping. CANCELLED, NO_SHOW, and SCHEDULED
+ * rows are ignored.
+ */
+export function latestCompletedAssessmentAttempt(
+  attempts: R1LegacyAttemptInput[],
+  programAssessmentId: string,
+): R1LegacyAttemptInput | null {
+  const completed = attempts
+    .filter(
+      (attempt) =>
+        attempt.programAssessmentId === programAssessmentId &&
+        attempt.attemptStatus === "COMPLETED",
+    )
+    .sort((a, b) => b.attemptNumber - a.attemptNumber);
+  return completed[0] ?? null;
+}
+
+/** A stored PASS counts only when score, timestamp, and the attempt pass mark agree. */
+export function requiredAssessmentPassValid(attempt: R1LegacyAttemptInput | null): boolean {
+  if (!attempt || attempt.result !== "PASS" || attempt.attemptStatus !== "COMPLETED") return false;
+  const score = finiteNumber(attempt.score);
+  const passMarks = finiteNumber(attempt.passMarks);
+  if (score == null || passMarks == null || !(attempt.evaluatedAt?.trim())) return false;
+  return score >= passMarks;
+}
+
+export function everyRequiredAssessmentPassed(
   requiredAssessmentIds: string[],
-  attempts: Array<{ programAssessmentId: string; result: string | null }>,
+  attempts: R1LegacyAttemptInput[],
 ) {
-  if (requiredAssessmentIds.length === 0) return false;
   return requiredAssessmentIds.every((id) =>
-    attempts.some(
-      (attempt) => attempt.programAssessmentId === id && attempt.result === "PASS",
-    ),
+    requiredAssessmentPassValid(latestCompletedAssessmentAttempt(attempts, id)),
   );
 }
 
-/** Historical list/detail projection from programme-assessment rows only. */
+export function legacyRequiredAssessmentsPassed(
+  requiredAssessmentIds: string[],
+  attempts: R1LegacyAttemptInput[],
+) {
+  if (requiredAssessmentIds.length === 0) return false;
+  return everyRequiredAssessmentPassed(requiredAssessmentIds, attempts);
+}
+
+/**
+ * Programme-assessment projection shared by the application detail page and
+ * the list snapshot. One PASS does not complete R1 while another required
+ * mapping is missing, failed, pending, or superseded by a later attempt.
+ */
+export function projectRequiredAssessmentRound(input: {
+  requiredAssessmentIds: string[];
+  attempts: R1LegacyAttemptInput[];
+}): R1RoundProjection {
+  const { requiredAssessmentIds, attempts } = input;
+  if (requiredAssessmentIds.length === 0 && attempts.length === 0) {
+    return { state: "not_required", detail: R1_NOT_REQUIRED_DETAIL };
+  }
+  if (requiredAssessmentIds.length > 0 && everyRequiredAssessmentPassed(requiredAssessmentIds, attempts)) {
+    return { state: "completed" };
+  }
+  const latest = requiredAssessmentIds.map((id) =>
+    latestCompletedAssessmentAttempt(attempts, id),
+  );
+  if (latest.some((attempt) => attempt?.result === "FAIL")) {
+    return { state: "blocked", detail: R1_FAILED_DETAIL };
+  }
+  if (requiredAssessmentIds.length > 0) {
+    return {
+      state: "pending",
+      detail: attempts.length > 0 ? R1_REMAINING_ASSESSMENTS_DETAIL : undefined,
+    };
+  }
+  if (attempts.some((attempt) => attempt.attemptStatus === "COMPLETED" && attempt.result === "FAIL")) {
+    return { state: "blocked", detail: R1_FAILED_DETAIL };
+  }
+  if (attempts.length > 0) return { state: "pending", detail: "In progress" };
+  return { state: "pending" };
+}
+
+/** Kept for callers that have not loaded per-mapping attempt identity. Never completes R1 from a single result. */
 export function legacyAssessmentProjection(
   hasRequiredMapping: boolean,
   attempts: Array<{ result: string | null }>,
@@ -150,11 +230,14 @@ export function legacyAssessmentProjection(
   if (!hasRequiredMapping && attempts.length === 0) {
     return { state: "not_required", detail: R1_NOT_REQUIRED_DETAIL };
   }
-  if (hasRequiredMapping && attempts.some((attempt) => attempt.result === "PASS")) {
-    return { state: "completed" };
-  }
   if (attempts.some((attempt) => attempt.result === "FAIL")) {
     return { state: "blocked", detail: R1_FAILED_DETAIL };
+  }
+  if (hasRequiredMapping) {
+    return {
+      state: "pending",
+      detail: attempts.length > 0 ? R1_REMAINING_ASSESSMENTS_DETAIL : undefined,
+    };
   }
   if (attempts.length > 0) return { state: "pending", detail: "In progress" };
   return { state: "pending" };
@@ -217,7 +300,7 @@ export function metRoundOverlay(attempts: R1MetAttemptInput[]): R1RoundProjectio
   const pass = findMetPassEvidence(attempts);
   if (pass.mismatch) return { state: "pending", detail: R1_PASS_MARK_DETAIL };
   if (attempts.some((attempt) => attempt.status === "SUBMITTED" && attempt.result === "FAIL")) {
-    return { state: "blocked", detail: R1_FAILED_DETAIL };
+    return { state: "blocked", detail: R1_MET_FAILED_DETAIL };
   }
   if (attempts.some((attempt) => attempt.status === "EXPIRED")) {
     return { state: "pending", detail: R1_EXPIRED_DETAIL };
@@ -256,8 +339,14 @@ export function resolveR1AssessmentState(input: {
   }
   const legacy =
     input.legacyState ?? legacyAssessmentProjection(input.hasRequiredMapping, input.attempts);
-  if (legacy.state === "completed") return legacy;
+  if (legacy.state === "completed" || legacy.state === "blocked") return legacy;
   const overlay = metRoundOverlay((input.metAttempts ?? []).map(asMetInput));
+  if (
+    overlay?.detail === R1_CONFIRM_DETAIL &&
+    input.hasRequiredMapping
+  ) {
+    return { state: "pending", detail: R1_REMAINING_ASSESSMENTS_DETAIL };
+  }
   if (overlay) return overlay;
   return legacy;
 }
@@ -301,22 +390,13 @@ export function evaluateR1Progression(input: {
     .filter((attempt) => attempt.status === "PENDING_REVIEW")
     .map((attempt) => attempt.id);
   const pass = findMetPassEvidence(input.metAttempts);
-  const legacyAutoCompleted =
-    input.decision == null &&
-    legacyRequiredAssessmentsPassed(input.requiredAssessmentIds, input.legacyAttempts);
+  const legacyState = projectRequiredAssessmentRound({
+    requiredAssessmentIds: input.requiredAssessmentIds,
+    attempts: input.legacyAttempts,
+  });
+  const legacyAutoCompleted = input.decision == null && legacyState.state === "completed";
   const unmetRequiredAssessment =
     input.requiredAssessmentIds.length > 0 && !legacyAutoCompleted && input.decision == null;
-
-  const legacyState: R1RoundProjection = legacyAutoCompleted
-    ? { state: "completed" }
-    : input.legacyAttempts.some((attempt) => attempt.result === "FAIL")
-      ? { state: "blocked", detail: R1_FAILED_DETAIL }
-      : input.requiredAssessmentIds.length > 0 || input.legacyAttempts.length > 0
-        ? {
-            state: "pending",
-            detail: input.legacyAttempts.length > 0 ? "In progress" : undefined,
-          }
-        : { state: "not_required", detail: R1_NOT_REQUIRED_DETAIL };
 
   const round = resolveR1AssessmentState({
     hasRequiredMapping: input.requiredAssessmentIds.length > 0,
