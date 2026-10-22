@@ -1,10 +1,12 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { InterviewsWorkspace } from "@/components/admissions/interviews-workspace";
+import { retainAllowedIds } from "@/lib/admissions/command-center-filters";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { normalizeOperationalQueueUniversityId } from "@/lib/admissions/operational-queue";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
 import { listInterviews } from "@/server/services/admissions/interviews";
 
@@ -41,11 +43,16 @@ export default async function AdmissionsInterviewsPage({
       universities = [];
     }
     try {
-      interviews = await listInterviews({
-        mineOnly: filter === "mine",
-        upcomingOnly: filter === "upcoming",
-        awardingUniversityId,
-      });
+      const drill = await commandCenterDrillDownForParams(params);
+      interviews = retainAllowedIds(
+        await listInterviews({
+          mineOnly: filter === "mine",
+          upcomingOnly: filter === "upcoming",
+          awardingUniversityId,
+        }),
+        (row) => row.application_id,
+        drill ? drill.applicationIds : null,
+      );
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage

@@ -13,6 +13,7 @@ import {
 import {
   applyCommandCenterPopulation,
   isCommandCenterFilterEmpty,
+  parseCommandCenterFilters,
   type CommandCenterApplicationRow,
   type CommandCenterFilters,
   type CommandCenterLeadRow,
@@ -197,19 +198,20 @@ async function countChunked(
   return total;
 }
 
-/**
- * Unfiltered dashboard keeps the existing reporting queries.
- * Any active filter rebuilds lead metrics and application metrics separately,
- * then intersects them. RLS stays on the authenticated client.
- */
-export async function getCommandCenterMetrics(
-  filters: CommandCenterFilters,
-  names?: { counsellors?: Map<string, string>; programmes?: Map<string, string> },
-): Promise<AdmissionsCommandCenterMetrics> {
-  if (isCommandCenterFilterEmpty(filters)) {
-    return getAdmissionsCommandCenterMetrics(null);
-  }
+type FilteredPopulation = {
+  institutionId: string;
+  todayStart: string;
+  todayEnd: string;
+  population: { leads: CommandCenterLeadRow[]; applications: CommandCenterApplicationRow[] };
+  populationSnapshots: NonNullable<Awaited<ReturnType<typeof loadBusinessJourneySnapshots>> extends Map<string, infer V> ? V : never>[];
+  scope: { cycleId?: string; programmeId?: string } | null;
+};
 
+/**
+ * Institution-scoped population for an active filter.
+ * The caller cannot pass another institution id. RLS stays on the authenticated client.
+ */
+async function selectCommandCenterPopulation(filters: CommandCenterFilters): Promise<FilteredPopulation> {
   const ctx = await requireAdmissionsReportsViewer();
   const institutionId = ctx.session.user.institution_id;
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
@@ -282,9 +284,6 @@ export async function getCommandCenterMetrics(
   const populationSnapshots = population.applications
     .map((app) => snapshots.get(app.id))
     .filter((snapshot): snapshot is NonNullable<typeof snapshot> => Boolean(snapshot));
-  const funnelCounts = countBusinessFunnelFromSnapshots(populationSnapshots);
-  const queueCounts = countBusinessQueueFromSnapshots(populationSnapshots);
-  const overview = countBusinessOverviewFromSnapshots(populationSnapshots);
   const scope =
     filters.cycleIds.length === 1 || filters.programmeIds.length === 1
       ? {
@@ -292,11 +291,89 @@ export async function getCommandCenterMetrics(
           programmeId: filters.programmeIds.length === 1 ? filters.programmeIds[0] : undefined,
         }
       : null;
+  const todayStart = today.from ?? new Date(0).toISOString();
+  const todayEnd = today.to ?? new Date().toISOString();
+  return {
+    institutionId,
+    todayStart,
+    todayEnd,
+    population,
+    populationSnapshots,
+    scope,
+  };
+}
+
+export type CommandCenterDrillDown = {
+  leadIds: string[];
+  applicationIds: string[];
+  journey: AdmissionsCommandCenterMetrics["businessJourney"];
+};
+
+/**
+ * Same population the dashboard counted. Empty id lists mean no matches.
+ * Null means no command-center filter is active.
+ */
+export async function commandCenterDrillDownForParams(
+  params: Record<string, string | string[] | undefined>,
+): Promise<CommandCenterDrillDown | null> {
+  return resolveCommandCenterDrillDown(parseCommandCenterFilters(params));
+}
+
+export async function resolveCommandCenterDrillDown(
+  filters: CommandCenterFilters,
+): Promise<CommandCenterDrillDown | null> {
+  if (isCommandCenterFilterEmpty(filters)) return null;
+  const selected = await selectCommandCenterPopulation(filters);
+  const funnelCounts = countBusinessFunnelFromSnapshots(selected.populationSnapshots);
+  const queueCounts = countBusinessQueueFromSnapshots(selected.populationSnapshots);
+  const overview = countBusinessOverviewFromSnapshots(selected.populationSnapshots);
+  return {
+    leadIds: selected.population.leads.map((lead) => lead.id),
+    applicationIds: selected.population.applications.map((app) => app.id),
+    journey: {
+      overview: {
+        totalLeads: selected.population.leads.length,
+        applications: overview.applications,
+        inAdmissionRounds: overview.inAdmissionRounds,
+        activeInJourney: overview.activeInJourney,
+        readyToConfirm: overview.readyToConfirm,
+        confirmed: overview.confirmed,
+        conversionPercent: overview.conversionPercent,
+      },
+      seatHealth: computeSeatCapacityHealth({ capacities: [], confirmed: overview.confirmed }),
+      scope: selected.scope ?? {},
+      funnel: buildBusinessFunnelStages(funnelCounts, selected.scope),
+      processQueue: BUSINESS_QUEUE_STAGE_ORDER.map((stage) => ({
+        key: stage.key,
+        label: stage.label,
+        value: queueCounts[stage.key] ?? 0,
+        href: `/admissions/applications?businessRound=${encodeURIComponent(stage.roundId)}`,
+      })),
+    },
+  };
+}
+
+/**
+ * Unfiltered dashboard keeps the existing reporting queries.
+ * Any active filter rebuilds lead metrics and application metrics separately,
+ * then intersects them. RLS stays on the authenticated client.
+ */
+export async function getCommandCenterMetrics(
+  filters: CommandCenterFilters,
+  names?: { counsellors?: Map<string, string>; programmes?: Map<string, string> },
+): Promise<AdmissionsCommandCenterMetrics> {
+  if (isCommandCenterFilterEmpty(filters)) {
+    return getAdmissionsCommandCenterMetrics(null);
+  }
+
+  const { institutionId, todayStart, todayEnd, population, populationSnapshots, scope } =
+    await selectCommandCenterPopulation(filters);
+  const funnelCounts = countBusinessFunnelFromSnapshots(populationSnapshots);
+  const queueCounts = countBusinessQueueFromSnapshots(populationSnapshots);
+  const overview = countBusinessOverviewFromSnapshots(populationSnapshots);
 
   const leadIds = population.leads.map((lead) => lead.id);
   const applicationIds = population.applications.map((app) => app.id);
-  const todayStart = today.from ?? new Date(0).toISOString();
-  const todayEnd = today.to ?? new Date().toISOString();
   const openLeads = population.leads.filter((lead) => OPEN_LEAD_STATUSES.has(lead.status));
   const supabase = await createAuthenticatedServerClient();
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -402,6 +479,21 @@ export async function getCommandCenterMetrics(
     }
   }
 
+  const completedFollowUpsByLead = new Map<string, number>();
+  for (let offset = 0; offset < leadIds.length; offset += 100) {
+    const chunk = leadIds.slice(offset, offset + 100);
+    const { data } = await supabase
+      .from("admission_lead_followups")
+      .select("lead_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "COMPLETED")
+      .in("lead_id", chunk);
+    for (const row of data ?? []) {
+      const leadId = String(row.lead_id);
+      completedFollowUpsByLead.set(leadId, (completedFollowUpsByLead.get(leadId) ?? 0) + 1);
+    }
+  }
+
   const bySource = new Map<string, { leads: number; confirmed: number }>();
   const byProgramme = new Map<string, { name: string; leads: number; confirmed: number }>();
   const byCounsellor = new Map<string, { name: string; assigned: number; followUps: number; overdue: number; apps: number; confirmed: number }>();
@@ -433,7 +525,7 @@ export async function getCommandCenterMetrics(
         confirmed: 0,
       };
       counsellor.assigned += 1;
-      if (lead.nextFollowUpAt) counsellor.followUps += 1;
+      counsellor.followUps += completedFollowUpsByLead.get(lead.id) ?? 0;
       if (lead.nextFollowUpAt && lead.nextFollowUpAt < todayStart && OPEN_LEAD_STATUSES.has(lead.status)) {
         counsellor.overdue += 1;
       }
@@ -528,10 +620,11 @@ export async function getCommandCenterMetrics(
           confirmed: row.confirmed,
           conversionRate: row.leads > 0 ? Math.round((row.confirmed / row.leads) * 1000) / 10 : 0,
         })),
-      topCounsellors: [...byCounsellor.values()]
-        .sort((a, b) => b.assigned - a.assigned)
+      topCounsellors: [...byCounsellor.entries()]
+        .sort((a, b) => b[1].assigned - a[1].assigned)
         .slice(0, 8)
-        .map((row) => ({
+        .map(([userId, row]) => ({
+          counsellorUserId: userId,
           counsellor: row.name,
           assignedLeads: row.assigned,
           followUpsCompleted: row.followUps,
