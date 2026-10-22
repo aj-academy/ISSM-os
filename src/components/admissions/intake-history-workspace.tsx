@@ -15,9 +15,10 @@ import {
 } from "@/components/admissions/ui";
 import { providerKeyToSlug } from "@/lib/admissions/integration-hub-slug";
 import {
-  ADMISSIONS_REPORT_DATE_PRESET_LABELS,
-  type AdmissionsReportDatePreset,
-} from "@/lib/admissions/reporting-filters";
+  ADMISSION_DATE_RANGE_PRESETS,
+  ADMISSION_DATE_RANGE_PRESET_LABELS,
+  type AdmissionDateRangePreset,
+} from "@/lib/admissions/date-range-presets";
 import {
   ADMISSION_INTAKE_MONITOR_STATES,
   describeIntakeReceiptDisposition,
@@ -33,8 +34,6 @@ import {
 } from "@/types/admissions";
 
 const BASE = "/admissions/integrations/history";
-
-const INTAKE_DATE_PRESETS = ["TODAY", "YESTERDAY", "LAST_7_DAYS", "LAST_30_DAYS", "CUSTOM"] as const;
 
 const PROVIDER_FILTER_OPTIONS = [
   ...ADMISSION_INTEGRATION_PROVIDERS,
@@ -77,13 +76,9 @@ type AppliedFilters = {
 type DraftFilters = Omit<AppliedFilters, "search">;
 
 function datePresetLabel(preset: string) {
-  if (preset === "YESTERDAY") return "Yesterday";
-  if ((INTAKE_DATE_PRESETS as readonly string[]).includes(preset) && preset !== "CUSTOM") {
-    return (
-      ADMISSIONS_REPORT_DATE_PRESET_LABELS[preset as AdmissionsReportDatePreset] ?? preset
-    );
+  if ((ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(preset)) {
+    return ADMISSION_DATE_RANGE_PRESET_LABELS[preset as AdmissionDateRangePreset];
   }
-  if (preset === "CUSTOM") return ADMISSIONS_REPORT_DATE_PRESET_LABELS.CUSTOM;
   return preset;
 }
 
@@ -522,7 +517,7 @@ export function AdmissionsIntakeHistoryWorkspace({
             <legend className="text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
               Received Date
             </legend>
-            {INTAKE_DATE_PRESETS.map((preset) => (
+            {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
               <label key={preset} className="flex items-center gap-2 text-sm">
                 <input
                   type="radio"

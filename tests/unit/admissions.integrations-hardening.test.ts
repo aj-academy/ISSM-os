@@ -6,10 +6,8 @@ import {
   suggestImportColumnMapping,
   validateImportColumnMapping,
 } from "@/lib/admissions/import-column-mapping";
-import {
-  reportSupportsCycleFilter,
-  resolveReportingDateRange,
-} from "@/lib/admissions/reporting-filters";
+import { resolveDateRangePreset } from "@/lib/admissions/date-range-presets";
+import { reportSupportsCycleFilter } from "@/lib/admissions/reporting-filters";
 import { websiteLeadRateBucketKey } from "@/lib/admissions/rate-limit-helpers";
 import { ADMISSION_INTAKE_RESULTS } from "@/types/admissions";
 
@@ -140,11 +138,14 @@ describe("Excel/CSV interactive mapping + exports", () => {
 
 describe("Intake Monitor date filters + needs review + retry", () => {
   it("filters history server-side by date range and needs_review", () => {
-    expect(historyPage).toContain("resolveReportingDateRange");
-    expect(historyPage).toContain("from: dateRange.fromIso");
+    expect(historyPage).toContain("resolveDateRangePreset");
+    expect(historyPage).not.toContain("YESTERDAY");
+    expect(historyPage).toContain("from: dateRange.from");
     expect(historyPage).toContain("needsReview");
+    expect(historyWorkspace).toContain("ADMISSION_DATE_RANGE_PRESETS");
     expect(historyWorkspace).toContain("datePreset");
-    expect(historyWorkspace).toContain("ADMISSIONS_REPORT_DATE_PRESET_LABELS");
+    expect(historyWorkspace).toContain("ADMISSION_DATE_RANGE_PRESET_LABELS");
+    expect(historyWorkspace).not.toContain("INTAKE_DATE_PRESETS");
     expect(historyWorkspace).toContain("Needs review");
     expect(historyWorkspace).toContain("NEEDS REVIEW");
     expect(historyWorkspace).toContain("Apply Filters");
@@ -168,14 +169,13 @@ describe("Intake Monitor date filters + needs review + retry", () => {
     expect(historyWorkspace).toContain("retryIntakeEventAction");
   });
 
-  it("resolves intake date presets to real UTC ranges", () => {
-    const range = resolveReportingDateRange({
-      datePreset: "TODAY",
-      from: null,
-      to: null,
-    });
-    expect(range.fromIso).toMatch(/T00:00:00.000Z$/);
-    expect(range.label).toBe("Today");
+  it("resolves intake date presets, including yesterday, through the shared resolver", () => {
+    const now = new Date("2026-10-22T12:00:00.000Z");
+    const today = resolveDateRangePreset("TODAY", null, null, now, "UTC");
+    const yesterday = resolveDateRangePreset("YESTERDAY", null, null, now, "UTC");
+    expect(today.from).toMatch(/T00:00:00.000Z$/);
+    expect(yesterday.from).toBe("2026-10-21T00:00:00.000Z");
+    expect(yesterday.to && today.from && yesterday.to < today.from).toBe(true);
   });
 });
 

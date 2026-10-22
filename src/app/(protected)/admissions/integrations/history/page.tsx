@@ -1,12 +1,11 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsIntakeHistoryWorkspace } from "@/components/admissions/intake-history-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
-import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import {
-  ADMISSIONS_REPORT_DATE_PRESETS,
-  resolveReportingDateRange,
-  type AdmissionsReportDatePreset,
-} from "@/lib/admissions/reporting-filters";
+  ADMISSION_DATE_RANGE_PRESETS,
+  resolveDateRangePreset,
+  type AdmissionDateRangePreset,
+} from "@/lib/admissions/date-range-presets";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
@@ -25,21 +24,12 @@ export default async function AdmissionsIntakeHistoryPage({
   const configured = isPublicSupabaseConfigured();
 
   const datePresetRaw = typeof params.datePreset === "string" ? params.datePreset : "LAST_7_DAYS";
-  const datePreset =
-    datePresetRaw === "YESTERDAY" ||
-    (ADMISSIONS_REPORT_DATE_PRESETS as readonly string[]).includes(datePresetRaw)
-      ? datePresetRaw
-      : "LAST_7_DAYS";
+  const datePreset = (ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(datePresetRaw)
+    ? (datePresetRaw as AdmissionDateRangePreset)
+    : "LAST_7_DAYS";
   const from = typeof params.from === "string" ? params.from : "";
   const to = typeof params.to === "string" ? params.to : "";
-  const dateRange =
-    datePreset === "YESTERDAY"
-      ? resolveInstitutionDateRange({ preset: "YESTERDAY" })
-      : resolveReportingDateRange({
-          datePreset: datePreset as AdmissionsReportDatePreset,
-          from: from || null,
-          to: to || null,
-        });
+  const dateRange = resolveDateRangePreset(datePreset, from || null, to || null);
 
   const split = (value: string | string[] | undefined) =>
     (typeof value === "string" ? value : "")
@@ -69,8 +59,8 @@ export default async function AdmissionsIntakeHistoryPage({
           provider: filters.providers.length ? filters.providers : null,
           status: filters.results.length ? filters.results : null,
           integrationId: filters.integrationIds.length ? filters.integrationIds : null,
-          from: dateRange.fromIso,
-          to: dateRange.toIso,
+          from: dateRange.from,
+          to: dateRange.to,
           needsReview: filters.needsReview ? true : null,
           search: filters.search || null,
           limit: 200,
