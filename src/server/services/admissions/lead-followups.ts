@@ -341,13 +341,14 @@ export async function listLeadFollowupsRecords(leadId: string) {
  * scope (mine/team) filters. Overdue = status OPEN and due_at < now; completed
  * follow-ups are never considered overdue.
  */
-export async function listFollowups(input: unknown) {
+export async function listFollowups(input: unknown, leadIds?: string[] | null) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
   if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
     throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
   }
+  if (leadIds && leadIds.length === 0) return [];
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -356,6 +357,7 @@ export async function listFollowups(input: unknown) {
     .select(FOLLOWUP_SELECT)
     .eq("institution_id", institutionId)
     .is("admission_leads.deleted_at", null);
+  if (leadIds && leadIds.length > 0) request = request.in("lead_id", [...new Set(leadIds)]);
 
   if (query.scope === "MY") {
     request = request.eq("admission_leads.assigned_to_user_id", ctx.session.user.id);
@@ -404,13 +406,14 @@ export async function listFollowups(input: unknown) {
 const FOLLOWUP_WORK_QUEUE_COUNT_SELECT =
   "id, admission_leads!admission_lead_followups_lead_id_fkey!inner ( assigned_to_user_id, programme_id, deleted_at )";
 
-export async function countFollowupsForWorkQueue(input: unknown): Promise<number> {
+export async function countFollowupsForWorkQueue(input: unknown, leadIds?: string[] | null): Promise<number> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
   if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
     throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
   }
+  if (leadIds && leadIds.length === 0) return 0;
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -419,6 +422,7 @@ export async function countFollowupsForWorkQueue(input: unknown): Promise<number
     .select(FOLLOWUP_WORK_QUEUE_COUNT_SELECT, { count: "exact", head: true })
     .eq("institution_id", institutionId)
     .is("admission_leads.deleted_at", null);
+  if (leadIds && leadIds.length > 0) request = request.in("lead_id", [...new Set(leadIds)]);
 
   if (query.scope === "MY") {
     request = request.eq("admission_leads.assigned_to_user_id", ctx.session.user.id);

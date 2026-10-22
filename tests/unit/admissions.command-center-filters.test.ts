@@ -1,4 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  canAssignAdmissionsCrmTask,
+  canManageAdmissionsLeadOps,
+  canManageAdmissionsTeam,
+  canViewAdmissionsReports,
+} from "@/lib/admissions/access";
 import {
   buildBusinessFunnelStages,
   countBusinessFunnelFromSnapshots,
@@ -9,8 +17,11 @@ import {
   applyCommandCenterPopulation,
   commandCenterFilterCount,
   commandCenterFiltersHref,
+  commandCenterListSuppressions,
   isCommandCenterFilterEmpty,
+  isLatestNavigation,
   parseCommandCenterFilters,
+  retainAllowedIds,
   visibleCommandCenterFunnelStages,
   withCommandCenterFilters,
   withoutCommandCenterFilterValue,
@@ -211,5 +222,104 @@ describe("command center confirmation display", () => {
     expect(overview.confirmed).toBe(2);
     expect(overview.applications).toBe(27);
     expect(overview.conversionPercent).toBe(Math.round((2 / 27) * 1000) / 10);
+  });
+});
+
+describe("command center drill-down constraints", () => {
+  it("keeps OR inside one field and does not collapse it with a single list equality", () => {
+    const filters = parseCommandCenterFilters({
+      programmeId: [PROGRAMME_A, PROGRAMME_B],
+      counsellorId: [COUNSELLOR_A, COUNSELLOR_B],
+      source: ["WEBSITE", "WALK_IN"],
+      datePreset: "TODAY",
+    });
+    const suppressions = commandCenterListSuppressions(filters);
+    expect(suppressions.leadProgramme).toBe(true);
+    expect(suppressions.applicationProgramme).toBe(true);
+    expect(suppressions.leadAssignee).toBe(true);
+    expect(suppressions.leadSource).toBe(true);
+    expect(suppressions.leadCreated).toBe(true);
+    expect(suppressions.applicationStatus).toBe(false);
+    const href = withCommandCenterFilters(
+      `/admissions/leads?assignedToUserId=${COUNSELLOR_A}`,
+      filters,
+    );
+    expect(href).toContain(`assignedToUserId=${COUNSELLOR_A}`);
+    expect(href).toContain(`programmeId=${PROGRAMME_A}`);
+    expect(href).toContain(`programmeId=${PROGRAMME_B}`);
+  });
+
+  it("returns no rows for an empty allowed id list and keeps rows when no drill-down is active", () => {
+    const rows = [{ id: "a" }, { id: "b" }];
+    expect(retainAllowedIds(rows, (row) => row.id, [])).toEqual([]);
+    expect(retainAllowedIds(rows, (row) => row.id, null)).toEqual(rows);
+    expect(retainAllowedIds(rows, (row) => row.id, ["b"])).toEqual([{ id: "b" }]);
+  });
+
+  it("lets only the latest Apply navigation win", () => {
+    expect(isLatestNavigation(2, 2)).toBe(true);
+    expect(isLatestNavigation(1, 2)).toBe(false);
+  });
+});
+
+describe("command center access boundaries", () => {
+  const admissionsAdmin = [{ module: "ADMISSIONS", role: "MODULE_ADMIN" }];
+  const placementsAdmin = [{ module: "PLACEMENTS", role: "MODULE_ADMIN" }];
+
+  it("allows Super Admin and Admissions Head, and refuses other roles", () => {
+    expect(canViewAdmissionsReports(true)).toBe(true);
+    expect(canViewAdmissionsReports(false)).toBe(false);
+    expect(canManageAdmissionsTeam(["GLOBAL_SUPER_ADMIN"], true, [])).toBe(true);
+    expect(canManageAdmissionsTeam(["MODULE_ADMIN"], true, admissionsAdmin)).toBe(true);
+    expect(canManageAdmissionsTeam(["MODULE_ADMIN"], true, [])).toBe(false);
+    expect(canManageAdmissionsTeam(["MODULE_ADMIN"], true, placementsAdmin)).toBe(false);
+    expect(canManageAdmissionsTeam(["GLOBAL_SUPER_ADMIN"], false, [])).toBe(false);
+    expect(canManageAdmissionsLeadOps(["FACULTY"], true, [], "ADMISSIONS_COUNSELLOR")).toBe(false);
+    expect(canManageAdmissionsLeadOps(["FACULTY"], true, [], "ADMISSIONS_OFFICER")).toBe(false);
+    expect(canManageAdmissionsLeadOps(["FACULTY"], true, [], "ADMISSIONS_MANAGER")).toBe(true);
+    expect(canManageAdmissionsLeadOps(["MODULE_ADMIN"], true, admissionsAdmin, "ADMISSIONS_OFFICER")).toBe(true);
+    expect(canAssignAdmissionsCrmTask(false, COUNSELLOR_B, COUNSELLOR_A)).toBe(false);
+    expect(canAssignAdmissionsCrmTask(false, COUNSELLOR_A, COUNSELLOR_A)).toBe(true);
+    expect(canAssignAdmissionsCrmTask(true, COUNSELLOR_B, COUNSELLOR_A)).toBe(true);
+  });
+
+  it("keeps drill-down queries on the session institution and refuses an empty match set", () => {
+    const read = (file: string) => readFileSync(path.resolve(process.cwd(), file), "utf8");
+    const between = (source: string, start: string, end: string) => {
+      const from = source.indexOf(start);
+      const to = source.indexOf(end, from + start.length);
+      return source.slice(from, to === -1 ? undefined : to);
+    };
+    const population = read("src/server/services/admissions/command-center-population.ts");
+    const leads = between(
+      read("src/server/services/admissions/leads.ts"),
+      "export async function listLeads",
+      "export async function ",
+    );
+    const applications = between(
+      read("src/server/services/admissions/applications.ts"),
+      "export async function listApplications",
+      "export async function ",
+    );
+    const confirmations = between(
+      read("src/server/services/admissions/admission-confirmations.ts"),
+      "export async function listAdmissionConfirmations",
+      "export async function ",
+    );
+    const selector = between(
+      population,
+      "async function selectCommandCenterPopulation",
+      "export type CommandCenterDrillDown",
+    );
+    for (const source of [selector, leads, applications, confirmations]) {
+      expect(source).toContain("institution_id");
+      expect(source).toContain("createAuthenticatedServerClient");
+      expect(source).not.toContain("createServiceRoleClient");
+    }
+    expect(selector).toContain("ctx.session.user.institution_id");
+    expect(leads).toContain("drillDown.leadIds.length === 0");
+    expect(applications).toContain("drillDown.applicationIds.length === 0");
+    expect(confirmations).toContain("applicationIds.length === 0");
+    expect(population).toContain('eq("status", "COMPLETED")');
   });
 });

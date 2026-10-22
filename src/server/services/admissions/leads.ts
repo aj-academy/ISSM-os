@@ -252,7 +252,16 @@ function assertNotVendorCrmReader(role: string | null | undefined) {
   }
 }
 
-export async function listLeads(input: unknown) {
+export async function listLeads(
+  input: unknown,
+  drillDown?: {
+    leadIds: string[];
+    suppressSource?: boolean;
+    suppressStatus?: boolean;
+    suppressProgramme?: boolean;
+    suppressCreated?: boolean;
+  } | null,
+) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
@@ -260,6 +269,9 @@ export async function listLeads(input: unknown) {
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
+  if (drillDown && drillDown.leadIds.length === 0) {
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+  }
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const timeZone = await getInstitutionTimezone(institutionId);
 
@@ -270,6 +282,10 @@ export async function listLeads(input: unknown) {
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
+
+  if (drillDown && drillDown.leadIds.length > 0) {
+    request = request.in("id", [...new Set(drillDown.leadIds)]);
+  }
 
   if (query.queue === "MY" || query.mine) {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);
@@ -286,11 +302,11 @@ export async function listLeads(input: unknown) {
     request = request.eq("status", "CONVERTED");
   } else if (query.queue === "UNASSIGNED") {
     request = request.in("status", openStatusesForQueue);
-  } else if (query.status !== "ALL") {
+  } else if (query.status !== "ALL" && !drillDown?.suppressStatus) {
     request = request.eq("status", query.status);
   }
 
-  if (query.source !== "ALL") request = request.eq("source", query.source);
+  if (query.source !== "ALL" && !drillDown?.suppressSource) request = request.eq("source", query.source);
   if (query.closingSource && query.closingSource !== "ALL") {
     // Resolve closing source code → id when column is present (post-migration).
     const { data: closingSourceRow } = await supabase
@@ -303,7 +319,7 @@ export async function listLeads(input: unknown) {
       request = request.eq("closing_source_id", closingSourceRow.id);
     }
   }
-  if (query.programmeId) request = request.eq("programme_id", query.programmeId);
+  if (query.programmeId && !drillDown?.suppressProgramme) request = request.eq("programme_id", query.programmeId);
   if (query.journey === "NOT_APPLIED") {
     request = request.is("converted_application_id", null);
   } else if (query.journey === "HAS_APPLICATION") {
@@ -315,13 +331,15 @@ export async function listLeads(input: unknown) {
   }
 
   const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
-  const createdRange = resolveDateRangePreset(
-    query.createdPreset,
-    query.createdFrom,
-    query.createdTo,
-    new Date(),
-    timeZone,
-  );
+  const createdRange = drillDown?.suppressCreated
+    ? { from: null, to: null }
+    : resolveDateRangePreset(
+        query.createdPreset,
+        query.createdFrom,
+        query.createdTo,
+        new Date(),
+        timeZone,
+      );
   if (createdRange.from) request = request.gte("created_at", createdRange.from);
   if (createdRange.to) request = request.lte("created_at", createdRange.to);
 
@@ -398,7 +416,15 @@ export async function listLeads(input: unknown) {
 }
 
 /** Compact queue totals for Lead Command Desk summary cards. */
-export async function countLeadQueues() {
+export async function countLeadQueues(
+  drillDown?: {
+    leadIds: string[];
+    suppressSource?: boolean;
+    suppressStatus?: boolean;
+    suppressProgramme?: boolean;
+    suppressCreated?: boolean;
+  } | null,
+) {
   const queues = [
     "ALL",
     "MY",
@@ -410,7 +436,7 @@ export async function countLeadQueues() {
   ] as const;
   const results = await Promise.all(
     queues.map(async (queue) => {
-      const listed = await listLeads({ page: 1, pageSize: 1, queue });
+      const listed = await listLeads({ page: 1, pageSize: 1, queue }, drillDown);
       return [queue, listed.total] as const;
     }),
   );

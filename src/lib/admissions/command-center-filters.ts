@@ -226,6 +226,38 @@ export function commandCenterFiltersToSearchParams(filters: CommandCenterFilters
   return params;
 }
 
+/** Latest Apply wins. An older in-flight navigation must not replace it. */
+export function isLatestNavigation(token: number, latest: number) {
+  return token === latest;
+}
+
+/**
+ * Fields already represented by the drill-down id set.
+ * The destination must not AND a single first-value on top of a multi-select OR.
+ */
+export function commandCenterListSuppressions(filters: CommandCenterFilters) {
+  return {
+    leadSource: filters.sources.length > 0,
+    leadStatus: filters.leadStatuses.length > 0,
+    leadProgramme: filters.programmeIds.length > 0,
+    leadAssignee: filters.counsellorIds.length > 0 || filters.unassigned,
+    leadCreated: filters.datePreset !== "ALL",
+    applicationProgramme: filters.programmeIds.length > 0,
+    applicationCycle: filters.cycleIds.length > 0,
+    applicationStatus: filters.applicationStatuses.length > 0,
+  };
+}
+
+/** Null keeps every row. An empty list matches nothing and must not fall open. */
+export function retainAllowedIds<T>(rows: T[], idOf: (row: T) => string | null | undefined, allowed: string[] | null): T[] {
+  if (allowed === null) return rows;
+  const ids = new Set(allowed);
+  return rows.filter((row) => {
+    const id = idOf(row);
+    return id != null && ids.has(id);
+  });
+}
+
 export function commandCenterFiltersHref(pathname: string, filters: CommandCenterFilters): string {
   const params = commandCenterFiltersToSearchParams(filters);
   const query = params.toString();
@@ -241,7 +273,7 @@ export function withCommandCenterFilters(href: string, filters: CommandCenterFil
     if (key === "stage" && (url.searchParams.has("businessRound") || url.searchParams.has("reachedRound"))) {
       return;
     }
-    if (!url.searchParams.has(key)) url.searchParams.append(key, value);
+    if (!url.searchParams.getAll(key).includes(value)) url.searchParams.append(key, value);
   });
   if (url.pathname.startsWith("/admissions/leads")) {
     if (filters.unassigned && filters.counsellorIds.length === 0 && !url.searchParams.has("queue")) {
