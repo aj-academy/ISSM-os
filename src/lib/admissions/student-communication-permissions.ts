@@ -290,6 +290,20 @@ export function officialStudentEmailTemplateScope(
   return null;
 }
 
+/**
+ * General templates are allowed on every stage. Official templates are
+ * allowed only on the matching stage. Fee templates are not sent from the
+ * individual composer.
+ */
+export function officialTemplateMatchesStage(
+  stage: string | null | undefined,
+  code: string | null | undefined,
+) {
+  const scope = officialStudentEmailTemplateScope(code);
+  if (!scope || scope === "FINANCIAL") return scope === null;
+  return (stage ?? "").trim().toUpperCase() === scope;
+}
+
 export function isRestrictedStudentEmailTemplateCode(code: string | null | undefined): boolean {
   if (!code) return false;
   if ((RESTRICTED_STUDENT_EMAIL_TEMPLATE_CODES as readonly string[]).includes(code)) return true;

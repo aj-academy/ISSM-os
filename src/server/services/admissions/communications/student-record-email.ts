@@ -6,6 +6,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { logger } from "@/lib/logger/logger";
 import {
   actorCanUseOfficialTemplate,
+  officialTemplateMatchesStage,
   assertCanCancelScheduledStudentEmail,
   assertCanScheduleStudentRecordEmail,
   assertCanSendStudentRecordEmail,
@@ -121,7 +122,6 @@ export async function listStudentRecordEmailTemplates(input: {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanSendStudentRecordEmail(ctx.studentCommunication);
-  void input.stage;
 
   const service = createServiceRoleClient();
   const { data, error } = await service
@@ -152,6 +152,7 @@ export async function listStudentRecordEmailTemplates(input: {
       };
     })
     .filter((row) => {
+      if (!officialTemplateMatchesStage(input.stage, row.code)) return false;
       if (!row.scope) return true;
       return actorCanUseOfficialTemplate(row.scope, ctx);
     })
@@ -217,9 +218,37 @@ export async function queueStudentRecordEmail(input: {
   if (!template || !template.active || template.channel !== "EMAIL") {
     throw new AppError("NOT_FOUND", "Active email template was not found.");
   }
-  const scope = officialStudentEmailTemplateScope(template.code ? String(template.code) : null);
+  const templateCode = template.code ? String(template.code) : null;
+  const scope = officialStudentEmailTemplateScope(templateCode);
+  if (!officialTemplateMatchesStage(input.stage, templateCode)) {
+    throw new AppError("FORBIDDEN", "This template is not available for the current stage.");
+  }
   if (scope && !actorCanUseOfficialTemplate(scope, ctx)) {
     throw new AppError("FORBIDDEN", "This official template requires elevated Admissions permission.");
+  }
+
+  const duplicateSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  let duplicateQuery = service
+    .from("admission_communication_jobs")
+    .select("id, status, trigger_source")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("template_id", input.templateId)
+    .in("status", ["PENDING", "PROCESSING", "SENT", "DELIVERED"])
+    .gte("created_at", duplicateSince)
+    .limit(1);
+  duplicateQuery = input.applicationId
+    ? duplicateQuery.eq("application_id", input.applicationId)
+    : duplicateQuery.eq("lead_id", input.leadId ?? "");
+  const { data: duplicates, error: duplicateError } = await duplicateQuery;
+  if (duplicateError) {
+    logger.error("student email duplicate check failed", { code: duplicateError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if ((duplicates ?? []).length > 0) {
+    throw new AppError(
+      "CONFLICT",
+      "This template was already queued or sent for this student in the last 24 hours. A second message was not created.",
+    );
   }
 
   // Recipient is resolved server-side from the record. Never accept client email override.

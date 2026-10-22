@@ -96,7 +96,7 @@ describe("student communication permissions", () => {
     expect(lead).toContain("StudentEmailComposer");
     expect(lead).toContain('stage="LEAD"');
     expect(application).toContain("StudentEmailComposer");
-    expect(application).toContain('stage="APPLICATION"');
+    expect(application).toContain('openStudentEmail("APPLICATION")');
     const composer = read("src/components/admissions/student-email-composer.tsx");
     expect(composer).toContain("institution timezone");
     expect(composer).toContain('formData.set("mode"');
