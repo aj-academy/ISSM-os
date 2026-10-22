@@ -147,6 +147,9 @@ describe("Intake Monitor date filters + needs review + retry", () => {
     expect(historyWorkspace).toContain("ADMISSIONS_REPORT_DATE_PRESET_LABELS");
     expect(historyWorkspace).toContain("Needs review");
     expect(historyWorkspace).toContain("NEEDS REVIEW");
+    expect(historyWorkspace).toContain("Apply Filters");
+    expect(historyWorkspace).toContain("Clear All");
+    expect(historyPage).toContain("search: filters.search");
     const filterLabels = read("src/lib/admissions/reporting-filters.ts");
     expect(filterLabels).toContain('TODAY: "Today"');
     expect(filterLabels).toContain('LAST_7_DAYS: "Last 7 days"');
