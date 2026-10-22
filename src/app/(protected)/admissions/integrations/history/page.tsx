@@ -2,15 +2,15 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsIntakeHistoryWorkspace } from "@/components/admissions/intake-history-workspace";
 import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import {
-  ADMISSIONS_REPORT_DATE_PRESETS,
-  resolveReportingDateRange,
-  type AdmissionsReportDatePreset,
-} from "@/lib/admissions/reporting-filters";
+  ADMISSION_DATE_RANGE_PRESETS,
+  resolveDateRangePreset,
+  type AdmissionDateRangePreset,
+} from "@/lib/admissions/date-range-presets";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { listIntakeHistory } from "@/server/services/admissions/integrations";
+import { listIntakeHistory, listIntegrations } from "@/server/services/admissions/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -24,41 +24,55 @@ export default async function AdmissionsIntakeHistoryPage({
   const configured = isPublicSupabaseConfigured();
 
   const datePresetRaw = typeof params.datePreset === "string" ? params.datePreset : "LAST_7_DAYS";
-  const datePreset = (ADMISSIONS_REPORT_DATE_PRESETS as readonly string[]).includes(datePresetRaw)
-    ? (datePresetRaw as AdmissionsReportDatePreset)
+  const datePreset = (ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(datePresetRaw)
+    ? (datePresetRaw as AdmissionDateRangePreset)
     : "LAST_7_DAYS";
   const from = typeof params.from === "string" ? params.from : "";
   const to = typeof params.to === "string" ? params.to : "";
-  const dateRange = resolveReportingDateRange({
-    datePreset,
-    from: from || null,
-    to: to || null,
-  });
+  const dateRange = resolveDateRangePreset(datePreset, from || null, to || null);
+
+  const split = (value: string | string[] | undefined) =>
+    (typeof value === "string" ? value : "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
 
   const filters = {
-    provider: typeof params.provider === "string" ? params.provider : "",
-    status: typeof params.status === "string" ? params.status : "",
-    integrationId: typeof params.integrationId === "string" ? params.integrationId : "",
+    providers: split(params.provider),
+    results: split(params.status),
+    integrationIds: split(params.integrationId),
     datePreset,
     from,
     to,
     needsReview: params.needsReview === "1" || params.needsReview === "true",
+    search: typeof params.search === "string" ? params.search.trim().slice(0, 80) : "",
   };
 
   let loadError: string | undefined;
   let events: Awaited<ReturnType<typeof listIntakeHistory>> = [];
+  let integrations: Array<{ id: string; displayName: string; provider: string }> = [];
 
   if (configured && ctx.canManageLeadOps) {
     try {
-      events = await listIntakeHistory({
-        provider: filters.provider || null,
-        status: filters.status || null,
-        integrationId: filters.integrationId || null,
-        from: dateRange.fromIso,
-        to: dateRange.toIso,
-        needsReview: filters.needsReview ? true : null,
-        limit: 200,
-      });
+      const [rows, configuredIntegrations] = await Promise.all([
+        listIntakeHistory({
+          provider: filters.providers.length ? filters.providers : null,
+          status: filters.results.length ? filters.results : null,
+          integrationId: filters.integrationIds.length ? filters.integrationIds : null,
+          from: dateRange.from,
+          to: dateRange.to,
+          needsReview: filters.needsReview ? true : null,
+          search: filters.search || null,
+          limit: 200,
+        }),
+        listIntegrations(),
+      ]);
+      events = rows;
+      integrations = configuredIntegrations.map((row) => ({
+        id: row.id,
+        displayName: row.display_name,
+        provider: row.provider,
+      }));
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Intake history could not be loaded.";
     }
@@ -89,6 +103,7 @@ export default async function AdmissionsIntakeHistoryPage({
         <AdmissionsIntakeHistoryWorkspace
           events={events}
           filters={filters}
+          integrations={integrations}
           configured={configured}
           loadError={loadError}
           roleLabel={roleLabel}
