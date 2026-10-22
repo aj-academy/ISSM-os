@@ -70,7 +70,7 @@ const ROUTE_CHROME: Array<{
     chrome: {
       pageTitle: "Assessments",
       pageSubtitle: "Assessment Center",
-      sidebarCurrent: "assessment-queue",
+      sidebarCurrent: "assessment-center",
     },
   },
   {

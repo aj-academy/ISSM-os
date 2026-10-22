@@ -269,10 +269,21 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
-      href: ASSESSMENTS_HREF,
+      href: ASSESSMENT_QUEUE_HREF,
       label: "Assessments",
       key: "assessment-queue",
       icon: "GraduationCap",
+      group: "Admissions Process",
+    },
+    showAssessmentQueue,
+  );
+  push(
+    links,
+    {
+      href: ASSESSMENTS_HREF,
+      label: "Assessment Center",
+      key: "assessment-center",
+      icon: "ClipboardList",
       group: "Admissions Process",
     },
     showAssessmentQueue,
