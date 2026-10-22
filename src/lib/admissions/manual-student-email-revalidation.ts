@@ -132,3 +132,70 @@ export function evaluateManualStudentRecordDispatch(input: {
   }
   return { dispatch: true };
 }
+
+const DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export type StudentEmailDuplicateJob = {
+  id: string;
+  status?: string | null;
+  trigger_source?: string | null;
+  idempotency_key?: string | null;
+  created_by_user_id?: string | null;
+  created_at?: string | null;
+};
+
+/**
+ * A revised manual schedule replaces the same actor's pending student-record job.
+ * A workflow or in-flight job for that template still blocks a second message.
+ * A student-record job already accepted by the provider does not block a later explicit send.
+ * Double-submit of the same request stays on the idempotency key.
+ */
+export function classifyStudentEmailDuplicate(input: {
+  jobs: StudentEmailDuplicateJob[];
+  actorUserId: string;
+  nowMs: number;
+}): { action: "allow"; cancelPendingIds: string[] } | { action: "conflict"; message: string } {
+  const cancelPendingIds: string[] = [];
+  for (const job of input.jobs) {
+    const status = (job.status ?? "").trim().toUpperCase();
+    const studentRecord = isManualStudentRecordJob(job);
+    const createdMs = job.created_at ? Date.parse(job.created_at) : Number.NaN;
+    const withinDay =
+      !Number.isFinite(createdMs) ||
+      (input.nowMs >= createdMs && input.nowMs - createdMs <= DUPLICATE_WINDOW_MS);
+
+    if (status === "PROCESSING") {
+      return {
+        action: "conflict",
+        message:
+          "This template is already being sent for this student. A second message was not created.",
+      };
+    }
+    if (studentRecord && status === "PENDING") {
+      if (job.created_by_user_id && job.created_by_user_id === input.actorUserId) {
+        cancelPendingIds.push(job.id);
+        continue;
+      }
+      return {
+        action: "conflict",
+        message:
+          "Another staff member already queued this template for this student. A second message was not created.",
+      };
+    }
+    if (!studentRecord && status === "PENDING") {
+      return {
+        action: "conflict",
+        message:
+          "A workflow message for this template is already queued. A second message was not created.",
+      };
+    }
+    if (!studentRecord && (status === "SENT" || status === "DELIVERED") && withinDay) {
+      return {
+        action: "conflict",
+        message:
+          "A workflow message for this template was sent in the last 24 hours. A second message was not created.",
+      };
+    }
+  }
+  return { action: "allow", cancelPendingIds };
+}
