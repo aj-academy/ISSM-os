@@ -416,10 +416,12 @@ function TeamPerformance({
   performance,
   queues,
   kpis,
+  memberHref,
 }: {
   performance: AdmissionsCommandCenterMetrics["performance"];
   queues: AdmissionsCommandCenterMetrics["queues"];
   kpis: AdmissionsCommandCenterMetrics["kpis"];
+  memberHref: (userId: string | null) => string;
 }) {
   const counsellors = performance.topCounsellors;
   const maxAssigned = Math.max(
@@ -471,7 +473,7 @@ function TeamPerformance({
           ? `${teamOverdue} overdue on team`
           : queues.overdueFollowUps > 0
             ? `${queues.overdueFollowUps} institution overdue`
-            : "Completed in this window",
+            : "Completed follow-ups, separate from scheduled follow-ups",
       show: teamFollowUps > 0 || teamOverdue > 0,
     },
   ].filter((card) => card.show);
@@ -525,7 +527,7 @@ function TeamPerformance({
                 <tr>
                   <th className="px-3 py-2.5 font-semibold">Team member</th>
                   <th className="px-3 py-2.5 font-semibold">Assigned</th>
-                  <th className="px-3 py-2.5 font-semibold">Follow-ups</th>
+                  <th className="px-3 py-2.5 font-semibold">Follow-ups completed</th>
                   <th className="px-3 py-2.5 font-semibold">Apps</th>
                   <th className="px-3 py-2.5 font-semibold">Confirmed</th>
                   <th className="px-3 py-2.5 font-semibold">Conversion</th>
@@ -534,6 +536,7 @@ function TeamPerformance({
               <tbody>
                 {counsellors.map((row) => {
                   const name = String(row.counsellor ?? "—");
+                  const userId = typeof row.counsellorUserId === "string" ? row.counsellorUserId : null;
                   const assigned = Number(row.assignedLeads ?? 0);
                   const followUps = Number(row.followUpsCompleted ?? 0);
                   const overdue = Number(row.overdueFollowUps ?? 0);
@@ -541,10 +544,10 @@ function TeamPerformance({
                   const confirmed = Number(row.confirmedAdmissions ?? 0);
                   const conversion = row.conversionRate;
                   return (
-                    <tr key={name} className="border-t border-[var(--issm-line)]">
+                    <tr key={userId ?? name} className="border-t border-[var(--issm-line)]">
                       <td className="px-3 py-3">
                         <Link
-                          href="/admissions/team"
+                          href={memberHref(userId)}
                           className="font-semibold text-[var(--issm-ink)] no-underline hover:text-[var(--issm-brand)]"
                         >
                           {name}
@@ -582,13 +585,14 @@ function TeamPerformance({
           <ul className="m-0 grid gap-2 p-0 md:hidden">
             {counsellors.map((row) => {
               const name = String(row.counsellor ?? "—");
+              const userId = typeof row.counsellorUserId === "string" ? row.counsellorUserId : null;
               const assigned = Number(row.assignedLeads ?? 0);
               const confirmed = Number(row.confirmedAdmissions ?? 0);
               const apps = Number(row.applications ?? 0);
               const overdue = Number(row.overdueFollowUps ?? 0);
               return (
-                <li key={name} className="list-none">
-                  <ClickableSurface href="/admissions/team" className="p-3">
+                <li key={userId ?? name} className="list-none">
+                  <ClickableSurface href={memberHref(userId)} className="p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="m-0 text-[14px] font-semibold text-[var(--issm-ink)]">{name}</p>
@@ -1091,9 +1095,17 @@ export function AdmissionsCommandCenter({
           {
             label: "Confirmed",
             value: businessOverview?.confirmed ?? kpis.confirmedAdmissions,
-            href: "/admissions/confirmed",
+            href: "/admissions/confirmed?status=CONFIRMED",
             hint:
-              businessJourney?.seatHealth?.seatCapacity != null
+              filtersActive
+                ? `${formatPct(
+                    businessOverview?.conversionPercent ??
+                      pct(
+                        businessOverview?.confirmed ?? kpis.confirmedAdmissions,
+                        businessOverview?.applications ?? kpis.applications,
+                      ),
+                  )} app→confirmed · Seat capacity is institution-wide and not filter-scoped`
+                : businessJourney?.seatHealth?.seatCapacity != null
                 ? `${businessJourney.seatHealth.remaining ?? 0} seats remaining · ${formatPct(
                     businessOverview?.conversionPercent ??
                       pct(
@@ -1105,7 +1117,7 @@ export function AdmissionsCommandCenter({
                     businessOverview?.conversionPercent ??
                       pct(
                         businessOverview?.confirmed ?? kpis.confirmedAdmissions,
-                        businessOverview?.totalLeads ?? kpis.totalLeads,
+                        businessOverview?.applications ?? kpis.applications,
                       ),
                   ) + " app→confirmed",
             tone: "success",
@@ -1278,7 +1290,18 @@ export function AdmissionsCommandCenter({
             </Button>
           }
         >
-          <TeamPerformance performance={performance} queues={queues} kpis={kpis} />
+          <TeamPerformance
+            performance={performance}
+            queues={queues}
+            kpis={kpis}
+            memberHref={(userId) =>
+              linkTo(
+                userId
+                  ? `/admissions/leads?assignedToUserId=${encodeURIComponent(userId)}`
+                  : "/admissions/team",
+              )
+            }
+          />
         </DashboardSection>
       ) : null}
 

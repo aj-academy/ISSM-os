@@ -324,7 +324,15 @@ const APPLICATION_LIST_SELECT = `
   )
 `;
 
-export async function listApplications(input: unknown) {
+export async function listApplications(
+  input: unknown,
+  drillDown?: {
+    applicationIds: string[];
+    suppressProgramme?: boolean;
+    suppressCycle?: boolean;
+    suppressStatus?: boolean;
+  } | null,
+) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const campusId = await requireOperationalCampusId();
@@ -332,14 +340,20 @@ export async function listApplications(input: unknown) {
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const from = admissionsListOffset(query);
+  if (drillDown && drillDown.applicationIds.length === 0) {
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   function applyCommonFilters(request: any): any {
     let next = request.eq("campus_id", campusId);
-    if (query.status !== "ALL") {
+    if (drillDown && drillDown.applicationIds.length > 0) {
+      next = next.in("id", [...new Set(drillDown.applicationIds)]);
+    }
+    if (query.status !== "ALL" && !drillDown?.suppressStatus) {
       next = next.eq("status", query.status);
     }
-    if (query.cycleId) {
+    if (query.cycleId && !drillDown?.suppressCycle) {
       next = next.eq(
         "admission_program_offerings.admission_intakes.admission_cycle_id",
         query.cycleId,
@@ -351,7 +365,7 @@ export async function listApplications(input: unknown) {
         query.intakeId,
       );
     }
-    if (query.programmeId) {
+    if (query.programmeId && !drillDown?.suppressProgramme) {
       next = next.eq("admission_program_offerings.programme_id", query.programmeId);
     }
     if (query.offeringId) {
