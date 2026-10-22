@@ -636,15 +636,19 @@ function IssmAppShellInner({
                   <AdmissionsTopbarSearch />
                 </Suspense>
               ) : null}
-              <Link
-                href="/"
-                className="hidden text-[11px] font-bold text-[var(--issm-brand-dark)] hover:underline sm:inline"
-              >
-                Modules
-              </Link>
-              <div className="hidden md:block">
-                <ModuleSwitcher modules={modules} current={module} />
-              </div>
+              {admissionsShell && pathname === "/admissions/dashboard" ? null : (
+                <>
+                  <Link
+                    href="/"
+                    className="hidden text-[11px] font-bold text-[var(--issm-brand-dark)] hover:underline sm:inline"
+                  >
+                    Modules
+                  </Link>
+                  <div className="hidden md:block">
+                    <ModuleSwitcher modules={modules} current={module} />
+                  </div>
+                </>
+              )}
               {headerExtras}
               {!admissionsShell ? (
                 <>

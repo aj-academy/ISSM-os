@@ -33,12 +33,21 @@ import {
   ProgressRing,
   sourceColorAt,
 } from "@/components/admissions/command-center/dashboard-primitives";
+import { CommandCenterFiltersPanel } from "@/components/admissions/command-center-filters-panel";
 import { Button } from "@/components/ui/button";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
 import type { BusinessFunnelStage } from "@/lib/admissions/business-journey";
 import {
   applicationsHrefForBusinessRound,
 } from "@/lib/admissions/business-journey";
+import {
+  EMPTY_COMMAND_CENTER_FILTERS,
+  isCommandCenterFilterEmpty,
+  visibleCommandCenterFunnelStages,
+  withCommandCenterFilters,
+  type CommandCenterFilterOptions,
+  type CommandCenterFilters,
+} from "@/lib/admissions/command-center-filters";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
   type AdmissionLeadSource,
@@ -95,7 +104,8 @@ function AdmissionsFunnel({
 }: {
   funnel: BusinessFunnelStage[];
 }) {
-  if (funnel.length === 0) {
+  const stages = visibleCommandCenterFunnelStages(funnel);
+  if (stages.length === 0 || stages.every((stage) => stage.count === 0)) {
     return (
       <AdmissionsEmptyState
         title="No funnel data yet"
@@ -105,12 +115,12 @@ function AdmissionsFunnel({
     );
   }
 
-  const maxCount = Math.max(...funnel.map((s) => s.count), 1);
+  const maxCount = Math.max(...stages.map((s) => s.count), 1);
 
   return (
     <>
       <ol className="m-0 hidden gap-2 p-0 md:grid md:grid-cols-3 lg:grid-cols-6">
-        {funnel.map((stage, index) => (
+        {stages.map((stage, index) => (
             <li key={stage.key} className="list-none">
               <ClickableSurface
                 href={stage.href}
@@ -144,7 +154,7 @@ function AdmissionsFunnel({
       </ol>
 
       <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
-        {funnel.map((stage, index) => (
+        {stages.map((stage, index) => (
           <li key={stage.key} className="list-none min-w-[16rem]">
             <ClickableSurface href={stage.href} className="p-3">
               <div className="flex items-center justify-between gap-3">
@@ -610,9 +620,11 @@ function TeamPerformance({
 function SourcePerformance({
   rows,
   dateRangeLabel,
+  filters,
 }: {
   rows: AdmissionsCommandCenterMetrics["performance"]["topSources"];
   dateRangeLabel: string;
+  filters: CommandCenterFilters;
 }) {
   if (rows.length === 0) {
     return (
@@ -640,7 +652,10 @@ function SourcePerformance({
           const leads = Number(row.leads ?? 0);
           const confirmed = Number(row.confirmedAdmissions ?? 0);
           const share = pct(leads, total) ?? 0;
-          const href = `/admissions/leads?source=${encodeURIComponent(source)}`;
+          const href = withCommandCenterFilters(
+            `/admissions/leads?source=${encodeURIComponent(source)}`,
+            filters,
+          );
           return (
             <li key={`${source}-${index}`} className="list-none">
               <ClickableSurface href={href} className="px-3 py-2.5">
@@ -679,9 +694,11 @@ function SourcePerformance({
 function ProgrammePerformance({
   rows,
   dateRangeLabel,
+  filters,
 }: {
   rows: AdmissionsCommandCenterMetrics["performance"]["topProgrammes"];
   dateRangeLabel: string;
+  filters: CommandCenterFilters;
 }) {
   if (rows.length === 0) {
     return (
@@ -703,9 +720,12 @@ function ProgrammePerformance({
         const leads = Number(row.leads ?? 0);
         const confirmed = Number(row.confirmed ?? row.confirmedAdmissions ?? 0);
         const conversion = row.conversionRate;
-        const href = programmeId
-          ? `/admissions/leads?programmeId=${encodeURIComponent(programmeId)}`
-          : `/admissions/leads?search=${encodeURIComponent(programme)}`;
+        const href = withCommandCenterFilters(
+          programmeId
+            ? `/admissions/leads?programmeId=${encodeURIComponent(programmeId)}`
+            : `/admissions/leads?search=${encodeURIComponent(programme)}`,
+          filters,
+        );
         return (
           <li key={`${programme}-${index}`} className="list-none">
             <ClickableSurface href={href} className="p-3">
@@ -749,9 +769,9 @@ export function AdmissionsCommandCenter({
   canManageSetup = false,
   configured,
   loadError,
-  scopeOptions,
-  scope,
   scopeLabel,
+  filters = EMPTY_COMMAND_CENTER_FILTERS,
+  filterOptions,
 }: {
   metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
@@ -768,6 +788,8 @@ export function AdmissionsCommandCenter({
   };
   scope?: { cycleId?: string; programmeId?: string; offeringId?: string };
   scopeLabel?: string;
+  filters?: CommandCenterFilters;
+  filterOptions?: CommandCenterFilterOptions;
 }) {
   if (!configured) {
     return (
@@ -807,7 +829,12 @@ export function AdmissionsCommandCenter({
   }
 
   const { kpis, queues, performance, businessJourney } = metrics;
-  const businessFunnel = businessJourney?.funnel ?? [];
+  const linkTo = (href: string) => withCommandCenterFilters(href, filters);
+  const businessFunnel = visibleCommandCenterFunnelStages(businessJourney?.funnel ?? []).map((stage) => ({
+    ...stage,
+    href: linkTo(stage.href),
+  }));
+  const filtersActive = !isCommandCenterFilterEmpty(filters);
   const businessOverview = businessJourney?.overview;
   const isCounsellor = /counsellor/i.test(roleLabel);
   const isReviewer = /reviewer/i.test(roleLabel);
@@ -931,7 +958,7 @@ export function AdmissionsCommandCenter({
         ];
 
   // Prefer actionable non-zero / urgent items first; show up to 5 on wide layouts.
-  const primaryAttention = [...attentionItems]
+  const primaryAttention = [...attentionItems].map((item) => ({ ...item, href: linkTo(item.href) }))
     .sort(
       (a, b) =>
         Number(b.value > 0) - Number(a.value > 0) ||
@@ -961,7 +988,7 @@ export function AdmissionsCommandCenter({
         return {
           label: item.label,
           value: item.value,
-          href: item.href,
+          href: linkTo(item.href),
           hint: "Current workload in this stage",
           urgent: item.value > 0 && (item.key === "HANDOVER" || item.key === "ROUND_5_CONFIRMATION"),
           icon,
@@ -1120,47 +1147,15 @@ export function AdmissionsCommandCenter({
         }
       />
 
-      {scopeOptions ? (
-        <form
-          method="get"
-          action="/admissions/dashboard"
-          className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3"
-        >
-          <label className="min-w-[10rem] flex-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-            Admission cycle
-            <select
-              name="cycleId"
-              defaultValue={scope?.cycleId ?? ""}
-              className="mt-1 block w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px] text-[var(--issm-ink)]"
-            >
-              <option value="">All cycles</option>
-              {scopeOptions.cycles.map((cycle) => (
-                <option key={cycle.id} value={cycle.id}>
-                  {cycle.name}
-                  {cycle.academic_year_label ? ` (${cycle.academic_year_label})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="min-w-[10rem] flex-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-            Programme
-            <select
-              name="programmeId"
-              defaultValue={scope?.programmeId ?? ""}
-              className="mt-1 block w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px] text-[var(--issm-ink)]"
-            >
-              <option value="">All programmes</option>
-              {scopeOptions.programmes.map((programme) => (
-                <option key={programme.id} value={programme.id}>
-                  {programme.code} — {programme.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit" size="sm">
-            Apply scope
-          </Button>
-        </form>
+      {filterOptions ? (
+        <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
+      ) : null}
+      {filtersActive && (kpis.totalLeads === 0 && (businessOverview?.applications ?? kpis.applications) === 0) ? (
+        <AdmissionsEmptyState
+          title="No records match these filters"
+          description="Clear a filter or choose a broader combination. Lead totals and application totals stay separate."
+          className="py-8"
+        />
       ) : null}
 
       <DashboardSection
@@ -1220,7 +1215,7 @@ export function AdmissionsCommandCenter({
           )}
         >
           {primaryKpis.map((kpi) => (
-            <MetricCard key={kpi.label} item={kpi} />
+            <MetricCard key={kpi.label} item={{ ...kpi, href: linkTo(kpi.href) }} />
           ))}
         </div>
       </DashboardSection>
@@ -1230,7 +1225,7 @@ export function AdmissionsCommandCenter({
           <div className="xl:col-span-8">
             <DashboardSection
               title="Five-round admissions funnel"
-              description="Reached-stage counts — applicants who are in or past each round, with stage and overall conversion."
+              description="Reached-stage counts through R5 Confirmation. Confirmed admissions stay in the business overview, not as a second funnel tile."
             >
               <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
                 <AdmissionsFunnel funnel={businessFunnel} />
@@ -1297,6 +1292,7 @@ export function AdmissionsCommandCenter({
               <SourcePerformance
                 rows={performance.topSources}
                 dateRangeLabel={performance.dateRangeLabel}
+                filters={filters}
               />
             </div>
           </DashboardSection>
@@ -1308,6 +1304,7 @@ export function AdmissionsCommandCenter({
               <ProgrammePerformance
                 rows={performance.topProgrammes}
                 dateRangeLabel={performance.dateRangeLabel}
+                filters={filters}
               />
             </div>
           </DashboardSection>
