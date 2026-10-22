@@ -1,7 +1,13 @@
-import { DocumentsWorkspace } from "@/components/academic-documents/documents-workspace";
-import { parseDocumentsListQuery } from "@/lib/academic/documents-list-query";
+import { ComplianceHub } from "@/components/academic-document-compliance/compliance-hub";
+import {
+  parseComplianceHubTab,
+  parseComplianceQueueQuery,
+  parseComplianceRequirementsQuery,
+  parseComplianceTrackerQuery,
+} from "@/lib/academic/document-compliance-query";
+import { ACADEMIC_COMPLIANCE_HUB_TABS } from "@/types/academic-document-compliance";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { loadDocumentsListPage } from "@/server/services/academic-documents/workspace";
+import { loadComplianceHubPage } from "@/server/services/academic-document-compliance/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +20,18 @@ export default async function AdminDocumentsPage({
 }) {
   const session = await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
-  const query = parseDocumentsListQuery(params);
-  const data = await loadDocumentsListPage(session, "ACADEMIC_ADMIN", query, LIST_BASE);
+  const tab = parseComplianceHubTab(params, ACADEMIC_COMPLIANCE_HUB_TABS, "repository");
+  const data = await loadComplianceHubPage({
+    session,
+    role: "ACADEMIC_ADMIN",
+    listBasePath: LIST_BASE,
+    searchParams: params,
+    tab,
+    requirementsQuery: parseComplianceRequirementsQuery({ ...params, tab: "requirements" }),
+    trackerQuery: parseComplianceTrackerQuery({ ...params, tab: "tracker" }),
+    queueQuery: parseComplianceQueueQuery({ ...params, tab: "queue" }),
+    showRequirementsTab: true,
+  });
 
-  return <DocumentsWorkspace {...data} initialOwnerKey={query.ownerKey} />;
+  return <ComplianceHub {...data} />;
 }
