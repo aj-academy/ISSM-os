@@ -166,7 +166,11 @@ export function VerificationQueueWorkspace({
       </DataTableShell>
 
       {reviewRow ? (
-        <ReviewSubmissionModal row={reviewRow} onClose={() => setReviewRow(null)} />
+        <ReviewSubmissionModal
+          key={reviewRow.submissionId}
+          row={reviewRow}
+          onClose={() => setReviewRow(null)}
+        />
       ) : null}
     </div>
   );

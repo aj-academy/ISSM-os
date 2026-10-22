@@ -26,6 +26,16 @@ function formatWhen(value: string | null | undefined) {
   }
 }
 
+export function versionHistoryPhase(input: {
+  pending: boolean;
+  versionCount: number;
+  eventCount: number;
+}): "loading" | "empty" | "ready" {
+  if (input.versionCount > 0 || input.eventCount > 0) return "ready";
+  if (input.pending) return "loading";
+  return "empty";
+}
+
 export function VersionHistory({
   versions,
   events,
@@ -37,7 +47,19 @@ export function VersionHistory({
   onDownload?: (submissionId: string) => void;
   pending?: boolean;
 }) {
-  if (versions.length === 0 && events.length === 0) {
+  const phase = versionHistoryPhase({
+    pending,
+    versionCount: versions.length,
+    eventCount: events.length,
+  });
+  if (phase === "loading") {
+    return (
+      <p className="py-4 text-[13px] text-[var(--issm-muted)]" role="status">
+        Loading version history…
+      </p>
+    );
+  }
+  if (phase === "empty") {
     return (
       <p className="py-4 text-[13px] text-[var(--issm-muted)]" data-empty-state="versions">
         No version history yet.

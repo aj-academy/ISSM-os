@@ -38,6 +38,14 @@ test.describe("E4 Student Document Compliance browser acceptance", () => {
   const admin = envCred(["DEV_ACADEMICS_ADMIN_EMAIL"], ["DEV_ACADEMICS_ADMIN_PASSWORD"]);
   const student = envCred(["DEV_ACADEMICS_STUDENT_EMAIL"], ["DEV_ACADEMICS_STUDENT_PASSWORD"]);
   const faculty = envCred(["DEV_ACADEMICS_FACULTY_EMAIL"], ["DEV_ACADEMICS_FACULTY_PASSWORD"]);
+  const otherStudent = envCred(
+    ["SECURITY_E2E_STUDENT_B_EMAIL"],
+    ["SECURITY_E2E_STUDENT_B_PASSWORD"],
+  );
+  const otherCoordinator = envCred(
+    ["SECURITY_E2E_COORDINATOR_B_EMAIL"],
+    ["SECURITY_E2E_COORDINATOR_B_PASSWORD"],
+  );
   const scope = loadDemoScope();
 
   test.skip(
@@ -217,8 +225,11 @@ test.describe("E4 Student Document Compliance browser acceptance", () => {
     const queueRow2 = page.locator("tbody tr", { hasText: title }).first();
     await expect(queueRow2).toBeVisible({ timeout: 60_000 });
     await queueRow2.getByRole("button", { name: new RegExp(`Review ${title}`, "i") }).click();
-    await expect(page.getByText(/version 2/i).first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/version 1/i).first()).toBeVisible();
+    const versions = page.getByRole("region", { name: "Submission versions" });
+    await expect(versions).toBeVisible({ timeout: 30_000 });
+    await expect(versions.getByText(/Version 2/)).toBeVisible();
+    await expect(versions.getByText(/Version 1/)).toBeVisible();
+    await expect(versions.getByText(reason)).toBeVisible();
     await expect(page.getByText(reason).first()).toBeVisible();
     const reviewEvents = page.getByRole("region", { name: /review events/i });
     await expect(reviewEvents).toBeVisible();
@@ -298,6 +309,56 @@ test.describe("E4 Student Document Compliance browser acceptance", () => {
     await page.goto("/academics/faculty/documents");
     await expect(page.getByRole("link", { name: /^queue$/i })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /^requirements$/i })).toHaveCount(0);
+  });
+
+  test("Out-of-scope student and coordinator cannot see a scoped submission", async ({ page }) => {
+    test.skip(!scope?.programmeId, "Run scripts/_e4-demo-scope.mjs first for scoped demo targeting");
+    test.skip(
+      !otherStudent.email || !otherStudent.password || !otherCoordinator.email || !otherCoordinator.password,
+      "SECURITY_E2E_STUDENT_B / COORDINATOR_B identities are not configured",
+    );
+    const title = `E4 DEMO Isolation ${Date.now()}`;
+    const pdfPath = path.join(process.cwd(), "tmp-e4-isolation.pdf");
+    writeTinyPdf(pdfPath);
+
+    await loginAdmin(page);
+    await createScopedRequirement(page, title);
+    await logoutToGateway(page);
+    await loginStudent(page);
+    await studentUpload(page, title, pdfPath);
+
+    await logoutToGateway(page);
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email: otherStudent.email,
+      password: otherStudent.password,
+      role: "STUDENT",
+    });
+    await expect(page).toHaveURL(/\/academics\/student/, { timeout: 60_000 });
+    await page.goto("/academics/student/documents?tab=checklist&page=1&pageSize=100", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByRole("heading", { name: /documents/i })).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("tbody tr", { hasText: title })).toHaveCount(0);
+
+    await logoutToGateway(page);
+    await moduleLogin(page, {
+      path: "/academics/login",
+      email: otherCoordinator.email,
+      password: otherCoordinator.password,
+      role: "FACULTY_COORDINATOR",
+    });
+    await expect(page).toHaveURL(/\/academics\/coordinator/, { timeout: 60_000 });
+    await page.goto(
+      `/academics/coordinator/documents?tab=queue&q=${encodeURIComponent(title)}&page=1`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(page.getByRole("heading", { name: /documents/i })).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("tbody tr", { hasText: title })).toHaveCount(0);
+    await page.goto("/academics/admin/documents?tab=queue");
+    await expect(page).not.toHaveURL(/\/academics\/admin\/documents/, { timeout: 30_000 });
+
+    fs.rmSync(pdfPath, { force: true });
   });
 
   test("Desktop / tablet / mobile checklist renders", async ({ page }) => {

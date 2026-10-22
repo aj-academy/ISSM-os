@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AcademicIconAction,
@@ -52,26 +52,34 @@ export function TrackerWorkspace({
   const [detail, setDetail] = useState<AcademicComplianceTrackerRow | null>(null);
   const [versions, setVersions] = useState<AcademicDocumentSubmission[]>([]);
   const [events, setEvents] = useState<AcademicDocumentReviewEvent[]>([]);
+  const [historyPending, setHistoryPending] = useState(false);
+  const historyRequest = useRef(0);
 
   function hrefFor(patch: Partial<ComplianceTrackerQuery>) {
     return complianceTrackerHref(data.listBasePath, query, patch);
   }
 
   function openDetail(row: AcademicComplianceTrackerRow) {
+    const request = ++historyRequest.current;
     setDetail(row);
     setVersions([]);
     setEvents([]);
-    if (!row.submissionId) return;
-    startTransition(async () => {
-      const result = await listAcademicDocumentVersionHistoryAction({
-        submissionId: row.submissionId!,
-        requirementId: row.requirementId,
-        studentProfileId: row.studentProfileId,
-      });
+    if (!row.submissionId) {
+      setHistoryPending(false);
+      return;
+    }
+    setHistoryPending(true);
+    void listAcademicDocumentVersionHistoryAction({
+      submissionId: row.submissionId,
+      requirementId: row.requirementId,
+      studentProfileId: row.studentProfileId,
+    }).then((result) => {
+      if (request !== historyRequest.current) return;
       if (result.ok) {
         setVersions(result.versions);
         setEvents(result.events);
       }
+      setHistoryPending(false);
     });
   }
 
@@ -220,7 +228,7 @@ export function TrackerWorkspace({
           <VersionHistory
             versions={versions}
             events={events}
-            pending={pending}
+            pending={historyPending}
             onDownload={(submissionId) => {
               startTransition(async () => {
                 const result = await getAcademicDocumentSubmissionDownloadUrlAction(submissionId);

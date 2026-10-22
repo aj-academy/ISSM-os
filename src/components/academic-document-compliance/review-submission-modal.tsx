@@ -47,23 +47,31 @@ export function ReviewSubmissionModal({
   const [versions, setVersions] = useState<AcademicDocumentSubmission[]>([]);
   const [events, setEvents] = useState<AcademicDocumentReviewEvent[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [historyPending, setHistoryPending] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
-    startTransition(async () => {
-      const result = await listAcademicDocumentVersionHistoryAction({
-        submissionId: row.submissionId,
+    let active = true;
+    void listAcademicDocumentVersionHistoryAction({
+      submissionId: row.submissionId,
+    })
+      .then((result) => {
+        if (!active) return;
+        if (!result.ok) {
+          setLoadError(result.message);
+          setHistoryPending(false);
+          return;
+        }
+        setVersions(result.versions);
+        setEvents(result.events);
+        setHistoryPending(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoadError("Version history could not be loaded.");
+        setHistoryPending(false);
       });
-      if (cancelled) return;
-      if (!result.ok) {
-        setLoadError(result.message);
-        return;
-      }
-      setVersions(result.versions);
-      setEvents(result.events);
-    });
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, [row.submissionId]);
 
@@ -167,7 +175,7 @@ export function ReviewSubmissionModal({
           <VersionHistory
             versions={versions}
             events={events}
-            pending={pending}
+            pending={historyPending || pending}
             onDownload={(submissionId) => {
               startTransition(async () => {
                 const result = await getAcademicDocumentSubmissionDownloadUrlAction(submissionId);
