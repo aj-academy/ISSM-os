@@ -7,6 +7,7 @@ import {
   createPortalConnection,
   ensureDefaultIntegrations,
   generateWebsiteApiKey,
+  getIntegration,
   loadIntegrationSecrets,
   replaceFieldMappings,
   testIntegrationConnection,
@@ -14,7 +15,10 @@ import {
   upsertIntegrationSecrets,
   upsertProgrammeMapping,
 } from "@/server/services/admissions/integrations";
-import { syncGoogleSheetsIntegration } from "@/server/services/admissions/providers/google-sheets";
+import {
+  probeGoogleSheetsIntegration,
+  syncGoogleSheetsIntegration,
+} from "@/server/services/admissions/providers/google-sheets";
 import { processShikshaMockFixture } from "@/server/services/admissions/providers/shiksha";
 import { retryVendorAcknowledgement } from "@/server/services/admissions/vendor-acknowledgements";
 import {
@@ -266,6 +270,12 @@ export async function testIntegrationAction(
 ): Promise<AdmissionsIntegrationActionResult> {
   const integrationId = String(formData.get("integrationId") ?? "");
   try {
+    const current = await getIntegration(integrationId);
+    if (current.provider === "GOOGLE_SHEETS") {
+      const probed = await probeGoogleSheetsIntegration(integrationId);
+      revalidateIntegrationPaths(integrationId);
+      return { ok: probed.ok, message: probed.message };
+    }
     const result = await testIntegrationConnection(integrationId);
     revalidateIntegrationPaths(integrationId);
     return { ok: result.ok, message: result.message };
@@ -284,7 +294,7 @@ export async function syncGoogleSheetsAction(
     revalidateIntegrationPaths(integrationId);
     return {
       ok: summary.failed === 0 || summary.created > 0 || summary.duplicates > 0,
-      message: `${summary.message} Read ${summary.rowsRead}: created ${summary.created}, duplicates ${summary.duplicates}, invalid ${summary.invalid}, failed ${summary.failed}.`,
+      message: `${summary.message} Read ${summary.rowsRead}: created ${summary.created}, existing matches ${summary.duplicates}, invalid ${summary.invalid}, failed ${summary.failed}.`,
     };
   } catch (error) {
     const safe = toSafeClientError(error);

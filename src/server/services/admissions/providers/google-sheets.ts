@@ -333,3 +333,100 @@ export async function syncGoogleSheetsIntegration(integrationId: string): Promis
 
   return summary;
 }
+
+/**
+ * Reads the header row only. Does not import leads or move the sync cursor.
+ * A spreadsheet link is not accepted as authentication.
+ */
+export async function probeGoogleSheetsIntegration(integrationId: string): Promise<{
+  ok: boolean;
+  message: string;
+  liveVerified: boolean;
+}> {
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const institutionId = ctx.session.user.institution_id;
+  const auth = await createAuthenticatedServerClient();
+  const { data: integration } = await auth
+    .from("admission_integrations")
+    .select("*")
+    .eq("id", integrationId)
+    .eq("institution_id", institutionId)
+    .eq("provider", "GOOGLE_SHEETS")
+    .maybeSingle();
+  if (!integration) throw new AppError("NOT_FOUND", "Google Sheets integration was not found.");
+
+  const config = (integration.config ?? {}) as { spreadsheet_id?: string; sheet_name?: string };
+  const spreadsheetId = config.spreadsheet_id?.trim() ?? "";
+  const sheetName = config.sheet_name?.trim() || "Sheet1";
+  if (!spreadsheetId) {
+    return {
+      ok: false,
+      liveVerified: false,
+      message:
+        "Add the spreadsheet ID and tab name first. Pasting a Google Sheet link does not connect the sheet.",
+    };
+  }
+
+  const secrets = await loadIntegrationSecrets(institutionId, integrationId);
+  const token = await resolveSheetsAccessToken(secrets);
+  if (!token) {
+    return {
+      ok: false,
+      liveVerified: false,
+      message:
+        "Save a Google service account or access token. A Sheet link does not grant ISSM access.",
+    };
+  }
+  if (!token.ok) {
+    return {
+      ok: false,
+      liveVerified: false,
+      message: "Google did not accept the saved credential.",
+    };
+  }
+
+  const headerFetch = await fetchSheetValues({
+    accessToken: token.token,
+    spreadsheetId,
+    sheetName,
+    range: "1:1",
+  });
+  if (!headerFetch.ok) {
+    if (integration.enabled) {
+      await auth
+        .from("admission_integrations")
+        .update({
+          status: "ERROR",
+          last_failure_at: new Date().toISOString(),
+          last_error_category: headerFetch.failure.category,
+          last_error_summary: "Google Sheets header check failed",
+        })
+        .eq("id", integrationId)
+        .eq("institution_id", institutionId);
+    }
+    return {
+      ok: false,
+      liveVerified: false,
+      message: "ISSM could not read the sheet. Check the ID, the tab name, and that the Google account can view the file.",
+    };
+  }
+
+  const columns = (headerFetch.values[0] ?? []).map((cell) => String(cell).trim()).filter(Boolean);
+  if (integration.enabled) {
+    await auth
+      .from("admission_integrations")
+      .update({
+        status: "CONNECTED",
+        last_success_at: new Date().toISOString(),
+        last_error_category: null,
+        last_error_summary: null,
+      })
+      .eq("id", integrationId)
+      .eq("institution_id", institutionId);
+  }
+  return {
+    ok: true,
+    liveVerified: true,
+    message: `ISSM read the header row (${columns.length} column${columns.length === 1 ? "" : "s"}). No leads were imported.`,
+  };
+}

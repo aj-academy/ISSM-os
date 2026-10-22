@@ -36,9 +36,9 @@ describe("admissions Group F premium operations chrome", () => {
   });
 
   it("presents Integration Hub readiness without inventing live health", () => {
-    expect(integrations).toContain("Search integrations");
     expect(integrations).toContain("Needs Attention");
-    expect(integrations).toContain("Coming Soon");
+    expect(integrations).toContain("COLLEGE_INTEGRATION_HUB_PROVIDERS");
+    expect(integrations).not.toContain("Coming Soon");
     expect(integrations).toContain("AdmissionsErrorState");
     expect(integrationDetail).toContain("Vendor acknowledgement");
     expect(integrationPanel).toContain("Existing Matches");

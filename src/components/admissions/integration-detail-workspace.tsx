@@ -10,6 +10,10 @@ import {
 } from "@/components/admissions/integration-connection-panel";
 import { IntegrationProviderIcon } from "@/components/admissions/integration-provider-icon";
 import {
+  IntegrationProviderGuide,
+  WebsiteDeveloperReference,
+} from "@/components/admissions/integration-provider-guide";
+import {
   AdmissionsEmptyState,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
@@ -19,7 +23,6 @@ import {
 import {
   deriveHubCardStatus,
   formatRelativeActivity,
-  hubCardCta,
 } from "@/lib/admissions/integration-hub-status";
 import {
   mapIntakeResultToPublicStatus,
@@ -70,13 +73,6 @@ function isPortalProviderKey(key: string): key is AdmissionPortalProvider {
   return (ADMISSION_PORTAL_PROVIDERS as readonly string[]).includes(key);
 }
 
-function tabLabel(id: string) {
-  return id
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
 function toneForPublicStatus(status: VendorReceiptPublicStatus) {
   switch (status) {
     case "NEW_LEAD_CREATED":
@@ -101,6 +97,7 @@ function toneForHubStatus(status: string) {
       return "success" as const;
     case "NEEDS_ATTENTION":
     case "ERROR":
+    case "SETUP_REQUIRED":
       return status === "ERROR" ? ("danger" as const) : ("warning" as const);
     case "COMING_SOON":
       return "info" as const;
@@ -176,6 +173,9 @@ function matchesSubmissionFilter(
 }
 
 function connectionHealthLabel(summaryStatus: string, hasConnection: boolean) {
+  if (summaryStatus === "SETUP_REQUIRED") {
+    return { label: "Provider Setup Required", tone: "warning" as const };
+  }
   if (!hasConnection) return { label: "No connection", tone: "neutral" as const };
   switch (summaryStatus) {
     case "CONNECTED":
@@ -193,37 +193,12 @@ function connectionHealthLabel(summaryStatus: string, hasConnection: boolean) {
   }
 }
 
-function ComingSoonPanel({ provider }: { provider: IntegrationHubProviderDefinition }) {
+function HiddenFromCollegeHub({ provider }: { provider: IntegrationHubProviderDefinition }) {
   return (
     <AdmissionsEmptyState
-      title={`${provider.name} is coming soon`}
-      description="This connector is listed in the Integration Hub but is not implemented yet. It is not connected and cannot receive leads until a future release activates it."
+      title={`${provider.name} is hidden from the college Integration Hub`}
+      description="This connector remains in the platform catalog. It is not shown to the college and is not treated as connected."
     />
-  );
-}
-
-function NotImplementedPanel({ provider }: { provider: IntegrationHubProviderDefinition }) {
-  return (
-    <AdmissionsEmptyState
-      title={`${provider.name} is not connected yet`}
-      description="A connector definition exists, but live intake for this provider has not been implemented in this environment. Status will remain Not Connected until configuration and processing are available — it will never be shown as Connected prematurely."
-    />
-  );
-}
-
-function PlaceholderTab({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <AdmissionsSectionCard title={title} description={description} inset>
-      <p className="m-0 text-sm text-[var(--issm-muted)]">
-        This section is reserved for future configuration. No settings are active here yet.
-      </p>
-    </AdmissionsSectionCard>
   );
 }
 
@@ -724,6 +699,7 @@ export function AdmissionsIntegrationDetailWorkspace({
   recentEvents,
   canConfigure,
   configured,
+  institutionId,
 }: {
   provider: IntegrationHubProviderDefinition;
   integrations: AdmissionIntegrationPublic[];
@@ -733,232 +709,224 @@ export function AdmissionsIntegrationDetailWorkspace({
   recentEvents: AdmissionIntegrationIntakeEvent[];
   canConfigure: boolean;
   configured: boolean;
+  institutionId: string;
 }) {
+  if (!provider.collegeVisible) {
+    return (
+      <div className="space-y-4">
+        <Button asChild size="sm" variant="outline">
+          <Link href="/admissions/integrations">Back to Integrations</Link>
+        </Button>
+        <HiddenFromCollegeHub provider={provider} />
+      </div>
+    );
+  }
+
   const providerIntegrations = integrations.filter(
     (row) => provider.dbProvider != null && row.provider === provider.dbProvider,
   );
   const primary = providerIntegrations[0] ?? null;
   const summary = deriveHubCardStatus(provider, integrations);
   const activity = formatRelativeActivity(summary.lastActivityAt);
-  const cta = hubCardCta(summary.status);
   const portalKey = isPortalProviderKey(provider.key) ? provider.key : null;
   const isShiksha = provider.key === "SHIKSHA";
-  const configurable =
-    !provider.comingSoon && (provider.implemented || portalKey != null);
-  const leadsToday = recentEvents.filter((event) => isSameLocalDay(event.received_at)).length;
   const connectionHealth = connectionHealthLabel(
     summary.status,
     providerIntegrations.length > 0,
   );
 
-  const connectionContent =
-    !configured ? (
-      <AdmissionsEmptyState
-        title="Database is not configured"
-        description="Connect Supabase before configuring this provider."
-      />
-    ) : provider.comingSoon ? (
-      <ComingSoonPanel provider={provider} />
-    ) : !configurable ? (
-      <NotImplementedPanel provider={provider} />
-    ) : (
-      <div className="space-y-4">
-        {isShiksha ? (
-          <div
-            role="status"
-            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
-          >
-            Live Shiksha API is blocked pending official specification. Test Lead uses mock
-            fixture.
-          </div>
-        ) : null}
+  const contractBlocked = provider.providerContractRequired === true;
 
-        {portalKey ? (
-          <AdmissionsSectionCard
-            title="Add connection"
-            description="Create a named portal connection. Credentials are stored separately and never shown again."
-          >
-            <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
-          </AdmissionsSectionCard>
-        ) : null}
-
-        {providerIntegrations.length > 0 ? (
-          <div className="space-y-3">
-            {providerIntegrations.map((integration) => (
-              <IntegrationConnectionPanel
-                key={integration.id}
-                integration={integration}
-                canConfigure={canConfigure}
-                fieldMappings={fieldMappings[integration.id] ?? []}
-              />
-            ))}
-          </div>
-        ) : (
-          <AdmissionsEmptyState
-            title="No connection record yet"
-            description={
-              canConfigure
-                ? portalKey
-                  ? "Add a connection above to start configuring secrets and mappings."
-                  : "Open the Integrations hub and ensure default providers, or create this connector from admin setup, before configuring secrets."
-                : "Ask an Admissions Admin to create the provider connection record."
-            }
-          />
-        )}
-
-        {isShiksha ? (
-          <ShikshaTestLeadForm
-            integrations={providerIntegrations}
+  function connectionPanels(focus: "connection" | "test" | "activate") {
+    if (providerIntegrations.length === 0) {
+      return (
+        <AdmissionsEmptyState
+          title="No connection record yet"
+          description={
+            canConfigure
+              ? "The connection record is created when you open Integrations. Refresh if it is still missing."
+              : "Ask an Admissions Admin to configure this connector."
+          }
+        />
+      );
+    }
+    return (
+      <div className="space-y-3">
+        {providerIntegrations.map((integration) => (
+          <IntegrationConnectionPanel
+            key={`${integration.id}-${focus}`}
+            integration={integration}
             canConfigure={canConfigure}
+            fieldMappings={fieldMappings[integration.id] ?? []}
+            focus={focus}
           />
-        ) : null}
+        ))}
       </div>
     );
+  }
 
-  const overviewContent = (
+  const connectionContent = !configured ? (
+    <AdmissionsEmptyState
+      title="Database is not configured"
+      description="Connect Supabase before configuring this provider."
+    />
+  ) : (
     <div className="space-y-4">
-      <AdmissionsSectionCard
-        title="Connection vs activity"
-        description="Connection health is separate from whether leads arrived today."
-      >
-        <div className="grid gap-3 text-sm sm:grid-cols-2">
-          <div className="rounded-lg border border-[var(--issm-line)] px-3 py-3">
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-              Connection
-            </p>
-            <div className="mt-1">
-              <AdmissionsStatusBadge
-                label={connectionHealth.label}
-                tone={connectionHealth.tone}
-              />
-            </div>
-            <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
-              {providerIntegrations.length} connection
-              {providerIntegrations.length === 1 ? "" : "s"}
-            </p>
-          </div>
-          <div className="rounded-lg border border-[var(--issm-line)] px-3 py-3">
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-              Activity
-            </p>
-            <p className="m-0 mt-1 font-semibold text-[var(--issm-ink)]">
-              {leadsToday === 0
-                ? "No leads today"
-                : `${leadsToday} lead${leadsToday === 1 ? "" : "s"} today`}
-            </p>
-            <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
-              Last activity {activity ?? "none yet"}
-            </p>
-          </div>
+      <IntegrationProviderGuide providerKey={provider.key} institutionId={institutionId} />
+      {isShiksha ? (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+        >
+          Live Shiksha API is blocked pending official specification. Test Lead uses mock
+          fixture.
         </div>
-      </AdmissionsSectionCard>
-      <AdmissionsSectionCard
-        title="Today"
-        description="Counts from intake events received today for this provider."
-      >
-        <TodayMetrics events={recentEvents} />
-      </AdmissionsSectionCard>
-      <AdmissionsSectionCard title="Provider summary" description={provider.description}>
-        <div className="grid gap-3 text-sm sm:grid-cols-3">
-          <div>
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-              Status
-            </p>
-            <div className="mt-1">
-              <AdmissionsStatusBadge
-                label={summary.label}
-                tone={toneForHubStatus(summary.status)}
-              />
-            </div>
-          </div>
-          <div>
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-              Last activity
-            </p>
-            <p className="m-0 mt-1">{activity ?? "No activity yet"}</p>
-          </div>
-          <div>
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-              Connections
-            </p>
-            <p className="m-0 mt-1">{summary.connectionCount}</p>
-          </div>
-        </div>
-        {provider.comingSoon || !configurable ? (
-          <p className="mt-3 mb-0 text-sm text-[var(--issm-muted)]">
-            {provider.comingSoon
-              ? "Coming soon — not available for configuration in this release."
-              : "Not implemented — connector catalog entry only; do not treat as connected."}
-          </p>
-        ) : null}
-        {isShiksha ? (
-          <p className="mt-3 mb-0 text-sm text-amber-900">
-            Live Shiksha API is blocked pending official specification. Test Lead uses mock
-            fixture.
-          </p>
-        ) : null}
-      </AdmissionsSectionCard>
+      ) : null}
+      {isShiksha && portalKey ? (
+        <AdmissionsSectionCard
+          title="Local test record"
+          description="Creates a record inside ISSM so a test lead can be processed. This does not connect to Shiksha."
+        >
+          <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
+        </AdmissionsSectionCard>
+      ) : null}
+      {contractBlocked ? null : connectionPanels("connection")}
+      {provider.key === "WEBSITE_API" ? (
+        <WebsiteDeveloperReference
+          institutionId={institutionId}
+          statusLabel={summary.label}
+          latest={recentEvents[0] ?? null}
+        />
+      ) : null}
     </div>
   );
 
-  const fieldMappingContent =
-    configurable && providerIntegrations.length > 0 ? (
-      <div className="space-y-3">
-        {providerIntegrations.map((integration) => (
+  const collegeduniaBlocked = provider.key === "COLLEGEDUNIA";
+
+  const mappingContent = collegeduniaBlocked ? (
+    <AdmissionsEmptyState
+      title="Provider Setup Required"
+      description="Field and programme mapping stay unavailable until Collegedunia provides an official delivery contract."
+    />
+  ) : (
+    <div className="space-y-4">
+      {providerIntegrations.length > 0 ? (
+        providerIntegrations.map((integration) => (
           <AdmissionsSectionCard
             key={integration.id}
             title={`Field mapping — ${integration.display_name}`}
-            description="Map vendor payload fields to ISSM intake fields."
+            description="Match incoming questions to name, mobile, email, and programme."
           >
             <FieldMappingEditor
               integrationId={integration.id}
               initialMappings={fieldMappings[integration.id] ?? []}
             />
           </AdmissionsSectionCard>
-        ))}
-      </div>
-    ) : provider.comingSoon ? (
-      <ComingSoonPanel provider={provider} />
-    ) : !configurable ? (
-      <NotImplementedPanel provider={provider} />
-    ) : (
-      <AdmissionsEmptyState
-        title="No connection yet"
-        description="Add a connection before editing field mappings."
-      />
-    );
-
-  const programmeMappingContent =
-    configurable ? (
+        ))
+      ) : (
+        <AdmissionsEmptyState
+          title="No connection yet"
+          description="Create the connection before mapping fields."
+        />
+      )}
       <ProgrammeMappingEditor
         integrations={providerIntegrations}
         programmeMappings={programmeMappings}
         programmes={programmes}
-        canConfigure={canConfigure}
+        canConfigure={canConfigure && !collegeduniaBlocked}
       />
-    ) : provider.comingSoon ? (
-      <ComingSoonPanel provider={provider} />
-    ) : (
-      <NotImplementedPanel provider={provider} />
-    );
+    </div>
+  );
 
-  const tabBuilders: Record<string, () => AdmissionsTabItem["content"]> = {
-    overview: () => overviewContent,
-    connections: () => connectionContent,
-    settings: () => connectionContent,
-    "field-mapping": () => fieldMappingContent,
-    "programme-mapping": () => programmeMappingContent,
-    "lead-rules": () => (
-      <PlaceholderTab
-        title="Lead rules"
-        description="Assignment and routing rules for this source will appear here when available."
-      />
-    ),
-    submissions: () => <SubmissionsTable events={recentEvents} showFilters />,
-    "sync-history": () => (
+  const testContent = (
+    <div className="space-y-4">
+      {provider.key === "META_LEAD_ADS" || provider.key === "GOOGLE_ADS_LEAD_FORMS" ? (
+        <AdmissionsSectionCard
+          title="Test"
+          description="This check confirms credentials are saved on the server. It does not call Meta or Google."
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            A real lead from the ad account is the live check. Google’s own send-test action is
+            stored as a test and does not create an enquiry.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+      {provider.key === "GOOGLE_SHEETS" ? (
+        <AdmissionsSectionCard
+          title="Test"
+          description="Test reads the header row. Sync now imports data rows. New rows are not imported on their own."
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            The first sync reads existing rows under the header, up to 1,000 rows at a time. Later
+            syncs continue after the last imported row.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+      {provider.key === "WEBSITE_API" ? (
+        <AdmissionsSectionCard
+          title="Test request"
+          description="Test confirms the API key is saved. It does not post a sample enquiry."
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            Ask your website developer to send the example request from the Connection tab. The
+            latest received lead appears there after a successful post.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+      {isShiksha ? (
+        <ShikshaTestLeadForm integrations={providerIntegrations} canConfigure={canConfigure} />
+      ) : null}
+      {collegeduniaBlocked ? (
+        <AdmissionsEmptyState
+          title="Provider Setup Required"
+          description="There is no Collegedunia test. ISSM has no provider contract to call."
+        />
+      ) : (
+        connectionPanels("test")
+      )}
+    </div>
+  );
+
+  const activateContent = contractBlocked ? (
+    <AdmissionsEmptyState
+      title="Provider Setup Required"
+      description="This connector cannot be turned on until the provider supplies an official connection method."
+    />
+  ) : (
+    <div className="space-y-3">
       <AdmissionsSectionCard
-        title="Sync history"
-        description="Recent intake attempts for this provider."
+        title="Activate"
+        description="Turn the connection on after credentials and mapping are saved. Turning it off stops new leads."
+      >
+        <p className="m-0 text-sm text-[var(--issm-muted)]">
+          {providerIntegrations.some((row) => row.enabled)
+            ? "This connection is on."
+            : "This connection is off."}
+        </p>
+      </AdmissionsSectionCard>
+      {connectionPanels("activate")}
+    </div>
+  );
+
+  const healthContent = (
+    <div className="space-y-4">
+      <AdmissionsSectionCard
+        title="Health"
+        description="Connection health is separate from whether a lead arrived today."
+      >
+        <div className="mt-1">
+          <AdmissionsStatusBadge label={connectionHealth.label} tone={connectionHealth.tone} />
+        </div>
+        <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
+          Last activity {activity ?? "none yet"}
+        </p>
+      </AdmissionsSectionCard>
+      <AdmissionsSectionCard title="Today" description="Leads received today for this provider.">
+        <TodayMetrics events={recentEvents} />
+      </AdmissionsSectionCard>
+      <AdmissionsSectionCard
+        title="History"
+        description="Recent leads received from this provider."
         actions={
           <Button asChild size="sm" variant="outline">
             <Link
@@ -968,38 +936,28 @@ export function AdmissionsIntegrationDetailWorkspace({
                   : "/admissions/integrations/history"
               }
             >
-              Open Intake Monitor
+              Open history
             </Link>
           </Button>
         }
       >
-        <SubmissionsTable events={recentEvents.slice(0, 25)} />
+        <SubmissionsTable events={recentEvents} showFilters />
       </AdmissionsSectionCard>
-    ),
-    errors: () => (
-      <SubmissionsTable
-        events={recentEvents.filter((event) => {
-          const status = mapIntakeResultToPublicStatus(event.result);
-          return status === "FAILED" || status === "REJECTED_INVALID" || status === "NEEDS_REVIEW";
-        })}
-      />
-    ),
-    acknowledgements: () => (
       <AcknowledgementsPanel
         provider={provider}
         events={recentEvents}
         canConfigure={canConfigure}
       />
-    ),
-  };
+    </div>
+  );
 
-  const tabs: AdmissionsTabItem[] = provider.tabs.map((id) => ({
-    id,
-    label: tabLabel(id),
-    content: (tabBuilders[id] ?? (() => (
-      <PlaceholderTab title={tabLabel(id)} description="This tab is not available yet." />
-    )))(),
-  }));
+  const tabs: AdmissionsTabItem[] = [
+    { id: "connection", label: "Connection", content: connectionContent },
+    { id: "mapping", label: "Mapping", content: mappingContent },
+    { id: "test", label: "Test", content: testContent },
+    { id: "activate", label: "Activate", content: activateContent },
+    { id: "health", label: "Health", content: healthContent },
+  ];
 
   return (
     <div className="space-y-5">
@@ -1020,19 +978,12 @@ export function AdmissionsIntegrationDetailWorkspace({
             ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm" variant="outline">
-            <Link href="/admissions/integrations">Back to Integrations</Link>
-          </Button>
-          {cta.action !== "none" && configurable ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/integrations/history">Intake Monitor</Link>
-            </Button>
-          ) : null}
-        </div>
+        <Button asChild size="sm" variant="outline">
+          <Link href="/admissions/integrations">Back to Integrations</Link>
+        </Button>
       </div>
 
-      <AdmissionsTabs tabs={tabs} defaultTabId={provider.tabs[0] ?? "overview"} syncToUrl />
+      <AdmissionsTabs tabs={tabs} defaultTabId="connection" syncToUrl />
     </div>
   );
 }
