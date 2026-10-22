@@ -41,6 +41,8 @@ import type { ApplicationTimelineItem } from "@/lib/admissions/application-timel
 import { getApplicationTimeline } from "@/server/services/admissions/application-timeline";
 import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
+import { canWaiveAdmissionR1 } from "@/lib/admissions/access";
+import { getApplicationR1Decision } from "@/server/services/admissions/r1-progression";
 
 export const dynamic = "force-dynamic";
 
@@ -257,6 +259,7 @@ export default async function AdmissionsApplicationDetailPage({
       : Promise.resolve([] as MetPublishedTestOption[]),
     listFormAttachmentsForApplication(applicationId),
     getApplicationTimeline(applicationId),
+    getApplicationR1Decision(applicationId),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -308,6 +311,7 @@ export default async function AdmissionsApplicationDetailPage({
   const metPublishedTests = take(15, [] as MetPublishedTestOption[]);
   const formAttachments = take(16, [] as AdmissionFormAttachment[]);
   const timelineItems = take(17, [] as ApplicationTimelineItem[]);
+  const r1Decision = take(18, null as Awaited<ReturnType<typeof getApplicationR1Decision>>);
 
   try {
     const mapped = await listOfferingUniversities(
@@ -386,6 +390,15 @@ export default async function AdmissionsApplicationDetailPage({
         metAttempts={metAttempts}
         metPublishedTests={metPublishedTests}
         metEmailTemplates={metEmailTemplates}
+        r1Decision={
+          r1Decision
+            ? { decision: r1Decision.decision, reason: r1Decision.reason }
+            : null
+        }
+        canWaiveR1={canWaiveAdmissionR1({
+          canManageTeam: ctx.canManageTeam,
+          admissionsRole: ctx.admissionsRole,
+        })}
         sourceAttribution={sourceAttribution}
         timelineItems={timelineItems}
         roleLabel={roleLabel}

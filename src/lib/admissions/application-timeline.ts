@@ -113,6 +113,15 @@ export type ApplicationTimelineSource = {
     remarks: string | null;
     performed_at: string;
   }>;
+  r1Events?: Array<{
+    id: string;
+    event_type: string;
+    basis: string | null;
+    reason: string | null;
+    evidence_result: string | null;
+    evidence_score: number | null;
+    performed_at: string;
+  }>;
 };
 
 function toneForStatus(status: string | null | undefined): ApplicationTimelineTone {
@@ -342,6 +351,23 @@ export function buildApplicationTimelineItems(
         tone: toneForStatus(attempt.status),
       });
     }
+  }
+
+  for (const event of source.r1Events ?? []) {
+    const score =
+      event.evidence_score == null ? null : `score ${event.evidence_score}`;
+    items.push({
+      id: `r1-${event.id}`,
+      type: `R1_${event.event_type}`,
+      title:
+        event.event_type === "NOT_REQUIRED"
+          ? "R1 marked not required"
+          : "R1 completed and moved to R2",
+      detail: [event.reason, event.basis, event.evidence_result, score].filter(Boolean).join(" · ") || undefined,
+      occurredAt: event.performed_at,
+      status: event.event_type,
+      tone: event.event_type === "NOT_REQUIRED" ? "neutral" : "success",
+    });
   }
 
   for (const event of source.interviewEvents) {

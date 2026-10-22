@@ -369,6 +369,21 @@ export function canManageAdmissionsLeadSources(
   return staffRole === "ADMISSIONS_ADMIN";
 }
 
+/** Admissions Admin, module admin, or global super admin. Managers cannot waive R1. */
+export function canWaiveAdmissionR1(input: { canManageTeam: boolean; admissionsRole: string }) {
+  if (input.canManageTeam) return true;
+  return input.admissionsRole === "ADMISSIONS_ADMIN";
+}
+
+export function assertCanWaiveAdmissionR1(allowed: boolean) {
+  if (!allowed) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only an Admissions Admin can mark R1 as not required.",
+    );
+  }
+}
+
 export function assertCanManageAdmissionsLeadSources(canManage: boolean) {
   if (!canManage) {
     throw new AppError(

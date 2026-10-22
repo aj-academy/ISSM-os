@@ -642,6 +642,7 @@ export async function getCounsellorPerformanceReport(
     const myCalls = (callRows ?? []).filter((c) => c.staff_user_id === counsellor.id);
     const connectedCalls = myCalls.filter((c) => c.outcome === "CONNECTED");
     return {
+      counsellorUserId: counsellor.id,
       counsellor: counsellor.name,
       assignedLeads: myLeads.length,
       callsLogged: myCalls.length,
