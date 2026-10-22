@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -13,7 +13,7 @@ const migration = readFileSync(
 const repair = readFileSync(
   path.join(
     process.cwd(),
-    "supabase/migrations/20261025120000_admissions_r1_required_assessment_enforcement.sql",
+    "supabase/migrations/20261025130000_admissions_r1_required_assessment_enforcement.sql",
   ),
   "utf8",
 );
@@ -54,5 +54,19 @@ describe("R1 progression migration", () => {
     expect(repair.indexOf("admission_required_assessments_satisfied", legacyCheck)).toBeLessThan(
       legacyReturn,
     );
+  });
+
+  it("keeps one version per file and runs progression before enforcement", () => {
+    const files = readdirSync(path.join(process.cwd(), "supabase/migrations")).filter((name) =>
+      name.endsWith(".sql"),
+    );
+    const versions = files.map((name) => name.slice(0, 14));
+    expect(new Set(versions).size).toBe(versions.length);
+    const progression = "20261024150000_admissions_r1_progression.sql";
+    const enforcement = "20261025130000_admissions_r1_required_assessment_enforcement.sql";
+    expect(files).toContain(progression);
+    expect(files).toContain(enforcement);
+    expect(files).not.toContain("20261025120000_admissions_r1_required_assessment_enforcement.sql");
+    expect(progression < enforcement).toBe(true);
   });
 });
