@@ -471,6 +471,7 @@ function IssmAppShellInner({
             className="issm-sidebar-collapse"
             onClick={toggleSidebarCollapsed}
             aria-pressed={effectiveCollapsed}
+            aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {effectiveCollapsed ? (
@@ -478,9 +479,6 @@ function IssmAppShellInner({
             ) : (
               <PanelLeftClose className="h-4 w-4" aria-hidden />
             )}
-            <span className="issm-sidebar-collapse-label">
-              {effectiveCollapsed ? "Expand" : "Collapse"}
-            </span>
           </button>
         ) : null}
         {selectorView ? (
@@ -526,13 +524,20 @@ function IssmAppShellInner({
             </Suspense>
           </AcademicsSidebarScrollRegion>
         ) : (
-          <div className="min-h-0 flex-1 overflow-auto scrollbar-hidden">
+          <div
+            className={
+              admissionsShell
+                ? "min-h-0 flex-1 overflow-hidden"
+                : "min-h-0 flex-1 overflow-auto scrollbar-hidden"
+            }
+          >
             <Suspense fallback={null}>
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
                 collapsed={placementsCollapsed || (effectiveCollapsed && !navOpen)}
                 accordionGroups={admissionsShell || placementsShell}
+                exclusiveGroups={admissionsShell}
                 onNavigate={() => setNavOpen(false)}
               />
             </Suspense>
