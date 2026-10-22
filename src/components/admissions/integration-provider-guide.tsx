@@ -1,0 +1,258 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import type { IntegrationHubProviderKey } from "@/lib/admissions/integration-hub-catalog";
+import type { AdmissionIntegrationIntakeEvent } from "@/types/admissions";
+
+function useBrowserOrigin() {
+  return useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => "https://<your-issm-host>",
+  );
+}
+
+function StepList({ steps }: { steps: string[] }) {
+  return (
+    <ol className="m-0 list-decimal space-y-2 pl-5 text-sm text-[var(--issm-ink)]">
+      {steps.map((step) => (
+        <li key={step}>{step}</li>
+      ))}
+    </ol>
+  );
+}
+
+function EndpointLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        {label}
+      </p>
+      <p className="m-0 mt-1 break-all font-mono text-xs text-[var(--issm-ink)]">{value}</p>
+    </div>
+  );
+}
+
+export function IntegrationProviderGuide({
+  providerKey,
+  institutionId,
+}: {
+  providerKey: IntegrationHubProviderKey;
+  institutionId: string;
+}) {
+  const origin = useBrowserOrigin();
+  const metaUrl = `${origin}/api/webhooks/admissions/meta/${institutionId}`;
+  const googleAdsUrl = `${origin}/api/webhooks/admissions/google-ads/${institutionId}`;
+
+  if (providerKey === "META_LEAD_ADS") {
+    return (
+      <AdmissionsSectionCard
+        title="Connection"
+        description="Meta sends new leads to ISSM. Credentials are saved on the server and are not shown again."
+      >
+        <StepList
+          steps={[
+            "In Meta, open the Facebook Page that owns the lead form and create a Page access token that can read leads.",
+            "In the Meta app, copy the app secret. Choose a verify token you will enter both here and in Meta.",
+            "Save those three values below. ISSM stores them encrypted and does not display them after saving.",
+            `In Meta, set the callback URL to ${metaUrl} and subscribe to leadgen.`,
+            "Map any custom form questions, run Test, then turn the connection on.",
+          ]}
+        />
+        <div className="mt-3">
+          <EndpointLine label="Callback URL" value={metaUrl} />
+        </div>
+      </AdmissionsSectionCard>
+    );
+  }
+
+  if (providerKey === "GOOGLE_ADS_LEAD_FORMS") {
+    return (
+      <AdmissionsSectionCard
+        title="Connection"
+        description="Google Ads posts each lead form submission to ISSM. The lead form key is write-only."
+      >
+        <StepList
+          steps={[
+            "In Google Ads, open the lead form and choose webhook delivery.",
+            `Set the webhook URL to ${googleAdsUrl}.`,
+            "Choose a lead form key in Google Ads, then save the same key below. ISSM never shows it again.",
+            "Map extra questions if the form asks for a programme. Standard name, email, and phone are recognized.",
+            "Use Google’s send-test action. ISSM records that as a test and does not create a lead. Turn the connection on before live leads.",
+          ]}
+        />
+        <div className="mt-3">
+          <EndpointLine label="Webhook URL" value={googleAdsUrl} />
+        </div>
+      </AdmissionsSectionCard>
+    );
+  }
+
+  if (providerKey === "GOOGLE_SHEETS") {
+    return (
+      <AdmissionsSectionCard
+        title="Connection"
+        description="ISSM reads the sheet when you ask it to. Pasting a share link does not connect the sheet."
+      >
+        <StepList
+          steps={[
+            "Create a Google service account that can view the spreadsheet, or use a Google access token. There is no Sign in with Google on this screen.",
+            "Share the spreadsheet with the service account email.",
+            "Enter the spreadsheet ID and the tab name. If you paste a Google Sheets link, ISSM keeps only the ID from it. That does not grant access.",
+            "Map columns, then use Test. Test reads the header row only.",
+            "Turn the connection on, then use Sync now to import rows. New rows are not imported until the next Sync now.",
+          ]}
+        />
+      </AdmissionsSectionCard>
+    );
+  }
+
+  if (providerKey === "WEBSITE_API") {
+    return (
+      <AdmissionsSectionCard
+        title="Connection"
+        description="Your website posts enquiries to ISSM. The college website address alone does not connect anything."
+      >
+        <StepList
+          steps={[
+            "Generate an API key and copy it once. ISSM stores it encrypted and does not show it again.",
+            "Give your website developer the endpoint, the key, and the example request below.",
+            "Map any field names that differ from the example, then use Test to confirm the key is saved.",
+            "Turn the connection on. The first successful post appears as the latest received lead.",
+          ]}
+        />
+      </AdmissionsSectionCard>
+    );
+  }
+
+  if (providerKey === "SHIKSHA") {
+    return (
+      <AdmissionsSectionCard
+        title="Provider Setup Required"
+        description="Live Shiksha API is blocked pending official specification. Test Lead uses mock fixture."
+      >
+        <p className="m-0 text-sm text-[var(--issm-ink)]">
+          ISSM does not have an official Shiksha API or webhook contract. This connector cannot be
+          marked connected. A local test lead can be processed after you create a test record, and
+          that test does not call Shiksha.
+        </p>
+      </AdmissionsSectionCard>
+    );
+  }
+
+  if (providerKey === "COLLEGEDUNIA") {
+    return (
+      <AdmissionsSectionCard
+        title="Provider Setup Required"
+        description="Collegedunia cannot be connected from this screen."
+      >
+        <p className="m-0 text-sm text-[var(--issm-ink)]">
+          ISSM does not have a Collegedunia adapter, webhook, or credential contract. Leads will
+          not arrive until the provider supplies an official delivery method. Do not treat this
+          card as available or connected.
+        </p>
+      </AdmissionsSectionCard>
+    );
+  }
+
+  return null;
+}
+
+export function WebsiteDeveloperReference({
+  institutionId,
+  statusLabel,
+  latest,
+}: {
+  institutionId: string;
+  statusLabel: string;
+  latest: AdmissionIntegrationIntakeEvent | null;
+}) {
+  const origin = useBrowserOrigin();
+  const endpoint = `${origin}/api/public/admissions/leads/${institutionId}`;
+  const example = `curl -X POST "${endpoint}" \\
+  -H "Content-Type: application/json" \\
+  -H "X-ISSM-Lead-Key: YOUR_API_KEY" \\
+  -d '{
+    "full_name": "Asha Rao",
+    "mobile": "9876543210",
+    "email": "asha@example.com",
+    "programme_code": "MBA",
+    "message": "Interested in the next intake",
+    "request_id": "web-form-1001"
+  }'`;
+
+  const payload = latest?.safe_retry_payload ?? {};
+  const latestName = [payload.first_name ?? payload.firstName, payload.last_name ?? payload.lastName]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <AdmissionsSectionCard
+      title="Website developer reference"
+      description="Your website must POST this JSON. Entering the college website address does not create a connection."
+    >
+      <div className="space-y-3 text-sm">
+        <EndpointLine label="Endpoint" value={`POST ${endpoint}`} />
+        <div>
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Authentication
+          </p>
+          <p className="m-0 mt-1 text-[var(--issm-ink)]">
+            Generate an API key below and give it to your developer once. Send it as{" "}
+            <span className="font-mono text-xs">X-ISSM-Lead-Key</span> or{" "}
+            <span className="font-mono text-xs">Authorization: Bearer</span>. The key is stored
+            encrypted and is not shown again.
+          </p>
+        </div>
+        <div>
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Required fields
+          </p>
+          <p className="m-0 mt-1 text-[var(--issm-ink)]">
+            Name (<span className="font-mono text-xs">full_name</span>, or{" "}
+            <span className="font-mono text-xs">first_name</span> and{" "}
+            <span className="font-mono text-xs">last_name</span>) and mobile (10 to 15 digits).
+          </p>
+        </div>
+        <div>
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Optional fields
+          </p>
+          <p className="m-0 mt-1 text-[var(--issm-ink)]">
+            email, programme_code, programme, offering_code, programme_id, offering_id, message,
+            enquiry_summary, request_id, form_id, page. A request id or Idempotency-Key header
+            stops the same submission from being stored twice.
+          </p>
+        </div>
+        <div>
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Example request
+          </p>
+          <pre className="mt-1 overflow-x-auto rounded border border-[var(--issm-line)] bg-[var(--issm-surface-muted)] p-3 font-mono text-[11px] leading-relaxed text-[var(--issm-ink)]">
+            {example}
+          </pre>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Connection status
+            </p>
+            <p className="m-0 mt-1 font-semibold text-[var(--issm-ink)]">{statusLabel}</p>
+          </div>
+          <div>
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Latest received lead
+            </p>
+            <p className="m-0 mt-1 text-[var(--issm-ink)]">
+              {latest
+                ? `${latestName || "Lead"} · ${new Date(latest.received_at).toLocaleString()}`
+                : "No lead received yet"}
+            </p>
+          </div>
+        </div>
+      </div>
+    </AdmissionsSectionCard>
+  );
+}

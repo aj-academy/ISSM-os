@@ -51,6 +51,7 @@ export const INTEGRATION_HUB_STATUS_FILTER_LABELS: Record<IntegrationHubStatusFi
 export const INTEGRATION_HUB_CARD_STATUSES = [
   "CONNECTED",
   "NOT_CONNECTED",
+  "SETUP_REQUIRED",
   "NEEDS_ATTENTION",
   "ERROR",
   "DISABLED",
@@ -62,8 +63,9 @@ export type IntegrationHubCardStatus = (typeof INTEGRATION_HUB_CARD_STATUSES)[nu
 export const INTEGRATION_HUB_CARD_STATUS_LABELS: Record<IntegrationHubCardStatus, string> = {
   CONNECTED: "Connected",
   NOT_CONNECTED: "Not Connected",
+  SETUP_REQUIRED: "Provider Setup Required",
   NEEDS_ATTENTION: "Needs Attention",
-  ERROR: "Connection Error",
+  ERROR: "Needs Attention",
   DISABLED: "Disabled",
   COMING_SOON: "Coming Soon",
 };
@@ -108,6 +110,10 @@ export type IntegrationHubProviderDefinition = {
    * Hub cards must never show Connected for these providers.
    */
   liveAvailable?: boolean;
+  /** Shown on the normal ISSM college Integration Hub. Hidden entries stay in the catalog. */
+  collegeVisible: boolean;
+  /** Official provider API or webhook contract is not available. Never show as Connected. */
+  providerContractRequired?: boolean;
   transports: IntegrationHubTransport[];
   tabs: readonly string[];
   icon: "meta" | "google" | "sheets" | "api" | "portal" | "other" | "whatsapp" | "mail" | "phone" | "pay";
@@ -122,6 +128,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: "META_LEAD_ADS",
     implemented: true,
     comingSoon: false,
+    collegeVisible: true,
     transports: ["WEBHOOK", "OAUTH"],
     tabs: [
       "overview",
@@ -144,6 +151,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: "GOOGLE_ADS_LEAD_FORMS",
     implemented: true,
     comingSoon: false,
+    collegeVisible: true,
     transports: ["WEBHOOK", "API_KEY"],
     tabs: [
       "overview",
@@ -161,10 +169,11 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     key: "GOOGLE_SHEETS",
     name: "Google Sheets",
     category: "PRODUCTIVITY",
-    description: "Sync spreadsheet rows into the admissions lead intake engine.",
+    description: "Import enquiry rows from a Google spreadsheet you authorize.",
     dbProvider: "GOOGLE_SHEETS",
     implemented: true,
     comingSoon: false,
+    collegeVisible: true,
     transports: ["API_PULL", "OAUTH"],
     tabs: [
       "overview",
@@ -182,10 +191,11 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     key: "WEBSITE_API",
     name: "Website / API",
     category: "DEVELOPER",
-    description: "Accept website and partner API enquiries with field mapping.",
+    description: "Accept enquiry posts from your college website.",
     dbProvider: "WEBSITE_API",
     implemented: true,
     comingSoon: false,
+    collegeVisible: true,
     transports: ["API_PUSH", "API_KEY"],
     tabs: [
       "overview",
@@ -204,11 +214,13 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     key: "SHIKSHA",
     name: "Shiksha",
     category: "LEAD_PORTALS",
-    description: "Receive admission enquiries from Shiksha directly into ISSM.",
+    description: "Shiksha enquiries. Provider setup is required before live delivery.",
     dbProvider: "SHIKSHA",
     implemented: true,
     comingSoon: false,
+    collegeVisible: true,
     liveAvailable: false,
+    providerContractRequired: true,
     transports: ["API_PUSH", "WEBHOOK", "CSV_IMPORT"],
     tabs: [
       "overview",
@@ -227,10 +239,13 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     key: "COLLEGEDUNIA",
     name: "Collegedunia",
     category: "LEAD_PORTALS",
-    description: "Connect Collegedunia lead delivery into your admissions CRM.",
+    description: "Collegedunia enquiries. Provider setup is required before live delivery.",
     dbProvider: "COLLEGEDUNIA",
     implemented: false,
     comingSoon: false,
+    collegeVisible: true,
+    liveAvailable: false,
+    providerContractRequired: true,
     transports: ["API_PUSH", "WEBHOOK"],
     tabs: ["overview", "connections", "submissions", "acknowledgements", "settings"],
     icon: "portal",
@@ -243,6 +258,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: "CAREERS360",
     implemented: false,
     comingSoon: false,
+    collegeVisible: false,
     transports: ["API_PUSH", "WEBHOOK"],
     tabs: ["overview", "connections", "submissions", "acknowledgements", "settings"],
     icon: "portal",
@@ -255,6 +271,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: "COLLEGEDEKHO",
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["API_PUSH"],
     tabs: ["overview", "settings"],
     icon: "portal",
@@ -267,6 +284,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: "GETMYUNI",
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["API_PUSH"],
     tabs: ["overview", "settings"],
     icon: "portal",
@@ -279,6 +297,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: "OTHER_LEAD_SOURCE",
     implemented: false,
     comingSoon: false,
+    collegeVisible: false,
     transports: ["API_PUSH", "WEBHOOK", "EMAIL_PARSER", "CSV_IMPORT", "SFTP"],
     tabs: [
       "overview",
@@ -299,6 +318,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: null,
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["WEBHOOK", "API_KEY"],
     tabs: ["overview"],
     icon: "whatsapp",
@@ -311,6 +331,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: null,
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["OAUTH", "EMAIL_PARSER"],
     tabs: ["overview"],
     icon: "mail",
@@ -323,6 +344,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: null,
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["OAUTH", "EMAIL_PARSER"],
     tabs: ["overview"],
     icon: "mail",
@@ -335,6 +357,7 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: null,
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["WEBHOOK", "API_KEY"],
     tabs: ["overview"],
     icon: "phone",
@@ -347,11 +370,16 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     dbProvider: null,
     implemented: false,
     comingSoon: true,
+    collegeVisible: false,
     transports: ["WEBHOOK", "API_KEY"],
     tabs: ["overview"],
     icon: "pay",
   },
 ] as const;
+
+export const COLLEGE_INTEGRATION_HUB_PROVIDERS = INTEGRATION_HUB_PROVIDERS.filter(
+  (provider) => provider.collegeVisible,
+);
 
 export function getIntegrationHubProvider(
   key: string,
