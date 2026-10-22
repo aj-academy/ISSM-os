@@ -17,7 +17,9 @@ import { ApplicationDocumentsPanel } from "@/components/admissions/application-d
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
 import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
+import { ApplicationR1ProgressionPanel } from "@/components/admissions/application-r1-progression-panel";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
 import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
 import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
@@ -134,6 +136,8 @@ export function AdmissionsApplicationDetail({
   metPublishedTests = [],
   metAttempts = [],
   metEmailTemplates = [],
+  r1Decision = null,
+  canWaiveR1 = false,
   sourceAttribution,
   timelineItems = [],
   roleLabel,
@@ -183,6 +187,11 @@ export function AdmissionsApplicationDetail({
   metPublishedTests?: MetPublishedTestOption[];
   metAttempts?: MetAttemptStaffRow[];
   metEmailTemplates?: Array<{ id: string; name: string }>;
+  r1Decision?: {
+    decision: R1DecisionValue;
+    reason: string | null;
+  } | null;
+  canWaiveR1?: boolean;
   sourceAttribution: SourceAttributionView;
   timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
@@ -198,6 +207,33 @@ export function AdmissionsApplicationDetail({
     last_name: application.applicant_last_name,
   });
 
+  const r1MetAttempts = metAttempts.map((attempt) => ({
+    id: attempt.id,
+    status: attempt.status,
+    result: attempt.result,
+    score: attempt.score,
+    maxScore: attempt.max_score,
+    percentage: attempt.percentage,
+    submittedAt: attempt.submitted_at,
+    passMark: attempt.pass_mark,
+  }));
+  const r1Evaluation = evaluateR1Progression({
+    applicationStatus: application.status,
+    documentsComplete: documentCompleteness.state === "COMPLETE",
+    eligibilityStatus: eligibilityDetail.review?.status ?? null,
+    requiredAssessmentIds: assessmentPanel.mappings
+      .filter((mapping) => mapping.requirement_level === "REQUIRED" && mapping.status === "ACTIVE")
+      .map((mapping) => mapping.id),
+    legacyAttempts: assessmentPanel.attempts.map((attempt) => ({
+      id: attempt.id,
+      programAssessmentId: attempt.program_assessment_id,
+      result: attempt.result,
+      score: attempt.score,
+      evaluatedAt: attempt.evaluated_at,
+    })),
+    metAttempts: r1MetAttempts,
+    decision: r1Decision?.decision ?? null,
+  });
   const businessJourney = deriveBusinessJourney(
     businessJourneySnapshotFromPanels({
       application,
@@ -211,6 +247,8 @@ export function AdmissionsApplicationDetail({
       handoverPanel,
       counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
       feeDiscussionStatus: feePanel.discussion?.status ?? null,
+      metAttempts: r1MetAttempts,
+      r1Decision: r1Decision?.decision ?? null,
     }),
   );
   const stages = businessJourney.rounds;
@@ -681,6 +719,17 @@ export function AdmissionsApplicationDetail({
       <SourceAttributionPanel attribution={sourceAttribution} compact />
 
       <AdmissionsApplicationProgress stages={stages} interactive />
+
+      {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
+        <ApplicationR1ProgressionPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          evaluation={r1Evaluation}
+          canCompleteR1={canEvaluateAssessments}
+          canWaiveR1={canWaiveR1}
+          waiverReason={r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null}
+        />
+      ) : null}
 
       <AdmissionsTabs
         defaultTabId="overview"

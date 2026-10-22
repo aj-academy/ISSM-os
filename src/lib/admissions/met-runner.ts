@@ -109,6 +109,8 @@ export type MetAttemptStaffRow = {
   result: "PASS" | "FAIL" | null;
   auto_submitted: boolean;
   created_at: string;
+  /** Configured test pass mark, used to re-check a stored result. */
+  pass_mark: number | null;
 };
 
 export type MetAttemptStaffAnswer = {

@@ -10,6 +10,12 @@ import {
   currentStageFromStages,
   type ApplicationNextAction,
 } from "@/lib/admissions/application-next-action";
+import {
+  R1_CONFIRM_DETAIL,
+  resolveR1AssessmentState,
+  type R1DecisionValue,
+  type R1MetAttemptInput,
+} from "@/lib/admissions/r1-progression";
 import type {
   AdmissionApplicationAssessmentPanel,
   AdmissionApplicationConfirmationPanel,
@@ -169,22 +175,20 @@ function round(
 export function resolveBatchAssessmentState(input: {
   hasRequiredMapping: boolean;
   attempts: Array<{ result: string | null }>;
+  metAttempts?: Array<{
+    status: string;
+    result: string | null;
+    score?: number | null;
+    percentage?: number | null;
+    submittedAt?: string | null;
+    passMark?: number | null;
+  }>;
+  r1Decision?: R1DecisionValue | null;
 }): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
 } {
-  const attempts = input.attempts;
-  if (!input.hasRequiredMapping && attempts.length === 0) {
-    return { state: "not_required", detail: "Not required" };
-  }
-  if (input.hasRequiredMapping && attempts.some((a) => a.result === "PASS")) {
-    return { state: "completed" };
-  }
-  if (attempts.some((a) => a.result === "FAIL")) {
-    return { state: "blocked", detail: "Failed attempt" };
-  }
-  if (attempts.length > 0) return { state: "pending", detail: "In progress" };
-  return { state: "pending" };
+  return resolveR1AssessmentState(input);
 }
 
 /**
@@ -211,7 +215,13 @@ export function resolveBatchInterviewState(input: {
   return { state: "pending" };
 }
 
-function deriveAssessmentState(panel: AdmissionApplicationAssessmentPanel): {
+function deriveAssessmentState(
+  panel: AdmissionApplicationAssessmentPanel,
+  signals?: {
+    metAttempts?: R1MetAttemptInput[];
+    r1Decision?: R1DecisionValue | null;
+  },
+): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
 } {
@@ -219,20 +229,30 @@ function deriveAssessmentState(panel: AdmissionApplicationAssessmentPanel): {
     (m) => m.requirement_level === "REQUIRED" && m.status === "ACTIVE",
   );
   const attempts = panel.attempts;
+  let legacy: { state: BusinessJourneySnapshot["assessmentState"]; detail?: string | null };
   if (requiredAssessments.length === 0 && attempts.length === 0) {
-    return { state: "not_required", detail: "Not required" };
+    legacy = { state: "not_required", detail: "Not required" };
+  } else {
+    const passedRequired = requiredAssessments.every((mapping) =>
+      attempts.some(
+        (attempt) =>
+          attempt.program_assessment_id === mapping.id && attempt.result === "PASS",
+      ),
+    );
+    const anyFail = attempts.some((attempt) => attempt.result === "FAIL");
+    if (passedRequired && requiredAssessments.length > 0) legacy = { state: "completed" };
+    else if (anyFail) legacy = { state: "blocked", detail: "Failed attempt" };
+    else if (attempts.length > 0) legacy = { state: "pending", detail: "In progress" };
+    else legacy = { state: "pending" };
   }
-  const passedRequired = requiredAssessments.every((mapping) =>
-    attempts.some(
-      (attempt) =>
-        attempt.program_assessment_id === mapping.id && attempt.result === "PASS",
-    ),
-  );
-  const anyFail = attempts.some((attempt) => attempt.result === "FAIL");
-  if (passedRequired && requiredAssessments.length > 0) return { state: "completed" };
-  if (anyFail) return { state: "blocked", detail: "Failed attempt" };
-  if (attempts.length > 0) return { state: "pending", detail: "In progress" };
-  return { state: "pending" };
+  if (!signals?.metAttempts && signals?.r1Decision == null) return legacy;
+  return resolveR1AssessmentState({
+    hasRequiredMapping: requiredAssessments.length > 0,
+    attempts,
+    metAttempts: signals.metAttempts,
+    r1Decision: signals.r1Decision,
+    legacyState: legacy,
+  });
 }
 
 function deriveInterviewState(panel: AdmissionApplicationInterviewPanel): {
@@ -280,8 +300,13 @@ export function businessJourneySnapshotFromPanels(input: {
   handoverPanel: AdmissionApplicationHandoverPanel;
   counsellorDiscussionStatus?: CounsellorDiscussionStatus | null;
   feeDiscussionStatus?: FeeDiscussionStatus | null;
+  metAttempts?: R1MetAttemptInput[];
+  r1Decision?: R1DecisionValue | null;
 }): BusinessJourneySnapshot {
-  const assessment = deriveAssessmentState(input.assessmentPanel);
+  const assessment = deriveAssessmentState(input.assessmentPanel, {
+    metAttempts: input.metAttempts,
+    r1Decision: input.r1Decision,
+  });
   const interview = deriveInterviewState(input.interviewPanel);
   return {
     applicationStatus: input.application.status,
@@ -486,6 +511,15 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
     nextAction = {
       label: snapshot.offerStatus === "ISSUED" ? "Secure offer acceptance" : "Progress formal offer",
       tabId: "offer",
+      tone: "info",
+    };
+  } else if (
+    currentRound?.id === "ROUND_1_MET" &&
+    currentRound.detail === R1_CONFIRM_DETAIL
+  ) {
+    nextAction = {
+      label: "Complete R1 & Move to R2",
+      tabId: "assessment",
       tone: "info",
     };
   } else if (currentRound) {

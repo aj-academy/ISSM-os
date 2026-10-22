@@ -15,6 +15,7 @@ import {
   type CounsellorDiscussionStatus,
   type FeeDiscussionStatus,
 } from "@/lib/admissions/business-journey";
+import type { R1DecisionValue, R1MetAttemptInput } from "@/lib/admissions/r1-progression";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type {
@@ -98,6 +99,8 @@ export function buildApplicationJourney(input: {
   handoverPanel: AdmissionApplicationHandoverPanel;
   counsellorDiscussionStatus?: CounsellorDiscussionStatus | null;
   feeDiscussionStatus?: FeeDiscussionStatus | null;
+  metAttempts?: R1MetAttemptInput[];
+  r1Decision?: R1DecisionValue | null;
 }): AdmissionApplicationJourney {
   const stages = deriveApplicationLifecycleStages(input);
   const current = currentStageFromStages(stages);
@@ -115,6 +118,8 @@ export function buildApplicationJourney(input: {
       handoverPanel: input.handoverPanel,
       counsellorDiscussionStatus: input.counsellorDiscussionStatus ?? null,
       feeDiscussionStatus: input.feeDiscussionStatus ?? null,
+      metAttempts: input.metAttempts,
+      r1Decision: input.r1Decision,
     }),
   );
   const completedStages = stages
