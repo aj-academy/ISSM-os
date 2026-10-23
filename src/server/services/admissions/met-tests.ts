@@ -19,6 +19,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsApplicationsWriter } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 
 export {
@@ -45,6 +46,40 @@ const TEST_CENTER_COLUMNS =
 function isMissingColumn(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
   return error?.code === "42703" || error?.code === "PGRST204" || /column .* does not exist/i.test(message);
+}
+
+const CODE_MIGRATION_MESSAGE =
+  "Assessment codes cannot be assigned until the assessment code migration is applied. Nothing was saved.";
+
+function isMissingAllocator(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  return (
+    error?.code === "PGRST202" ||
+    /could not find the function/i.test(message) ||
+    /admissions_allocate_assessment_code/i.test(message)
+  );
+}
+
+async function allocateAssessmentCode(
+  institutionId: string,
+  deliveryMode: "NATIVE" | "HTML",
+): Promise<string> {
+  const service = createServiceRoleClient();
+  const { data, error } = await service.rpc("admissions_allocate_assessment_code", {
+    p_institution_id: institutionId,
+    p_delivery_mode: deliveryMode,
+  });
+  if (error) {
+    if (isMissingAllocator(error)) {
+      throw new AppError("VALIDATION_ERROR", CODE_MIGRATION_MESSAGE);
+    }
+    logger.error("Assessment code allocation failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "The assessment code could not be assigned. Nothing was saved.");
+  }
+  if (typeof data !== "string" || !data.trim()) {
+    throw new AppError("INTERNAL_ERROR", "The assessment code could not be assigned. Nothing was saved.");
+  }
+  return data.trim();
 }
 
 function mapTestRow(row: Record<string, unknown>): AdmissionMetTestListItem {
@@ -138,7 +173,7 @@ export async function getMetTestDetail(testId: string): Promise<AdmissionMetTest
 
 export async function createMetTest(
   input: {
-    code: string;
+    code?: string;
     title: string;
     description?: string | null;
     durationMinutes?: number;
@@ -151,13 +186,24 @@ export async function createMetTest(
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
-  const code = input.code.trim();
   const title = input.title.trim();
-  if (!code || !title) {
-    throw new AppError("VALIDATION_ERROR", "Code and title are required.");
+  if (!title) {
+    throw new AppError("VALIDATION_ERROR", "An assessment name is required.");
   }
-
+  const deliveryMode = input.deliveryMode === "HTML" ? "HTML" : "NATIVE";
   const supabase = await createAuthenticatedServerClient();
+  if (deliveryMode === "HTML") {
+    const probe = await supabase.from("admission_met_tests").select("delivery_mode").limit(1);
+    if (probe.error && isMissingColumn(probe.error)) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "HTML assessments need the assessment center migration before they can be saved.",
+      );
+    }
+  }
+  const supplied = input.code?.trim() ?? "";
+  const code = supplied || (await allocateAssessmentCode(institutionId, deliveryMode));
+
   const { data: row, error } = await supabase
     .from("admission_met_tests")
     .insert({
@@ -169,7 +215,7 @@ export async function createMetTest(
       duration_minutes: input.durationMinutes ?? 60,
       pass_mark: input.passMark ?? 40,
       attempts_allowed: input.attemptsAllowed ?? 1,
-      delivery_mode: input.deliveryMode === "HTML" ? "HTML" : "NATIVE",
+      delivery_mode: deliveryMode,
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
     })
@@ -244,7 +290,6 @@ export async function updateMetTestDraft(
   }
 
   const patch: Record<string, unknown> = { updated_by: ctx.session.user.id };
-  if (input.code !== undefined) patch.code = input.code.trim();
   if (input.title !== undefined) patch.title = input.title.trim();
   if (input.description !== undefined) patch.description = input.description?.trim() || null;
   if (input.durationMinutes !== undefined) patch.duration_minutes = input.durationMinutes;
@@ -488,14 +533,13 @@ export async function archiveMetTest(testId: string, clientInstitutionId: string
 
 export async function duplicateMetTest(
   testId: string,
-  input: { code: string; title?: string },
+  input: { title?: string },
   clientInstitutionId: string,
 ): Promise<AdmissionMetTestListItem> {
   requireConfigured();
   const detail = await getMetTestDetail(testId);
   const created = await createMetTest(
     {
-      code: input.code,
       title: input.title?.trim() || `${detail.title} (copy)`,
       description: detail.description,
       durationMinutes: detail.duration_minutes,
@@ -589,6 +633,14 @@ export async function getAssessmentCenterSnapshot() {
     .eq("institution_id", institutionId)
     .limit(1);
   const assessmentSchemaReady = !(schemaProbe.error && isMissingColumn(schemaProbe.error));
+  let assessmentCodesReady = false;
+  try {
+    const service = createServiceRoleClient();
+    const codeProbe = await service.rpc("admissions_assessment_codes_ready");
+    assessmentCodesReady = codeProbe.data === true;
+  } catch {
+    assessmentCodesReady = false;
+  }
 
   return {
     tests: tests.map((item) => ({
@@ -599,5 +651,6 @@ export async function getAssessmentCenterSnapshot() {
     attempts,
     stats: summarizeAssessmentCenter(catalog, attempts),
     assessmentSchemaReady,
+    assessmentCodesReady,
   };
 }

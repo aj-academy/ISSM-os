@@ -17,7 +17,7 @@ import {
 } from "@/server/services/admissions/met-tests";
 
 export type AdmissionsMetTestActionResult =
-  | { ok: true; message: string; id?: string }
+  | { ok: true; message: string; id?: string; code?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 const MET_PATH = "/admissions/applications/met-tests";
@@ -39,8 +39,12 @@ async function run(
       result && typeof result === "object" && "id" in result && typeof result.id === "string"
         ? result.id
         : undefined;
+    const code =
+      result && typeof result === "object" && "code" in result && typeof result.code === "string"
+        ? result.code
+        : undefined;
     revalidateMet(id);
-    return { ok: true, message: label, id };
+    return { ok: true, message: label, id, code };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
@@ -75,7 +79,7 @@ export async function createMetTestAction(formData: FormData) {
   return run("MET test created.", () =>
     createMetTest(
       {
-        code: String(payload.code ?? ""),
+        code: String(payload.code ?? "").trim() || undefined,
         title: String(payload.title ?? ""),
         description: String(payload.description ?? "") || null,
         durationMinutes: payload.durationMinutes
@@ -97,7 +101,6 @@ export async function updateMetTestDraftAction(formData: FormData) {
     updateMetTestDraft(
       {
         id,
-        code: payload.code !== undefined ? String(payload.code) : undefined,
         title: payload.title !== undefined ? String(payload.title) : undefined,
         description:
           payload.description !== undefined ? String(payload.description) || null : undefined,
@@ -163,7 +166,7 @@ export async function duplicateMetTestAction(formData: FormData) {
   return run("MET test duplicated.", () =>
     duplicateMetTest(
       testId,
-      { code: String(payload.code ?? ""), title: String(payload.title ?? "") || undefined },
+      { title: String(payload.title ?? "") || undefined },
       String(formData.get("institutionId") ?? ""),
     ),
   );
