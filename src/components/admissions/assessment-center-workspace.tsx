@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Code2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,11 @@ import {
   AdmissionsStatusBadge,
   AdmissionsTabs,
 } from "@/components/admissions/ui";
-import { createMetTestAction, updateMetTestDraftAction } from "@/server/actions/admissions-met-tests";
+import {
+  createMetTestAction,
+  getMetTestDetailAction,
+  updateMetTestDraftAction,
+} from "@/server/actions/admissions-met-tests";
 import type { AssessmentCenterStats } from "@/lib/admissions/assessment-center";
 import type { AdmissionMetTestListItem } from "@/lib/admissions/met-tests";
 
@@ -33,6 +37,7 @@ export function AssessmentCenterWorkspace({
   canManage,
   loadError,
   assessmentSchemaReady = true,
+  assessmentCodesReady = false,
 }: {
   tests: AssessmentCenterRow[];
   stats: AssessmentCenterStats;
@@ -41,6 +46,8 @@ export function AssessmentCenterWorkspace({
   loadError?: string;
   /** False when the Assessment Center columns are not on this database yet. */
   assessmentSchemaReady?: boolean;
+  /** False when the code allocator is not on this database yet. */
+  assessmentCodesReady?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -60,7 +67,7 @@ export function AssessmentCenterWorkspace({
         message: result.ok ? "The assessment could not be created." : result.message,
       };
     }
-    return { ok: true as const, id: result.id };
+    return { ok: true as const, id: result.id, code: result.code };
   };
 
   return (
@@ -129,6 +136,7 @@ export function AssessmentCenterWorkspace({
               <CreateAssessmentWizard
                 institutionId={institutionId}
                 assessmentSchemaReady={assessmentSchemaReady}
+                assessmentCodesReady={assessmentCodesReady}
                 onCreate={create}
               />
             ) : (
@@ -218,41 +226,130 @@ export function AssessmentCenterWorkspace({
   );
 }
 
-const MIGRATION_WARNING =
-  "HTML assessments need the assessment center migration before they can be saved. Native assessments can still be drafted. Nothing has been saved.";
+const HTML_SCHEMA_WARNING =
+  "This HTML assessment cannot be saved on this database yet. The assessment center columns are missing. Nothing has been saved.";
+const CODE_MIGRATION_WARNING =
+  "Assessment codes cannot be assigned until the assessment code migration is applied. Nothing has been saved.";
+
+type AssessmentMethod = "NATIVE" | "HTML";
+
+type DraftFields = {
+  title: string;
+  duration: string;
+  passMark: string;
+  camera: boolean;
+  draftId: string | null;
+  code: string | null;
+};
+
+const EMPTY_FIELDS: DraftFields = {
+  title: "",
+  duration: "60",
+  passMark: "40",
+  camera: false,
+  draftId: null,
+  code: null,
+};
 
 function CreateAssessmentWizard({
   institutionId,
   assessmentSchemaReady,
+  assessmentCodesReady,
   onCreate,
 }: {
   institutionId: string;
   assessmentSchemaReady: boolean;
-  onCreate: (formData: FormData) => Promise<{ ok: true; id: string } | { ok: false; message: string }>;
+  assessmentCodesReady: boolean;
+  onCreate: (
+    formData: FormData,
+  ) => Promise<{ ok: true; id: string; code?: string } | { ok: false; message: string }>;
 }) {
-  const [method, setMethod] = useState<"NATIVE" | "HTML" | null>(null);
-  const [step, setStep] = useState<1 | 2>(1);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const draftParam = searchParams?.get("draft") ?? "";
+  const methodParam = searchParams?.get("method");
+  const wizardParam = searchParams?.get("wizard");
+  const initialMethod = methodParam === "HTML" || methodParam === "NATIVE" ? methodParam : null;
+  const [method, setMethod] = useState<AssessmentMethod | null>(initialMethod);
+  const [step, setStep] = useState<1 | 2>(wizardParam === "details" || (draftParam && wizardParam !== "method") ? 2 : 1);
+  const [fields, setFields] = useState<Record<AssessmentMethod, DraftFields>>({
+    NATIVE: { ...EMPTY_FIELDS },
+    HTML: { ...EMPTY_FIELDS },
+  });
+  const [saved, setSaved] = useState<Record<AssessmentMethod, DraftFields>>({
+    NATIVE: { ...EMPTY_FIELDS },
+    HTML: { ...EMPTY_FIELDS },
+  });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [draftHref, setDraftHref] = useState<string | null>(null);
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const current = method ? fields[method] : null;
+  const htmlBlocked = method === "HTML" && !assessmentSchemaReady;
+  const saveBlocked = !assessmentCodesReady || htmlBlocked;
 
-  const choose = (next: "NATIVE" | "HTML") => {
-    setMethod(next);
-    setStep(2);
-    setFieldErrors({});
-    setFormError(null);
-    setDraftHref(null);
+  useEffect(() => {
+    if (!draftParam) return;
+    let cancelled = false;
+    getMetTestDetailAction(draftParam).then((result) => {
+      if (cancelled || !result.ok) return;
+      const detail = result.detail;
+      const loadedMethod: AssessmentMethod = detail.delivery_mode === "HTML" ? "HTML" : "NATIVE";
+      const loaded: DraftFields = {
+        title: detail.title,
+        duration: String(detail.duration_minutes),
+        passMark: String(detail.pass_mark),
+        camera: Boolean(detail.camera_required),
+        draftId: detail.id,
+        code: detail.code,
+      };
+      setMethod(loadedMethod);
+      setFields((prev) => ({ ...prev, [loadedMethod]: loaded }));
+      setSaved((prev) => ({ ...prev, [loadedMethod]: loaded }));
+      setStep(wizardParam === "method" ? 1 : 2);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftParam, wizardParam]);
+
+  useEffect(() => {
+    if (!method || !current) return;
+    const baseline = saved[method];
+    const dirty =
+      current.title !== baseline.title ||
+      current.duration !== baseline.duration ||
+      current.passMark !== baseline.passMark ||
+      current.camera !== baseline.camera;
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [current, method, saved]);
+
+  const writeWizardUrl = (nextMethod: AssessmentMethod, nextStep: 1 | 2, draftId: string | null) => {
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    params.set("tab", "create");
+    params.set("method", nextMethod);
+    params.set("wizard", nextStep === 2 ? "details" : "method");
+    if (draftId) params.set("draft", draftId);
+    else params.delete("draft");
+    router.replace(`/admissions/assessments?${params.toString()}`, { scroll: false });
   };
 
-  const submitDetails = (formData: FormData) => {
+  const updateCurrent = (patch: Partial<DraftFields>) => {
+    if (!method) return;
+    setFields((prev) => ({ ...prev, [method]: { ...prev[method], ...patch } }));
+  };
+
+  const submitDetails = () => {
+    if (!method || !current) return;
     const errors: Record<string, string> = {};
-    const code = String(formData.get("code") ?? "").trim();
-    const title = String(formData.get("title") ?? "").trim();
-    const duration = Number(formData.get("durationMinutes"));
-    const passMark = Number(formData.get("passMark"));
-    if (!code) errors.code = "Enter an assessment code.";
+    const title = current.title.trim();
+    const duration = Number(current.duration);
+    const passMark = Number(current.passMark);
     if (!title) errors.title = "Enter an assessment name.";
     if (!Number.isFinite(duration) || duration < 5 || duration > 480) {
       errors.durationMinutes = "Duration must be between 5 and 480 minutes.";
@@ -265,66 +362,131 @@ function CreateAssessmentWizard({
       setFormError("Fix the highlighted fields. The assessment was not saved.");
       return;
     }
-    if (method === "HTML" && !assessmentSchemaReady) {
-      setFormError(MIGRATION_WARNING);
+    if (!assessmentCodesReady) {
+      setFormError(CODE_MIGRATION_WARNING);
       return;
     }
-    formData.set("code", code);
-    formData.set("title", title);
+    if (htmlBlocked) {
+      setFormError(HTML_SCHEMA_WARNING);
+      return;
+    }
     setFormError(null);
-    setDraftHref(null);
+    const draftId = current.draftId;
     startTransition(async () => {
+      if (draftId) {
+        const update = new FormData();
+        update.set("institutionId", institutionId);
+        update.set("id", draftId);
+        update.set("title", title);
+        update.set("durationMinutes", String(duration));
+        update.set("passMark", String(passMark));
+        if (method === "NATIVE") update.set("cameraRequired", current.camera ? "true" : "false");
+        const savedDraft = await updateMetTestDraftAction(update);
+        if (!savedDraft.ok) {
+          setFormError(savedDraft.message);
+          return;
+        }
+        const next = { ...current, title, duration: String(duration), passMark: String(passMark) };
+        setFields((prev) => ({ ...prev, [method]: next }));
+        setSaved((prev) => ({ ...prev, [method]: next }));
+        openBuilder(method, draftId);
+        return;
+      }
+
+      const formData = new FormData();
+      formData.set("institutionId", institutionId);
+      formData.set("deliveryMode", method);
+      formData.set("title", title);
+      formData.set("durationMinutes", String(duration));
+      formData.set("passMark", String(passMark));
       const created = await onCreate(formData);
       if (!created.ok) {
         setFormError(created.message);
         return;
       }
-      const cameraRequested = method === "NATIVE" && String(formData.get("cameraRequired")) === "true";
-      if (cameraRequested) {
+      const code = created.code ?? null;
+      if (method === "NATIVE" && current.camera) {
         const cameraForm = new FormData();
         cameraForm.set("institutionId", institutionId);
         cameraForm.set("id", created.id);
         cameraForm.set("cameraRequired", "true");
-        const saved = await updateMetTestDraftAction(cameraForm);
-        if (!saved.ok) {
-          setDraftHref(`/admissions/applications/met-tests/${created.id}?step=build`);
-          setFormError(`${saved.message} The draft exists, and Camera required was not saved.`);
+        const savedCamera = await updateMetTestDraftAction(cameraForm);
+        if (!savedCamera.ok) {
+          setFormError(`${savedCamera.message} The draft exists, and Camera required was not saved.`);
+          const next = {
+            ...current,
+            title,
+            duration: String(duration),
+            passMark: String(passMark),
+            draftId: created.id,
+            code,
+          };
+          setFields((prev) => ({ ...prev, [method]: next }));
+          setSaved((prev) => ({ ...prev, [method]: next }));
+          writeWizardUrl(method, 2, created.id);
           return;
         }
       }
-      router.push(`/admissions/applications/met-tests/${created.id}?step=build`);
+      const next = {
+        ...current,
+        title,
+        duration: String(duration),
+        passMark: String(passMark),
+        draftId: created.id,
+        code,
+      };
+      setFields((prev) => ({ ...prev, [method]: next }));
+      setSaved((prev) => ({ ...prev, [method]: next }));
+      openBuilder(method, created.id);
     });
   };
 
+  const openBuilder = (nextMethod: AssessmentMethod, draftId: string) => {
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    params.set("tab", "create");
+    params.set("method", nextMethod);
+    params.set("wizard", "details");
+    params.set("draft", draftId);
+    window.history.replaceState(window.history.state, "", `/admissions/assessments?${params.toString()}`);
+    router.push(`/admissions/applications/met-tests/${draftId}?step=build`);
+  };
+
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto w-full max-w-5xl space-y-4">
       <ol className="grid gap-2 sm:grid-cols-3" aria-label="Creation steps">
         {[
           ["1", "Select method"],
           ["2", "Assessment details"],
           ["3", "Build assessment"],
         ].map(([number, label], index) => {
-          const current = index + 1 === step;
+          const currentStep = index + 1 === step;
+          const complete = index + 1 < step;
           return (
             <li
               key={label}
-              aria-current={current ? "step" : undefined}
-              className={`rounded-lg border px-3 py-2 text-sm ${
-                current
+              aria-current={currentStep ? "step" : undefined}
+              className={`rounded-lg border px-4 py-3 text-sm ${
+                currentStep
                   ? "border-[var(--issm-brand)] bg-[var(--issm-surface)]"
                   : "border-[var(--issm-line)] text-[var(--issm-muted)]"
               }`}
             >
               <span className="font-semibold">Step {number}</span>
               <span className="mt-0.5 block">{label}</span>
+              {complete ? <span className="mt-1 block text-xs">Done</span> : null}
             </li>
           );
         })}
       </ol>
 
-      {!assessmentSchemaReady ? (
+      {!assessmentCodesReady ? (
         <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
-          {MIGRATION_WARNING}
+          {CODE_MIGRATION_WARNING}
+        </p>
+      ) : null}
+      {method === "HTML" && !assessmentSchemaReady ? (
+        <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
+          {HTML_SCHEMA_WARNING}
         </p>
       ) : null}
       {formError ? (
@@ -332,78 +494,69 @@ function CreateAssessmentWizard({
           {formError}
         </p>
       ) : null}
-      {draftHref ? (
-        <p className="text-sm">
-          <Link className="font-medium underline" href={draftHref}>
-            Open the saved draft
-          </Link>
-        </p>
-      ) : null}
 
-      {step === 1 || !method ? (
-        <div className="grid gap-3 md:grid-cols-2">
-          <MethodCard
-            title="Native Assessment"
-            description="Create MCQ, logical reasoning, and descriptive tests"
-            action="Select"
-            icon={<ListChecks aria-hidden className="h-5 w-5" />}
-            onSelect={() => choose("NATIVE")}
-          />
-          <MethodCard
-            title="Custom HTML Assessment"
-            description="Paste existing HTML, CSS, and JavaScript examinations"
-            action="Select"
-            icon={<Code2 aria-hidden className="h-5 w-5" />}
-            onSelect={() => choose("HTML")}
-          />
+      {step === 1 || !method || !current ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <MethodCard
+              title="Native Assessment"
+              description="Create MCQ, logical reasoning, and descriptive tests"
+              selected={method === "NATIVE"}
+              icon={<ListChecks aria-hidden className="h-6 w-6" />}
+              onSelect={() => {
+                setMethod("NATIVE");
+                setFieldErrors({});
+                setFormError(null);
+              }}
+            />
+            <MethodCard
+              title="Custom HTML Assessment"
+              description="Paste existing HTML, CSS, and JavaScript examinations"
+              selected={method === "HTML"}
+              icon={<Code2 aria-hidden className="h-6 w-6" />}
+              onSelect={() => {
+                setMethod("HTML");
+                setFieldErrors({});
+                setFormError(null);
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              disabled={!method}
+              onClick={() => {
+                if (!method) return;
+                setStep(2);
+                writeWizardUrl(method, 2, fields[method].draftId);
+              }}
+            >
+              Continue
+            </Button>
+          </div>
         </div>
       ) : (
         <AdmissionsSectionCard
           title={method === "HTML" ? "Custom HTML Assessment" : "Native Assessment"}
           description="Programme and intake stay on the applicant file. Assign this assessment after it is published."
-          actions={
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setStep(1);
-                setMethod(null);
-                setFormError(null);
-              }}
-            >
-              Change method
-            </Button>
-          }
         >
           <form
-            className="grid gap-3"
+            className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              submitDetails(new FormData(event.currentTarget));
+              submitDetails();
             }}
           >
-            <input type="hidden" name="institutionId" value={institutionId} />
-            <input type="hidden" name="deliveryMode" value={method} />
-            <AdmissionsField id="assessment-code" label="Assessment code" required error={fieldErrors.code}>
-              <Input
-                id="assessment-code"
-                name="code"
-                required
-                autoComplete="off"
-                placeholder={method === "HTML" ? "HTML-UG-2026" : "MET-UG-2026"}
-                aria-invalid={fieldErrors.code ? true : undefined}
-              />
-            </AdmissionsField>
             <AdmissionsField id="assessment-name" label="Assessment name" required error={fieldErrors.title}>
               <Input
                 id="assessment-name"
-                name="title"
+                value={current.title}
+                onChange={(event) => updateCurrent({ title: event.target.value })}
                 required
                 aria-invalid={fieldErrors.title ? true : undefined}
               />
             </AdmissionsField>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <AdmissionsField
                 id="assessment-duration"
                 label="Duration (minutes)"
@@ -411,41 +564,58 @@ function CreateAssessmentWizard({
               >
                 <Input
                   id="assessment-duration"
-                  name="durationMinutes"
                   type="number"
                   min={5}
                   max={480}
-                  defaultValue={60}
+                  value={current.duration}
+                  onChange={(event) => updateCurrent({ duration: event.target.value })}
                   required
+                  aria-invalid={fieldErrors.durationMinutes ? true : undefined}
                 />
               </AdmissionsField>
               <AdmissionsField id="assessment-pass" label="Pass mark" error={fieldErrors.passMark}>
                 <Input
                   id="assessment-pass"
-                  name="passMark"
                   type="number"
                   min={0}
                   max={100}
-                  defaultValue={40}
+                  value={current.passMark}
+                  onChange={(event) => updateCurrent({ passMark: event.target.value })}
                   required
+                  aria-invalid={fieldErrors.passMark ? true : undefined}
                 />
               </AdmissionsField>
             </div>
             {method === "NATIVE" && assessmentSchemaReady ? (
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="cameraRequired" value="true" />
+                <input
+                  type="checkbox"
+                  checked={current.camera}
+                  onChange={(event) => updateCurrent({ camera: event.target.checked })}
+                />
                 Camera required
               </label>
             ) : null}
-            {method === "HTML" && !assessmentSchemaReady ? (
-              <p className="m-0 text-sm text-amber-950">This HTML assessment cannot be saved on this database yet.</p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending || (method === "HTML" && !assessmentSchemaReady)}>
-                {pending ? "Saving draft…" : method === "HTML" ? "Continue to HTML editor" : "Continue to question builder"}
+            <div>
+              <p className="m-0 text-sm font-medium">Assessment code</p>
+              <p className="mt-1 font-mono text-sm" aria-live="polite">
+                {current.code ?? "Assigned automatically when this draft is saved."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setStep(1);
+                  setFormError(null);
+                  writeWizardUrl(method, 1, current.draftId);
+                }}
+              >
+                Back
               </Button>
-              <Button asChild type="button" variant="outline">
-                <Link href="/admissions/assessments?tab=library">Assessment Library</Link>
+              <Button type="submit" disabled={pending || saveBlocked}>
+                {pending ? "Saving draft…" : "Continue"}
               </Button>
             </div>
           </form>
@@ -458,30 +628,33 @@ function CreateAssessmentWizard({
 function MethodCard({
   title,
   description,
-  action,
+  selected,
   icon,
   onSelect,
 }: {
   title: string;
   description: string;
-  action: string;
+  selected: boolean;
   icon: ReactNode;
   onSelect: () => void;
 }) {
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onSelect}
-      className="flex h-full flex-col items-start gap-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-5 text-left shadow-[var(--issm-shadow-soft)] hover:border-[var(--issm-brand)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--issm-brand)]"
+      className={`flex h-full min-h-40 flex-col items-start gap-4 rounded-lg border bg-[var(--issm-surface)] p-6 text-left shadow-[var(--issm-shadow-soft)] hover:border-[var(--issm-brand)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--issm-brand)] ${
+        selected ? "border-[var(--issm-brand)] ring-2 ring-[var(--issm-brand)]" : "border-[var(--issm-line)]"
+      }`}
     >
-      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[var(--issm-surface-muted)]">
+      <span className="inline-flex h-12 w-12 items-center justify-center rounded-md bg-[var(--issm-surface-muted)]">
         {icon}
       </span>
       <span>
-        <span className="block text-base font-semibold">{title}</span>
+        <span className="block text-lg font-semibold">{title}</span>
         <span className="mt-1 block text-sm text-[var(--issm-muted)]">{description}</span>
       </span>
-      <span className="text-sm font-semibold text-[var(--issm-brand)]">{action}</span>
+      <span className="text-sm font-semibold text-[var(--issm-brand)]">{selected ? "Selected" : "Select"}</span>
     </button>
   );
 }

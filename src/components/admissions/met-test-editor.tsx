@@ -69,8 +69,30 @@ export function AdmissionsMetTestEditor({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [htmlSource, setHtmlSource] = useState(test.html_source ?? "");
+  const [savedHtml, setSavedHtml] = useState(test.html_source ?? "");
+  const [savedQuestions, setSavedQuestions] = useState(questions);
   const [htmlPreview, setHtmlPreview] = useState(false);
   const [htmlFullscreen, setHtmlFullscreen] = useState(false);
+  const builderDirty =
+    htmlSource !== savedHtml || JSON.stringify(questions) !== JSON.stringify(savedQuestions);
+  const detailsHref = `/admissions/assessments?tab=create&method=${test.delivery_mode === "HTML" ? "HTML" : "NATIVE"}&draft=${test.id}&wizard=details`;
+
+  useEffect(() => {
+    if (!builderDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [builderDirty]);
+
+  const confirmLeave = (event: { preventDefault(): void }) => {
+    if (!builderDirty) return;
+    if (!window.confirm("Leave this assessment? Unsaved builder changes will be lost.")) {
+      event.preventDefault();
+    }
+  };
   const hasShortText = questions.some((q) => questionKindOf(q) === "DESCRIPTIVE" || questionKindOf(q) === "SHORT_ANSWER");
   const htmlProblems = test.delivery_mode === "HTML" ? htmlAssessmentPublishErrors(htmlSource) : [];
 
@@ -102,7 +124,11 @@ export function AdmissionsMetTestEditor({
       }
       formData.set("questionsJson", JSON.stringify(ready));
       const result = await run(saveMetQuestionsAction, formData);
-      if (result.ok) setQuestions(ready.length > 0 ? ready : [blankQuestion(0)]);
+      if (result.ok) {
+        const next = ready.length > 0 ? ready : [blankQuestion(0)];
+        setQuestions(next);
+        setSavedQuestions(next);
+      }
       return result;
     },
     null,
@@ -114,9 +140,20 @@ export function AdmissionsMetTestEditor({
         title={test.title}
         description={`${test.code} · ${test.status} · ${test.duration_minutes} min · pass ${test.pass_mark}`}
         actions={
-          <Button asChild size="sm" variant="outline">
-            <Link href="/admissions/assessments?tab=library">Assessment Library</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {building ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={detailsHref} onClick={confirmLeave}>
+                  Back
+                </Link>
+              </Button>
+            ) : null}
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/assessments?tab=library" onClick={confirmLeave}>
+                Assessment Library
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -164,8 +201,8 @@ export function AdmissionsMetTestEditor({
           >
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="id" value={test.id} />
-            <AdmissionsField id="code" label="Code" required>
-              <Input id="code" name="code" defaultValue={test.code} required />
+            <AdmissionsField id="code" label="Assessment code">
+              <Input id="code" value={test.code} readOnly aria-readonly="true" />
             </AdmissionsField>
             <AdmissionsField id="title" label="Title" required>
               <Input id="title" name="title" defaultValue={test.title} required />
@@ -229,7 +266,8 @@ export function AdmissionsMetTestEditor({
             className="space-y-3"
             action={async (formData) => {
               formData.set("htmlSource", htmlSource);
-              await run(updateMetTestDraftAction, formData);
+              const result = await run(updateMetTestDraftAction, formData);
+              if (result.ok) setSavedHtml(htmlSource);
             }}
           >
             <input type="hidden" name="institutionId" value={institutionId} />
@@ -308,7 +346,7 @@ export function AdmissionsMetTestEditor({
       {test.status !== "DRAFT" ? (
         <AdmissionsSectionCard
           title="Published version"
-          description="Published assessments are locked. Duplicate creates a new draft version; it does not change attempts already sent."
+          description="Published assessments stay locked and keep their code. New version creates a separate draft and assigns the next code."
         >
           <form
             className="flex flex-wrap items-end gap-2"
@@ -319,9 +357,6 @@ export function AdmissionsMetTestEditor({
           >
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="testId" value={test.id} />
-            <AdmissionsField id="versionCode" label="New code">
-              <Input id="versionCode" name="code" defaultValue={`${test.code}-V${test.content_version + 1}`} required />
-            </AdmissionsField>
             <Button type="submit" size="sm">
               New version
             </Button>

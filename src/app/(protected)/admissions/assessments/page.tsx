@@ -44,6 +44,7 @@ export default async function AdmissionsAssessmentCenterPage() {
         canManage={ctx.canManageApplications}
         loadError={loadError}
         assessmentSchemaReady={snapshot?.assessmentSchemaReady ?? false}
+        assessmentCodesReady={snapshot?.assessmentCodesReady ?? false}
       />
     </>
   );
