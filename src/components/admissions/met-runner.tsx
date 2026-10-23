@@ -85,6 +85,7 @@ export function MetRunner({ token, initialView }: { token: string; initialView: 
 
       {phase.kind === "INTRO" ? (
         <Intro
+          token={token}
           view={initialView}
           starting={starting}
           errors={errors}
@@ -170,12 +171,14 @@ function ErrorSummary({
 }
 
 function Intro({
+  token,
   view,
   starting,
   errors,
   errorRef,
   onStart,
 }: {
+  token: string;
   view: MetPublicView;
   starting: boolean;
   errors: string[];
@@ -187,6 +190,9 @@ function Intro({
   const [cameraReady, setCameraReady] = useState(!view.cameraRequired);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const reportCamera = (eventType: "CAMERA_GRANTED" | "CAMERA_DENIED" | "CAMERA_DISCONNECTED") => {
+    void recordMetMonitoringEventAction(token, eventType);
+  };
 
   useEffect(() => {
     const video = videoRef.current;
@@ -203,15 +209,25 @@ function Intro({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      const noteDisconnect = () => {
+        setCameraReady(false);
+        reportCamera("CAMERA_DISCONNECTED");
+      };
+      stream.addEventListener("inactive", noteDisconnect);
+      for (const track of stream.getTracks()) {
+        track.addEventListener("ended", noteDisconnect);
+      }
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
       setCameraReady(true);
       setCameraError(null);
+      reportCamera("CAMERA_GRANTED");
     } catch {
       setCameraReady(false);
       setCameraError("Camera permission was denied. This assessment cannot start without a camera.");
+      reportCamera("CAMERA_DENIED");
     }
   };
 

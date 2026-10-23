@@ -1196,7 +1196,13 @@ export async function recordMetMonitoringEvent(rawToken: string, eventType: stri
   await enforceRateLimit("monitor", tokenHash, 60);
   const service = createServiceRoleClient();
   const attempt = await loadAttemptByHash(service, tokenHash);
-  if (attempt.status !== "IN_PROGRESS") return;
+  const cameraCheck =
+    eventType === "CAMERA_GRANTED" ||
+    eventType === "CAMERA_DENIED" ||
+    eventType === "CAMERA_DISCONNECTED";
+  const accepted =
+    attempt.status === "IN_PROGRESS" || (cameraCheck && attempt.status === "SCHEDULED");
+  if (!accepted) return;
   const { error } = await service.from("admission_met_monitoring_events").insert({
     institution_id: attempt.institution_id,
     attempt_id: attempt.id,

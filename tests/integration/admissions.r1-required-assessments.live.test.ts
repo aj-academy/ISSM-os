@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+
+type DbClient = {
+  connect(): Promise<unknown>;
+  end(): Promise<unknown>;
+  query(queryText: string, values?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
+};
 
 /**
  * Database-backed R1 enforcement.
@@ -11,7 +17,10 @@ import { describe, expect, it } from "vitest";
  * and removed before the connection closes.
  */
 const PRODUCTION_REF = "ulfpefapjpglqrqbmgxp";
-const databaseUrl = process.env.ISSM_R1_DEV_DATABASE_URL ?? "";
+const databaseFile = process.env.ISSM_R1_DEV_DATABASE_FILE ?? "";
+const databaseUrl =
+  process.env.ISSM_R1_DEV_DATABASE_URL ??
+  (databaseFile && existsSync(databaseFile) ? readFileSync(databaseFile, "utf8").trim() : "");
 
 if (databaseUrl.includes(PRODUCTION_REF)) {
   throw new Error("refused: ISSM_R1_DEV_DATABASE_URL points at production");
@@ -19,11 +28,13 @@ if (databaseUrl.includes(PRODUCTION_REF)) {
 
 const configured = databaseUrl.startsWith("postgres") && !databaseUrl.includes(PRODUCTION_REF);
 
-// describe.skipIf(false) returns the unbound suite function. Calling it loses
-// `this`, and Vitest then reads runner.config during collection. Call describe
-// or describe.skip directly so the suite still runs when the DEV URL is set.
-(configured ? describe : describe.skip.bind(describe))("R1 required-assessment database enforcement", () => {
-  it("rejects a MET or single legacy pass while any required assessment is unmet", async () => {
+describe("R1 required-assessment database enforcement", () => {
+  it("rejects a MET or single legacy pass while any required assessment is unmet", async (context) => {
+    if (!configured) {
+      context.skip();
+      return;
+    }
+    const { default: pg } = await import("pg");
     const client = new pg.Client({
       connectionString: databaseUrl,
       ssl: databaseUrl.includes("localhost") ? undefined : { rejectUnauthorized: false },
@@ -38,27 +49,32 @@ const configured = databaseUrl.startsWith("postgres") && !databaseUrl.includes(P
       expect(definition.rows[0].def as string).toContain("attempt.attempt_number desc");
 
       await client.query("begin");
-      await client.query("alter table auth.users disable trigger on_auth_user_created");
       const fixture = await seed(client, suffix);
       await asUser(client, fixture.counsellorId);
-      await expect(
-        client.query(
-          `insert into public.admission_r1_decisions (
-             institution_id, application_id, decision, basis, met_attempt_id
-           ) values ($1, $2, 'COMPLETED', 'MET_PASS', $3)`,
-          [fixture.institutionId, fixture.applicationId, fixture.metPassId],
-        ),
-      ).rejects.toThrow(/ADMISSIONS_FORBIDDEN/);
+      await expectSqlError(
+        client,
+        () =>
+          client.query(
+            `insert into public.admission_r1_decisions (
+               institution_id, application_id, decision, basis, met_attempt_id
+             ) values ($1, $2, 'COMPLETED', 'MET_PASS', $3)`,
+            [fixture.institutionId, fixture.applicationId, fixture.metPassId],
+          ),
+        /ADMISSIONS_FORBIDDEN/,
+      );
 
       await asUser(client, fixture.closerId);
-      await expect(
-        client.query(
-          `insert into public.admission_r1_decisions (
-             institution_id, application_id, decision, basis, met_attempt_id
-           ) values ($1, $2, 'COMPLETED', 'MET_PASS', $3)`,
-          [fixture.institutionId, fixture.otherApplicationId, fixture.metPassId],
-        ),
-      ).rejects.toThrow(/ADMISSIONS_VALIDATION/);
+      await expectSqlError(
+        client,
+        () =>
+          client.query(
+            `insert into public.admission_r1_decisions (
+               institution_id, application_id, decision, basis, met_attempt_id
+             ) values ($1, $2, 'COMPLETED', 'MET_PASS', $3)`,
+            [fixture.institutionId, fixture.otherApplicationId, fixture.metPassId],
+          ),
+        /ADMISSIONS_VALIDATION/,
+      );
 
       await expectReject(client, fixture, "MET_PASS", fixture.metPassId, null);
       await expectReject(client, fixture, "LEGACY_ASSESSMENT_PASS", null, fixture.legacyPassId);
@@ -104,14 +120,17 @@ const configured = databaseUrl.startsWith("postgres") && !databaseUrl.includes(P
       expect(saved.rows[0].evidence_result).toBe("PASS");
       expect(Number(saved.rows[0].evidence_score)).toBe(18);
 
-      await expect(
-        client.query(
-          `insert into public.admission_r1_decisions (
-             institution_id, application_id, decision, basis, met_attempt_id
-           ) values ($1, $2, 'COMPLETED', 'MET_PASS', $3)`,
-          [fixture.institutionId, fixture.applicationId, fixture.metPassId],
-        ),
-      ).rejects.toThrow(/duplicate key|23505|already/);
+      await expectSqlError(
+        client,
+        () =>
+          client.query(
+            `insert into public.admission_r1_decisions (
+               institution_id, application_id, decision, basis, met_attempt_id
+             ) values ($1, $2, 'COMPLETED', 'MET_PASS', $3)`,
+            [fixture.institutionId, fixture.applicationId, fixture.metPassId],
+          ),
+        /duplicate key|23505|already/,
+      );
 
       await client.query("rollback");
     } finally {
@@ -133,7 +152,7 @@ type Fixture = {
   passes: Map<string, string>;
 };
 
-async function seed(client: pg.Client, suffix: string): Promise<Fixture> {
+async function seed(client: DbClient, suffix: string): Promise<Fixture> {
   const institutionId = randomUUID();
   const closerId = randomUUID();
   const counsellorId = randomUUID();
@@ -169,14 +188,15 @@ async function seed(client: pg.Client, suffix: string): Promise<Fixture> {
          is_sso_user, is_anonymous
        ) values (
          '00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated',
-         $2, '', now(), '{}'::jsonb, jsonb_build_object('full_name', $3), now(), now(),
+         $2, '', now(), '{}'::jsonb, jsonb_build_object('full_name', $3::text), now(), now(),
          '', '', '', '', false, false
        )`,
       [id, email, name],
     );
     await client.query(
-      `insert into public.users (id, institution_id, email, full_name, status)
-       values ($1, $2, $3, $4, 'ACTIVE')`,
+      `update public.users
+          set institution_id = $2, email = $3, full_name = $4, status = 'ACTIVE'
+        where id = $1`,
       [id, institutionId, email, name],
     );
     await client.query(
@@ -297,7 +317,7 @@ async function seed(client: pg.Client, suffix: string): Promise<Fixture> {
   };
 }
 
-async function recordPass(client: pg.Client, fixture: Fixture, mappingId: string) {
+async function recordPass(client: DbClient, fixture: Fixture, mappingId: string) {
   const id = randomUUID();
   await client.query("reset role");
   await client.query(
@@ -316,7 +336,7 @@ async function recordPass(client: pg.Client, fixture: Fixture, mappingId: string
   await asUser(client, fixture.closerId);
 }
 
-async function asUser(client: pg.Client, userId: string) {
+async function asUser(client: DbClient, userId: string) {
   await client.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
   await client.query(
     "select set_config('request.jwt.claims', json_build_object('sub', $1::text)::text, true)",
@@ -325,19 +345,31 @@ async function asUser(client: pg.Client, userId: string) {
   await client.query("set local role authenticated");
 }
 
+async function expectSqlError(client: DbClient, run: () => Promise<unknown>, pattern: RegExp) {
+  await client.query("savepoint issm_expected_error");
+  try {
+    await expect(run()).rejects.toThrow(pattern);
+  } finally {
+    await client.query("rollback to savepoint issm_expected_error");
+  }
+}
+
 async function expectReject(
-  client: pg.Client,
+  client: DbClient,
   fixture: Fixture,
   basis: "MET_PASS" | "LEGACY_ASSESSMENT_PASS",
   metAttemptId: string | null,
   assessmentAttemptId: string | null,
 ) {
-  await expect(
-    client.query(
-      `insert into public.admission_r1_decisions (
-         institution_id, application_id, decision, basis, met_attempt_id, assessment_attempt_id
-       ) values ($1, $2, 'COMPLETED', $3, $4, $5)`,
-      [fixture.institutionId, fixture.applicationId, basis, metAttemptId, assessmentAttemptId],
-    ),
-  ).rejects.toThrow(/required programme assessments are not all passed|ADMISSIONS_VALIDATION/);
+  await expectSqlError(
+    client,
+    () =>
+      client.query(
+        `insert into public.admission_r1_decisions (
+           institution_id, application_id, decision, basis, met_attempt_id, assessment_attempt_id
+         ) values ($1, $2, 'COMPLETED', $3, $4, $5)`,
+        [fixture.institutionId, fixture.applicationId, basis, metAttemptId, assessmentAttemptId],
+      ),
+    /required programme assessments are not all passed|ADMISSIONS_VALIDATION/,
+  );
 }
