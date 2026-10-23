@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -61,7 +61,9 @@ export function AdmissionsMetTestEditor({
     test.questions.length > 0 ? test.questions : [blankQuestion(0)],
   );
   const questionsRef = useRef(questions);
-  questionsRef.current = questions;
+  useEffect(() => {
+    questionsRef.current = questions;
+  }, [questions]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [htmlSource, setHtmlSource] = useState(test.html_source ?? "");
