@@ -12,6 +12,7 @@ import {
   retryCommunicationJobAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
+import { staffEmailDeliveryLabel } from "@/lib/admissions/staff-email-status";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 
 function toneForStatus(status: string) {
@@ -72,6 +73,10 @@ function CommunicationJobRow({
     null,
   );
   const failure = sanitizeFailureDetail(job);
+  const delivery = staffEmailDeliveryLabel({
+    status: job.status,
+    providerMessageId: job.provider_message_id,
+  });
   const showRetry = canRetry && (job.status === "FAILED" || job.status === "CANCELLED");
 
   return (
@@ -84,9 +89,9 @@ function CommunicationJobRow({
           {formatDateTime(job.created_at)} · {job.recipient_address_redacted ?? job.recipient_type}
           {job.attempt_count > 0 ? ` · Attempt ${job.attempt_count}` : null}
         </p>
-        {job.sent_at ? (
+        {delivery === "Sent" ? (
           <p className="m-0 text-[11px] text-[var(--issm-muted)]">
-            Sent {formatDateTime(job.sent_at)}
+            {job.provider_message_id ? `Provider accepted ${formatDateTime(job.sent_at)}` : "Provider accepted"}
             {job.delivered_at ? ` · Delivered ${formatDateTime(job.delivered_at)}` : ""}
           </p>
         ) : null}
@@ -103,7 +108,7 @@ function CommunicationJobRow({
         ) : null}
       </div>
       <div className="flex flex-col items-end gap-1">
-        <AdmissionsStatusBadge label={job.status} tone={toneForStatus(job.status)} />
+        <AdmissionsStatusBadge label={delivery} tone={toneForStatus(job.status)} />
         {showRetry ? (
           <form action={action}>
             <input type="hidden" name="jobId" value={job.id} />

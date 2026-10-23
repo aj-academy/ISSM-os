@@ -843,6 +843,7 @@ export function AdmissionsApplicationDetail({
                   tests={metPublishedTests}
                   attempts={metAttempts}
                   emailTemplates={metEmailTemplates}
+                  notices={communicationJobs}
                   canSend={canManageApplications && canScheduleAssessments}
                   applicationReady={
                     application.status !== "DRAFT" && application.status !== "CANCELLED"

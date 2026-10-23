@@ -43,6 +43,7 @@ export default async function AdmissionsAssessmentCenterPage() {
         institutionId={ctx.session.user.institution_id}
         canManage={ctx.canManageApplications}
         loadError={loadError}
+        assessmentSchemaReady={snapshot?.assessmentSchemaReady ?? false}
       />
     </>
   );

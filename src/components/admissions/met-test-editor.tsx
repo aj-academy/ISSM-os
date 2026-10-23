@@ -51,10 +51,12 @@ export function AdmissionsMetTestEditor({
   test,
   institutionId,
   canManage,
+  building = false,
 }: {
   test: AdmissionMetTestDetail;
   institutionId: string;
   canManage: boolean;
+  building?: boolean;
 }) {
   const router = useRouter();
   const [questions, setQuestions] = useState<AdmissionMetQuestion[]>(
@@ -113,10 +115,16 @@ export function AdmissionsMetTestEditor({
         description={`${test.code} · ${test.status} · ${test.duration_minutes} min · pass ${test.pass_mark}`}
         actions={
           <Button asChild size="sm" variant="outline">
-            <Link href="/admissions/applications/met-tests">All tests</Link>
+            <Link href="/admissions/assessments?tab=library">Assessment Library</Link>
           </Button>
         }
       />
+
+      {building ? (
+        <p className="rounded border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-sm">
+          Step 3 of 3 — Build the assessment. Save the draft, preview it, then publish.
+        </p>
+      ) : null}
 
       {!MET_RUNNER_READY ? (
         <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -267,7 +275,7 @@ export function AdmissionsMetTestEditor({
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="testId" value={test.id} />
             <Button type="submit" size="sm">
-              Publish
+              Publish Assessment
             </Button>
           </form>
           {htmlPreview ? (
@@ -455,7 +463,7 @@ export function AdmissionsMetTestEditor({
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="testId" value={test.id} />
                 <Button type="submit" size="sm">
-                  Publish
+                  Publish Assessment
                 </Button>
               </form>
               <form
