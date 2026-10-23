@@ -5,6 +5,59 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CAMPUS_QUERY_PARAM, type CampusView } from "@/lib/campus/view-context";
 import { setCampusViewAction } from "@/server/actions/campus-view";
 
+export function CampusSelectorView({
+  view,
+  pending,
+  error,
+  onChoose,
+}: {
+  view: CampusView;
+  pending: boolean;
+  error: string | null;
+  onChoose: (campusId: string) => void;
+}) {
+  return (
+    <div
+      className="border-b border-[var(--issm-line)] px-3 py-2"
+      data-testid="campus-selector"
+      aria-busy={pending}
+    >
+      <label className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+        Campus
+        <select
+          aria-label="Campus"
+          value={view.selected?.id ?? ""}
+          disabled={pending || view.campuses.length === 0}
+          onChange={(event) => onChoose(event.target.value)}
+          className="mt-1 h-8 w-full cursor-pointer rounded border border-[var(--issm-line)] bg-white px-2 text-[12px] text-[var(--issm-ink)]"
+        >
+          <option value="">Select a campus</option>
+          {view.campuses.map((campus) => (
+            <option key={campus.id} value={campus.id}>
+              {campus.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {view.selected ? (
+        <p className="mt-1 text-[11px] font-semibold text-[var(--issm-navy)]" data-testid="campus-viewing-badge">
+          Viewing: {view.selected.name}
+        </p>
+      ) : (
+        <p className="mt-1 text-[10px] text-[var(--issm-muted)]">Choose a campus before campus-sensitive changes.</p>
+      )}
+      {view.campuses.length === 0 ? (
+        <p className="mt-1 text-[10px] text-[var(--issm-muted)]">No active campuses are available.</p>
+      ) : null}
+      {error ? (
+        <p className="mt-1 text-[10px] text-[var(--issm-danger)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function CampusSelector({ view }: { view: CampusView }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -47,42 +100,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
     });
   }
 
-  return (
-    <div className="border-b border-[var(--issm-line)] px-3 py-2" data-testid="campus-selector">
-      <label className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-        Campus
-        <select
-          aria-label="Campus"
-          value={view.selected?.id ?? ""}
-          disabled={pending || view.campuses.length === 0}
-          onChange={(event) => choose(event.target.value)}
-          className="mt-1 h-8 w-full cursor-pointer rounded border border-[var(--issm-line)] bg-white px-2 text-[12px] text-[var(--issm-ink)]"
-        >
-          <option value="">Select a campus</option>
-          {view.campuses.map((campus) => (
-            <option key={campus.id} value={campus.id}>
-              {campus.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {view.selected ? (
-        <p className="mt-1 text-[11px] font-semibold text-[var(--issm-navy)]" data-testid="campus-viewing-badge">
-          Viewing: {view.selected.name}
-        </p>
-      ) : (
-        <p className="mt-1 text-[10px] text-[var(--issm-muted)]">Choose a campus before campus-sensitive changes.</p>
-      )}
-      {view.campuses.length === 0 ? (
-        <p className="mt-1 text-[10px] text-[var(--issm-muted)]">No active campuses are available.</p>
-      ) : null}
-      {error ? (
-        <p className="mt-1 text-[10px] text-[var(--issm-danger)]" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
+  return <CampusSelectorView view={view} pending={pending} error={error} onChoose={choose} />;
 }
 
 export function CampusViewingBadge({ name }: { name: string }) {

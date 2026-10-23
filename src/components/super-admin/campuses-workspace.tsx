@@ -7,63 +7,59 @@ import { Button } from "@/components/ui/button";
 import type { CampusOption } from "@/lib/campus/view-context";
 import { updateCampusAction } from "@/server/actions/campus-admin";
 
-export function SuperAdminCampusesWorkspace({
+type CampusDraft = { name: string; displayOrder: string; status: "ACTIVE" | "INACTIVE" };
+
+export function planCampusSave(
+  campus: CampusOption,
+  draft: { status: "ACTIVE" | "INACTIVE" } | undefined,
+): { confirm: CampusOption | null; persist: boolean } {
+  if (!draft) return { confirm: null, persist: false };
+  if (draft.status === "INACTIVE" && campus.status !== "INACTIVE") {
+    return { confirm: campus, persist: false };
+  }
+  return { confirm: null, persist: true };
+}
+
+export function planCampusDeactivationChoice(choice: "confirm" | "cancel"): { persist: boolean } {
+  return { persist: choice === "confirm" };
+}
+
+function draftFor(campus: CampusOption): CampusDraft {
+  return {
+    name: campus.name,
+    displayOrder: String(campus.displayOrder),
+    status: campus.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+  };
+}
+
+export function SuperAdminCampusesWorkspaceView({
   campuses,
-  loadError,
+  drafts,
+  error,
+  pending,
+  confirmCampus,
+  onDraft,
+  onSave,
+  onCancelDeactivate,
+  onConfirmDeactivate,
 }: {
   campuses: CampusOption[];
-  loadError?: string;
+  drafts: Record<string, CampusDraft>;
+  error: string | null;
+  pending: boolean;
+  confirmCampus: CampusOption | null;
+  onDraft: (campusId: string, patch: Partial<CampusDraft>) => void;
+  onSave: (campus: CampusOption) => void;
+  onCancelDeactivate: () => void;
+  onConfirmDeactivate: () => void;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(loadError ?? null);
-  const [confirmCampus, setConfirmCampus] = useState<CampusOption | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { name: string; displayOrder: string; status: "ACTIVE" | "INACTIVE" }>>(
-    () =>
-      Object.fromEntries(
-        campuses.map((campus) => [
-          campus.id,
-          {
-            name: campus.name,
-            displayOrder: String(campus.displayOrder),
-            status: campus.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-          },
-        ]),
-      ),
-  );
-
-  function save(campus: CampusOption) {
-    const draft = drafts[campus.id];
-    if (!draft) return;
-    if (draft.status === "INACTIVE" && campus.status !== "INACTIVE") {
-      setConfirmCampus(campus);
-      return;
-    }
-    persist(campus);
-  }
-
-  function persist(campus: CampusOption) {
-    const draft = drafts[campus.id];
-    if (!draft) return;
-    startTransition(async () => {
-      setError(null);
-      const result = await updateCampusAction({
-        campusId: campus.id,
-        name: draft.name,
-        displayOrder: Number(draft.displayOrder),
-        status: draft.status,
-      });
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      router.refresh();
-    });
-  }
-
   return (
     <div className="space-y-4">
-      {error ? <p className="text-sm text-[var(--issm-danger)]">{error}</p> : null}
+      {error ? (
+        <p className="text-sm text-[var(--issm-danger)]" role="alert">
+          {error}
+        </p>
+      ) : null}
       <p className="text-sm text-muted-foreground">
         Campus code stays stable. Deactivating a campus is blocked while staff still have an active assignment there.
       </p>
@@ -96,12 +92,7 @@ export function SuperAdminCampusesWorkspace({
                     <input
                       aria-label={`${campus.code} name`}
                       value={draft.name}
-                      onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [campus.id]: { ...draft, name: event.target.value },
-                        }))
-                      }
+                      onChange={(event) => onDraft(campus.id, { name: event.target.value })}
                       className="h-8 w-full rounded border border-[var(--issm-line)] bg-white px-2"
                     />
                   </td>
@@ -110,12 +101,7 @@ export function SuperAdminCampusesWorkspace({
                       aria-label={`${campus.code} display order`}
                       type="number"
                       value={draft.displayOrder}
-                      onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [campus.id]: { ...draft, displayOrder: event.target.value },
-                        }))
-                      }
+                      onChange={(event) => onDraft(campus.id, { displayOrder: event.target.value })}
                       className="h-8 w-24 rounded border border-[var(--issm-line)] bg-white px-2"
                     />
                   </td>
@@ -124,13 +110,9 @@ export function SuperAdminCampusesWorkspace({
                       aria-label={`${campus.code} status`}
                       value={draft.status}
                       onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [campus.id]: {
-                            ...draft,
-                            status: event.target.value === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-                          },
-                        }))
+                        onDraft(campus.id, {
+                          status: event.target.value === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+                        })
                       }
                       className="h-8 rounded border border-[var(--issm-line)] bg-white px-2"
                     >
@@ -139,7 +121,13 @@ export function SuperAdminCampusesWorkspace({
                     </select>
                   </td>
                   <td className="py-2">
-                    <Button type="button" size="compact" disabled={pending} onClick={() => save(campus)}>
+                    <Button
+                      type="button"
+                      size="compact"
+                      disabled={pending}
+                      aria-label={`Save ${campus.code}`}
+                      onClick={() => onSave(campus)}
+                    >
                       Save
                     </Button>
                   </td>
@@ -156,14 +144,80 @@ export function SuperAdminCampusesWorkspace({
           confirmLabel="Deactivate"
           destructive
           pending={pending}
-          onClose={() => setConfirmCampus(null)}
-          onConfirm={() => {
-            const campus = confirmCampus;
-            setConfirmCampus(null);
-            persist(campus);
-          }}
+          onClose={onCancelDeactivate}
+          onConfirm={onConfirmDeactivate}
         />
       ) : null}
     </div>
+  );
+}
+
+export function SuperAdminCampusesWorkspace({
+  campuses,
+  loadError,
+}: {
+  campuses: CampusOption[];
+  loadError?: string;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(loadError ?? null);
+  const [confirmCampus, setConfirmCampus] = useState<CampusOption | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, CampusDraft>>(() =>
+    Object.fromEntries(campuses.map((campus) => [campus.id, draftFor(campus)])),
+  );
+
+  function save(campus: CampusOption) {
+    const decision = planCampusSave(campus, drafts[campus.id]);
+    if (decision.confirm) {
+      setConfirmCampus(decision.confirm);
+      return;
+    }
+    if (decision.persist) persist(campus);
+  }
+
+  function persist(campus: CampusOption) {
+    const draft = drafts[campus.id];
+    if (!draft) return;
+    startTransition(async () => {
+      setError(null);
+      const result = await updateCampusAction({
+        campusId: campus.id,
+        name: draft.name,
+        displayOrder: Number(draft.displayOrder),
+        status: draft.status,
+      });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <SuperAdminCampusesWorkspaceView
+      campuses={campuses}
+      drafts={drafts}
+      error={error}
+      pending={pending}
+      confirmCampus={confirmCampus}
+      onDraft={(campusId, patch) =>
+        setDrafts((current) => {
+          const draft = current[campusId];
+          if (!draft) return current;
+          return { ...current, [campusId]: { ...draft, ...patch } };
+        })
+      }
+      onSave={save}
+      onCancelDeactivate={() => {
+        if (!planCampusDeactivationChoice("cancel").persist) setConfirmCampus(null);
+      }}
+      onConfirmDeactivate={() => {
+        const campus = confirmCampus;
+        setConfirmCampus(null);
+        if (campus && planCampusDeactivationChoice("confirm").persist) persist(campus);
+      }}
+    />
   );
 }
