@@ -16,10 +16,12 @@ import {
   type MetCreateAttemptResult,
   type MetPublishedTestOption,
 } from "@/lib/admissions/met-runner";
+import { assessmentNoticeKind, staffEmailDeliveryLabel } from "@/lib/admissions/staff-email-status";
 import {
   cancelMetAttemptAction,
   sendMetAttemptAction,
 } from "@/server/actions/admissions-met-runner";
+import type { AdmissionCommunicationJob } from "@/types/admissions";
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -47,6 +49,7 @@ export function ApplicationMetPanel({
   tests,
   attempts,
   emailTemplates,
+  notices = [],
   canSend,
   applicationReady,
 }: {
@@ -54,6 +57,7 @@ export function ApplicationMetPanel({
   tests: MetPublishedTestOption[];
   attempts: MetAttemptStaffRow[];
   emailTemplates: Array<{ id: string; name: string }>;
+  notices?: AdmissionCommunicationJob[];
   canSend: boolean;
   /** False for DRAFT / CANCELLED applications. */
   applicationReady: boolean;
@@ -163,9 +167,14 @@ export function ApplicationMetPanel({
             <p className="text-xs text-emerald-950">
               Valid until {formatDateTime(created.tokenExpiresAt)}.
             </p>
-            <p
-              className={`text-xs ${created.email.status === "QUEUED" ? "text-emerald-950" : "text-amber-900"}`}
-            >
+            <p className="text-xs text-amber-950" role="status">
+              {created.email.status === "QUEUED"
+                ? "Queued. This is not a delivery receipt."
+                : created.email.status === "FAILED"
+                  ? "Failed. The invitation was not queued."
+                  : created.email.status === "NOT_REQUESTED"
+                    ? "Not queued. No email was requested."
+                    : "Not queued. No invitation template is active."}{" "}
               {created.email.message}
             </p>
           </div>
@@ -286,6 +295,8 @@ export function ApplicationMetPanel({
           </form>
         )}
 
+        <AssessmentNotices jobs={notices} />
+
         <div>
           <h3 className="mb-2 text-sm font-semibold">MET attempts</h3>
           {attempts.length === 0 ? (
@@ -369,5 +380,39 @@ export function ApplicationMetPanel({
         </div>
       </div>
     </AdmissionsSectionCard>
+  );
+}
+
+function AssessmentNotices({ jobs }: { jobs: AdmissionCommunicationJob[] }) {
+  const notices = jobs.flatMap((job) => {
+    const kind = assessmentNoticeKind(job);
+    return kind ? [{ job, kind }] : [];
+  });
+  if (notices.length === 0) return null;
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-semibold">Student notifications</h3>
+      <ul className="space-y-2">
+        {notices.map(({ job, kind }) => {
+          const label = staffEmailDeliveryLabel({
+            status: job.status,
+            providerMessageId: job.provider_message_id,
+          });
+          return (
+            <li key={job.id} className="rounded border border-[var(--issm-border)] px-3 py-2 text-sm">
+              <p className="m-0 font-medium">
+                {kind} · {label}
+              </p>
+              <p className="m-0 text-xs text-[var(--issm-muted)]">
+                {job.recipient_address_redacted ?? "Applicant"} · {formatDateTime(job.created_at)}
+              </p>
+              {label === "Failed" && job.last_error_category ? (
+                <p className="m-0 text-xs text-red-700">{job.last_error_category}</p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

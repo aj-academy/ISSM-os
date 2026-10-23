@@ -583,6 +583,13 @@ export async function getAssessmentCenterSnapshot() {
     delivery_mode: item.delivery_mode,
     max_marks: item.delivery_mode === "HTML" ? item.pass_mark : (maxMarks.get(item.id) ?? 0),
   }));
+  const schemaProbe = await supabase
+    .from("admission_met_tests")
+    .select("delivery_mode")
+    .eq("institution_id", institutionId)
+    .limit(1);
+  const assessmentSchemaReady = !(schemaProbe.error && isMissingColumn(schemaProbe.error));
+
   return {
     tests: tests.map((item) => ({
       ...item,
@@ -591,5 +598,6 @@ export async function getAssessmentCenterSnapshot() {
     })),
     attempts,
     stats: summarizeAssessmentCenter(catalog, attempts),
+    assessmentSchemaReady,
   };
 }
