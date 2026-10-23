@@ -50,6 +50,11 @@ export type MetRunnerSession = {
   /** Server clock at response time, for client skew correction. */
   serverNow: string;
   totalMarks: number;
+  deliveryMode: "NATIVE" | "HTML";
+  htmlDocument: string | null;
+  cameraRequired: boolean;
+  monitorTabSwitch: boolean;
+  monitorFullscreen: boolean;
   questions: MetRunnerQuestion[];
   /** Previously autosaved answers, keyed by question id. */
   answers: Record<string, string[]>;
@@ -58,14 +63,39 @@ export type MetRunnerSession = {
 export type MetResultSummary = {
   title: string;
   status: "SUBMITTED" | "PENDING_REVIEW";
-  /** Null while PENDING_REVIEW. */
-  score: number | null;
-  maxScore: number | null;
-  percentage: number | null;
-  result: "PASS" | "FAIL" | null;
+  /** Always null for applicants. Official marks stay on the staff record. */
+  score: null;
+  maxScore: null;
+  percentage: null;
+  result: null;
   submittedAt: string | null;
   autoSubmitted: boolean;
 };
+
+/** Applicant-facing result. Scores, pass/fail, and evaluator remarks are removed. */
+export function redactApplicantAssessmentResult(input: {
+  title: string;
+  status: string;
+  submittedAt: string | null;
+  autoSubmitted: boolean;
+  score?: number | null;
+  maxScore?: number | null;
+  percentage?: number | null;
+  result?: string | null;
+  evaluatorRemarks?: string | null;
+  clientReportedScore?: number | null;
+}): MetResultSummary {
+  return {
+    title: input.title,
+    status: input.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SUBMITTED",
+    score: null,
+    maxScore: null,
+    percentage: null,
+    result: null,
+    submittedAt: input.submittedAt,
+    autoSubmitted: Boolean(input.autoSubmitted),
+  };
+}
 
 export type MetUnavailableReason = "NOT_YET" | "EXPIRED" | "CANCELLED";
 
@@ -75,6 +105,11 @@ export type MetPublicView = {
   durationMinutes: number;
   questionCount: number;
   totalMarks: number;
+  deliveryMode: "NATIVE" | "HTML";
+  instructions: string | null;
+  cameraRequired: boolean;
+  monitorTabSwitch: boolean;
+  monitorFullscreen: boolean;
   availableFrom: string | null;
   availableUntil: string | null;
   serverNow: string;
@@ -107,10 +142,19 @@ export type MetAttemptStaffRow = {
   max_score: number | null;
   percentage: number | null;
   result: "PASS" | "FAIL" | null;
+  score_verification: "SERVER" | "PENDING_REVIEW" | "UNVERIFIED" | null;
+  client_reported_score: number | null;
+  monitoring_events: number;
   auto_submitted: boolean;
   created_at: string;
   /** Configured test pass mark, used to re-check a stored result. */
   pass_mark: number | null;
+  application_id?: string | null;
+  client_reported_max?: number | null;
+  evaluation_status?: "NONE" | "DRAFT" | "FINAL" | null;
+  evaluator_remarks?: string | null;
+  draft_score?: number | null;
+  draft_max_score?: number | null;
 };
 
 export type MetAttemptStaffAnswer = {
@@ -122,9 +166,15 @@ export type MetAttemptStaffAnswer = {
   correct_answer: unknown[];
   marks_awarded: number | null;
   is_correct: boolean | null;
+  difficulty?: string | null;
+  is_required?: boolean;
+  proposed_marks?: number | null;
+  evaluator_note?: string | null;
 };
 
 export type MetAttemptStaffDetail = MetAttemptStaffRow & {
+  delivery_mode: "NATIVE" | "HTML";
+  submission_preview: string | null;
   answers: MetAttemptStaffAnswer[];
 };
 

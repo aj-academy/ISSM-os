@@ -25,6 +25,7 @@ const MET_PATH = "/admissions/applications/met-tests";
 function revalidateMet(testId?: string) {
   revalidatePath(MET_PATH);
   revalidatePath("/admissions/applications");
+  revalidatePath("/admissions/assessments");
   if (testId) revalidatePath(`${MET_PATH}/${testId}`);
 }
 
@@ -82,6 +83,7 @@ export async function createMetTestAction(formData: FormData) {
           : undefined,
         passMark: payload.passMark ? Number(payload.passMark) : undefined,
         attemptsAllowed: payload.attemptsAllowed ? Number(payload.attemptsAllowed) : undefined,
+        deliveryMode: payload.deliveryMode === "HTML" ? "HTML" : "NATIVE",
       },
       String(formData.get("institutionId") ?? ""),
     ),
@@ -112,6 +114,14 @@ export async function updateMetTestDraftAction(formData: FormData) {
           payload.randomizeQuestions !== undefined
             ? String(payload.randomizeQuestions) === "true"
             : undefined,
+        instructions: payload.instructions !== undefined ? String(payload.instructions) : undefined,
+        htmlSource: payload.htmlSource !== undefined ? String(payload.htmlSource) : undefined,
+        cameraRequired:
+          payload.cameraRequired !== undefined ? String(payload.cameraRequired) === "true" : undefined,
+        monitorTabSwitch:
+          payload.monitorTabSwitch !== undefined ? String(payload.monitorTabSwitch) === "true" : undefined,
+        monitorFullscreen:
+          payload.monitorFullscreen !== undefined ? String(payload.monitorFullscreen) === "true" : undefined,
       },
       String(formData.get("institutionId") ?? ""),
     ),

@@ -13,6 +13,7 @@ import {
   type AdmissionCommunicationChannel,
   type AdmissionCommunicationRecipientType,
 } from "@/lib/admissions/communications/policy";
+import { defaultTemplateByCode } from "@/lib/admissions/communications/default-templates";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager, type AdmissionsAccessContext } from "@/server/authz/admissions";
@@ -576,4 +577,111 @@ export async function applyEmailJobDeliveryStatus(input: {
     .select("id");
   if (error || !data || data.length === 0) return "NOT_FOUND";
   return "UPDATED";
+}
+
+/**
+ * Queues the one-time assessment submission acknowledgment.
+ * A failed queue does not undo the submission. The idempotency key stops retries
+ * from sending a second email. The body never includes marks or a result.
+ */
+export async function queueAssessmentSubmittedEmail(input: {
+  institutionId: string;
+  applicationId: string;
+  applicantId: string;
+  attemptId: string;
+  assessmentName: string;
+  submittedAt: string;
+}): Promise<"QUEUED" | "ALREADY_QUEUED" | "SKIPPED" | "FAILED"> {
+  const template = defaultTemplateByCode("ASSESSMENT_SUBMITTED");
+  if (!template) return "FAILED";
+  const service = createServiceRoleClient();
+  const idempotencyKey = `assessment-submitted:${input.attemptId}`;
+
+  const { data: existing } = await service
+    .from("admission_communication_jobs")
+    .select("id")
+    .eq("institution_id", input.institutionId)
+    .eq("idempotency_key", idempotencyKey)
+    .maybeSingle();
+  if (existing) return "ALREADY_QUEUED";
+
+  let templateId: string | null = null;
+  const { data: found } = await service
+    .from("admission_communication_templates")
+    .select("id")
+    .eq("institution_id", input.institutionId)
+    .eq("code", template.code)
+    .eq("channel", "EMAIL")
+    .eq("active", true)
+    .maybeSingle();
+  templateId = (found?.id as string | undefined) ?? null;
+  if (!templateId) {
+    const inserted = await service
+      .from("admission_communication_templates")
+      .insert({
+        institution_id: input.institutionId,
+        code: template.code,
+        name: template.name,
+        channel: "EMAIL",
+        active: true,
+        subject: template.subject,
+        body_text: template.bodyText,
+        body_html: null,
+        variable_map: {},
+      })
+      .select("id")
+      .maybeSingle();
+    if (inserted.error?.code === "23505") {
+      const again = await service
+        .from("admission_communication_templates")
+        .select("id")
+        .eq("institution_id", input.institutionId)
+        .eq("code", template.code)
+        .eq("active", true)
+        .maybeSingle();
+      templateId = (again.data?.id as string | undefined) ?? null;
+    } else if (inserted.error) {
+      logger.warn("Assessment acknowledgment template was not installed", { code: inserted.error.code });
+      return "SKIPPED";
+    } else {
+      templateId = (inserted.data?.id as string | undefined) ?? null;
+    }
+  }
+  if (!templateId) return "SKIPPED";
+
+  const applicant = await loadInstitutionApplicant(service, input.institutionId, input.applicantId);
+  const email = applicant?.email?.trim();
+  if (!email) return "SKIPPED";
+
+  const submitted = new Date(input.submittedAt);
+  const assessmentAt = Number.isNaN(submitted.getTime())
+    ? input.submittedAt
+    : submitted.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+
+  const { error } = await service.from("admission_communication_jobs").insert({
+    institution_id: input.institutionId,
+    domain_event_id: null,
+    rule_id: null,
+    template_id: templateId,
+    channel: "EMAIL",
+    status: "PENDING",
+    recipient_type: "APPLICANT",
+    recipient_key: `applicant:${input.applicantId}:email`,
+    recipient_address_redacted: redactRecipientAddress(email, "EMAIL"),
+    lead_id: null,
+    application_id: input.applicationId,
+    idempotency_key: idempotencyKey,
+    scheduled_for: new Date().toISOString(),
+    trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
+    variable_overrides: sanitizeVariableOverrides({
+      assessment_name: input.assessmentName.slice(0, 200),
+      assessment_at: assessmentAt,
+    }),
+  });
+  if (error?.code === "23505") return "ALREADY_QUEUED";
+  if (error) {
+    logger.warn("Assessment acknowledgment was not queued", { code: error.code });
+    return "FAILED";
+  }
+  return "QUEUED";
 }

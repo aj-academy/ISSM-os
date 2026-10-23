@@ -158,9 +158,11 @@ export async function buildTemplateVars(
     job.variable_overrides && typeof job.variable_overrides === "object"
       ? (job.variable_overrides as Record<string, unknown>)
       : {};
+  const overrideKeys = new Set<string>();
   for (const [key, value] of Object.entries(overrides)) {
     if (typeof value === "string" && value.trim()) {
       vars[key] = value.trim();
+      overrideKeys.add(key);
     }
   }
 
@@ -185,7 +187,9 @@ export async function buildTemplateVars(
       payload = (event.payload as Record<string, unknown> | null) ?? {};
     }
   }
-  vars.status = payloadString(payload, "status") ?? payloadString(payload, "decision");
+  if (!overrideKeys.has("status")) {
+    vars.status = payloadString(payload, "status") ?? payloadString(payload, "decision");
+  }
   vars.document_name =
     payloadString(payload, "document_name") ??
     payloadString(payload, "document_type_name") ??
@@ -339,6 +343,7 @@ export async function buildTemplateVars(
         .limit(1);
       vars.interview_at = formatTemplateDateTime(interviews?.[0]?.scheduled_at ?? null, timeZone);
 
+      if (!overrideKeys.has("assessment_at")) {
       const attemptId = payloadString(payload, "assessment_attempt_id");
       const metAttemptId = payloadString(payload, "met_attempt_id");
       let attemptQuery = service
@@ -373,6 +378,7 @@ export async function buildTemplateVars(
           (met?.available_from as string | null) ?? (met?.created_at as string | null) ?? null,
           timeZone,
         );
+      }
       }
 
       if (referencesVariable(options.templateTexts, "missing_documents")) {

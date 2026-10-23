@@ -7,6 +7,13 @@ import type {
   AdmissionMetTestDetail,
   AdmissionMetTestListItem,
 } from "@/lib/admissions/met-tests";
+import { htmlAssessmentPublishErrors } from "@/lib/admissions/html-assessment";
+import {
+  summarizeAssessmentCenter,
+  countsForTest,
+  type AssessmentAttemptSnapshot,
+  type AssessmentTestSnapshot,
+} from "@/lib/admissions/assessment-center";
 import { sortMetAnswerKeyByOptions } from "@/lib/admissions/met-runner";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -29,6 +36,30 @@ function requireConfigured() {
   }
 }
 
+const TEST_COLUMNS =
+  "id, institution_id, code, title, description, status, duration_minutes, pass_mark, attempts_allowed, available_from, available_until, auto_submit_on_timeout, randomize_questions, created_at, updated_at";
+const TEST_CENTER_COLUMNS =
+  TEST_COLUMNS +
+  ", delivery_mode, html_source, instructions, camera_required, monitor_tab_switch, monitor_fullscreen, content_version";
+
+function isMissingColumn(error: { message?: string; code?: string } | null) {
+  const message = error?.message ?? "";
+  return error?.code === "42703" || error?.code === "PGRST204" || /column .* does not exist/i.test(message);
+}
+
+function mapTestRow(row: Record<string, unknown>): AdmissionMetTestListItem {
+  return {
+    ...(row as AdmissionMetTestListItem),
+    delivery_mode: row.delivery_mode === "HTML" ? "HTML" : "NATIVE",
+    html_source: (row.html_source as string | null) ?? null,
+    instructions: (row.instructions as string | null) ?? null,
+    camera_required: Boolean(row.camera_required),
+    monitor_tab_switch: row.monitor_tab_switch == null ? true : Boolean(row.monitor_tab_switch),
+    monitor_fullscreen: Boolean(row.monitor_fullscreen),
+    content_version: Number(row.content_version ?? 1),
+  };
+}
+
 function mapWriteError(error: { message?: string; code?: string } | null, conflict: string) {
   if (error?.code === "23505") throw new AppError("CONFLICT", conflict);
   logger.error("Admissions MET test mutation failed", { code: error?.code ?? "UNKNOWN" });
@@ -47,6 +78,7 @@ function mapQuestionRow(row: Record<string, unknown>): AdmissionMetQuestion {
     explanation: (row.explanation as string | null) ?? null,
     section_label: (row.section_label as string | null) ?? null,
     difficulty: (row.difficulty as string | null) ?? null,
+    is_required: row.is_required == null ? true : Boolean(row.is_required),
     sort_order: Number(row.sort_order ?? 0),
   };
 }
@@ -55,16 +87,23 @@ export async function listMetTests(): Promise<AdmissionMetTestListItem[]> {
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const extended = await supabase
     .from("admission_met_tests")
-    .select(
-      "id, institution_id, code, title, description, status, duration_minutes, pass_mark, attempts_allowed, available_from, available_until, auto_submit_on_timeout, randomize_questions, created_at, updated_at",
-    )
+    .select(TEST_CENTER_COLUMNS as unknown as typeof TEST_COLUMNS)
     .eq("institution_id", ctx.session.user.institution_id)
     .neq("status", "ARCHIVED")
     .order("updated_at", { ascending: false });
-  if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []) as AdmissionMetTestListItem[];
+  const result =
+    extended.error && isMissingColumn(extended.error)
+      ? await supabase
+          .from("admission_met_tests")
+          .select(TEST_COLUMNS)
+          .eq("institution_id", ctx.session.user.institution_id)
+          .neq("status", "ARCHIVED")
+          .order("updated_at", { ascending: false })
+      : extended;
+  if (result.error) throw new AppError("INTERNAL_ERROR");
+  return ((result.data ?? []) as unknown as Record<string, unknown>[]).map((row) => mapTestRow(row));
 }
 
 export async function getMetTestDetail(testId: string): Promise<AdmissionMetTestDetail> {
@@ -92,7 +131,7 @@ export async function getMetTestDetail(testId: string): Promise<AdmissionMetTest
   if (qError) throw new AppError("INTERNAL_ERROR");
 
   return {
-    ...(test as AdmissionMetTestListItem),
+    ...mapTestRow(test as Record<string, unknown>),
     questions: (questions ?? []).map((row) => mapQuestionRow(row as Record<string, unknown>)),
   };
 }
@@ -105,6 +144,7 @@ export async function createMetTest(
     durationMinutes?: number;
     passMark?: number;
     attemptsAllowed?: number;
+    deliveryMode?: "NATIVE" | "HTML";
   },
   clientInstitutionId: string,
 ): Promise<AdmissionMetTestListItem> {
@@ -129,13 +169,40 @@ export async function createMetTest(
       duration_minutes: input.durationMinutes ?? 60,
       pass_mark: input.passMark ?? 40,
       attempts_allowed: input.attemptsAllowed ?? 1,
+      delivery_mode: input.deliveryMode === "HTML" ? "HTML" : "NATIVE",
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
     })
     .select("*")
     .single();
+  if (error && isMissingColumn(error)) {
+    if (input.deliveryMode === "HTML") {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "HTML assessments need the assessment center migration before they can be saved.",
+      );
+    }
+    const retry = await supabase
+      .from("admission_met_tests")
+      .insert({
+        institution_id: institutionId,
+        code,
+        title,
+        description: input.description?.trim() || null,
+        status: "DRAFT",
+        duration_minutes: input.durationMinutes ?? 60,
+        pass_mark: input.passMark ?? 40,
+        attempts_allowed: input.attemptsAllowed ?? 1,
+        created_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      })
+      .select("*")
+      .single();
+    if (retry.error) mapWriteError(retry.error, "A MET test with this code already exists.");
+    return mapTestRow(retry.data as Record<string, unknown>);
+  }
   if (error) mapWriteError(error, "A MET test with this code already exists.");
-  return row as AdmissionMetTestListItem;
+  return mapTestRow(row as Record<string, unknown>);
 }
 
 export async function updateMetTestDraft(
@@ -151,6 +218,11 @@ export async function updateMetTestDraft(
     availableUntil?: string | null;
     autoSubmitOnTimeout?: boolean;
     randomizeQuestions?: boolean;
+    instructions?: string | null;
+    htmlSource?: string | null;
+    cameraRequired?: boolean;
+    monitorTabSwitch?: boolean;
+    monitorFullscreen?: boolean;
   },
   clientInstitutionId: string,
 ): Promise<AdmissionMetTestListItem> {
@@ -182,6 +254,16 @@ export async function updateMetTestDraft(
   if (input.availableUntil !== undefined) patch.available_until = input.availableUntil;
   if (input.autoSubmitOnTimeout !== undefined) patch.auto_submit_on_timeout = input.autoSubmitOnTimeout;
   if (input.randomizeQuestions !== undefined) patch.randomize_questions = input.randomizeQuestions;
+  if (input.instructions !== undefined) patch.instructions = input.instructions?.trim() || null;
+  if (input.htmlSource !== undefined) {
+    if ((input.htmlSource?.length ?? 0) > 400_000) {
+      throw new AppError("VALIDATION_ERROR", "HTML is too large to save.");
+    }
+    patch.html_source = input.htmlSource;
+  }
+  if (input.cameraRequired !== undefined) patch.camera_required = input.cameraRequired;
+  if (input.monitorTabSwitch !== undefined) patch.monitor_tab_switch = input.monitorTabSwitch;
+  if (input.monitorFullscreen !== undefined) patch.monitor_fullscreen = input.monitorFullscreen;
 
   const { data: row, error } = await supabase
     .from("admission_met_tests")
@@ -191,9 +273,39 @@ export async function updateMetTestDraft(
     .eq("status", "DRAFT")
     .select("*")
     .single();
+  if (error && isMissingColumn(error)) {
+    const needsMigration =
+      Boolean(input.htmlSource?.trim()) ||
+      input.cameraRequired === true ||
+      input.monitorFullscreen === true ||
+      Boolean(input.instructions?.trim());
+    if (needsMigration) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Those assessment settings need the assessment center migration before they can be saved.",
+      );
+    }
+    const basePatch = { ...patch };
+    delete basePatch.instructions;
+    delete basePatch.html_source;
+    delete basePatch.camera_required;
+    delete basePatch.monitor_tab_switch;
+    delete basePatch.monitor_fullscreen;
+    const retry = await supabase
+      .from("admission_met_tests")
+      .update(basePatch)
+      .eq("id", input.id)
+      .eq("institution_id", institutionId)
+      .eq("status", "DRAFT")
+      .select("*")
+      .single();
+    if (retry.error) mapWriteError(retry.error, "A MET test with this code already exists.");
+    if (!retry.data) throw new AppError("CONFLICT", "Only draft MET tests can be edited.");
+    return mapTestRow(retry.data as Record<string, unknown>);
+  }
   if (error) mapWriteError(error, "A MET test with this code already exists.");
   if (!row) throw new AppError("CONFLICT", "Only draft MET tests can be edited.");
-  return row as AdmissionMetTestListItem;
+  return mapTestRow(row as Record<string, unknown>);
 }
 
 export async function saveMetQuestions(
@@ -250,6 +362,12 @@ export async function saveMetQuestions(
         );
       }
       return { ...q, correct_answer: sortMetAnswerKeyByOptions(options, Array.from(new Set(key.map(String)))) };
+    } else if (q.difficulty === "SHORT_ANSWER") {
+      if ((q.correct_answer ?? []).length !== 1 || !String(q.correct_answer?.[0] ?? "").trim()) {
+        throw new AppError("VALIDATION_ERROR", "Short-answer questions need one exact correct answer.");
+      }
+    } else if (q.difficulty === "DESCRIPTIVE") {
+      return { ...q, correct_answer: [], question_type: "SHORT_TEXT" as const };
     } else if (q.question_type === "NUMBER") {
       if (key.length !== 1 || !Number.isFinite(Number(key[0])) || String(key[0]).trim() === "") {
         throw new AppError("VALIDATION_ERROR", "Number questions need exactly one numeric correct answer.");
@@ -267,27 +385,34 @@ export async function saveMetQuestions(
 
   if (questions.length === 0) return [];
 
-  const { data: inserted, error } = await supabase
-    .from("admission_met_questions")
-    .insert(
-      questions.map((q, index) => ({
-        institution_id: institutionId,
-        test_id: testId,
-        question_type: q.question_type,
-        prompt: q.prompt.trim(),
-        options: q.options ?? [],
-        correct_answer: q.correct_answer ?? [],
-        marks: q.marks ?? 1,
-        negative_marks: q.negative_marks ?? 0,
-        explanation: q.explanation?.trim() || null,
-        section_label: q.section_label?.trim() || null,
-        difficulty: q.difficulty?.trim() || null,
-        sort_order: q.sort_order ?? index,
-      })),
-    )
-    .select("*");
-  if (error) mapWriteError(error, "Unable to save MET questions.");
-  return (inserted ?? []).map((row) => mapQuestionRow(row as Record<string, unknown>));
+  const rows = questions.map((q, index) => ({
+    institution_id: institutionId,
+    test_id: testId,
+    question_type: q.question_type,
+    prompt: q.prompt.trim(),
+    options: q.options ?? [],
+    correct_answer: q.correct_answer ?? [],
+    marks: q.marks ?? 1,
+    negative_marks: q.negative_marks ?? 0,
+    explanation: q.explanation?.trim() || null,
+    section_label: q.section_label?.trim() || null,
+    difficulty: q.difficulty?.trim() || null,
+    is_required: q.is_required !== false,
+    sort_order: q.sort_order ?? index,
+  }));
+  let insertedResult = await supabase.from("admission_met_questions").insert(rows).select("*");
+  if (insertedResult.error && isMissingColumn(insertedResult.error)) {
+    insertedResult = await supabase
+      .from("admission_met_questions")
+      .insert(rows.map(({ is_required: _required, ...row }) => row))
+      .select("*");
+  }
+  if (insertedResult.error) mapWriteError(insertedResult.error, "Unable to save MET questions.");
+  const saved = (insertedResult.data ?? []).map((row) => mapQuestionRow(row as Record<string, unknown>));
+  if (saved.length !== rows.length) {
+    throw new AppError("INTERNAL_ERROR", "The questions were not stored.");
+  }
+  return saved;
 }
 
 export async function publishMetTest(testId: string, clientInstitutionId: string): Promise<AdmissionMetTestListItem> {
@@ -299,7 +424,7 @@ export async function publishMetTest(testId: string, clientInstitutionId: string
 
   const { data: test } = await supabase
     .from("admission_met_tests")
-    .select("id, status")
+    .select("*")
     .eq("id", testId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -308,26 +433,39 @@ export async function publishMetTest(testId: string, clientInstitutionId: string
     throw new AppError("CONFLICT", "Only draft MET tests can be published.");
   }
 
-  const { count, error: countError } = await supabase
-    .from("admission_met_questions")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .eq("test_id", testId);
-  if (countError) throw new AppError("INTERNAL_ERROR");
-  if (!count || count < 1) {
-    throw new AppError("VALIDATION_ERROR", "Add at least one question before publishing.");
+  const deliveryMode = test.delivery_mode === "HTML" ? "HTML" : "NATIVE";
+  if (deliveryMode === "HTML") {
+    const problems = htmlAssessmentPublishErrors((test.html_source as string | null) ?? null, {
+      cameraRequired: Boolean(test.camera_required),
+    });
+    if (problems.length > 0) throw new AppError("VALIDATION_ERROR", problems[0]);
+  } else {
+    const { count, error: countError } = await supabase
+      .from("admission_met_questions")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("test_id", testId);
+    if (countError) throw new AppError("INTERNAL_ERROR");
+    if (!count || count < 1) {
+      throw new AppError("VALIDATION_ERROR", "Add at least one question before publishing.");
+    }
+  }
+
+  const patch: Record<string, unknown> = { status: "PUBLISHED", updated_by: ctx.session.user.id };
+  if (typeof test.content_version === "number") {
+    patch.content_version = Number(test.content_version) + 1;
   }
 
   const { data: row, error } = await supabase
     .from("admission_met_tests")
-    .update({ status: "PUBLISHED", updated_by: ctx.session.user.id })
+    .update(patch)
     .eq("id", testId)
     .eq("institution_id", institutionId)
     .eq("status", "DRAFT")
     .select("*")
     .single();
   if (error || !row) throw new AppError("CONFLICT", "Unable to publish MET test.");
-  return row as AdmissionMetTestListItem;
+  return mapTestRow(row as Record<string, unknown>);
 }
 
 export async function archiveMetTest(testId: string, clientInstitutionId: string): Promise<AdmissionMetTestListItem> {
@@ -345,7 +483,7 @@ export async function archiveMetTest(testId: string, clientInstitutionId: string
     .select("*")
     .single();
   if (error || !row) throw new AppError("NOT_FOUND", "MET test was not found.");
-  return row as AdmissionMetTestListItem;
+  return mapTestRow(row as Record<string, unknown>);
 }
 
 export async function duplicateMetTest(
@@ -363,11 +501,95 @@ export async function duplicateMetTest(
       durationMinutes: detail.duration_minutes,
       passMark: detail.pass_mark,
       attemptsAllowed: detail.attempts_allowed,
+      deliveryMode: detail.delivery_mode,
     },
     clientInstitutionId,
   );
-  if (detail.questions.length > 0) {
+  if (
+    detail.delivery_mode === "HTML" ||
+    detail.instructions ||
+    detail.camera_required ||
+    detail.monitor_fullscreen ||
+    detail.html_source
+  ) {
+    await updateMetTestDraft(
+      {
+        id: created.id,
+        instructions: detail.instructions,
+        htmlSource: detail.html_source,
+        cameraRequired: detail.camera_required,
+        monitorTabSwitch: detail.monitor_tab_switch,
+        monitorFullscreen: detail.monitor_fullscreen,
+      },
+      clientInstitutionId,
+    );
+  }
+  if (detail.questions.length > 0 && detail.delivery_mode !== "HTML") {
     await saveMetQuestions(created.id, detail.questions, clientInstitutionId);
   }
   return created;
+}
+
+export async function getAssessmentCenterSnapshot() {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const tests = await listMetTests();
+  const attemptColumns = "id, met_test_id, application_id, status, result, score_verification";
+  const extendedAttempts = await supabase
+    .from("admission_met_attempts")
+    .select(attemptColumns as "id, met_test_id, application_id, status, result")
+    .eq("institution_id", institutionId);
+  const attemptQuery =
+    extendedAttempts.error && isMissingColumn(extendedAttempts.error)
+      ? await supabase
+          .from("admission_met_attempts")
+          .select("id, met_test_id, application_id, status, result")
+          .eq("institution_id", institutionId)
+      : extendedAttempts;
+  if (attemptQuery.error) throw new AppError("INTERNAL_ERROR");
+
+  const questionQuery = await supabase
+    .from("admission_met_questions")
+    .select("test_id, marks")
+    .eq("institution_id", institutionId);
+  if (questionQuery.error) throw new AppError("INTERNAL_ERROR");
+  const maxMarks = new Map<string, number>();
+  for (const row of questionQuery.data ?? []) {
+    const id = row.test_id as string;
+    maxMarks.set(id, (maxMarks.get(id) ?? 0) + Number(row.marks ?? 0));
+  }
+
+  const attempts: AssessmentAttemptSnapshot[] = ((attemptQuery.data ?? []) as unknown as Record<string, unknown>[]).map(
+    (row) => ({
+      id: row.id as string,
+      met_test_id: row.met_test_id as string,
+      application_id: row.application_id as string,
+      status: row.status as string,
+      result: (row.result as "PASS" | "FAIL" | null) ?? null,
+      score_verification:
+        (row.score_verification as AssessmentAttemptSnapshot["score_verification"]) ??
+        (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
+    }),
+  );
+  const catalog: AssessmentTestSnapshot[] = tests.map((item) => ({
+    id: item.id,
+    code: item.code,
+    title: item.title,
+    status: item.status,
+    duration_minutes: item.duration_minutes,
+    pass_mark: item.pass_mark,
+    delivery_mode: item.delivery_mode,
+    max_marks: item.delivery_mode === "HTML" ? item.pass_mark : (maxMarks.get(item.id) ?? 0),
+  }));
+  return {
+    tests: tests.map((item) => ({
+      ...item,
+      max_marks: item.delivery_mode === "HTML" ? null : (maxMarks.get(item.id) ?? 0),
+      ...countsForTest(item.id, attempts),
+    })),
+    attempts,
+    stats: summarizeAssessmentCenter(catalog, attempts),
+  };
 }

@@ -17,6 +17,7 @@ import {
 export const DOCUMENT_QUEUE_HREF = "/admissions/queues/documents";
 export const ELIGIBILITY_QUEUE_HREF = "/admissions/queues/eligibility";
 export const ASSESSMENT_QUEUE_HREF = "/admissions/queues/assessments";
+export const ASSESSMENTS_HREF = "/admissions/assessments";
 
 export type AdmissionsNavProfile =
   | "counsellor"
@@ -269,9 +270,20 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: ASSESSMENT_QUEUE_HREF,
-      label: "Assessment",
+      label: "Assessments",
       key: "assessment-queue",
       icon: "GraduationCap",
+      group: "Admissions Process",
+    },
+    showAssessmentQueue,
+  );
+  push(
+    links,
+    {
+      href: ASSESSMENTS_HREF,
+      label: "Assessment Center",
+      key: "assessment-center",
+      icon: "ClipboardList",
       group: "Admissions Process",
     },
     showAssessmentQueue,

@@ -1,8 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import {
+  isCounselorOfficialScore,
+  staffEvaluationLabel,
+} from "@/lib/admissions/assessment-evaluation";
 import { AdmissionsField, AdmissionsSectionCard, admissionsControlClassName } from "@/components/admissions/ui";
 import {
   MET_ATTEMPT_STATUS_LABELS,
@@ -309,16 +314,39 @@ export function ApplicationMetPanel({
                         : ""}
                     </p>
                   ) : null}
-                  {attempt.status === "SUBMITTED" ? (
+                  {isCounselorOfficialScore(attempt) ? (
                     <p className="mt-1">
-                      Score {attempt.score ?? "—"} / {attempt.max_score ?? "—"} ·{" "}
-                      {attempt.percentage ?? "—"}% · <strong>{attempt.result ?? "—"}</strong>
+                      {attempt.test_title ?? "Assessment"} · Official score {attempt.score ?? "—"} /{" "}
+                      {attempt.max_score ?? "—"} · {attempt.percentage ?? "—"}% ·{" "}
+                      {staffEvaluationLabel(attempt.evaluation_status)} ·{" "}
+                      <strong>{attempt.result}</strong>
                     </p>
                   ) : null}
-                  {attempt.status === "PENDING_REVIEW" ? (
+                  {attempt.status === "PENDING_REVIEW" ||
+                  attempt.score_verification === "UNVERIFIED" ||
+                  attempt.score_verification === "PENDING_REVIEW" ? (
                     <p className="mt-1 text-amber-900">
-                      Contains SHORT_TEXT answers — manual scoring required (max{" "}
-                      {attempt.max_score ?? "—"}).
+                      {attempt.score_verification === "UNVERIFIED"
+                        ? `Unverified client score ${attempt.client_reported_score ?? "—"} / ${attempt.client_reported_max ?? "—"}. ${staffEvaluationLabel(attempt.evaluation_status)}. This is not an official result.`
+                        : `Pending evaluation. Maximum ${attempt.max_score ?? "—"}. Not an official result yet.`}
+                    </p>
+                  ) : null}
+                  {attempt.monitoring_events > 0 ? (
+                    <p className="mt-1 text-xs text-amber-900">
+                      Monitoring warnings: {attempt.monitoring_events}. These do not change the result.
+                    </p>
+                  ) : null}
+                  {attempt.evaluator_remarks ? (
+                    <p className="mt-1 text-xs">Evaluator remarks: {attempt.evaluator_remarks}</p>
+                  ) : null}
+                  {attempt.status === "SUBMITTED" || attempt.status === "PENDING_REVIEW" ? (
+                    <p className="mt-2">
+                      <Link
+                        className="text-sm font-medium underline"
+                        href={`/admissions/assessments/attempts/${attempt.id}`}
+                      >
+                        Review submission
+                      </Link>
                     </p>
                   ) : null}
                   {canSend && (attempt.status === "SCHEDULED" || attempt.status === "IN_PROGRESS") ? (
