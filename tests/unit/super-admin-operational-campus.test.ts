@@ -118,6 +118,16 @@ describe("Super Admin operational campus oversight", () => {
     expect(access).toContain("user_campus_access");
   });
 
+  it("fails closed when the campus list cannot be loaded and stays in the caller institution", () => {
+    const source = read("src/server/services/campuses/access.ts");
+    expect(source).toContain('.eq("institution_id", session.user.institution_id)');
+    expect(source).toContain('throw new AppError("INTERNAL_ERROR", "Campuses could not be loaded.")');
+    expect(source).not.toContain("if (error) return [];");
+    const selector = read("src/components/layout/campus-selector.tsx");
+    expect(selector).toContain('role="alert"');
+    expect(selector).toContain("setError(result.message)");
+  });
+
   it("pages the operational directory past 200 people", () => {
     const rows = Array.from({ length: 250 }, (_, index) => ({ id: String(index) }));
     const page = pageOperationalRows(rows, 9, 25);

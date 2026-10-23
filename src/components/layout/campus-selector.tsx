@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CAMPUS_QUERY_PARAM, type CampusView } from "@/lib/campus/view-context";
 import { setCampusViewAction } from "@/server/actions/campus-view";
@@ -10,6 +10,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   const requested = searchParams.get(CAMPUS_QUERY_PARAM);
   const syncedRequest = useRef<string | null>(null);
 
@@ -19,6 +20,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
     startTransition(async () => {
       const result = await setCampusViewAction(requested);
       if (!result.ok) {
+        setError(result.message);
         const params = new URLSearchParams(searchParams.toString());
         params.delete(CAMPUS_QUERY_PARAM);
         const next = params.toString();
@@ -34,8 +36,12 @@ export function CampusSelector({ view }: { view: CampusView }) {
     const params = new URLSearchParams(searchParams.toString());
     params.set(CAMPUS_QUERY_PARAM, campusId);
     startTransition(async () => {
+      setError(null);
       const result = await setCampusViewAction(campusId);
-      if (!result.ok) return;
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
       router.push(`${pathname}?${params.toString()}`);
       router.refresh();
     });
@@ -67,6 +73,14 @@ export function CampusSelector({ view }: { view: CampusView }) {
       ) : (
         <p className="mt-1 text-[10px] text-[var(--issm-muted)]">Choose a campus before campus-sensitive changes.</p>
       )}
+      {view.campuses.length === 0 ? (
+        <p className="mt-1 text-[10px] text-[var(--issm-muted)]">No active campuses are available.</p>
+      ) : null}
+      {error ? (
+        <p className="mt-1 text-[10px] text-[var(--issm-danger)]" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

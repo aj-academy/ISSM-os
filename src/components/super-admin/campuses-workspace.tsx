@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { CampusOption } from "@/lib/campus/view-context";
 import { updateCampusAction } from "@/server/actions/campus-admin";
@@ -16,6 +17,7 @@ export function SuperAdminCampusesWorkspace({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(loadError ?? null);
+  const [confirmCampus, setConfirmCampus] = useState<CampusOption | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { name: string; displayOrder: string; status: "ACTIVE" | "INACTIVE" }>>(
     () =>
       Object.fromEntries(
@@ -31,6 +33,16 @@ export function SuperAdminCampusesWorkspace({
   );
 
   function save(campus: CampusOption) {
+    const draft = drafts[campus.id];
+    if (!draft) return;
+    if (draft.status === "INACTIVE" && campus.status !== "INACTIVE") {
+      setConfirmCampus(campus);
+      return;
+    }
+    persist(campus);
+  }
+
+  function persist(campus: CampusOption) {
     const draft = drafts[campus.id];
     if (!draft) return;
     startTransition(async () => {
@@ -67,6 +79,13 @@ export function SuperAdminCampusesWorkspace({
             </tr>
           </thead>
           <tbody>
+            {campuses.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-6 text-muted-foreground">
+                  No campuses are available for this institution.
+                </td>
+              </tr>
+            ) : null}
             {campuses.map((campus) => {
               const draft = drafts[campus.id];
               if (!draft) return null;
@@ -130,6 +149,21 @@ export function SuperAdminCampusesWorkspace({
           </tbody>
         </table>
       </div>
+      {confirmCampus ? (
+        <AcademicConfirmDialog
+          title="Deactivate campus"
+          message={`Deactivate ${confirmCampus.name}? Staff with an active assignment there must be closed first.`}
+          confirmLabel="Deactivate"
+          destructive
+          pending={pending}
+          onClose={() => setConfirmCampus(null)}
+          onConfirm={() => {
+            const campus = confirmCampus;
+            setConfirmCampus(null);
+            persist(campus);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
