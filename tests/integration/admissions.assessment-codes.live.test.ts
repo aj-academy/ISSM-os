@@ -38,7 +38,7 @@ describe("assessment code allocation", () => {
       user: decodeURIComponent(url.username),
       password: decodeURIComponent(url.password),
       database: url.pathname.replace(/^\//, ""),
-      ssl: { rejectUnauthorized: false },
+      ssl: { rejectUnauthorized: false, servername: url.hostname },
     };
     const first = new pg.Client(config);
     const second = new pg.Client(config);
