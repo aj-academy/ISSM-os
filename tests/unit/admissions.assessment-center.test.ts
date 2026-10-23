@@ -19,6 +19,7 @@ import {
   type AssessmentTestSnapshot,
 } from "@/lib/admissions/assessment-center";
 import { redactApplicantAssessmentResult } from "@/lib/admissions/met-runner";
+import { questionsReadyToSave } from "@/lib/admissions/met-tests";
 import {
   buildHtmlAssessmentDocument,
   htmlAssessmentPublishErrors,
@@ -222,5 +223,35 @@ describe("official evaluation", () => {
       JSON.stringify([{ id: "q1", value: "Because" }], null, 2),
     );
     expect(htmlSubmissionPreview({ answers: [{ id: "q1", value: "Because" }], score: 99 })).not.toContain("99");
+  });
+
+  it("keeps filled questions and drops a blank row before save", () => {
+    const ready = questionsReadyToSave([
+      {
+        question_type: "SINGLE_CHOICE",
+        prompt: "  Capital? ",
+        options: ["A", "B"],
+        correct_answer: ["A"],
+        marks: 1,
+      },
+      {
+        question_type: "SINGLE_CHOICE",
+        prompt: "   ",
+        options: ["A", "B"],
+        correct_answer: ["A"],
+        marks: 1,
+      },
+    ]);
+    expect(ready).toEqual([
+      {
+        question_type: "SINGLE_CHOICE",
+        prompt: "Capital?",
+        options: ["A", "B"],
+        correct_answer: ["A"],
+        marks: 1,
+        sort_order: 0,
+      },
+    ]);
+    expect(questionsReadyToSave([])).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import {
 import { HTML_ASSESSMENT_GUIDE, buildHtmlAssessmentDocument, htmlAssessmentPublishErrors } from "@/lib/admissions/html-assessment";
 import {
   MET_RUNNER_READY,
+  questionsReadyToSave,
   type AdmissionMetQuestion,
   type AdmissionMetTestDetail,
 } from "@/lib/admissions/met-tests";
@@ -59,6 +60,8 @@ export function AdmissionsMetTestEditor({
   const [questions, setQuestions] = useState<AdmissionMetQuestion[]>(
     test.questions.length > 0 ? test.questions : [blankQuestion(0)],
   );
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [htmlSource, setHtmlSource] = useState(test.html_source ?? "");
@@ -85,8 +88,18 @@ export function AdmissionsMetTestEditor({
 
   const [, saveAction, savePending] = useActionState(
     async (_prev: AdmissionsMetTestActionResult | null, formData: FormData) => {
-      formData.set("questionsJson", JSON.stringify(questions));
-      return run(saveMetQuestionsAction, formData);
+      const draft = questionsRef.current;
+      const ready = questionsReadyToSave(draft);
+      if (draft.length > 0 && ready.length === 0) {
+        const message = "Each question needs a prompt.";
+        setMessage(null);
+        setError(message);
+        return { ok: false as const, message };
+      }
+      formData.set("questionsJson", JSON.stringify(ready));
+      const result = await run(saveMetQuestionsAction, formData);
+      if (result.ok) setQuestions(ready.length > 0 ? ready : [blankQuestion(0)]);
+      return result;
     },
     null,
   );
@@ -377,6 +390,18 @@ export function AdmissionsMetTestEditor({
                   }}
                 />
               </AdmissionsField>
+              {canManage && test.status === "DRAFT" ? (
+                <div className="md:col-span-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setQuestions((current) => current.filter((_, item) => item !== index))}
+                  >
+                    Remove question
+                  </Button>
+                </div>
+              ) : null}
               <AdmissionsField id={`ans-${index}`} label="Correct answer(s)" className="md:col-span-2">
                 <Input
                   id={`ans-${index}`}

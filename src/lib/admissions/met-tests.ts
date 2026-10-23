@@ -55,3 +55,20 @@ export type AdmissionMetTestListItem = {
 export type AdmissionMetTestDetail = AdmissionMetTestListItem & {
   questions: AdmissionMetQuestion[];
 };
+
+/**
+ * Rows the question editor is ready to store.
+ * A trailing blank row from "Add question" is omitted so it cannot reject the
+ * questions that already have prompts. An editor with only blank rows is not a
+ * request to wipe the bank; the caller must keep that as a validation error.
+ * An empty list means every question was removed.
+ */
+export function questionsReadyToSave(questions: AdmissionMetQuestion[]): AdmissionMetQuestion[] {
+  return questions
+    .filter((question) => question.prompt.trim().length > 0)
+    .map((question, index) => ({
+      ...question,
+      prompt: question.prompt.trim(),
+      sort_order: index,
+    }));
+}

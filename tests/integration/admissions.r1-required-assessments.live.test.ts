@@ -19,7 +19,10 @@ if (databaseUrl.includes(PRODUCTION_REF)) {
 
 const configured = databaseUrl.startsWith("postgres") && !databaseUrl.includes(PRODUCTION_REF);
 
-describe.skipIf(!configured)("R1 required-assessment database enforcement", () => {
+// describe.skipIf(false) returns the unbound suite function. Calling it loses
+// `this`, and Vitest then reads runner.config during collection. Call describe
+// or describe.skip directly so the suite still runs when the DEV URL is set.
+(configured ? describe : describe.skip.bind(describe))("R1 required-assessment database enforcement", () => {
   it("rejects a MET or single legacy pass while any required assessment is unmet", async () => {
     const client = new pg.Client({
       connectionString: databaseUrl,

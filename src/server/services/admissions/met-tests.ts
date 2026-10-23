@@ -408,7 +408,11 @@ export async function saveMetQuestions(
       .select("*");
   }
   if (insertedResult.error) mapWriteError(insertedResult.error, "Unable to save MET questions.");
-  return (insertedResult.data ?? []).map((row) => mapQuestionRow(row as Record<string, unknown>));
+  const saved = (insertedResult.data ?? []).map((row) => mapQuestionRow(row as Record<string, unknown>));
+  if (saved.length !== rows.length) {
+    throw new AppError("INTERNAL_ERROR", "The questions were not stored.");
+  }
+  return saved;
 }
 
 export async function publishMetTest(testId: string, clientInstitutionId: string): Promise<AdmissionMetTestListItem> {
