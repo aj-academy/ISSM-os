@@ -56,10 +56,12 @@ describe("admissions UI foundation — navigation", () => {
     const adminConfirmedIdx = adminNav.findIndex((l) => l.key === "confirmed");
     expect(adminSelectedIdx).toBeGreaterThan(-1);
     expect(adminSelectedIdx).toBeLessThan(adminConfirmedIdx);
-    // Counsellors no longer receive Imports / Integrations / Automation in nav.
+    // Counsellors no longer receive the Operations group (Imports / Integrations / Automation / Reports).
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);
     expect(staff.some((l) => l.key === "automation")).toBe(false);
+    expect(staff.some((l) => l.key === "reports")).toBe(false);
+    expect(staff.some((l) => l.group === "Operations")).toBe(false);
     expect(staff.every((l) => Boolean(l.group))).toBe(true);
     expect(staff.some((l) => l.key === "team")).toBe(false);
     expect(staff.some((l) => l.key === "admin")).toBe(false);
@@ -83,6 +85,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(admin.some((l) => l.key === "assessment-queue")).toBe(true);
     expect(admin.find((l) => l.key === "documents-queue")?.group).toBe("Admissions Process");
     expect(admin.find((l) => l.key === "imports")?.group).toBe("Operations");
+    expect(admin.find((l) => l.key === "reports")?.group).toBe("Operations");
     expect(admin.find((l) => l.key === "team")?.group).toBe("Management");
 
     expect(resolveSidebarLinks("Counsellor", "ADMISSIONS").some((l) => l.key === "team")).toBe(
