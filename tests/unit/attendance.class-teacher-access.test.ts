@@ -89,7 +89,7 @@ describe("class teacher twice-daily authorization", () => {
     const sql = readFileSync(
       path.resolve(
         process.cwd(),
-        "supabase/migrations/20261025120000_academic_attendance_class_teacher_twice_daily.sql",
+        "supabase/migrations/20261026120000_academic_attendance_class_teacher_twice_daily.sql",
       ),
       "utf8",
     );
@@ -137,6 +137,28 @@ describe("class teacher twice-daily authorization", () => {
     expect(sql).not.toContain("drop trigger if exists academic_attendance_entries_enforce_lock");
     expect(sql).not.toContain("create or replace function public.faculty_has_assignment");
     expect(sql).not.toContain("create or replace function public.faculty_can_access_student");
+    const rosterFn = sql.slice(
+      sql.indexOf("create or replace function public.list_academic_attendance_session_roster"),
+    );
+    expect(rosterFn).toContain("enrolment.effective_from <= session.attendance_date");
+    expect(rosterFn).toContain("enrolment.effective_to is null or enrolment.effective_to >= session.attendance_date");
+    expect(rosterFn).toContain("later.effective_from > enrolment.effective_from");
+    expect(rosterFn).toContain("later.institution_id = enrolment.institution_id");
+    expect(rosterFn).toContain("profile.institution_id = enrolment.institution_id");
+    expect(rosterFn).toContain("session.institution_id = public.current_app_user_institution_id()");
+    expect(rosterFn).toContain("academic_enrolment_section_campus_visible(session.section_id)");
+    expect(rosterFn).toContain("public.academic_attendance_faculty_can_access(");
+    expect(rosterFn).toContain("session.attendance_date");
+    expect(rosterFn).not.toContain("faculty_is_current_class_teacher");
+    expect(rosterFn).not.toContain("enrolment.status = 'ACTIVE'");
+    expect(rosterFn).toContain("security definer");
+    expect(rosterFn).toContain("set search_path = public");
+    expect(sql).toContain(
+      "revoke all on function public.list_academic_attendance_session_roster(uuid) from public, anon",
+    );
+    expect(sql).toContain(
+      "grant execute on function public.list_academic_attendance_session_roster(uuid) to authenticated",
+    );
     expect(sql).not.toContain("drop index");
     expect(sql).not.toMatch(/on public\.student_profiles[\s\S]*for insert/);
   });

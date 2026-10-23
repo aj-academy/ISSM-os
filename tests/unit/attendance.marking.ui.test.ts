@@ -83,10 +83,12 @@ describe("ATT-MARK Faculty Attendance marking", () => {
     ).toBe(false);
   });
 
-  it("ATT-MARK-09 Roster uses ACTIVE enrolments", () => {
+  it("ATT-MARK-09 Roster uses the session-date enrolment window", () => {
     expect(facultyWorkspace).toContain("listSectionRosterForAttendance");
+    expect(facultyWorkspace).toContain("assertStudentsEligibleForSession");
     const entries = read("src/server/services/attendance/entries.ts");
-    expect(entries).toContain('.eq("status", "ACTIVE")');
+    expect(entries).toContain("list_academic_attendance_session_roster");
+    expect(entries).not.toContain('.eq("status", "ACTIVE")');
   });
 
   it("ATT-MARK-10 Statuses limited to Present / Absent / OD via Present + Not Present", () => {

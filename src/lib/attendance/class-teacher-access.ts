@@ -4,6 +4,21 @@ export function classTeacherCanAuthorizeMode(mode: ClassTeacherAttendanceMode) {
   return mode === "TWICE_DAILY";
 }
 
+export function classTeacherCanAccessHistoricalSession(input: {
+  mode: ClassTeacherAttendanceMode;
+  assignmentSectionId: string;
+  sessionSectionId: string;
+  status: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  attendanceDate: string;
+  timeZone: string;
+}) {
+  if (!classTeacherCanAuthorizeMode(input.mode)) return false;
+  if (input.assignmentSectionId !== input.sessionSectionId) return false;
+  return classTeacherAssignmentAuthorizesDate(input);
+}
+
 export function civilDateInTimeZone(instant: Date, timeZone: string): string | null {
   const trimmed = timeZone.trim();
   if (!trimmed || Number.isNaN(instant.getTime())) return null;

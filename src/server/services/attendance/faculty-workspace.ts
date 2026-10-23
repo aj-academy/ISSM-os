@@ -33,7 +33,10 @@ import {
   resolveAttendanceCivilDate,
   submitAttendanceSession,
 } from "@/server/services/attendance/sessions";
-import { listSectionRosterForAttendance } from "@/server/services/attendance/entries";
+import {
+  assertStudentsEligibleForSession,
+  listSectionRosterForAttendance,
+} from "@/server/services/attendance/entries";
 import { resolveOwnFacultyWeek } from "@/server/services/timetable/resolve";
 import { getInstitutionTimezone, institutionCivilToday } from "@/server/services/timetable/timezone";
 import type { AcademicAttendanceEntry, AcademicAttendanceSession } from "@/types/attendance";
@@ -581,37 +584,15 @@ export async function saveAttendanceDraftMarks(input: {
     classTeacherAssignmentId: session.class_teacher_assignment_id,
   });
 
-  const supabase = await createAuthenticatedServerClient();
-  const enrolmentIds = input.marks.map((mark) => mark.studentEnrolmentId);
-  const { data: enrolments, error: enrolmentError } = await supabase
-    .from("student_academic_enrolments")
-    .select("id, student_profile_id, programme_id, batch_id, semester_id, section_id, status")
-    .in("id", enrolmentIds)
-    .eq("institution_id", actor.user.institution_id);
-  if (enrolmentError) {
-    throw new AppError("INTERNAL_ERROR");
-  }
+  await assertStudentsEligibleForSession({
+    sessionId: input.sessionId,
+    students: input.marks.map((mark) => ({
+      studentEnrolmentId: mark.studentEnrolmentId,
+      studentProfileId: mark.studentProfileId,
+    })),
+  });
 
-  const enrolmentById = new Map(
-    (enrolments ?? []).map((row) => [String(row.id), row] as const),
-  );
-  for (const mark of input.marks) {
-    const enrolment = enrolmentById.get(mark.studentEnrolmentId);
-    if (!enrolment || enrolment.status !== "ACTIVE") {
-      throw new AppError("VALIDATION_ERROR", "Student enrolment is not active.");
-    }
-    if (enrolment.student_profile_id !== mark.studentProfileId) {
-      throw new AppError("VALIDATION_ERROR", "Enrolment does not match the student.");
-    }
-    if (
-      enrolment.programme_id !== session.programme_id ||
-      enrolment.batch_id !== session.batch_id ||
-      enrolment.semester_id !== session.semester_id ||
-      enrolment.section_id !== session.section_id
-    ) {
-      throw new AppError("VALIDATION_ERROR", "Student is not enrolled in this attendance section.");
-    }
-  }
+  const supabase = await createAuthenticatedServerClient();
 
   const nowIso = new Date().toISOString();
   const payload = input.marks.map((mark) => ({

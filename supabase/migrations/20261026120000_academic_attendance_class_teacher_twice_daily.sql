@@ -436,3 +436,88 @@ using (
       )
   )
 );
+
+-- Attendance roster for one session date.
+-- The class-teacher SELECT policies above stay limited to today's ACTIVE
+-- enrolments. They are not a historical roster and are not widened to CLOSED
+-- rows. This function is the only extra read: it returns students whose
+-- enrolment window covers this session, and only when the caller can already
+-- access that session. A later covering enrolment wins the shared boundary
+-- date created when progression stores the next start on the closed row.
+create or replace function public.list_academic_attendance_session_roster(p_session_id uuid)
+returns table (
+  enrolment_id uuid,
+  student_profile_id uuid,
+  enrolment_status text,
+  register_number text,
+  full_name text,
+  profile_status text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    enrolment.id,
+    enrolment.student_profile_id,
+    enrolment.status,
+    profile.register_number,
+    profile.full_name,
+    profile.status
+  from public.academic_attendance_sessions session
+  join public.student_academic_enrolments enrolment
+    on enrolment.institution_id = session.institution_id
+   and enrolment.programme_id = session.programme_id
+   and enrolment.batch_id = session.batch_id
+   and enrolment.semester_id = session.semester_id
+   and enrolment.section_id = session.section_id
+   and enrolment.effective_from <= session.attendance_date
+   and (enrolment.effective_to is null or enrolment.effective_to >= session.attendance_date)
+  join public.student_profiles profile
+    on profile.id = enrolment.student_profile_id
+   and profile.institution_id = enrolment.institution_id
+  where session.id = p_session_id
+    and session.institution_id = public.current_app_user_institution_id()
+    and public.current_app_user_is_active()
+    and (
+      (
+        public.is_academic_admin()
+        and public.academic_enrolment_section_campus_visible(session.section_id)
+      )
+      or (
+        public.is_faculty_coordinator()
+        and public.coordinator_has_scope(
+          session.programme_id,
+          session.batch_id,
+          session.semester_id,
+          session.section_id
+        )
+      )
+      or public.academic_attendance_faculty_can_access(
+        session.mode,
+        session.programme_id,
+        session.batch_id,
+        session.semester_id,
+        session.section_id,
+        session.subject_id,
+        session.attendance_date
+      )
+    )
+    and not exists (
+      select 1
+      from public.student_academic_enrolments later
+      where later.student_profile_id = enrolment.student_profile_id
+        and later.institution_id = enrolment.institution_id
+        and later.id <> enrolment.id
+        and later.effective_from > enrolment.effective_from
+        and later.effective_from <= session.attendance_date
+        and (later.effective_to is null or later.effective_to >= session.attendance_date)
+    );
+$$;
+
+comment on function public.list_academic_attendance_session_roster(uuid) is
+  'Session-date attendance roster. Does not grant generic student, profile, or CLOSED-enrolment visibility. Uses the session date for Class Teacher and Subject Faculty access. A later covering enrolment owns a shared boundary date.';
+
+revoke all on function public.list_academic_attendance_session_roster(uuid) from public, anon;
+grant execute on function public.list_academic_attendance_session_roster(uuid) to authenticated;

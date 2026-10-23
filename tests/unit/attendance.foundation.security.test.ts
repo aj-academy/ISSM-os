@@ -70,10 +70,11 @@ describe("ATT-FOUND Academics Attendance security contracts", () => {
     expect(migration).not.toMatch(/insert into public\.roles/i);
   });
 
-  it("roster comes from ACTIVE student_academic_enrolments", () => {
-    expect(entries).toContain("student_academic_enrolments");
-    expect(entries).toContain('.eq("status", "ACTIVE")');
-    expect(entries).toContain("Student enrolment is not active.");
+  it("roster follows the session date instead of current active enrolment", () => {
+    expect(entries).toContain("list_academic_attendance_session_roster");
+    expect(entries).toContain("Student was not enrolled in this section on the attendance date.");
+    expect(entries).not.toContain("Student enrolment is not active.");
+    expect(entries).not.toContain('.eq("status", "ACTIVE")');
     expect(entries).not.toMatch(/free.?text student name/i);
   });
 
