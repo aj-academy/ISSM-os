@@ -11,6 +11,7 @@ import {
 import {
   businessJourneySnapshotFromPanels,
   deriveBusinessJourney,
+  type AdmissionBusinessRoundId,
   type BusinessJourneyResult,
   type CounsellorDiscussionStatus,
   type FeeDiscussionStatus,
@@ -101,6 +102,7 @@ export function buildApplicationJourney(input: {
   feeDiscussionStatus?: FeeDiscussionStatus | null;
   metAttempts?: R1MetAttemptInput[];
   r1Decision?: R1DecisionValue | null;
+  stageWaivers?: readonly AdmissionBusinessRoundId[];
 }): AdmissionApplicationJourney {
   const stages = deriveApplicationLifecycleStages(input);
   const current = currentStageFromStages(stages);
@@ -120,6 +122,7 @@ export function buildApplicationJourney(input: {
       feeDiscussionStatus: input.feeDiscussionStatus ?? null,
       metAttempts: input.metAttempts,
       r1Decision: input.r1Decision,
+      stageWaivers: input.stageWaivers,
     }),
   );
   const completedStages = stages

@@ -107,6 +107,12 @@ export type BusinessJourneySnapshot = {
   offerStatus: string | null;
   confirmationStatus: string | null;
   handoverStatus: string | null;
+  /**
+   * Administrative waivers for process stages. A waiver never overrides a
+   * completed, blocked, or already not-required stage, and it never creates
+   * assessment, interview, payment, offer, confirmation, or handover evidence.
+   */
+  stageWaivers?: readonly AdmissionBusinessRoundId[];
 };
 
 export type BusinessJourneyResult = {
@@ -185,6 +191,17 @@ function markCurrent(stages: LifecycleStage[]): LifecycleStage[] {
     if (index === firstOpen) return { ...stage, state: "current" };
     return { ...stage, state: "pending" };
   });
+}
+
+function waiveProcessStage(
+  stage: LifecycleStage,
+  stageId: AdmissionBusinessRoundId,
+  waivers: readonly AdmissionBusinessRoundId[] | undefined,
+  allowed: boolean,
+): LifecycleStage {
+  if (!allowed || !waivers?.includes(stageId)) return stage;
+  if (stage.state !== "pending" && stage.state !== "current") return stage;
+  return round(stageId, "not_required", "Waived by admissions administration");
 }
 
 function round(
@@ -338,6 +355,7 @@ export function businessJourneySnapshotFromPanels(input: {
   feeDiscussionStatus?: FeeDiscussionStatus | null;
   metAttempts?: R1MetAttemptInput[];
   r1Decision?: R1DecisionValue | null;
+  stageWaivers?: readonly AdmissionBusinessRoundId[];
 }): BusinessJourneySnapshot {
   const assessment = deriveAssessmentState(input.assessmentPanel, {
     metAttempts: input.metAttempts,
@@ -359,6 +377,7 @@ export function businessJourneySnapshotFromPanels(input: {
     offerStatus: bestOfferStatus(input.offerPanel.offers),
     confirmationStatus: input.confirmationPanel.confirmation?.status ?? null,
     handoverStatus: input.handoverPanel.handover?.status ?? null,
+    stageWaivers: input.stageWaivers,
   };
 }
 
@@ -508,13 +527,32 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
     handover = round("HANDOVER", "pending");
   }
 
+  const interviewStage = waiveProcessStage(
+    interview,
+    "ROUND_2_INTERVIEW",
+    snapshot.stageWaivers,
+    true,
+  );
+  const counsellingStage = waiveProcessStage(
+    counselling,
+    "ROUND_3_COUNSELLING",
+    snapshot.stageWaivers,
+    true,
+  );
+  const feesStage = waiveProcessStage(
+    fees,
+    "ROUND_4_FEES",
+    snapshot.stageWaivers,
+    selectionReadyForFees,
+  );
+
   let rounds: LifecycleStage[] = [
     applicationRound,
     preScreening,
     met,
-    interview,
-    counselling,
-    fees,
+    interviewStage,
+    counsellingStage,
+    feesStage,
     confirmationRound,
     confirmed,
     handover,

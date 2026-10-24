@@ -9,6 +9,7 @@ import {
   type CounsellorDiscussionStatus,
   type FeeDiscussionStatus,
 } from "@/lib/admissions/business-journey";
+import { activeStageWaivers, isStageExceptionStage } from "@/lib/admissions/stage-administration";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { AdmissionApplicationStatus, AdmissionDocumentCompleteness } from "@/types/admissions";
 
@@ -45,6 +46,7 @@ export async function loadBusinessJourneySnapshots(input: {
       offerStatus: null,
       confirmationStatus: null,
       handoverStatus: null,
+      stageWaivers: [],
     });
   }
   if (ids.length === 0) return map;
@@ -75,6 +77,7 @@ export async function loadBusinessJourneySnapshots(input: {
     requiredDocuments,
     metAttempts,
     r1Decisions,
+    stageEvents,
   ] = await Promise.all([
     supabase
       .from("admission_application_documents")
@@ -166,6 +169,11 @@ export async function loadBusinessJourneySnapshots(input: {
     supabase
       .from("admission_r1_decisions")
       .select("application_id, decision")
+      .eq("institution_id", inst)
+      .in("application_id", ids),
+    supabase
+      .from("admission_journey_stage_events")
+      .select("application_id, stage_id, action, performed_at")
       .eq("institution_id", inst)
       .in("application_id", ids),
   ]);
@@ -354,6 +362,27 @@ export async function loadBusinessJourneySnapshots(input: {
   for (const row of handovers.data ?? []) {
     const snap = map.get(row.application_id as string);
     if (snap) snap.handoverStatus = String(row.status);
+  }
+
+  if (!stageEvents.error) {
+    const eventsByApp = new Map<
+      string,
+      Array<{ stageId: "ROUND_2_INTERVIEW" | "ROUND_3_COUNSELLING" | "ROUND_4_FEES"; action: "WAIVE" | "REOPEN"; performedAt: string }>
+    >();
+    for (const row of stageEvents.data ?? []) {
+      const stageId = String(row.stage_id);
+      const action = String(row.action);
+      if (!isStageExceptionStage(stageId)) continue;
+      if (action !== "WAIVE" && action !== "REOPEN") continue;
+      const id = String(row.application_id);
+      const list = eventsByApp.get(id) ?? [];
+      list.push({ stageId, action, performedAt: String(row.performed_at ?? "") });
+      eventsByApp.set(id, list);
+    }
+    for (const [id, events] of eventsByApp) {
+      const snap = map.get(id);
+      if (snap) snap.stageWaivers = activeStageWaivers(events);
+    }
   }
 
   return map;

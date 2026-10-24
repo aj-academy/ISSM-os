@@ -18,8 +18,13 @@ import { ApplicationEligibilityPanel } from "@/components/admissions/application
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
 import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
 import { ApplicationR1ProgressionPanel } from "@/components/admissions/application-r1-progression-panel";
+import { ApplicationStageAdministrationPanel } from "@/components/admissions/application-stage-administration-panel";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
 import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
+import {
+  stageEvidenceFromPanels,
+  type StageExceptionEvent,
+} from "@/lib/admissions/stage-administration";
 import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
 import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
@@ -183,6 +188,8 @@ export function AdmissionsApplicationDetail({
   metEmailTemplates = [],
   r1Decision = null,
   canWaiveR1 = false,
+  canManageStages = false,
+  stageEvents = [],
   sourceAttribution,
   timelineItems = [],
   roleLabel,
@@ -237,6 +244,8 @@ export function AdmissionsApplicationDetail({
     reason: string | null;
   } | null;
   canWaiveR1?: boolean;
+  canManageStages?: boolean;
+  stageEvents?: StageExceptionEvent[];
   sourceAttribution: SourceAttributionView;
   timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
@@ -292,6 +301,23 @@ export function AdmissionsApplicationDetail({
   const mobileDigits = (application.applicant_mobile ?? "").replace(/\D/g, "");
   const whatsappHref = mobileDigits.length >= 8 ? `https://wa.me/${mobileDigits}` : null;
 
+  const stageEvidence = stageEvidenceFromPanels({
+    applicationStatus: application.status,
+    r1Decided: r1Decision != null,
+    rounds: interviewPanel.rounds,
+    interviews: interviewPanel.interviews,
+    counsellingStatus: counsellorPanel.discussion?.status ?? null,
+    selectionDecision: selectionPanel.decision?.decision ?? null,
+    feeStatus: feePanel.discussion?.status ?? null,
+    offerStatus: offerPanel.offers.some((offer) => offer.status === "ACCEPTED")
+      ? "ACCEPTED"
+      : offerPanel.offers.some((offer) => offer.status === "ISSUED")
+        ? "ISSUED"
+        : (offerPanel.offers[0]?.status ?? null),
+    confirmationStatus: confirmationPanel.confirmation?.status ?? null,
+    handoverStatus: handoverPanel.handover?.status ?? null,
+    events: stageEvents,
+  });
   const businessJourney = deriveBusinessJourney(
     businessJourneySnapshotFromPanels({
       application,
@@ -307,6 +333,7 @@ export function AdmissionsApplicationDetail({
       feeDiscussionStatus: feePanel.discussion?.status ?? null,
       metAttempts: r1MetAttempts,
       r1Decision: r1Decision?.decision ?? null,
+      stageWaivers: stageEvidence.activeWaivers,
     }),
   );
   const stages = businessJourney.rounds;
@@ -774,6 +801,16 @@ export function AdmissionsApplicationDetail({
       <SourceAttributionPanel attribution={sourceAttribution} compact />
 
       <AdmissionsApplicationProgress stages={stages} interactive />
+
+      {canManageStages && application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
+        <ApplicationStageAdministrationPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          currentStageLabel={currentStage?.label ?? "—"}
+          evidence={stageEvidence}
+          history={stageEvents}
+        />
+      ) : null}
 
       {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
         <ApplicationR1ProgressionPanel

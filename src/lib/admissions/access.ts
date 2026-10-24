@@ -370,6 +370,27 @@ export function canManageAdmissionsLeadSources(
 }
 
 /** Admissions Admin, module admin, or global super admin. Managers cannot waive R1. */
+/**
+ * Admissions Head (module admin), Admissions Admin, and Super Admin.
+ * Managers, counsellors, and reviewers cannot move a stage by exception.
+ */
+export function canManageAdmissionStages(input: {
+  canManageTeam: boolean;
+  admissionsRole: string;
+}) {
+  if (input.canManageTeam) return true;
+  return input.admissionsRole === "ADMISSIONS_ADMIN";
+}
+
+export function assertCanManageAdmissionStages(allowed: boolean) {
+  if (!allowed) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only an Admissions Head, Admissions Admin, or Super Admin can manage an admission stage.",
+    );
+  }
+}
+
 export function canWaiveAdmissionR1(input: { canManageTeam: boolean; admissionsRole: string }) {
   if (input.canManageTeam) return true;
   return input.admissionsRole === "ADMISSIONS_ADMIN";
