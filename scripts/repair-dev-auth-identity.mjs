@@ -8,8 +8,7 @@
  *   node scripts/repair-dev-auth-identity.mjs admissions-officer
  *   node scripts/repair-dev-auth-identity.mjs unauthorized-student
  */
-import { createClient } from "@supabase/supabase-js";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import { refuseProductionIdentityWrite } from "./lib/production-identity-guard.mjs";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -78,7 +77,7 @@ async function findAuthUserByEmail(admin, email) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const key = process.argv[2];
   const target = TARGETS[key];
   if (!target) {
@@ -91,9 +90,8 @@ async function main() {
   const url = local.NEXT_PUBLIC_SUPABASE_URL;
   const secret = local.SUPABASE_SECRET_KEY;
   if (!url || !secret) throw new Error("missing supabase env");
-  if (!new URL(url).hostname.includes(PROJECT_REF) && process.env.ISSM_ALLOW_DEV_PROVISION !== "1") {
-    throw new Error("refused: not DEV project");
-  }
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [url] });
+  const { createClient } = await import("@supabase/supabase-js");
 
   const email = (ids[target.emailKey] || target.emailFallback).toLowerCase();
   let password = ids[target.passwordKey];

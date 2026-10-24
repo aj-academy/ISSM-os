@@ -9,8 +9,7 @@
  *
  * Does not print secrets. Safe to re-run (tagged DEV-UAT rows).
  */
-import { createClient } from "@supabase/supabase-js";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import { refuseProductionIdentityWrite } from "./lib/production-identity-guard.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -30,10 +29,7 @@ function loadEnvFile(file) {
 }
 
 function assertDevProject(url) {
-  const host = new URL(url).host;
-  if (host.includes(PROJECT_REF)) return;
-  if (process.env.ISSM_ALLOW_DEV_PROVISION === "1") return;
-  throw new Error(`refused: DEV project only (${PROJECT_REF})`);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [url] });
 }
 
 async function tableExists(admin, name) {
@@ -66,7 +62,8 @@ async function userIdByEmail(admin, email) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
+  const { createClient } = await import("@supabase/supabase-js");
   const env = {
     ...loadEnvFile(path.join(ROOT, ".env")),
     ...loadEnvFile(path.join(ROOT, ".env.local")),
