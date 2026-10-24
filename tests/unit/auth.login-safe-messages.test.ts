@@ -30,8 +30,11 @@ describe("auth login safety and landings", () => {
   it("ships DEV-only identity audit/repair scripts that redact secrets", () => {
     expect(audit).toContain("Never prints passwords");
     expect(audit).toContain("ulfpefapjpglqrqbmgxp");
+    const guard = read("scripts/lib/production-identity-guard.mjs");
     expect(repair).toContain("Never prints passwords");
     expect(repair).toContain("password=[REDACTED]");
-    expect(repair).toContain("refused: not DEV project");
+    expect(repair).toContain("refuseProductionIdentityWrite");
+    expect(repair).not.toMatch(/ISSM_ALLOW_DEV_PROVISION === "1"/);
+    expect(guard).toContain("refused: production identity write is blocked");
   });
 });
