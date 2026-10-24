@@ -11,7 +11,7 @@ import {
   listStudentDailyPresence,
   listStudentSubjectAttendance,
 } from "@/server/services/attendance/calculation";
-import { getOwnStudentProfile } from "@/server/services/student-management/students";
+import { getOwnStudentProfile } from "@/server/services/student-management/own-student-profile";
 
 export const dynamic = "force-dynamic";
 

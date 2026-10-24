@@ -19,6 +19,16 @@
 -- from 20261006150000, and drop the two functions added below.
 --   drop function if exists public.ensure_own_placement_journey_identity();
 --   drop function if exists public.placement_own_journey_identity_state();
+-- Restoring the previous body is not a data rollback. Identities created by
+-- ensure_own_placement_journey_identity or respond_to_placement_drive stay.
+--
+-- Schema cache: placement_current_student_identity_id() keeps the same
+-- signature. placement_own_journey_identity_state() and
+-- ensure_own_placement_journey_identity() are new. The statement at the end
+-- of this file runs: notify pgrst, 'reload schema'
+-- It reloads the API schema cache only. It does not notify users.
+-- There is one zero-argument signature for each function, so PostgREST has
+-- no overload to choose between.
 
 create or replace function public.placement_current_student_identity_id()
 returns uuid
@@ -145,3 +155,6 @@ grant execute on function public.ensure_own_placement_journey_identity() to auth
 
 comment on function public.ensure_own_placement_journey_identity() is
   'SECURITY DEFINER. Volatile. Idempotent. Creates the caller journey identity for an existing active profile via resolve_placement_journey_identity. Does not create profiles or auth users. Not used by opportunity listing.';
+
+-- SQL Editor applies do not always reload PostgREST. This is the schema cache, not a user notification.
+notify pgrst, 'reload schema';

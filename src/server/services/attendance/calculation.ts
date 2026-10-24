@@ -6,7 +6,12 @@ import {
   isConductedForCalculation,
   normalizeThresholdPercent,
 } from "@/lib/attendance/policy";
-import { keepStudentAttendanceHistoryRow } from "@/lib/attendance/student-history";
+import {
+  compareStudentAttendanceHistoryRows,
+  foldStudentDailyPresence,
+  keepStudentAttendanceHistoryRow,
+  studentHistoryStatus,
+} from "@/lib/attendance/student-history";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { getAttendanceThresholdPercent } from "@/server/services/attendance/settings";
@@ -193,35 +198,35 @@ export async function listStudentAttendanceHistory(input: {
 }): Promise<StudentAttendanceHistoryRow[]> {
   requireConfigured();
   const supabase = await createAuthenticatedServerClient();
+  const limit = input.limit ?? 100;
   const { data, error } = await supabase
-    .from("academic_attendance_sessions")
+    .from("academic_attendance_entries")
     .select(
       `
-      attendance_date,
-      mode,
-      daily_slot,
-      conduct_status,
-      subjects(name),
-      academic_attendance_entries!attendance_session_id(
-        status,
-        student_profile_id
+      status,
+      student_profile_id,
+      academic_attendance_sessions!attendance_session_id!inner(
+        attendance_date,
+        mode,
+        daily_slot,
+        conduct_status,
+        subjects(name)
       )
     `,
     )
-    .eq("academic_attendance_entries.student_profile_id", input.studentProfileId)
-    .order("attendance_date", { ascending: false })
-    .limit(input.limit ?? 100);
+    .eq("student_profile_id", input.studentProfileId)
+    .order("attendance_date", { ascending: false, foreignTable: "academic_attendance_sessions" })
+    .limit(limit);
 
   if (error) throw new AppError("INTERNAL_ERROR");
 
   const rows: StudentAttendanceHistoryRow[] = [];
-  for (const session of data ?? []) {
-    const entries = Array.isArray(session.academic_attendance_entries)
-      ? session.academic_attendance_entries
-      : session.academic_attendance_entries
-        ? [session.academic_attendance_entries]
-        : [];
-    const mine = entries.find((e) => String(e.student_profile_id) === input.studentProfileId);
+  for (const entry of data ?? []) {
+    if (String(entry.student_profile_id) !== input.studentProfileId) continue;
+    const session = Array.isArray(entry.academic_attendance_sessions)
+      ? entry.academic_attendance_sessions[0]
+      : entry.academic_attendance_sessions;
+    if (!session) continue;
     const subject = Array.isArray(session.subjects) ? session.subjects[0] : session.subjects;
     const mode = session.mode as "TWICE_DAILY" | "PERIOD_WISE";
     const periodLabel =
@@ -230,36 +235,25 @@ export async function listStudentAttendanceHistory(input: {
           ? "Afternoon"
           : "Morning"
         : "Period";
+    const conductStatus = String(session.conduct_status ?? "");
+    if (!keepStudentAttendanceHistoryRow(conductStatus, true)) continue;
 
-    // Skip non-conducted without misrepresenting as student absence unless we want history line
-    if (!keepStudentAttendanceHistoryRow(String(session.conduct_status), Boolean(mine))) continue;
-
-    if (session.conduct_status !== "CONDUCTED") {
-      rows.push({
-        attendanceDate: String(session.attendance_date),
-        mode,
-        dailySlot: session.daily_slot as "MORNING" | "AFTERNOON" | null,
-        periodLabel,
-        subjectName: String(subject?.name ?? (mode === "TWICE_DAILY" ? "Daily presence" : "—")),
-        conductStatus: session.conduct_status,
-        studentStatus: null,
-      });
-      continue;
-    }
-
-    if (!mine) continue;
     rows.push({
-      attendanceDate: String(session.attendance_date),
+      attendanceDate: String(session.attendance_date).slice(0, 10),
       mode,
       dailySlot: session.daily_slot as "MORNING" | "AFTERNOON" | null,
       periodLabel,
       subjectName: String(subject?.name ?? (mode === "TWICE_DAILY" ? "Daily presence" : "—")),
-      conductStatus: "CONDUCTED",
-      studentStatus: mine.status as AttendanceStatus,
+      conductStatus: conductStatus as StudentAttendanceHistoryRow["conductStatus"],
+      studentStatus: studentHistoryStatus(
+        conductStatus,
+        entry.status ? String(entry.status) : null,
+      ) as AttendanceStatus | null,
     });
   }
 
-  return rows;
+  rows.sort(compareStudentAttendanceHistoryRows);
+  return rows.slice(0, limit);
 }
 
 export async function listStudentDailyPresence(input: {
@@ -289,32 +283,25 @@ export async function listStudentDailyPresence(input: {
 
   if (error) throw new AppError("INTERNAL_ERROR");
 
-  const byDate = new Map<
-    string,
-    { morning: AttendanceStatus | null; afternoon: AttendanceStatus | null }
-  >();
-
-  for (const row of data ?? []) {
-    const session = Array.isArray(row.academic_attendance_sessions)
-      ? row.academic_attendance_sessions[0]
-      : row.academic_attendance_sessions;
-    if (!session || session.mode !== "TWICE_DAILY") continue;
-    if (session.conduct_status !== "CONDUCTED") continue;
-    const date = String(session.attendance_date);
-    const current = byDate.get(date) ?? { morning: null, afternoon: null };
-    if (session.daily_slot === "MORNING") current.morning = row.status as AttendanceStatus;
-    if (session.daily_slot === "AFTERNOON") current.afternoon = row.status as AttendanceStatus;
-    byDate.set(date, current);
-  }
-
-  return [...byDate.entries()]
-    .sort((a, b) => b[0].localeCompare(a[0]))
-    .slice(0, input.limitDays ?? 14)
-    .map(([attendanceDate, slots]) => ({
-      attendanceDate,
-      morning: slots.morning,
-      afternoon: slots.afternoon,
-    }));
+  return foldStudentDailyPresence(
+    (data ?? []).map((row) => {
+      const session = Array.isArray(row.academic_attendance_sessions)
+        ? row.academic_attendance_sessions[0]
+        : row.academic_attendance_sessions;
+      return {
+        attendanceDate: session ? String(session.attendance_date) : "",
+        mode: session ? String(session.mode) : "",
+        dailySlot: session?.daily_slot ? String(session.daily_slot) : null,
+        conductStatus: session ? String(session.conduct_status) : "",
+        status: row.status ? String(row.status) : null,
+      };
+    }),
+    input.limitDays ?? 14,
+  ) as Array<{
+    attendanceDate: string;
+    morning: AttendanceStatus | null;
+    afternoon: AttendanceStatus | null;
+  }>;
 }
 
 /** Pure helper for unit tests / shared display (example case). */

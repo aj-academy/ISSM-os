@@ -4,8 +4,10 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  classifyPlacementIdentityEnsureFailure,
   classifyPlacementOpportunityFailure,
   isMissingPlacementRpc,
+  placementIdentityEnsureFailureMessage,
   placementIdentityNotice,
   placementOpportunityFailureMessage,
 } from "@/lib/placement/opportunity-read";
@@ -141,8 +143,15 @@ export async function respondToPlacementDrive(input: unknown) {
   }
   const supabase = await createAuthenticatedServerClient();
   const ensured = await supabase.rpc("ensure_own_placement_journey_identity");
-  if (ensured.error && !isMissingPlacementRpc(ensured.error.code)) {
-    logger.error("Placement identity ensure failed", { code: ensured.error.code });
+  if (ensured.error) {
+    const outcome = classifyPlacementIdentityEnsureFailure(ensured.error);
+    if (outcome !== "continue") {
+      logger.error("Placement identity ensure failed", { code: ensured.error.code });
+      throw new AppError(
+        outcome === "forbidden" ? "FORBIDDEN" : "INTERNAL_ERROR",
+        placementIdentityEnsureFailureMessage(outcome),
+      );
+    }
   }
   const { data, error } = await supabase.rpc("respond_to_placement_drive", {
     p_drive_id: parsed.data.driveId,
@@ -371,8 +380,14 @@ export async function listOwnPlacementDriveCards() {
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_own_placement_drive_cards");
   if (error) {
+    const kind = classifyPlacementOpportunityFailure(error.code);
     logger.error("Own placement drive cards failed", { code: error.code });
-    return [] as OwnPlacementDriveCard[];
+    throw new AppError(
+      kind === "forbidden" ? "FORBIDDEN" : "INTERNAL_ERROR",
+      kind === "forbidden"
+        ? "You do not have access to placement opportunities."
+        : "Your placement history could not be loaded. Please try again.",
+    );
   }
   const rows = Array.isArray(data) ? data : [];
   return rows as OwnPlacementDriveCard[];
