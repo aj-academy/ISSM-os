@@ -4,8 +4,8 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { resolveSqlTarget } from "./lib/sql-writer-guard.mjs";
 
-const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const OUT = path.join(process.cwd(), ".tmp-e4-demo-scope.json");
 
 function load(file) {
@@ -20,8 +20,25 @@ function load(file) {
 }
 
 const env = { ...load(".env.local"), ...load(".env.identities.local") };
-const pat = env.SUPABASE_ACCESS_TOKEN;
-const email = env.DEV_ACADEMICS_STUDENT_EMAIL;
+let PROJECT_REF = "";
+try {
+  const decision = resolveSqlTarget(
+    {
+      ...process.env,
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL,
+      SUPABASE_URL: process.env.SUPABASE_URL || env.SUPABASE_URL,
+      DATABASE_URL: process.env.DATABASE_URL || env.DATABASE_URL,
+      ISSM_QA_DATABASE_URL: process.env.ISSM_QA_DATABASE_URL || env.ISSM_QA_DATABASE_URL,
+    },
+    { mode: "demo-write", root: process.cwd() },
+  );
+  PROJECT_REF = decision.projectRef;
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "refused");
+  process.exit(1);
+}
+const pat = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN;
+const email = process.env.DEV_ACADEMICS_STUDENT_EMAIL || env.DEV_ACADEMICS_STUDENT_EMAIL;
 if (!pat || !email) {
   console.error("MISSING_PAT_OR_STUDENT_EMAIL");
   process.exit(1);
