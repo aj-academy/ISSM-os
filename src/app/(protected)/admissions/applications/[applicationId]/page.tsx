@@ -41,8 +41,10 @@ import type { ApplicationTimelineItem } from "@/lib/admissions/application-timel
 import { getApplicationTimeline } from "@/server/services/admissions/application-timeline";
 import { getLeadByConvertedApplicationId } from "@/server/services/admissions/leads";
 import { buildSourceAttributionView } from "@/lib/admissions/source-attribution";
-import { canWaiveAdmissionR1 } from "@/lib/admissions/access";
+import { canManageAdmissionStages, canWaiveAdmissionR1 } from "@/lib/admissions/access";
 import { getApplicationR1Decision } from "@/server/services/admissions/r1-progression";
+import { listApplicationStageEvents } from "@/server/services/admissions/stage-administration";
+import type { StageExceptionEvent } from "@/lib/admissions/stage-administration";
 
 export const dynamic = "force-dynamic";
 
@@ -260,6 +262,7 @@ export default async function AdmissionsApplicationDetailPage({
     listFormAttachmentsForApplication(applicationId),
     getApplicationTimeline(applicationId),
     getApplicationR1Decision(applicationId),
+    listApplicationStageEvents(applicationId),
   ]);
 
   const take = <T,>(index: number, fallback: T): T => {
@@ -312,6 +315,7 @@ export default async function AdmissionsApplicationDetailPage({
   const formAttachments = take(16, [] as AdmissionFormAttachment[]);
   const timelineItems = take(17, [] as ApplicationTimelineItem[]);
   const r1Decision = take(18, null as Awaited<ReturnType<typeof getApplicationR1Decision>>);
+  const stageEvents = take(19, [] as StageExceptionEvent[]);
 
   try {
     const mapped = await listOfferingUniversities(
@@ -399,6 +403,11 @@ export default async function AdmissionsApplicationDetailPage({
           canManageTeam: ctx.canManageTeam,
           admissionsRole: ctx.admissionsRole,
         })}
+        canManageStages={canManageAdmissionStages({
+          canManageTeam: ctx.canManageTeam,
+          admissionsRole: ctx.admissionsRole,
+        })}
+        stageEvents={stageEvents}
         sourceAttribution={sourceAttribution}
         timelineItems={timelineItems}
         roleLabel={roleLabel}
