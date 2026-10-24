@@ -16,10 +16,12 @@ import {
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
+import { ApplicationAssessmentResultsSummary } from "@/components/admissions/application-assessment-results-summary";
 import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
 import { ApplicationR1ProgressionPanel } from "@/components/admissions/application-r1-progression-panel";
 import { ApplicationStageAdministrationPanel } from "@/components/admissions/application-stage-administration-panel";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import { assessmentResultsFromApplication } from "@/lib/admissions/assessment-results-summary";
 import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
 import {
   stageEvidenceFromPanels,
@@ -801,6 +803,17 @@ export function AdmissionsApplicationDetail({
       <SourceAttributionPanel attribution={sourceAttribution} compact />
 
       <AdmissionsApplicationProgress stages={stages} interactive />
+
+      <ApplicationAssessmentResultsSummary
+        summary={assessmentResultsFromApplication({
+          canScheduleAssessments,
+          canEvaluateAssessments,
+          metAttempts,
+          panel: assessmentPanel,
+          r1Decision: r1Decision?.decision ?? null,
+          r1WaiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
+        })}
+      />
 
       {canManageStages && application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
         <ApplicationStageAdministrationPanel
