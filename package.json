@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:sql-writer-guard": "node --test tests/unit/sql-writer-guard.test.mjs",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check:bundle-secrets": "node scripts/check-client-bundle-secrets.mjs",
