@@ -15,6 +15,7 @@ import {
 } from "@/components/admissions/ui";
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
+import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
   admissionLeadSourceLabel,
@@ -26,15 +27,7 @@ import {
 } from "@/types/admissions";
 
 function formatDateTime(value: string | null | undefined) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  const hh = String(date.getHours()).padStart(2, "0");
-  const min = String(date.getMinutes()).padStart(2, "0");
-  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+  return formatAdmissionDateTime(value);
 }
 
 function nextActionForLead(lead: AdmissionLeadListItem): { label: string; href: string } {

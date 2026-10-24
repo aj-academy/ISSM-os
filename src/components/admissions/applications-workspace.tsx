@@ -38,6 +38,7 @@ import {
   admissionsControlClassName,
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
+import { formatAdmissionDate } from "@/lib/admissions/display-datetime";
 import {
   ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_STATUSES,
@@ -140,13 +141,7 @@ function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
 }
 
 function formatDate(value: string | null) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${dd}/${mm}/${yyyy}`;
+  return formatAdmissionDate(value);
 }
 
 function formatPct(value: number | null | undefined) {

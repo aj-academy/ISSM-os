@@ -19,6 +19,7 @@ import {
   ADMISSION_DATE_RANGE_PRESET_LABELS,
   type AdmissionDateRangePreset,
 } from "@/lib/admissions/date-range-presets";
+import { formatAdmissionClock, formatAdmissionDate, formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
   ADMISSION_INTAKE_MONITOR_STATES,
   describeIntakeReceiptDisposition,
@@ -113,19 +114,14 @@ function toneForResult(result: string) {
 }
 
 function formatReceived(value: string | null | undefined) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return {
-    day: date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-    time: date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false }),
-  };
+  const day = formatAdmissionDate(value);
+  const time = formatAdmissionClock(value);
+  if (day === "—" || !time) return null;
+  return { day, time };
 }
 
 function formatDateTime(value: string | null | undefined) {
-  const parts = formatReceived(value);
-  if (!parts) return "—";
-  return `${parts.day} ${parts.time}`;
+  return formatAdmissionDateTime(value);
 }
 
 function shortId(value: string) {
