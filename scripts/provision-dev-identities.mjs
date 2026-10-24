@@ -21,8 +21,9 @@
  *   3) PROVISION_HANDOFF=1 npm run identities:provision
  *
  * Safety:
- *   - Refuses unless NEXT_PUBLIC_SUPABASE_URL host contains ulfpefapjpglqrqbmgxp
- *     OR ISSM_ALLOW_DEV_PROVISION=1 (API still targets that project ref only).
+ *   - Refuses the production project ulfpefapjpglqrqbmgxp. No override flag.
+ *   - Refuses to replace demo passwords already stored in .env.identities.local
+ *     unless CONFIRM_IDENTITY_PASSWORD_ROTATION=rotate-existing-demo-passwords.
  *   - Never prints passwords except the ONE-TIME HANDOFF block when PROVISION_HANDOFF=1.
  *   - Does not commit .env.identities.local or .env.local.
  *   - Default provision does not create/reactivate Academics TEST_* programmes.
@@ -35,7 +36,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
+import {
+  assertNoSilentPasswordReplacement,
+  refuseProductionIdentityWrite,
+} from "./lib/production-identity-guard.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -489,19 +493,7 @@ function required(name) {
 }
 
 function assertDevProjectAllowed(supabaseUrl) {
-  let host = "";
-  try {
-    host = new URL(supabaseUrl).hostname;
-  } catch {
-    throw new Error("NEXT_PUBLIC_SUPABASE_URL is not a valid URL");
-  }
-  const urlLooksDev = host.includes(PROJECT_REF);
-  const allowFlag = process.env.ISSM_ALLOW_DEV_PROVISION === "1";
-  if (urlLooksDev) return;
-  if (allowFlag) return;
-  throw new Error(
-    `refused: NEXT_PUBLIC_SUPABASE_URL host must contain ${PROJECT_REF} (or set ISSM_ALLOW_DEV_PROVISION=1 for that DEV project only)`,
-  );
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [supabaseUrl] });
 }
 
 function sqlLit(value) {
@@ -514,7 +506,7 @@ function generatePassword() {
 }
 
 async function applySql(pat, name, query) {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`, {
     method: "POST",
     headers: {
@@ -1078,12 +1070,19 @@ function printHandoff(uiWithPasswords) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const envMap = loadEnvFile();
   applyEnv(envMap);
   const pat = required("SUPABASE_ACCESS_TOKEN");
   const url = required("NEXT_PUBLIC_SUPABASE_URL");
   assertDevProjectAllowed(url);
+  const identitiesBefore = loadIdentitiesEnvFile();
+  assertNoSilentPasswordReplacement({
+    existingPasswordKeys: Object.keys(identitiesBefore).filter(
+      (key) => key.endsWith("_PASSWORD") && String(identitiesBefore[key] ?? "").trim() !== "",
+    ),
+    rotationConfirmation: process.env.CONFIRM_IDENTITY_PASSWORD_ROTATION,
+  });
 
   const usedPasswords = new Set();
   function uniquePassword() {
