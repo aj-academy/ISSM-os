@@ -6,6 +6,7 @@ import {
   isConductedForCalculation,
   normalizeThresholdPercent,
 } from "@/lib/attendance/policy";
+import { keepStudentAttendanceHistoryRow } from "@/lib/attendance/student-history";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { getAttendanceThresholdPercent } from "@/server/services/attendance/settings";
@@ -207,6 +208,7 @@ export async function listStudentAttendanceHistory(input: {
       )
     `,
     )
+    .eq("academic_attendance_entries.student_profile_id", input.studentProfileId)
     .order("attendance_date", { ascending: false })
     .limit(input.limit ?? 100);
 
@@ -230,6 +232,8 @@ export async function listStudentAttendanceHistory(input: {
         : "Period";
 
     // Skip non-conducted without misrepresenting as student absence unless we want history line
+    if (!keepStudentAttendanceHistoryRow(String(session.conduct_status), Boolean(mine))) continue;
+
     if (session.conduct_status !== "CONDUCTED") {
       rows.push({
         attendanceDate: String(session.attendance_date),
@@ -277,7 +281,11 @@ export async function listStudentDailyPresence(input: {
       )
     `,
     )
-    .eq("student_profile_id", input.studentProfileId);
+    .eq("student_profile_id", input.studentProfileId)
+    .eq("academic_attendance_sessions.mode", "TWICE_DAILY")
+    .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
+    .order("attendance_date", { ascending: false, foreignTable: "academic_attendance_sessions" })
+    .limit((input.limitDays ?? 14) * 2);
 
   if (error) throw new AppError("INTERNAL_ERROR");
 

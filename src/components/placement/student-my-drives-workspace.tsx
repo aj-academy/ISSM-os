@@ -45,10 +45,12 @@ export function StudentMyDrivesWorkspace({
   rows,
   configured,
   loadError,
+  identityNotice,
 }: {
   rows: StudentDriveCard[];
   configured: boolean;
   loadError?: string;
+  identityNotice?: string | null;
 }) {
   return (
     <StudentPaletteScope className="space-y-4">
@@ -76,7 +78,13 @@ export function StudentMyDrivesWorkspace({
       {configured && loadError ? (
         <StudentSurface>
           <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Unable to load drives</h2>
-          <p className="mt-1 text-sm text-[var(--issm-danger)]">{loadError}</p>
+          <p className="mt-1 text-sm text-[var(--issm-danger)]" role="alert">{loadError}</p>
+        </StudentSurface>
+      ) : null}
+
+      {configured && !loadError && identityNotice ? (
+        <StudentSurface>
+          <p className="text-sm text-[var(--student-muted)]">{identityNotice}</p>
         </StudentSurface>
       ) : null}
 

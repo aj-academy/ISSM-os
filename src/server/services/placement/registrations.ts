@@ -4,6 +4,12 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  classifyPlacementOpportunityFailure,
+  isMissingPlacementRpc,
+  placementIdentityNotice,
+  placementOpportunityFailureMessage,
+} from "@/lib/placement/opportunity-read";
+import {
   registrationListOffset,
   type RegistrationListQuery,
 } from "@/lib/placement/registration-query";
@@ -134,6 +140,10 @@ export async function respondToPlacementDrive(input: unknown) {
     });
   }
   const supabase = await createAuthenticatedServerClient();
+  const ensured = await supabase.rpc("ensure_own_placement_journey_identity");
+  if (ensured.error && !isMissingPlacementRpc(ensured.error.code)) {
+    logger.error("Placement identity ensure failed", { code: ensured.error.code });
+  }
   const { data, error } = await supabase.rpc("respond_to_placement_drive", {
     p_drive_id: parsed.data.driveId,
     p_response: parsed.data.response,
@@ -186,6 +196,31 @@ export type StudentEligibleDriveRow = {
   existing_response: PlacementRegistrationStatus | null;
 };
 
+export type StudentOpportunityRead = {
+  rows: StudentEligibleDriveRow[];
+  identityNotice: string | null;
+};
+
+async function readOwnJourneyIdentityState(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+): Promise<string | null> {
+  const { data, error } = await supabase.rpc("placement_own_journey_identity_state");
+  if (error) {
+    if (!isMissingPlacementRpc(error.code)) {
+      logger.error("Placement identity state failed", { code: error.code });
+    }
+    return null;
+  }
+  return typeof data === "string" ? data : null;
+}
+
+export async function readStudentOpenOpportunities(): Promise<StudentOpportunityRead> {
+  const rows = await listStudentEligibleOpenDrives();
+  const supabase = await createAuthenticatedServerClient();
+  const state = await readOwnJourneyIdentityState(supabase);
+  return { rows, identityNotice: placementIdentityNotice(state) };
+}
+
 export async function listStudentEligibleOpenDrives() {
   requireConfigured();
   const session = await requireRole(["STUDENT"]);
@@ -193,13 +228,17 @@ export async function listStudentEligibleOpenDrives() {
   const supabase = await createAuthenticatedServerClient();
   const profile = await loadStudentProfile(supabase, session.user.id);
   if (!profile || profile.status !== "ACTIVE") {
-    return [] as StudentEligibleDriveRow[];
+    throw new AppError("FORBIDDEN", placementOpportunityFailureMessage("forbidden"));
   }
 
   const { data, error } = await supabase.rpc("list_own_placement_opportunities");
   if (error) {
+    const kind = classifyPlacementOpportunityFailure(error.code);
     logger.error("Placement opportunity list failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    throw new AppError(
+      kind === "forbidden" ? "FORBIDDEN" : "INTERNAL_ERROR",
+      placementOpportunityFailureMessage(kind),
+    );
   }
 
   const rows = Array.isArray(data) ? data : [];

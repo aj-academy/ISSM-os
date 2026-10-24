@@ -10,7 +10,7 @@ import {
   listStudentAttendanceHistory,
   listStudentDailyPresence,
   listStudentSubjectAttendance,
-} from "@/server/services/attendance";
+} from "@/server/services/attendance/calculation";
 import { getOwnStudentProfile } from "@/server/services/student-management/students";
 
 export const dynamic = "force-dynamic";
