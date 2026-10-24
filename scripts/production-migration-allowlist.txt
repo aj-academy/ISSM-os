@@ -1,0 +1,9 @@
+# Reviewed production migration filenames, one basename per line.
+# Comments and blank lines are ignored. An empty allowlist authorizes nothing.
+#
+# Production apply is separate from QA and demo writes. It is not run by CI.
+# Set ISSM_SQL_PROJECT_REF, ISSM_SQL_PROJECT_CONFIRMATION, and
+# CONFIRM_PRODUCTION_MIGRATION to the same production project ref, then run:
+#   node scripts/apply-remote-migrations.mjs apply-one <filename>
+#   node scripts/apply-migration-file.mjs supabase/migrations/<filename>
+# The bulk apply mode is refused. Do not add a filename until it has been reviewed.
