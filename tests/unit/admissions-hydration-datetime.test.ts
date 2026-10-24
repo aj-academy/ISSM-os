@@ -21,6 +21,18 @@ describe("admissions hydration datetime", () => {
     expect(formatAdmissionClock("")).toBeNull();
   });
 
+  it("formats the institution zone and ignores an invalid zone", () => {
+    const iso = "2026-10-23T18:30:00.000Z";
+    expect(formatAdmissionDateTime(iso, "Asia/Kolkata")).toBe("24 Oct 2026, 00:00");
+    expect(formatAdmissionDate(iso, "Asia/Kolkata")).toBe("24 Oct 2026");
+    expect(formatAdmissionClock(iso, "Asia/Kolkata")).toBe("00:00");
+    expect(formatAdmissionDateTime(iso, "America/Los_Angeles")).toBe("23 Oct 2026, 11:30");
+    expect(formatAdmissionDateTime(iso, "Europe/Paris")).toBe("23 Oct 2026, 20:30");
+    expect(formatAdmissionDateTime(iso, "Pacific/Auckland")).toBe("24 Oct 2026, 07:30");
+    expect(formatAdmissionDateTime(iso, "Not/AZone")).toBe("23 Oct 2026, 18:30");
+    expect(formatAdmissionDateTime(iso, "  ")).toBe("23 Oct 2026, 18:30");
+  });
+
   it("normalizes midnight hour 24 to 00 so server and client text match", () => {
     expect(formatAdmissionDateTime("2026-10-24T00:00:00.000Z")).toBe("24 Oct 2026, 00:00");
   });
@@ -46,9 +58,27 @@ describe("admissions hydration datetime", () => {
     for (const file of files) {
       const source = read(file);
       expect(source, file).toContain("display-datetime");
+      expect(source, file).toContain("timeZone");
       expect(source, file).not.toMatch(/toLocale(Date|Time)?String\(/);
       expect(source, file).not.toMatch(/\.getHours\(\)/);
       expect(source, file).not.toMatch(/\.getDate\(\)/);
     }
+  });
+
+  it("loads the institution timezone for the four admissions surfaces", () => {
+    const pages = [
+      "src/app/(protected)/admissions/leads/page.tsx",
+      "src/app/(protected)/admissions/leads/[leadId]/page.tsx",
+      "src/app/(protected)/admissions/applications/page.tsx",
+      "src/app/(protected)/admissions/integrations/history/page.tsx",
+    ];
+    for (const file of pages) {
+      const source = read(file);
+      expect(source, file).toContain("getInstitutionTimezone(ctx.session.user.institution_id)");
+      expect(source, file).toContain("timeZone={timeZone}");
+      expect(source, file).not.toMatch(/params\.(timeZone|timezone)/);
+    }
+    const intake = read("src/app/(protected)/admissions/integrations/history/page.tsx");
+    expect(intake).toContain("resolveDateRangePreset(datePreset, from || null, to || null);");
   });
 });

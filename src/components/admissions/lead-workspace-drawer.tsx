@@ -26,10 +26,6 @@ import {
   type AdmissionLeadListItem,
 } from "@/types/admissions";
 
-function formatDateTime(value: string | null | undefined) {
-  return formatAdmissionDateTime(value);
-}
-
 function nextActionForLead(lead: AdmissionLeadListItem): { label: string; href: string } {
   if (lead.status === "CONVERTED" && lead.converted_application_id) {
     return {
@@ -72,12 +68,16 @@ type TabId = (typeof TABS)[number]["id"];
 export function AdmissionsLeadWorkspaceDrawer({
   data,
   onClosePath,
+  timeZone = null,
 }: {
   data: LeadWorkspaceDeskData | null;
   onClosePath: string;
+  timeZone?: string | null;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("overview");
+  const formatDateTime = (value: string | null | undefined) =>
+    formatAdmissionDateTime(value, timeZone);
 
   if (!data) return null;
   const { lead } = data;

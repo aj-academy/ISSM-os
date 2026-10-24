@@ -49,6 +49,7 @@ import {
   ADMISSION_DATE_RANGE_PRESET_LABELS,
 } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
   formatLeadListSource,
   leadListJourney,
@@ -84,24 +85,44 @@ export type LeadQueueCounts = {
   CONVERTED: number;
 };
 
-function formatDateTime(value: string | null) {
-  return formatAdmissionDateTime(value);
+function formatDateTime(value: string | null, timeZone?: string | null) {
+  return formatAdmissionDateTime(value, timeZone);
 }
 
-function followUpLabel(value: string | null): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
+function civilDateInZone(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value ?? "0000";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+  return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+
+function addCivilDays(civil: string, days: number) {
+  const [year, month, day] = civil.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+function followUpLabel(
+  value: string | null,
+  timeZone?: string | null,
+): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
   if (!value) return { label: "—", tone: "neutral" };
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
-  const now = new Date();
-  const startToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const startTomorrow = new Date(startToday);
-  startTomorrow.setUTCDate(startTomorrow.getUTCDate() + 1);
-  const startDayAfter = new Date(startTomorrow);
-  startDayAfter.setUTCDate(startDayAfter.getUTCDate() + 1);
-  if (date < startToday) return { label: `Overdue · ${formatDateTime(value)}`, tone: "danger" };
-  if (date < startTomorrow) return { label: `Today · ${formatDateTime(value)}`, tone: "warning" };
-  if (date < startDayAfter) return { label: `Tomorrow · ${formatDateTime(value)}`, tone: "info" };
-  return { label: formatDateTime(value), tone: "neutral" };
+  const trimmed = timeZone?.trim() ?? "";
+  const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
+  const formatted = formatDateTime(value, zone);
+  const due = civilDateInZone(date, zone);
+  const today = civilDateInZone(new Date(), zone);
+  if (due < today) return { label: `Overdue · ${formatted}`, tone: "danger" };
+  if (due === today) return { label: `Today · ${formatted}`, tone: "warning" };
+  if (due === addCivilDays(today, 1)) return { label: `Tomorrow · ${formatted}`, tone: "info" };
+  return { label: formatted, tone: "neutral" };
 }
 
 function initials(name: string) {
@@ -172,6 +193,7 @@ export function AdmissionsLeadsWorkspace({
   deskData = null,
   deskId = "",
   deskLoadFailed = false,
+  timeZone = null,
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -228,6 +250,8 @@ export function AdmissionsLeadsWorkspace({
   deskData?: LeadWorkspaceDeskData | null;
   deskId?: string;
   deskLoadFailed?: boolean;
+  /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
+  timeZone?: string | null;
 }) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
@@ -591,7 +615,7 @@ export function AdmissionsLeadsWorkspace({
           }
         />
       ) : null}
-      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} />
+      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} timeZone={timeZone} />
 
       {!configured ? (
         <AdmissionsErrorState
@@ -1057,7 +1081,7 @@ export function AdmissionsLeadsWorkspace({
                 <tbody>
                   {leads.map((lead) => {
                     const deskOpen = deskId === lead.id;
-                    const fu = followUpLabel(lead.next_follow_up_at);
+                    const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                     const wa = whatsappHref(lead.mobile);
                     const name = admissionLeadDisplayName(lead);
                     const journey = leadListJourney(lead);
@@ -1197,7 +1221,7 @@ export function AdmissionsLeadsWorkspace({
                           </span>
                         </td>
                         <td className="hidden whitespace-nowrap text-[11px] xl:table-cell">
-                          {formatDateTime(lead.updated_at)}
+                          {formatDateTime(lead.updated_at, timeZone)}
                         </td>
                         <td>
                           <div className="flex flex-nowrap items-center gap-0.5">
@@ -1286,7 +1310,7 @@ export function AdmissionsLeadsWorkspace({
             <div className="space-y-3 md:hidden">
               {leads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
-                const fu = followUpLabel(lead.next_follow_up_at);
+                const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const wa = whatsappHref(lead.mobile);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(

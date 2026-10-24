@@ -140,8 +140,8 @@ function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
   );
 }
 
-function formatDate(value: string | null) {
-  return formatAdmissionDate(value);
+function formatDate(value: string | null, timeZone?: string | null) {
+  return formatAdmissionDate(value, timeZone);
 }
 
 function formatPct(value: number | null | undefined) {
@@ -191,6 +191,7 @@ export function AdmissionsApplicationsWorkspace({
   scopeLabel,
   analytics,
   initialMode = "list",
+  timeZone = null,
 }: {
   applications: AdmissionApplicationListItem[];
   total: number;
@@ -214,6 +215,8 @@ export function AdmissionsApplicationsWorkspace({
   scopeLabel: string;
   analytics?: ApplicationsOperationsAnalytics | null;
   initialMode?: "list" | "new";
+  /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
+  timeZone?: string | null;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "new">(
@@ -1125,7 +1128,7 @@ export function AdmissionsApplicationsWorkspace({
                           {stage.nextAction}
                         </td>
                         <td className="hidden whitespace-nowrap text-[11px] lg:table-cell">
-                          {formatDate(row.updated_at ?? row.submitted_at ?? row.created_at)}
+                          {formatDate(row.updated_at ?? row.submitted_at ?? row.created_at, timeZone)}
                         </td>
                         <td>
                           <div className="flex flex-nowrap items-center gap-1">

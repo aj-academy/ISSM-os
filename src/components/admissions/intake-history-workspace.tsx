@@ -113,15 +113,15 @@ function toneForResult(result: string) {
   }
 }
 
-function formatReceived(value: string | null | undefined) {
-  const day = formatAdmissionDate(value);
-  const time = formatAdmissionClock(value);
+function formatReceived(value: string | null | undefined, timeZone?: string | null) {
+  const day = formatAdmissionDate(value, timeZone);
+  const time = formatAdmissionClock(value, timeZone);
   if (day === "—" || !time) return null;
   return { day, time };
 }
 
-function formatDateTime(value: string | null | undefined) {
-  return formatAdmissionDateTime(value);
+function formatDateTime(value: string | null | undefined, timeZone?: string | null) {
+  return formatAdmissionDateTime(value, timeZone);
 }
 
 function shortId(value: string) {
@@ -202,6 +202,7 @@ export function AdmissionsIntakeHistoryWorkspace({
   configured,
   loadError,
   roleLabel,
+  timeZone = null,
 }: {
   events: AdmissionIntegrationIntakeEvent[];
   filters: AppliedFilters;
@@ -209,6 +210,8 @@ export function AdmissionsIntakeHistoryWorkspace({
   configured: boolean;
   loadError?: string;
   roleLabel: string;
+  /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
+  timeZone?: string | null;
 }) {
   const router = useRouter();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -443,6 +446,7 @@ export function AdmissionsIntakeHistoryWorkspace({
                       key={event.id}
                       event={event}
                       integrationLabel={integrationName(event.integration_id)}
+                      timeZone={timeZone}
                       retryAction={retryAction}
                       retryPending={retryPending}
                       menuOpen={menuId === event.id}
@@ -458,7 +462,7 @@ export function AdmissionsIntakeHistoryWorkspace({
             </div>
             <ul className="m-0 grid gap-2 p-0 md:hidden">
               {events.map((event) => {
-                const received = formatReceived(event.received_at);
+                const received = formatReceived(event.received_at, timeZone);
                 const leadId = leadIdOf(event);
                 return (
                   <li key={event.id} className="list-none rounded-lg border border-[var(--issm-line)] bg-white p-3">
@@ -602,12 +606,13 @@ export function AdmissionsIntakeHistoryWorkspace({
         open={Boolean(details)}
         onClose={() => setDetails(null)}
         title="Intake receipt details"
-        description={details ? formatDateTime(details.received_at) : undefined}
+        description={details ? formatDateTime(details.received_at, timeZone) : undefined}
       >
         {details ? (
           <ReceiptDetails
             event={details}
             integrationLabel={integrationName(details.integration_id)}
+            timeZone={timeZone}
             retryAction={retryAction}
             retryPending={retryPending}
           />
@@ -656,6 +661,7 @@ function CheckboxGroup({
 function IntakeRow({
   event,
   integrationLabel,
+  timeZone = null,
   retryAction,
   retryPending,
   menuOpen,
@@ -664,13 +670,14 @@ function IntakeRow({
 }: {
   event: AdmissionIntegrationIntakeEvent;
   integrationLabel: string | null;
+  timeZone?: string | null;
   retryAction: (formData: FormData) => void;
   retryPending: boolean;
   menuOpen: boolean;
   onToggleMenu: () => void;
   onView: () => void;
 }) {
-  const received = formatReceived(event.received_at);
+  const received = formatReceived(event.received_at, timeZone);
   const leadId = leadIdOf(event);
   const retryable = isRetryable(event);
   return (
@@ -757,11 +764,13 @@ function DetailLine({ label, children }: { label: string; children: ReactNode })
 function ReceiptDetails({
   event,
   integrationLabel,
+  timeZone = null,
   retryAction,
   retryPending,
 }: {
   event: AdmissionIntegrationIntakeEvent;
   integrationLabel: string | null;
+  timeZone?: string | null;
   retryAction: (formData: FormData) => void;
   retryPending: boolean;
 }) {
@@ -822,7 +831,7 @@ function ReceiptDetails({
         </h3>
         <dl className="m-0 space-y-1.5">
           <DetailLine label="Attempts">{event.attempt_number ?? 0}</DetailLine>
-          <DetailLine label="Last Attempt">{formatDateTime(event.last_attempt_at)}</DetailLine>
+          <DetailLine label="Last Attempt">{formatDateTime(event.last_attempt_at, timeZone)}</DetailLine>
           <DetailLine label="Reason">{event.error_summary ?? "—"}</DetailLine>
           <DetailLine label="Retry eligibility">
             {retryable ? (isAutoRetryQueued(event) ? "Auto-retry queued" : "Operator retry") : "Not retryable"}
