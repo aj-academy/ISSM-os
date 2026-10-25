@@ -2,9 +2,10 @@
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
+import { DiscussionInterestSelect } from "@/components/admissions/discussion-interest-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AdmissionsField, AdmissionsSectionCard } from "@/components/admissions/ui";
+import { discussionInterestLabel } from "@/lib/admissions/discussion-notes";
 import {
   saveCounsellorDiscussionAction,
   type AdmissionsDiscussionActionResult,
@@ -50,7 +51,7 @@ export function ApplicationCounsellorPanel({
   return (
     <AdmissionsSectionCard
       title="R3 Counsellor Discussion"
-      description="Capture interest, concerns, recommendation and next action. Selection remains a separate internal decision after this round."
+      description="Record interest level and remarks. Selection remains a separate internal decision after this round."
     >
       {discussion ? (
         <p className="mb-3 text-xs text-[var(--issm-muted)]">
@@ -67,49 +68,20 @@ export function ApplicationCounsellorPanel({
       )}
 
       {canManage && !completed ? (
-        <form action={action} className="grid gap-3 sm:grid-cols-2">
+        <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <input type="hidden" name="applicationId" value={applicationId} />
           <input type="hidden" name="institutionId" value={institutionId} />
           <AdmissionsField id="interestLevel" label="Interest level" className="sm:col-span-2">
-            <Input
+            <DiscussionInterestSelect
               id="interestLevel"
-              name="interestLevel"
-              defaultValue={discussion?.interest_level ?? ""}
-              placeholder="e.g. High / Medium / Exploring"
-            />
-          </AdmissionsField>
-          <AdmissionsField id="concerns" label="Concerns" className="sm:col-span-2">
-            <textarea
-              id="concerns"
-              name="concerns"
-              rows={3}
-              defaultValue={discussion?.concerns ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
-            />
-          </AdmissionsField>
-          <AdmissionsField id="recommendation" label="Recommendation" className="sm:col-span-2">
-            <textarea
-              id="recommendation"
-              name="recommendation"
-              rows={3}
-              defaultValue={discussion?.recommendation ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
-            />
-          </AdmissionsField>
-          <AdmissionsField id="nextActionNotes" label="Next action" className="sm:col-span-2">
-            <textarea
-              id="nextActionNotes"
-              name="nextActionNotes"
-              rows={2}
-              defaultValue={discussion?.next_action_notes ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+              defaultValue={discussion?.interest_level ?? null}
             />
           </AdmissionsField>
           <AdmissionsField id="remarks" label="Remarks" className="sm:col-span-2">
             <textarea
               id="remarks"
               name="remarks"
-              rows={2}
+              rows={3}
               defaultValue={discussion?.remarks ?? ""}
               className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
             />
@@ -124,22 +96,14 @@ export function ApplicationCounsellorPanel({
           </div>
         </form>
       ) : discussion ? (
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs text-[var(--issm-muted)]">Interest</dt>
-            <dd className="m-0 font-medium">{discussion.interest_level || "—"}</dd>
+            <dt className="text-xs text-[var(--issm-muted)]">Interest level</dt>
+            <dd className="m-0 font-medium">{discussionInterestLabel(discussion.interest_level)}</dd>
           </div>
           <div className="sm:col-span-2">
-            <dt className="text-xs text-[var(--issm-muted)]">Concerns</dt>
-            <dd className="m-0 whitespace-pre-wrap">{discussion.concerns || "—"}</dd>
-          </div>
-          <div className="sm:col-span-2">
-            <dt className="text-xs text-[var(--issm-muted)]">Recommendation</dt>
-            <dd className="m-0 whitespace-pre-wrap">{discussion.recommendation || "—"}</dd>
-          </div>
-          <div className="sm:col-span-2">
-            <dt className="text-xs text-[var(--issm-muted)]">Next action</dt>
-            <dd className="m-0 whitespace-pre-wrap">{discussion.next_action_notes || "—"}</dd>
+            <dt className="text-xs text-[var(--issm-muted)]">Remarks</dt>
+            <dd className="m-0 whitespace-pre-wrap">{discussion.remarks || "—"}</dd>
           </div>
         </dl>
       ) : null}

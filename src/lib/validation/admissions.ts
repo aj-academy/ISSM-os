@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  ADMISSION_DISCUSSION_INTEREST_LEVELS,
+  canonicalDiscussionInterest,
+  isCanonicalDiscussionInterest,
+} from "@/lib/admissions/discussion-notes";
 import { isSafeHttpsMeetingUrl } from "@/lib/admissions/meeting-url";
 import { ADMISSION_DATE_RANGE_PRESETS } from "@/lib/admissions/date-range-presets";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
@@ -80,6 +85,22 @@ function optionalTrimmed(max: number) {
       return next.length === 0 ? null : next;
     })
     .refine((value) => value === null || value.length <= max, `Must be at most ${max} characters.`);
+}
+
+/** Missing keys stay absent so a partial form does not clear a stored column. */
+function absentOrTrimmed(max: number) {
+  return z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const next = typeof value === "string" ? value.trim() : "";
+      return next.length === 0 ? null : next;
+    })
+    .refine(
+      (value) => value === undefined || value === null || value.length <= max,
+      `Must be at most ${max} characters.`,
+    );
 }
 
 const mobileSchema = z
@@ -1946,11 +1967,16 @@ export const admissionSelectedStudentsListQuerySchema = z
 export const admissionCounsellorDiscussionSaveSchema = z
   .object({
     applicationId: z.string().uuid("Select a valid application."),
-    interestLevel: optionalTrimmed(120),
-    concerns: optionalTrimmed(4000),
-    recommendation: optionalTrimmed(4000),
-    nextActionNotes: optionalTrimmed(4000),
-    remarks: optionalTrimmed(4000),
+    interestLevel: z
+      .union([z.string(), z.null()])
+      .optional()
+      .transform((value) =>
+        value === undefined ? undefined : canonicalDiscussionInterest(value),
+      ),
+    concerns: absentOrTrimmed(4000),
+    recommendation: absentOrTrimmed(4000),
+    nextActionNotes: absentOrTrimmed(4000),
+    remarks: absentOrTrimmed(4000),
     scheduledAt: z
       .string()
       .trim()
@@ -1960,8 +1986,8 @@ export const admissionCounsellorDiscussionSaveSchema = z
         message: "Enter a valid schedule date and time.",
       }),
     meetingMode: discussionMeetingModeSchema,
-    meetingLink: optionalTrimmed(2000),
-    meetingVenue: optionalTrimmed(2000),
+    meetingLink: absentOrTrimmed(2000),
+    meetingVenue: absentOrTrimmed(2000),
     cancel: z.boolean().optional().default(false),
     complete: z.boolean().optional().default(false),
   })
@@ -1974,11 +2000,11 @@ export const admissionCounsellorDiscussionSaveSchema = z
         message: "Cannot complete and cancel in the same save.",
       });
     }
-    if (value.complete && !value.recommendation?.trim()) {
+    if (value.complete && !isCanonicalDiscussionInterest(value.interestLevel)) {
       ctx.addIssue({
         code: "custom",
-        path: ["recommendation"],
-        message: "Recommendation is required to complete counsellor discussion.",
+        path: ["interestLevel"],
+        message: "Select High, Medium, or Low to complete counsellor discussion.",
       });
     }
     const scheduled = value.scheduledAt?.trim();
@@ -2010,7 +2036,15 @@ export const admissionFeeDiscussionSaveSchema = z
       .default("INR"),
     scholarshipNotes: optionalTrimmed(4000),
     paymentPlanNotes: optionalTrimmed(4000),
-    remarks: optionalTrimmed(4000),
+    interestLevel: z
+      .union([z.enum(ADMISSION_DISCUSSION_INTEREST_LEVELS), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => {
+        if (value === undefined) return undefined;
+        if (value === "" || value === null) return null;
+        return value;
+      }),
+    remarks: absentOrTrimmed(4000),
     scheduledAt: z
       .string()
       .trim()
@@ -2020,8 +2054,8 @@ export const admissionFeeDiscussionSaveSchema = z
         message: "Enter a valid schedule date and time.",
       }),
     meetingMode: discussionMeetingModeSchema,
-    meetingLink: optionalTrimmed(2000),
-    meetingVenue: optionalTrimmed(2000),
+    meetingLink: absentOrTrimmed(2000),
+    meetingVenue: absentOrTrimmed(2000),
     cancel: z.boolean().optional().default(false),
     complete: z.boolean().optional().default(false),
   })
