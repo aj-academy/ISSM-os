@@ -11,6 +11,12 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  assertInterviewMeetingLink,
+  meetingLinkForReschedule,
+  resolveInterviewScheduleInstant,
+} from "@/lib/admissions/interview-schedule";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
+import {
   admissionInterviewCancelSchema,
   admissionInterviewFinalizeSchema,
   admissionInterviewIdSchema,
@@ -100,14 +106,6 @@ async function audit(
     before,
     after,
   });
-}
-
-function toIsoScheduledAt(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    throw new AppError("VALIDATION_ERROR", "Enter a valid schedule date and time.");
-  }
-  return date.toISOString();
 }
 
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -553,14 +551,17 @@ export async function scheduleInterview(input: unknown, clientInstitutionId: str
     durationMinutes: raw.durationMinutes,
     panelUserIds: raw.panelUserIds,
   });
+  const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+  const scheduledAt = resolveInterviewScheduleInstant(data.scheduledAt, timeZone);
+  const meetingLink = assertInterviewMeetingLink(data.meetingLink);
   const supabase = await createAuthenticatedServerClient();
   const { data: row, error } = await supabase.rpc("schedule_admission_interview", {
     p_application_id: data.applicationId,
     p_interview_round_id: data.interviewRoundId,
-    p_scheduled_at: toIsoScheduledAt(data.scheduledAt),
+    p_scheduled_at: scheduledAt,
     p_mode: data.mode,
     p_venue: data.venue ?? null,
-    p_meeting_link: data.meetingLink ?? null,
+    p_meeting_link: meetingLink,
     p_duration_minutes: data.durationMinutes ?? null,
     p_panel_user_ids: data.panelUserIds,
   });
@@ -592,14 +593,29 @@ export async function rescheduleInterview(input: unknown, clientInstitutionId: s
   if (before.status !== "SCHEDULED") {
     throw new AppError("VALIDATION_ERROR", "Only scheduled interviews can be rescheduled.");
   }
+  const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+  const scheduledAt = resolveInterviewScheduleInstant(data.scheduledAt, timeZone);
+  const replacementLink = meetingLinkForReschedule(
+    data.meetingLink,
+    null,
+  );
+  const meetingLink = meetingLinkForReschedule(
+    data.meetingLink,
+    (before.meeting_link as string | null) ?? null,
+  );
+  if (data.mode === "ONLINE" && !meetingLink) {
+    throw new AppError("VALIDATION_ERROR", "Meeting link is required for online interviews.", {
+      fieldErrors: { meetingLink: "Enter a safe https meeting link." },
+    });
+  }
 
   const { data: row, error } = await supabase
     .from("admission_interviews")
     .update({
-      scheduled_at: toIsoScheduledAt(data.scheduledAt),
+      scheduled_at: scheduledAt,
       mode: data.mode,
       venue: data.venue,
-      meeting_link: data.meetingLink,
+      ...(replacementLink ? { meeting_link: replacementLink } : {}),
       updated_by: ctx.session.user.id,
     })
     .eq("id", data.id)
@@ -881,7 +897,7 @@ export async function listEligiblePanelMembers() {
     .order("updated_at", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR");
 
-  return (data ?? [])
+  const staff = (data ?? [])
     .map((row) => {
       const user = one(
         row.users as
@@ -896,7 +912,46 @@ export async function listEligiblePanelMembers() {
         roleCode: row.role_code as string,
         fullName: user.full_name,
         email: user.email,
+        department: null as string | null,
+        designation: null as string | null,
+        source: "STAFF" as const,
       };
     })
     .filter((row): row is NonNullable<typeof row> => row != null);
+
+  const facultyResult = await supabase.rpc("list_interview_faculty_candidates");
+  if (
+    facultyResult.error &&
+    facultyResult.error.code !== "PGRST202" &&
+    !/does not exist|42883/i.test(facultyResult.error.message ?? "")
+  ) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const staffIds = new Set(staff.map((member) => member.userId));
+  const facultyRows = (facultyResult.data ?? []) as Array<{
+    faculty_profile_id?: string;
+    user_id?: string | null;
+    full_name?: string | null;
+    department?: string | null;
+    designation?: string | null;
+  }>;
+  const faculty = facultyRows
+    .map((record) => {
+      const userId = record.user_id?.trim() ?? "";
+      const fullName = record.full_name?.trim() ?? "";
+      if (!userId || !fullName || staffIds.has(userId)) return null;
+      return {
+        membershipId: record.faculty_profile_id ?? userId,
+        userId,
+        roleCode: "FACULTY",
+        fullName,
+        email: "",
+        department: record.department?.trim() || null,
+        designation: record.designation?.trim() || null,
+        source: "FACULTY" as const,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row != null);
+
+  return [...staff, ...faculty];
 }

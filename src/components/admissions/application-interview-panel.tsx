@@ -14,6 +14,9 @@ import {
   startInterviewAction,
   type AdmissionsInterviewActionResult,
 } from "@/server/actions/admissions-interviews";
+import { isSafeHttpsMeetingUrl } from "@/lib/admissions/meeting-url";
+import { utcIsoToCivilDateTime, formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
+import { filterInterviewFaculty } from "@/lib/admissions/interview-faculty";
 import {
   ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS,
   ADMISSION_INTERVIEW_MODES,
@@ -28,26 +31,18 @@ type EligiblePanelMember = {
   roleCode: string;
   fullName: string;
   email: string;
+  department?: string | null;
+  designation?: string | null;
+  source?: "STAFF" | "FACULTY";
 };
 
-function formatDateTime(value: string | null) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function formatDateTime(value: string | null, timeZone: string | null) {
+  return formatInstantInTimeZone(value, timeZone);
 }
 
-function toDatetimeLocalValue(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function toDatetimeLocalValue(value: string, timeZone: string | null) {
+  if (!timeZone) return "";
+  return utcIsoToCivilDateTime(value, timeZone);
 }
 
 export function ApplicationInterviewPanel({
@@ -56,6 +51,7 @@ export function ApplicationInterviewPanel({
   panel,
   eligiblePanelMembers,
   interviewInvitationTemplates = [],
+  institutionTimeZone = null,
   canSchedule,
   canManage,
 }: {
@@ -64,6 +60,7 @@ export function ApplicationInterviewPanel({
   panel: AdmissionApplicationInterviewPanel;
   eligiblePanelMembers: EligiblePanelMember[];
   interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
+  institutionTimeZone?: string | null;
   canSchedule: boolean;
   canManage: boolean;
 }) {
@@ -72,9 +69,33 @@ export function ApplicationInterviewPanel({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"OFFLINE" | "ONLINE">("ONLINE");
   const [selectedPanel, setSelectedPanel] = useState<string[]>([]);
+  const [facultyQuery, setFacultyQuery] = useState("");
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
   const defaultTemplateId = interviewInvitationTemplates[0]?.id ?? "";
   const canLifecycle = canSchedule || canManage;
+
+  const visiblePanel = useMemo(() => {
+    const facultyIds = new Set(
+      filterInterviewFaculty(
+        eligiblePanelMembers
+          .filter((member) => member.source === "FACULTY")
+          .map((member) => ({
+            facultyProfileId: member.membershipId,
+            userId: member.userId,
+            fullName: member.fullName,
+            department: member.department ?? null,
+            designation: member.designation ?? null,
+          })),
+        facultyQuery,
+      ).map((choice) => choice.userId),
+    );
+    const needle = facultyQuery.trim().toLowerCase();
+    return eligiblePanelMembers.filter((member) => {
+      if (member.source === "FACULTY") return facultyIds.has(member.userId);
+      if (!needle) return true;
+      return member.fullName.toLowerCase().includes(needle);
+    });
+  }, [eligiblePanelMembers, facultyQuery]);
 
   const roundById = useMemo(() => {
     const map = new Map(panel.rounds.map((round) => [round.id, round]));
@@ -169,11 +190,12 @@ export function ApplicationInterviewPanel({
                 </select>
               </label>
               <label className="text-xs font-semibold uppercase">
-                Schedule at
+                Schedule at{institutionTimeZone ? ` (${institutionTimeZone})` : ""}
                 <input
                   type="datetime-local"
                   name="scheduledAt"
                   required
+                  disabled={!institutionTimeZone}
                   className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
                 />
               </label>
@@ -214,10 +236,12 @@ export function ApplicationInterviewPanel({
                 </label>
               ) : (
                 <label className="text-xs font-semibold uppercase md:col-span-2">
-                  Meeting link
+                  Meeting link (https)
                   <input
                     name="meetingLink"
+                    type="url"
                     required
+                    placeholder="https://"
                     className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
                   />
                 </label>
@@ -226,24 +250,42 @@ export function ApplicationInterviewPanel({
 
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase">Panel members</p>
-              {eligiblePanelMembers.length === 0 ? (
+              {!institutionTimeZone ? (
+                <p className="text-sm text-amber-800">
+                  Institution timezone must be configured before scheduling an interview.
+                </p>
+              ) : null}
+              <input
+                value={facultyQuery}
+                onChange={(event) => setFacultyQuery(event.target.value)}
+                placeholder="Search faculty or staff by name, department, or designation"
+                aria-label="Search panel members"
+                className="h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+              />
+              {visiblePanel.length === 0 ? (
                 <p className="text-sm text-[var(--issm-muted)]">
                   No eligible panel members are available.
                 </p>
               ) : (
-                <ul className="max-h-48 space-y-1 overflow-y-auto rounded border border-[var(--issm-border)] p-2">
-                  {eligiblePanelMembers.map((member) => (
+                <ul
+                  className="grid max-h-64 grid-cols-1 gap-1 overflow-y-auto rounded border border-[var(--issm-border)] p-2 md:grid-cols-2"
+                  data-panel-picker
+                >
+                  {visiblePanel.map((member) => (
                     <li key={member.userId}>
-                      <label className="flex cursor-pointer items-center gap-2 text-sm">
+                      <label className="flex cursor-pointer items-start gap-2 text-sm">
                         <input
                           type="checkbox"
+                          className="mt-1"
                           checked={selectedPanel.includes(member.userId)}
                           onChange={() => togglePanelMember(member.userId)}
                         />
-                        <span>
-                          {member.fullName}{" "}
-                          <span className="text-xs text-[var(--issm-muted)]">
-                            ({member.roleCode})
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{member.fullName}</span>
+                          <span className="block truncate text-xs text-[var(--issm-muted)]">
+                            {member.source === "FACULTY" ? "Faculty" : member.roleCode}
+                            {member.department ? ` · ${member.department}` : ""}
+                            {member.designation ? ` · ${member.designation}` : ""}
                           </span>
                         </span>
                       </label>
@@ -277,13 +319,16 @@ export function ApplicationInterviewPanel({
             <input type="hidden" name="channel" value="EMAIL" />
 
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={schedulePending || selectedPanel.length === 0}>
+              <Button
+                type="submit"
+                disabled={schedulePending || selectedPanel.length === 0 || !institutionTimeZone}
+              >
                 {schedulePending ? "Scheduling…" : "Schedule interview"}
               </Button>
               <Button
                 type="submit"
                 formAction={scheduleSendAction}
-                disabled={scheduleSendPending || selectedPanel.length === 0}
+                disabled={scheduleSendPending || selectedPanel.length === 0 || !institutionTimeZone}
               >
                 {scheduleSendPending ? "Scheduling…" : "Schedule & Send"}
               </Button>
@@ -325,11 +370,19 @@ export function ApplicationInterviewPanel({
                               round!.interview_type) as keyof typeof ADMISSION_INTERVIEW_TYPE_LABELS
                           ]
                         : "Round"}{" "}
-                      · {interview.mode} · {formatDateTime(interview.scheduled_at)}
+                      · {interview.mode} · {formatDateTime(interview.scheduled_at, institutionTimeZone)}
+                      {institutionTimeZone ? ` (${institutionTimeZone})` : ""}
                     </p>
                     {interview.venue ? <p className="mt-1">Venue: {interview.venue}</p> : null}
-                    {interview.meeting_link ? (
-                      <p className="mt-1">Link: {interview.meeting_link}</p>
+                    {interview.meeting_link && isSafeHttpsMeetingUrl(interview.meeting_link) ? (
+                      <p className="mt-1 truncate">
+                        Link:{" "}
+                        <a href={interview.meeting_link} target="_blank" rel="noreferrer">
+                          {interview.meeting_link}
+                        </a>
+                      </p>
+                    ) : interview.meeting_link ? (
+                      <p className="mt-1 text-amber-800">Meeting link is not a safe https URL.</p>
                     ) : null}
                   </div>
                   <Button asChild variant="outline">
@@ -417,7 +470,7 @@ export function ApplicationInterviewPanel({
                         type="datetime-local"
                         name="scheduledAt"
                         required
-                        defaultValue={toDatetimeLocalValue(interview.scheduled_at)}
+                        defaultValue={toDatetimeLocalValue(interview.scheduled_at, institutionTimeZone)}
                         className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
                       />
                     </label>
@@ -444,10 +497,12 @@ export function ApplicationInterviewPanel({
                       />
                     </label>
                     <label className="text-xs font-semibold uppercase">
-                      Meeting link
+                      Meeting link (https)
                       <input
                         name="meetingLink"
+                        type="url"
                         defaultValue={interview.meeting_link ?? ""}
+                        placeholder="Leave unchanged to keep the current link"
                         className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
                       />
                     </label>

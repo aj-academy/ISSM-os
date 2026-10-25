@@ -5,6 +5,7 @@ import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-stat
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
+import { FacultyInterviewAssignments } from "@/components/dashboard/faculty-interview-assignments";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -29,6 +30,12 @@ export default async function FacultyDashboardPage() {
     <div className="space-y-5">
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
+      {data ? (
+        <FacultyInterviewAssignments
+          interviews={data.interviews}
+          institutionTimezone={data.institutionTimezone}
+        />
+      ) : null}
       {data && !data.hasAssignments ? (
         <>
           <EmptyDashboardState

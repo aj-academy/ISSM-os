@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isSafeHttpsMeetingUrl } from "@/lib/admissions/meeting-url";
 import { ADMISSION_DATE_RANGE_PRESETS } from "@/lib/admissions/date-range-presets";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
@@ -1483,6 +1484,13 @@ export const admissionInterviewScheduleSchema = z
         message: "Meeting link is required for online interviews.",
       });
     }
+    if (value.meetingLink && !isSafeHttpsMeetingUrl(value.meetingLink)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["meetingLink"],
+        message: "Enter a safe https meeting link.",
+      });
+    }
   });
 
 export const admissionInterviewIdSchema = z
@@ -1498,7 +1506,16 @@ export const admissionInterviewRescheduleSchema = z
     meetingLink: optionalTrimmed(1000),
     reason: requiredTrimmed(1000, "Reason"),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.meetingLink && !isSafeHttpsMeetingUrl(value.meetingLink)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["meetingLink"],
+        message: "Enter a safe https meeting link.",
+      });
+    }
+  });
 
 export const admissionInterviewCancelSchema = z
   .object({

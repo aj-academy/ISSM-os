@@ -15,7 +15,8 @@ import {
   loadAcademicOpsSnapshot,
 } from "@/server/services/dashboard/academic-ops";
 import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
-import type { FacultyDashboardDto } from "@/types/dashboard";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
+import type { FacultyDashboardDto, FacultyInterviewAssignmentDto } from "@/types/dashboard";
 
 function assignmentScopeOrFilter(
   assignments: Array<{
@@ -43,6 +44,44 @@ function assignmentScopeOrFilter(
   return parts.join(",");
 }
 
+async function loadFacultyInterviews(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+): Promise<{ interviews: FacultyInterviewAssignmentDto[]; institutionTimezone: string | null }> {
+  const institutionTimezone = await getInstitutionTimezone(institutionId);
+  const { data, error } = await supabase.rpc("list_my_faculty_interview_assignments");
+  if (error) {
+    if (error.code === "PGRST202" || /does not exist|42883/i.test(error.message ?? "")) {
+      return { interviews: [], institutionTimezone };
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const interviewRows = (data ?? []) as Array<{
+    interview_id?: string;
+    scheduled_at?: string;
+    duration_minutes?: number;
+    status?: string;
+    meeting_link?: string | null;
+    application_number?: string;
+    programme_name?: string | null;
+  }>;
+  const interviews = interviewRows.flatMap((record) => {
+    if (!record.interview_id || !record.scheduled_at || !record.application_number) return [];
+    return [
+      {
+        interviewId: record.interview_id,
+        scheduledAt: record.scheduled_at,
+        durationMinutes: record.duration_minutes ?? 0,
+        status: record.status ?? "SCHEDULED",
+        meetingLink: record.meeting_link ?? null,
+        applicationNumber: record.application_number,
+        programmeName: record.programme_name ?? null,
+      },
+    ];
+  });
+  return { interviews, institutionTimezone };
+}
+
 export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
   if (!isPublicSupabaseConfigured()) {
     return emptyFacultyDashboard();
@@ -55,7 +94,8 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
     .eq("user_id", session.user.id)
     .maybeSingle();
   if (!profile) {
-    return emptyFacultyDashboard();
+    const assigned = await loadFacultyInterviews(supabase, session.user.institution_id);
+    return { ...emptyFacultyDashboard(), ...assigned };
   }
 
   const { data: classes, error: classError } = await supabase
@@ -73,8 +113,9 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
   }
 
   const rows = classes ?? [];
+  const assigned = await loadFacultyInterviews(supabase, session.user.institution_id);
   if (rows.length === 0) {
-    return emptyFacultyDashboard();
+    return { ...emptyFacultyDashboard(), ...assigned };
   }
 
   const scopeOrFilter = assignmentScopeOrFilter(rows);
@@ -129,6 +170,8 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
       ...academicOpsSnapshot,
       publishedResults: null,
     },
+    interviews: assigned.interviews,
+    institutionTimezone: assigned.institutionTimezone,
   };
 }
 
@@ -142,5 +185,7 @@ export function emptyFacultyDashboard(): FacultyDashboardDto {
     classes: [],
     todaysClasses: emptyTodaysClasses(),
     academicOps: emptyAcademicOpsSnapshot(),
+    interviews: [],
+    institutionTimezone: null,
   };
 }
