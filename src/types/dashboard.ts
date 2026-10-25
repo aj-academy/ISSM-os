@@ -100,6 +100,16 @@ export type FacultyClassDto = {
   assignedAt: string;
 };
 
+export type FacultyInterviewAssignmentDto = {
+  interviewId: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  status: string;
+  meetingLink: string | null;
+  applicationNumber: string;
+  programmeName: string | null;
+};
+
 export type FacultyDashboardDto = {
   hasAssignments: boolean;
   activeClassCount: number;
@@ -109,6 +119,8 @@ export type FacultyDashboardDto = {
   classes: FacultyClassDto[];
   todaysClasses: TodaysClassesMetric;
   academicOps: AcademicOpsSummaryDto;
+  interviews: FacultyInterviewAssignmentDto[];
+  institutionTimezone: string | null;
 };
 
 export type StudentDashboardDto = {

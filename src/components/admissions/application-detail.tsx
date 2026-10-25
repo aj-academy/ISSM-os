@@ -125,6 +125,9 @@ type EligiblePanelMember = {
   roleCode: string;
   fullName: string;
   email: string;
+  department?: string | null;
+  designation?: string | null;
+  source?: "STAFF" | "FACULTY";
 };
 
 type OfferingOption = {
@@ -180,6 +183,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel,
   handoverPanel,
   eligiblePanelMembers,
+  institutionTimeZone = null,
   interviewInvitationTemplates = [],
   communicationJobs = [],
   canRetryCommunications = false,
@@ -233,6 +237,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
+  institutionTimeZone?: string | null;
   interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
   canRetryCommunications?: boolean;
@@ -928,6 +933,7 @@ export function AdmissionsApplicationDetail({
                 panel={interviewPanel}
                 eligiblePanelMembers={eligiblePanelMembers}
                 interviewInvitationTemplates={interviewInvitationTemplates}
+                institutionTimeZone={institutionTimeZone}
                 canSchedule={canScheduleInterviews}
                 canManage={canManageInterviews}
               />

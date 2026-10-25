@@ -44,6 +44,7 @@ import { buildSourceAttributionView } from "@/lib/admissions/source-attribution"
 import { canManageAdmissionStages, canWaiveAdmissionR1 } from "@/lib/admissions/access";
 import { getApplicationR1Decision } from "@/server/services/admissions/r1-progression";
 import { listApplicationStageEvents } from "@/server/services/admissions/stage-administration";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { StageExceptionEvent } from "@/lib/admissions/stage-administration";
 
 export const dynamic = "force-dynamic";
@@ -331,6 +332,10 @@ export default async function AdmissionsApplicationDetailPage({
     offeringUniversities = [];
   }
 
+  const institutionTimeZone = await getInstitutionTimezone(ctx.session.user.institution_id).catch(
+    () => null,
+  );
+
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
       ? "Global Super Admin"
@@ -386,6 +391,7 @@ export default async function AdmissionsApplicationDetailPage({
         confirmationPanel={confirmationPanel}
         handoverPanel={handoverPanel}
         eligiblePanelMembers={eligiblePanelMembers}
+        institutionTimeZone={institutionTimeZone}
         interviewInvitationTemplates={interviewInvitationTemplates}
         communicationJobs={communicationJobs}
         canRetryCommunications={ctx.canManageLeadOps}
