@@ -30,7 +30,7 @@ alter table public.admission_counsellor_discussions
       and discussed_by is not null
       and discussed_at is not null
       and (
-        interest_level in ('HIGH', 'MEDIUM', 'LOW')
+        coalesce(interest_level in ('HIGH', 'MEDIUM', 'LOW'), false)
         or length(btrim(coalesce(recommendation, ''))) > 0
       )
     )

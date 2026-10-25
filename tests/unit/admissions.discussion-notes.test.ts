@@ -196,7 +196,9 @@ describe("discussion interest migration", () => {
   });
 
   it("stops requiring recommendation while historical completed rows remain valid", () => {
-    expect(sql).toContain("interest_level in ('HIGH', 'MEDIUM', 'LOW')");
+    expect(sql).toContain(
+      "coalesce(interest_level in ('HIGH', 'MEDIUM', 'LOW'), false)",
+    );
     expect(sql).toContain("length(btrim(coalesce(recommendation, ''))) > 0");
     expect(sql).not.toContain(
       "and length(btrim(coalesce(recommendation, ''))) > 0\n    )",
