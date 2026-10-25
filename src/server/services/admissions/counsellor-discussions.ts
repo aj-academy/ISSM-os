@@ -7,6 +7,11 @@ import {
   COUNSELLING_UNIVERSITY_UNSET,
   type CounsellingQueueStatus,
 } from "@/lib/admissions/counselling-queue";
+import {
+  counsellorDiscussionNotePatch,
+  discussionMeetingPatch,
+  discussionScheduleTransition,
+} from "@/lib/admissions/discussion-notes";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -511,30 +516,38 @@ export async function saveCounsellorDiscussion(
     throw new AppError("VALIDATION_ERROR", "Cancelled counsellor discussion cannot be edited.");
   }
 
-  const scheduledAtRaw = payload.scheduledAt?.trim() || null;
-  const scheduledAt =
+  const scheduleProvided = payload.scheduledAt !== undefined;
+  const scheduledAtRaw = scheduleProvided ? payload.scheduledAt?.trim() || null : null;
+  const providedScheduledAt =
     scheduledAtRaw && Number.isFinite(Date.parse(scheduledAtRaw))
       ? new Date(scheduledAtRaw).toISOString()
       : null;
+  const transition = discussionScheduleTransition({
+    existingStatus: (existing?.status as AdmissionCounsellorDiscussion["status"] | undefined) ?? null,
+    existingScheduledAt: (existing?.scheduled_at as string | null) ?? null,
+    scheduledAtProvided: scheduleProvided,
+    scheduledAt: providedScheduledAt,
+    complete: payload.complete,
+    cancel: payload.cancel,
+  });
+  const nextStatus = transition.status;
+  const scheduledAt = transition.scheduledAt;
 
   const base = {
-    interest_level: payload.interestLevel?.trim() || null,
-    concerns: payload.concerns?.trim() || null,
-    recommendation: payload.recommendation?.trim() || null,
-    next_action_notes: payload.nextActionNotes?.trim() || null,
-    remarks: payload.remarks?.trim() || null,
-    meeting_mode: payload.meetingMode ?? null,
-    meeting_link: payload.meetingLink?.trim() || null,
-    meeting_venue: payload.meetingVenue?.trim() || null,
+    ...counsellorDiscussionNotePatch({
+      interestLevel: payload.interestLevel,
+      concerns: payload.concerns,
+      recommendation: payload.recommendation,
+      nextActionNotes: payload.nextActionNotes,
+      remarks: payload.remarks,
+    }),
+    ...discussionMeetingPatch({
+      meetingMode: payload.meetingMode,
+      meetingLink: payload.meetingLink,
+      meetingVenue: payload.meetingVenue,
+    }),
     updated_by: userId,
   };
-
-  let nextStatus: AdmissionCounsellorDiscussion["status"] = "DRAFT";
-  if (payload.cancel) nextStatus = "CANCELLED";
-  else if (payload.complete) nextStatus = "COMPLETED";
-  else if (scheduledAt) nextStatus = "SCHEDULED";
-  else if (existing?.status === "SCHEDULED" && !scheduledAt) nextStatus = "DRAFT";
-  else if (existing?.status) nextStatus = existing.status as AdmissionCounsellorDiscussion["status"];
 
   const schedulePatch: {
     status: AdmissionCounsellorDiscussion["status"];
@@ -542,18 +555,14 @@ export async function saveCounsellorDiscussion(
     discussed_by?: string;
     discussed_at?: string;
   } =
-    nextStatus === "SCHEDULED"
-      ? { scheduled_at: scheduledAt, status: "SCHEDULED" }
-      : nextStatus === "CANCELLED"
-        ? { status: "CANCELLED", scheduled_at: scheduledAt }
-        : nextStatus === "COMPLETED"
-          ? {
-              status: "COMPLETED",
-              scheduled_at: scheduledAt,
-              discussed_by: userId,
-              discussed_at: new Date().toISOString(),
-            }
-          : { status: "DRAFT", scheduled_at: scheduledAt };
+    nextStatus === "COMPLETED"
+      ? {
+          status: "COMPLETED",
+          scheduled_at: scheduledAt,
+          discussed_by: userId,
+          discussed_at: new Date().toISOString(),
+        }
+      : { status: nextStatus, scheduled_at: scheduledAt };
 
   if (existing) {
     const previousScheduledAt = (existing.scheduled_at as string | null) ?? null;

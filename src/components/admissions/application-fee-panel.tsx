@@ -2,9 +2,11 @@
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
+import { DiscussionInterestSelect } from "@/components/admissions/discussion-interest-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AdmissionsField, AdmissionsSectionCard } from "@/components/admissions/ui";
+import { discussionInterestLabel } from "@/lib/admissions/discussion-notes";
 import {
   saveFeeDiscussionAction,
   type AdmissionsDiscussionActionResult,
@@ -52,7 +54,7 @@ export function ApplicationFeePanel({
   return (
     <AdmissionsSectionCard
       title="R4 Fee Discussion"
-      description="Capture negotiation and agreed fees. Formal Offer remains a separate commercial artifact after this round."
+      description="Record interest and remarks, then the financial agreement. The agreed amount completes this round. Formal Offer remains a separate commercial artifact."
     >
       {!selectionSelected ? (
         <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -75,9 +77,28 @@ export function ApplicationFeePanel({
       )}
 
       {canManage && selectionSelected && !completed ? (
-        <form action={action} className="grid gap-3 sm:grid-cols-2">
+        <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <input type="hidden" name="applicationId" value={applicationId} />
           <input type="hidden" name="institutionId" value={institutionId} />
+          <h3 className="text-sm font-semibold text-[var(--issm-ink)] sm:col-span-2">Discussion notes</h3>
+          <AdmissionsField id="feeInterestLevel" label="Interest level" className="sm:col-span-2">
+            <DiscussionInterestSelect
+              id="feeInterestLevel"
+              defaultValue={discussion?.interest_level ?? null}
+            />
+          </AdmissionsField>
+          <AdmissionsField id="remarks" label="Remarks" className="sm:col-span-2">
+            <textarea
+              id="remarks"
+              name="remarks"
+              rows={3}
+              defaultValue={discussion?.remarks ?? ""}
+              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+            />
+          </AdmissionsField>
+          <h3 className="mt-2 text-sm font-semibold text-[var(--issm-ink)] sm:col-span-2">
+            Financial details
+          </h3>
           <AdmissionsField id="proposedAmount" label="Proposed amount">
             <Input
               id="proposedAmount"
@@ -124,15 +145,6 @@ export function ApplicationFeePanel({
               className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
             />
           </AdmissionsField>
-          <AdmissionsField id="remarks" label="Remarks" className="sm:col-span-2">
-            <textarea
-              id="remarks"
-              name="remarks"
-              rows={2}
-              defaultValue={discussion?.remarks ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
-            />
-          </AdmissionsField>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <Button type="submit" name="complete" value="false" disabled={pending} variant="outline">
               {pending ? "Saving…" : "Save draft"}
@@ -143,7 +155,23 @@ export function ApplicationFeePanel({
           </div>
         </form>
       ) : discussion ? (
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4">
+          <section>
+            <h3 className="mb-2 text-sm font-semibold text-[var(--issm-ink)]">Discussion notes</h3>
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Interest level</dt>
+                <dd className="m-0 font-medium">{discussionInterestLabel(discussion.interest_level)}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[var(--issm-muted)]">Remarks</dt>
+                <dd className="m-0 whitespace-pre-wrap">{discussion.remarks || "—"}</dd>
+              </div>
+            </dl>
+          </section>
+          <section>
+            <h3 className="mb-2 text-sm font-semibold text-[var(--issm-ink)]">Financial details</h3>
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs text-[var(--issm-muted)]">Proposed</dt>
             <dd className="m-0 font-medium">
@@ -168,7 +196,9 @@ export function ApplicationFeePanel({
             <dt className="text-xs text-[var(--issm-muted)]">Payment plan</dt>
             <dd className="m-0 whitespace-pre-wrap">{discussion.payment_plan_notes || "—"}</dd>
           </div>
-        </dl>
+            </dl>
+          </section>
+        </div>
       ) : null}
 
       {error || (result && !result.ok) ? (
