@@ -8,9 +8,25 @@ const HANDOVER_STATUS_LABELS: Record<string, string> = {
   NEEDS_RETRY: "Needs retry",
 };
 
+export function admissionHandoverPhaseLabel(
+  status: string | null | undefined,
+  actionRequired = false,
+): string {
+  if (status === "COMPLETED" && !actionRequired) return "Handover Completed";
+  if (
+    actionRequired ||
+    status === "FAILED" ||
+    status === "NEEDS_REVIEW"
+  ) {
+    return "Action Required";
+  }
+  if (status === "PENDING" || status === "NEEDS_RETRY") return "Enrolment In Progress";
+  return "Awaiting Academic Enrolment";
+}
+
 export function academicsHandoverStatusLabel(status: string | null | undefined): string {
-  if (!status) return "Not started";
-  return HANDOVER_STATUS_LABELS[status] ?? status;
+  if (!status) return admissionHandoverPhaseLabel(status);
+  return HANDOVER_STATUS_LABELS[status] ?? admissionHandoverPhaseLabel(status);
 }
 
 export function academicsSetupStatusLabel(status: AcademicsHandoverWorkspaceStatus): string {
@@ -54,4 +70,29 @@ export function deriveAcademicsHandoverWorkspaceStatus(input: {
     return "READY";
   }
   return "EXCEPTIONS";
+}
+
+/** Mirrors academics_confirmed_intake_workspace_status. A missing user is not an input. */
+export function deriveConfirmedIntakeWorkspaceStatus(input: {
+  confirmationStatus: string | null | undefined;
+  mappingPresent: boolean;
+  handoverStatus: string | null | undefined;
+  failureCode?: string | null;
+  email?: string | null;
+  identityConflict?: boolean;
+}): AcademicsHandoverWorkspaceStatus {
+  if (input.identityConflict && input.handoverStatus !== "COMPLETED") return "EXCEPTIONS";
+  if (
+    input.confirmationStatus === "CONFIRMED" &&
+    input.handoverStatus !== "COMPLETED" &&
+    (input.email ?? "").trim().length === 0
+  ) {
+    return "EXCEPTIONS";
+  }
+  return deriveAcademicsHandoverWorkspaceStatus({
+    confirmationStatus: input.confirmationStatus,
+    mappingPresent: input.mappingPresent,
+    handoverStatus: input.handoverStatus,
+    failureCode: input.failureCode,
+  });
 }
