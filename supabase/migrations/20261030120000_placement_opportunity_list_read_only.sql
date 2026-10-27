@@ -1,5 +1,10 @@
--- Version 20261027120000.
+-- Version 20261030120000.
 -- Read-only placement opportunity listing.
+--
+-- Version note: PR #276 originally used 20261027120000. That version is
+-- already recorded in QA as faculty_interview_participation. This file
+-- keeps the same Placement SQL under a free version. The existing QA
+-- history row for 20261027120000 is left unchanged.
 --
 -- list_own_placement_opportunities is STABLE. PostgREST runs it in a
 -- read-only transaction. It calls placement_current_student_identity_id,

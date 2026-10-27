@@ -28,7 +28,7 @@ function sqlFunction(sql: string, name: string) {
   return sql.slice(start, next === -1 ? undefined : next);
 }
 
-const migration = read("supabase/migrations/20261027120000_placement_opportunity_list_read_only.sql");
+const migration = read("supabase/migrations/20261030120000_placement_opportunity_list_read_only.sql");
 const listMigration = read("supabase/migrations/20261006150000_placement_journey_identity.sql");
 const currentIdentity = sqlFunction(migration, "placement_current_student_identity_id()");
 const identityState = sqlFunction(migration, "placement_own_journey_identity_state()");
@@ -40,7 +40,8 @@ describe("placement opportunity read chain", () => {
     const versions = readdirSync(path.resolve(process.cwd(), "supabase/migrations"))
       .filter((name) => name.endsWith(".sql"))
       .map((name) => name.slice(0, 14));
-    expect(versions.filter((version) => version === "20261027120000")).toHaveLength(1);
+    expect(versions.filter((version) => version === "20261030120000")).toHaveLength(1);
+    expect(versions).not.toContain("20261027120000");
   });
 
   it("keeps an existing journey identity and does not insert on the read", () => {
