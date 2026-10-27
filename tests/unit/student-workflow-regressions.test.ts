@@ -37,11 +37,18 @@ const opportunityList = sqlFunction(listMigration, "list_own_placement_opportuni
 
 describe("placement opportunity read chain", () => {
   it("uses a unique migration version", () => {
-    const versions = readdirSync(path.resolve(process.cwd(), "supabase/migrations"))
-      .filter((name) => name.endsWith(".sql"))
-      .map((name) => name.slice(0, 14));
+    const files = readdirSync(path.resolve(process.cwd(), "supabase/migrations")).filter((name) =>
+      name.endsWith(".sql"),
+    );
+    const versions = files.map((name) => name.slice(0, 14));
     expect(versions.filter((version) => version === "20261030120000")).toHaveLength(1);
-    expect(versions).not.toContain("20261027120000");
+    expect(files).toContain("20261030120000_placement_opportunity_list_read_only.sql");
+    const duplicates = [...new Set(versions.filter((version, index) => versions.indexOf(version) !== index))];
+    expect(duplicates).toEqual([]);
+    const faculty = files.filter((name) => name.startsWith("20261027120000_"));
+    if (faculty.length > 0) {
+      expect(faculty).toEqual(["20261027120000_faculty_interview_participation.sql"]);
+    }
   });
 
   it("keeps an existing journey identity and does not insert on the read", () => {
