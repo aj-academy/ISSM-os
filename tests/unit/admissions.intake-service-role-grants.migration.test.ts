@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = path.resolve(process.cwd(), "supabase/migrations");
-const migrationName = "20261030160000_admissions_intake_service_role_grants.sql";
+const migrationName = "20261030180000_admissions_intake_service_role_grants.sql";
 const migration = readFileSync(path.join(migrationsDir, migrationName), "utf8").replace(
   /\r\n/g,
   "\n",
@@ -13,7 +13,7 @@ describe("admissions intake service_role grants migration", () => {
   it("uses a unique version after monitoring and placement migration slots", () => {
     const names = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"));
     expect(names).toContain(migrationName);
-    const samePrefix = names.filter((name) => name.startsWith("20261030160000"));
+    const samePrefix = names.filter((name) => name.startsWith("20261030180000"));
     expect(samePrefix).toEqual([migrationName]);
     // Must sort after origin/main tip migrations through 20261029120000.
     expect(migrationName > "20261029120000_academics_intake_unlinked_pending.sql").toBe(true);
@@ -22,7 +22,9 @@ describe("admissions intake service_role grants migration", () => {
     expect(migrationName.startsWith("20261030130000")).toBe(false);
     expect(migrationName.startsWith("20261030140000")).toBe(false);
     expect(migrationName.startsWith("20261030150000")).toBe(false);
-    expect(migrationName > "20261030150000_placement_opportunity_list_read_only.sql").toBe(true);
+    expect(migrationName.startsWith("20261030160000")).toBe(false);
+    expect(migrationName.startsWith("20261030170000")).toBe(false);
+    expect(migrationName > "20261030170000_placement_opportunity_list_read_only.sql").toBe(true);
   });
 
   it("grants only the demonstrated New Lead service_role privileges", () => {
