@@ -27,6 +27,8 @@ export async function activateAdmissionsStudentForAcademicsAction(
       userId: input.userId,
       campusId: input.campusId,
       houseId: input.houseId,
+      batchId: input.batchId,
+      semesterId: input.semesterId,
       sectionId: input.sectionId,
     });
     revalidatePath("/academics/admin/students");
