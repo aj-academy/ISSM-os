@@ -1,10 +1,11 @@
--- Version 20261030150000.
+-- Version 20261030160000.
 -- Read-only placement opportunity listing.
 --
--- Version note: earlier PR #276 filenames used 20261027120000 and
--- 20261030120000. Those versions are reserved by other migrations. This
--- file keeps the same Placement SQL under 20261030150000, after production
--- 20261030130000. Do not reuse the older versions.
+-- Version note: earlier PR #276 filenames used 20261027120000,
+-- 20261030120000, and 20261030150000. Those versions are reserved by other
+-- migrations (including QA 20261030150000 admissions monitoring cleanup).
+-- This file keeps the same Placement SQL under 20261030160000. Do not reuse
+-- the older versions.
 --
 -- list_own_placement_opportunities is STABLE. PostgREST runs it in a
 -- read-only transaction. It calls placement_current_student_identity_id,
