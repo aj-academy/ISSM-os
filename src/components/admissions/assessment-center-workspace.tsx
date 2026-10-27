@@ -10,17 +10,20 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsField,
+  AdmissionsModal,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
   AdmissionsTabs,
 } from "@/components/admissions/ui";
+import { AssessmentMonitoringModal } from "@/components/admissions/assessment-monitoring-modal";
 import {
   createMetTestAction,
   getMetTestDetailAction,
   updateMetTestDraftAction,
 } from "@/server/actions/admissions-met-tests";
+import { listTestAttemptMonitoringSummariesAction } from "@/server/actions/admissions-assessment-monitoring";
 import type { AssessmentCenterStats } from "@/lib/admissions/assessment-center";
 import type { AdmissionMetTestListItem } from "@/lib/admissions/met-tests";
 
@@ -660,52 +663,151 @@ function MethodCard({
 }
 
 function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
+  const [aboutTest, setAboutTest] = useState<AssessmentCenterRow | null>(null);
+  const [attempts, setAttempts] = useState<
+    Array<{
+      attemptId: string;
+      applicationId: string | null;
+      attemptStatus: string;
+      officialResultVisible: boolean;
+      officialResult: string | null;
+      canReviewEvidence: boolean;
+    }>
+  >([]);
+  const [aboutError, setAboutError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [reviewAttemptId, setReviewAttemptId] = useState<string | null>(null);
+
+  const openAbout = (test: AssessmentCenterRow) => {
+    setAboutTest(test);
+    setAboutError(null);
+    setAttempts([]);
+    startTransition(async () => {
+      const result = await listTestAttemptMonitoringSummariesAction(test.id);
+      if (!result.ok || !("attempts" in result)) {
+        setAboutError(result.ok ? "Attempts could not be loaded." : result.message);
+        return;
+      }
+      setAttempts(result.attempts);
+    });
+  };
+
   return (
-    <AdmissionsDataTable stickyHeader>
-      <thead>
-        <tr>
-          <th>Assessment</th>
-          <th>Type</th>
-          <th>Duration</th>
-          <th>Max</th>
-          <th>Pass</th>
-          <th>Assigned</th>
-          <th>Completed</th>
-          <th>Status</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {tests.map((test) => (
-          <tr key={test.id}>
-            <td>
-              <div className="font-semibold">{test.title}</div>
-              <div className="font-mono text-[11px] text-[var(--issm-muted)]">{test.code}</div>
-            </td>
-            <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
-            <td>{test.duration_minutes} min</td>
-            <td>{test.max_marks == null ? "In HTML" : test.max_marks}</td>
-            <td>{test.pass_mark}</td>
-            <td>{test.assigned}</td>
-            <td>{test.completed}</td>
-            <td>
-              <AdmissionsStatusBadge label={test.status} />
-            </td>
-            <td>
-              <div className="flex flex-wrap gap-2">
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`/admissions/applications/met-tests/${test.id}`}>
-                    {test.status === "DRAFT" ? "Edit draft" : "Preview"}
-                  </Link>
-                </Button>
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/applications">Assign</Link>
-                </Button>
-              </div>
-            </td>
+    <>
+      <AdmissionsDataTable stickyHeader>
+        <thead>
+          <tr>
+            <th>Assessment</th>
+            <th>Type</th>
+            <th>Duration</th>
+            <th>Max</th>
+            <th>Pass</th>
+            <th>Assigned</th>
+            <th>Completed</th>
+            <th>Status</th>
+            <th>Actions</th>
           </tr>
-        ))}
-      </tbody>
-    </AdmissionsDataTable>
+        </thead>
+        <tbody>
+          {tests.map((test) => (
+            <tr key={test.id}>
+              <td>
+                <div className="font-semibold">{test.title}</div>
+                <div className="font-mono text-[11px] text-[var(--issm-muted)]">{test.code}</div>
+              </td>
+              <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
+              <td>{test.duration_minutes} min</td>
+              <td>{test.max_marks == null ? "In HTML" : test.max_marks}</td>
+              <td>{test.pass_mark}</td>
+              <td>{test.assigned}</td>
+              <td>{test.completed}</td>
+              <td>
+                <AdmissionsStatusBadge label={test.status} />
+              </td>
+              <td>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => openAbout(test)}>
+                    About
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/admissions/applications/met-tests/${test.id}`}>
+                      {test.status === "DRAFT" ? "Edit draft" : "Preview"}
+                    </Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/admissions/applications">Assign</Link>
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </AdmissionsDataTable>
+
+      <AdmissionsModal
+        open={aboutTest != null}
+        onClose={() => setAboutTest(null)}
+        title={aboutTest ? `About · ${aboutTest.title}` : "About assessment"}
+        description="Review assigned attempts and open monitoring evidence when authorized."
+        size="lg"
+        footer={
+          <Button type="button" variant="outline" onClick={() => setAboutTest(null)}>
+            Close
+          </Button>
+        }
+      >
+        {pending ? <p className="text-sm text-[var(--issm-muted)]">Loading attempts…</p> : null}
+        {aboutError ? (
+          <p className="text-sm text-red-700" role="alert">
+            {aboutError}
+          </p>
+        ) : null}
+        {!pending && attempts.length === 0 ? (
+          <p className="text-sm text-[var(--issm-muted)]">No attempts yet for this assessment.</p>
+        ) : (
+          <ul className="space-y-3">
+            {attempts.map((attempt) => (
+              <li
+                key={attempt.attemptId}
+                className="flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--issm-border)] p-3 text-sm"
+              >
+                <div>
+                  <p className="font-semibold">{attempt.attemptStatus}</p>
+                  <p className="text-xs text-[var(--issm-muted)]">
+                    {attempt.officialResultVisible
+                      ? `Official result ${attempt.officialResult}`
+                      : "Official result not shown"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/admissions/assessments/attempts/${attempt.attemptId}`}>
+                      Attempts
+                    </Link>
+                  </Button>
+                  {attempt.canReviewEvidence ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setReviewAttemptId(attempt.attemptId)}
+                    >
+                      Review Evidence
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </AdmissionsModal>
+
+      <AssessmentMonitoringModal
+        attemptId={reviewAttemptId}
+        open={reviewAttemptId != null}
+        onClose={() => setReviewAttemptId(null)}
+        mode="review"
+      />
+    </>
   );
 }

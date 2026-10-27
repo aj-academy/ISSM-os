@@ -232,6 +232,33 @@ export function assertCanEvaluateAdmissionsAssessments(canEvaluateAssessments: b
   }
 }
 
+export function assertCanViewAssessmentMonitoringSummary(canViewSummary: boolean) {
+  if (!canViewSummary) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to view assessment monitoring summaries.",
+    );
+  }
+}
+
+export function assertCanReviewAssessmentMonitoring(canReviewEvidence: boolean) {
+  if (!canReviewEvidence) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to review assessment monitoring evidence.",
+    );
+  }
+}
+
+export function assertCanViewAssessmentMonitoringSnapshots(canViewSnapshots: boolean) {
+  if (!canViewSnapshots) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to view assessment monitoring snapshots.",
+    );
+  }
+}
+
 export function canManageAdmissionsInterviews(
   roles: RoleCode[],
   hasAdmissionsModule: boolean,

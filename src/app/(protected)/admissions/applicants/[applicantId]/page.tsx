@@ -1,6 +1,7 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ApplicantAssessmentMonitoringPanel } from "@/components/admissions/applicant-assessment-monitoring-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -82,6 +83,10 @@ export default async function AdmissionsApplicantDetailPage({
             </p>
           </CardContent>
         </Card>
+
+        {ctx.canManageApplications ? (
+          <ApplicantAssessmentMonitoringPanel applicantId={applicant.id} />
+        ) : null}
 
         <Card>
           <CardHeader>

@@ -13,6 +13,7 @@ import {
   type MetUnavailableReason,
 } from "@/lib/admissions/met-runner";
 import { HtmlExamFrame } from "@/components/admissions/html-exam-frame";
+import { storeMetMonitoringSnapshotAction } from "@/server/actions/admissions-assessment-monitoring";
 import { recordMetMonitoringEventAction } from "@/server/actions/admissions-met-runner";
 import {
   saveMetAnswerAction,
@@ -224,6 +225,23 @@ function Intro({
       setCameraReady(true);
       setCameraError(null);
       reportCamera("CAMERA_GRANTED");
+      const video = videoRef.current;
+      if (video && video.videoWidth > 0) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.min(video.videoWidth, 960);
+        canvas.height = Math.round((canvas.width / video.videoWidth) * video.videoHeight);
+        const context = canvas.getContext("2d");
+        if (context) {
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+          void storeMetMonitoringSnapshotAction({
+            token,
+            imageBase64,
+            contentType: "image/jpeg",
+            consentCaptured: true,
+          });
+        }
+      }
     } catch {
       setCameraReady(false);
       setCameraError("Camera permission was denied. This assessment cannot start without a camera.");
