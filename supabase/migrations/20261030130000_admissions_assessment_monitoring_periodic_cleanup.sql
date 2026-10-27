@@ -61,6 +61,7 @@ create policy admission_met_monitoring_cleanup_runs_admin_select
   using (public.is_admissions_module_admin() or public.is_admissions_lead_ops_manager());
 
 grant select on table public.admission_met_monitoring_cleanup_runs to authenticated;
+grant select, insert, update, delete on table public.admission_met_monitoring_cleanup_runs to service_role;
 
 comment on table public.admission_met_monitoring_cleanup_runs is
   'Outcomes of the monitoring snapshot physical-deletion worker. Academic records and access audits are never deleted by this process.';

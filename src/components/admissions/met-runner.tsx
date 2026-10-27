@@ -191,15 +191,20 @@ function Intro({
   const [cameraReady, setCameraReady] = useState(!view.cameraRequired);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const prestartStreamRef = useRef<MediaStream | null>(null);
   const reportCamera = (eventType: "CAMERA_GRANTED" | "CAMERA_DENIED" | "CAMERA_DISCONNECTED") => {
     void recordMetMonitoringEventAction(token, eventType);
   };
 
   useEffect(() => {
-    const video = videoRef.current;
     return () => {
-      const stream = video?.srcObject;
-      if (stream instanceof MediaStream) stream.getTracks().forEach((track) => track.stop());
+      const stream = prestartStreamRef.current;
+      prestartStreamRef.current = null;
+      // Stop without emitting CAMERA_DISCONNECTED — lobby teardown is expected before in-attempt monitoring starts.
+      stream?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
     };
   }, []);
 
@@ -210,7 +215,9 @@ function Intro({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      prestartStreamRef.current = stream;
       const noteDisconnect = () => {
+        if (prestartStreamRef.current !== stream) return;
         setCameraReady(false);
         reportCamera("CAMERA_DISCONNECTED");
       };

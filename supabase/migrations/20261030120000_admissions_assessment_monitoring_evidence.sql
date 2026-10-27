@@ -44,6 +44,7 @@ create policy admission_assessment_monitoring_grants_select
   );
 
 grant select on table public.admission_assessment_monitoring_grants to authenticated;
+grant select, insert, update, delete on table public.admission_assessment_monitoring_grants to service_role;
 
 comment on table public.admission_assessment_monitoring_grants is
   'Explicit monitoring-review and snapshot-image grants. Role defaults stay in application code. Authenticated clients cannot self-grant.';
@@ -183,6 +184,7 @@ create policy admission_met_monitoring_snapshots_staff_select
   );
 
 grant select on table public.admission_met_monitoring_snapshots to authenticated;
+grant select, insert, update, delete on table public.admission_met_monitoring_snapshots to service_role;
 
 comment on table public.admission_met_monitoring_snapshots is
   'Private webcam still evidence for a MET attempt. Images expire after 10 days. Event logs remain after purge. Paths are never public.';
@@ -221,6 +223,7 @@ create policy admission_met_monitoring_access_audit_select
   );
 
 grant select on table public.admission_met_monitoring_access_audit to authenticated;
+grant select, insert, update, delete on table public.admission_met_monitoring_access_audit to service_role;
 
 comment on table public.admission_met_monitoring_access_audit is
   'Who opened assessment monitoring summaries or snapshot images. Inserts are service-role only.';
