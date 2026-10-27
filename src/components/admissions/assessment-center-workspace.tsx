@@ -241,6 +241,7 @@ type DraftFields = {
   duration: string;
   passMark: string;
   camera: boolean;
+  snapshotInterval: "1" | "2" | "3" | "5";
   draftId: string | null;
   code: string | null;
 };
@@ -250,6 +251,7 @@ const EMPTY_FIELDS: DraftFields = {
   duration: "60",
   passMark: "40",
   camera: false,
+  snapshotInterval: "3",
   draftId: null,
   code: null,
 };
@@ -297,11 +299,14 @@ function CreateAssessmentWizard({
       if (cancelled || !result.ok) return;
       const detail = result.detail;
       const loadedMethod: AssessmentMethod = detail.delivery_mode === "HTML" ? "HTML" : "NATIVE";
+      const interval = Number(detail.snapshot_interval_minutes ?? 3);
       const loaded: DraftFields = {
         title: detail.title,
         duration: String(detail.duration_minutes),
         passMark: String(detail.pass_mark),
         camera: Boolean(detail.camera_required),
+        snapshotInterval:
+          interval === 1 || interval === 2 || interval === 5 ? String(interval) as "1" | "2" | "3" | "5" : "3",
         draftId: detail.id,
         code: detail.code,
       };
@@ -322,7 +327,8 @@ function CreateAssessmentWizard({
       current.title !== baseline.title ||
       current.duration !== baseline.duration ||
       current.passMark !== baseline.passMark ||
-      current.camera !== baseline.camera;
+      current.camera !== baseline.camera ||
+      current.snapshotInterval !== baseline.snapshotInterval;
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -383,7 +389,10 @@ function CreateAssessmentWizard({
         update.set("title", title);
         update.set("durationMinutes", String(duration));
         update.set("passMark", String(passMark));
-        if (method === "NATIVE") update.set("cameraRequired", current.camera ? "true" : "false");
+        if (method === "NATIVE") {
+          update.set("cameraRequired", current.camera ? "true" : "false");
+          update.set("snapshotIntervalMinutes", current.snapshotInterval);
+        }
         const savedDraft = await updateMetTestDraftAction(update);
         if (!savedDraft.ok) {
           setFormError(savedDraft.message);
@@ -408,11 +417,12 @@ function CreateAssessmentWizard({
         return;
       }
       const code = created.code ?? null;
-      if (method === "NATIVE" && current.camera) {
+      if (method === "NATIVE" && (current.camera || current.snapshotInterval !== "3")) {
         const cameraForm = new FormData();
         cameraForm.set("institutionId", institutionId);
         cameraForm.set("id", created.id);
-        cameraForm.set("cameraRequired", "true");
+        cameraForm.set("cameraRequired", current.camera ? "true" : "false");
+        cameraForm.set("snapshotIntervalMinutes", current.snapshotInterval);
         const savedCamera = await updateMetTestDraftAction(cameraForm);
         if (!savedCamera.ok) {
           setFormError(`${savedCamera.message} The draft exists, and Camera required was not saved.`);
@@ -590,14 +600,35 @@ function CreateAssessmentWizard({
               </AdmissionsField>
             </div>
             {method === "NATIVE" && assessmentSchemaReady ? (
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={current.camera}
-                  onChange={(event) => updateCurrent({ camera: event.target.checked })}
-                />
-                Camera required
-              </label>
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={current.camera}
+                    onChange={(event) => updateCurrent({ camera: event.target.checked })}
+                  />
+                  Camera required
+                </label>
+                {current.camera ? (
+                  <AdmissionsField id="assessment-snapshot-interval" label="Monitoring still interval">
+                    <select
+                      id="assessment-snapshot-interval"
+                      className="h-10 w-full rounded-md border border-[var(--issm-border)] bg-[var(--issm-surface)] px-3 text-sm"
+                      value={current.snapshotInterval}
+                      onChange={(event) =>
+                        updateCurrent({
+                          snapshotInterval: event.target.value as DraftFields["snapshotInterval"],
+                        })
+                      }
+                    >
+                      <option value="1">Every 1 minute</option>
+                      <option value="2">Every 2 minutes</option>
+                      <option value="3">Every 3 minutes (default)</option>
+                      <option value="5">Every 5 minutes</option>
+                    </select>
+                  </AdmissionsField>
+                ) : null}
+              </div>
             ) : null}
             <div>
               <p className="m-0 text-sm font-medium">Assessment code</p>

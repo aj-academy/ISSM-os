@@ -455,6 +455,22 @@ export async function listTestAttemptMonitoringSummaries(testId: string) {
  * Token-authenticated still upload for native camera-required attempts.
  * Uses service role for Storage write after the attempt token is verified.
  */
+async function recordSnapshotMonitoringEvent(input: {
+  service: ReturnType<typeof createServiceRoleClient>;
+  institutionId: string;
+  attemptId: string;
+  eventType: "SNAPSHOT_CAPTURED" | "SNAPSHOT_UPLOAD_FAILED";
+}) {
+  const { error } = await input.service.from("admission_met_monitoring_events").insert({
+    institution_id: input.institutionId,
+    attempt_id: input.attemptId,
+    event_type: input.eventType,
+  });
+  if (error && !/relation|schema cache|does not exist|check constraint/i.test(error.message ?? "")) {
+    logger.warn("Monitoring snapshot event was not stored", { code: error.code ?? "UNKNOWN" });
+  }
+}
+
 export async function storeMetMonitoringSnapshotFromToken(input: {
   rawToken: string;
   imageBase64: string;
@@ -513,6 +529,12 @@ export async function storeMetMonitoringSnapshotFromToken(input: {
     upsert: false,
   });
   if (uploaded.error) {
+    await recordSnapshotMonitoringEvent({
+      service,
+      institutionId: attempt.institution_id as string,
+      attemptId: attempt.id as string,
+      eventType: "SNAPSHOT_UPLOAD_FAILED",
+    });
     logger.warn("Monitoring snapshot upload failed", { code: uploaded.error.message });
     throw new AppError("INTERNAL_ERROR", "Unable to store the monitoring image.");
   }
@@ -531,6 +553,12 @@ export async function storeMetMonitoringSnapshotFromToken(input: {
   });
   if (insertError) {
     await service.storage.from(ADMISSION_MET_MONITORING_BUCKET).remove([objectKey]).catch(() => undefined);
+    await recordSnapshotMonitoringEvent({
+      service,
+      institutionId: attempt.institution_id as string,
+      attemptId: attempt.id as string,
+      eventType: "SNAPSHOT_UPLOAD_FAILED",
+    });
     if (/relation|schema cache|does not exist/i.test(insertError.message ?? "")) {
       throw new AppError(
         "VALIDATION_ERROR",
@@ -539,6 +567,12 @@ export async function storeMetMonitoringSnapshotFromToken(input: {
     }
     throw new AppError("INTERNAL_ERROR");
   }
+  await recordSnapshotMonitoringEvent({
+    service,
+    institutionId: attempt.institution_id as string,
+    attemptId: attempt.id as string,
+    eventType: "SNAPSHOT_CAPTURED",
+  });
   return { snapshotId, expiresAt: expiresAt.toISOString() };
 }
 

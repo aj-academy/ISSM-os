@@ -53,6 +53,8 @@ export type MetRunnerSession = {
   deliveryMode: "NATIVE" | "HTML";
   htmlDocument: string | null;
   cameraRequired: boolean;
+  /** Native camera assessments only. Minutes between still captures after start. */
+  snapshotIntervalMinutes: 1 | 2 | 3 | 5;
   monitorTabSwitch: boolean;
   monitorFullscreen: boolean;
   questions: MetRunnerQuestion[];
@@ -108,6 +110,7 @@ export type MetPublicView = {
   deliveryMode: "NATIVE" | "HTML";
   instructions: string | null;
   cameraRequired: boolean;
+  snapshotIntervalMinutes: 1 | 2 | 3 | 5;
   monitorTabSwitch: boolean;
   monitorFullscreen: boolean;
   availableFrom: string | null;

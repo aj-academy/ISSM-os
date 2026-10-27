@@ -7,6 +7,24 @@ export const ADMISSION_MET_MONITORING_BUCKET = "admission-met-monitoring" as con
 export const ADMISSION_MET_MONITORING_RETENTION_DAYS = 10;
 export const ADMISSION_MET_MONITORING_SIGNED_URL_TTL_SECONDS = 90;
 export const ADMISSION_MET_MONITORING_MAX_BYTES = 1_048_576;
+export const ADMISSION_MET_SNAPSHOT_INTERVAL_OPTIONS = [1, 2, 3, 5] as const;
+export type AdmissionMetSnapshotIntervalMinutes =
+  (typeof ADMISSION_MET_SNAPSHOT_INTERVAL_OPTIONS)[number];
+export const ADMISSION_MET_SNAPSHOT_INTERVAL_DEFAULT: AdmissionMetSnapshotIntervalMinutes = 3;
+
+export function normalizeSnapshotIntervalMinutes(
+  value: unknown,
+): AdmissionMetSnapshotIntervalMinutes {
+  const minutes = Number(value);
+  if (
+    ADMISSION_MET_SNAPSHOT_INTERVAL_OPTIONS.includes(
+      minutes as AdmissionMetSnapshotIntervalMinutes,
+    )
+  ) {
+    return minutes as AdmissionMetSnapshotIntervalMinutes;
+  }
+  return ADMISSION_MET_SNAPSHOT_INTERVAL_DEFAULT;
+}
 
 export const ADMISSION_MONITORING_GRANT_CAPABILITIES = [
   "monitoring_review",
@@ -111,6 +129,8 @@ const EVENT_LABELS: Record<string, string> = {
   FULLSCREEN_EXIT: "Fullscreen exited",
   CONNECTION_LOST: "Connection lost",
   ATTEMPT_RESUMED: "Attempt resumed",
+  SNAPSHOT_CAPTURED: "Monitoring still captured",
+  SNAPSHOT_UPLOAD_FAILED: "Monitoring still upload failed",
 };
 
 export function monitoringEventLabel(eventType: string) {

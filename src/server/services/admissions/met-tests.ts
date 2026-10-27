@@ -41,7 +41,7 @@ const TEST_COLUMNS =
   "id, institution_id, code, title, description, status, duration_minutes, pass_mark, attempts_allowed, available_from, available_until, auto_submit_on_timeout, randomize_questions, created_at, updated_at";
 const TEST_CENTER_COLUMNS =
   TEST_COLUMNS +
-  ", delivery_mode, html_source, instructions, camera_required, monitor_tab_switch, monitor_fullscreen, content_version";
+  ", delivery_mode, html_source, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen, content_version";
 
 function isMissingColumn(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
@@ -83,12 +83,15 @@ async function allocateAssessmentCode(
 }
 
 function mapTestRow(row: Record<string, unknown>): AdmissionMetTestListItem {
+  const interval = Number(row.snapshot_interval_minutes ?? 3);
   return {
     ...(row as AdmissionMetTestListItem),
     delivery_mode: row.delivery_mode === "HTML" ? "HTML" : "NATIVE",
     html_source: (row.html_source as string | null) ?? null,
     instructions: (row.instructions as string | null) ?? null,
     camera_required: Boolean(row.camera_required),
+    snapshot_interval_minutes:
+      interval === 1 || interval === 2 || interval === 5 ? interval : 3,
     monitor_tab_switch: row.monitor_tab_switch == null ? true : Boolean(row.monitor_tab_switch),
     monitor_fullscreen: Boolean(row.monitor_fullscreen),
     content_version: Number(row.content_version ?? 1),
@@ -267,6 +270,7 @@ export async function updateMetTestDraft(
     instructions?: string | null;
     htmlSource?: string | null;
     cameraRequired?: boolean;
+    snapshotIntervalMinutes?: 1 | 2 | 3 | 5;
     monitorTabSwitch?: boolean;
     monitorFullscreen?: boolean;
   },
@@ -307,6 +311,9 @@ export async function updateMetTestDraft(
     patch.html_source = input.htmlSource;
   }
   if (input.cameraRequired !== undefined) patch.camera_required = input.cameraRequired;
+  if (input.snapshotIntervalMinutes !== undefined) {
+    patch.snapshot_interval_minutes = input.snapshotIntervalMinutes;
+  }
   if (input.monitorTabSwitch !== undefined) patch.monitor_tab_switch = input.monitorTabSwitch;
   if (input.monitorFullscreen !== undefined) patch.monitor_fullscreen = input.monitorFullscreen;
 
@@ -334,6 +341,7 @@ export async function updateMetTestDraft(
     delete basePatch.instructions;
     delete basePatch.html_source;
     delete basePatch.camera_required;
+    delete basePatch.snapshot_interval_minutes;
     delete basePatch.monitor_tab_switch;
     delete basePatch.monitor_fullscreen;
     const retry = await supabase

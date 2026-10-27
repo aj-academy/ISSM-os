@@ -209,3 +209,39 @@ describe("assessment monitoring evidence migration", () => {
     );
   });
 });
+
+const periodicMigration = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "supabase/migrations/20261030130000_admissions_assessment_monitoring_periodic_cleanup.sql",
+  ),
+  "utf8",
+);
+
+describe("assessment monitoring periodic capture and cleanup migration", () => {
+  it("adds college-configurable intervals and snapshot log events", () => {
+    expect(periodicMigration).toContain("snapshot_interval_minutes");
+    expect(periodicMigration).toContain("snapshot_interval_minutes in (1, 2, 3, 5)");
+    expect(periodicMigration).toContain("default 3");
+    expect(periodicMigration).toContain("SNAPSHOT_CAPTURED");
+    expect(periodicMigration).toContain("SNAPSHOT_UPLOAD_FAILED");
+  });
+
+  it("adds cleanup ledger and service-role purge helpers without extending retention", () => {
+    expect(periodicMigration).toContain("admission_met_monitoring_cleanup_runs");
+    expect(periodicMigration).toContain("admissions_list_expired_monitoring_snapshots");
+    expect(periodicMigration).toContain("admissions_mark_monitoring_snapshot_purged");
+    expect(periodicMigration).toContain("expires_at <= now()");
+  });
+});
+
+describe("snapshot interval normalization", () => {
+  it("defaults invalid intervals to 3 minutes", async () => {
+    const { normalizeSnapshotIntervalMinutes } = await import(
+      "@/lib/admissions/assessment-monitoring"
+    );
+    expect(normalizeSnapshotIntervalMinutes(3)).toBe(3);
+    expect(normalizeSnapshotIntervalMinutes(4)).toBe(3);
+    expect(normalizeSnapshotIntervalMinutes("2")).toBe(2);
+  });
+});

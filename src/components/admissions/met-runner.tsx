@@ -225,23 +225,6 @@ function Intro({
       setCameraReady(true);
       setCameraError(null);
       reportCamera("CAMERA_GRANTED");
-      const video = videoRef.current;
-      if (video && video.videoWidth > 0) {
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.min(video.videoWidth, 960);
-        canvas.height = Math.round((canvas.width / video.videoWidth) * video.videoHeight);
-        const context = canvas.getContext("2d");
-        if (context) {
-          context.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
-          void storeMetMonitoringSnapshotAction({
-            token,
-            imageBase64,
-            contentType: "image/jpeg",
-            consentCaptured: true,
-          });
-        }
-      }
     } catch {
       setCameraReady(false);
       setCameraError("Camera permission was denied. This assessment cannot start without a camera.");
@@ -293,11 +276,14 @@ function Intro({
         <div className="mt-4 rounded-lg border p-4">
           <h2 className="text-base font-semibold">Camera check</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            This assessment asks to see that a camera is available. Video is not recorded or uploaded.
+            This assessment may capture compressed still images for monitoring after you start.
+            Video and audio are not recorded. Stills expire after 10 days.
+            Capture interval: every {view.snapshotIntervalMinutes} minute
+            {view.snapshotIntervalMinutes === 1 ? "" : "s"}.
           </p>
           <label className="mt-3 flex items-start gap-2 text-sm">
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-            I consent to a live camera check during this attempt.
+            I consent to camera monitoring stills during this attempt.
           </label>
           <div className="mt-3">
             <Button type="button" size="sm" variant="outline" onClick={() => void enableCamera()}>
@@ -371,6 +357,9 @@ function Running({
   const [submitting, setSubmitting] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(() => session.durationMinutes * 60);
   const [announcement, setAnnouncement] = useState("");
+  const monitoringVideoRef = useRef<HTMLVideoElement | null>(null);
+  const monitoringStreamRef = useRef<MediaStream | null>(null);
+  const monitoringActiveRef = useRef(true);
 
   const answersRef = useRef<Record<string, string[]>>(session.answers);
   const dirtyRef = useRef<Set<string>>(new Set());
@@ -403,6 +392,7 @@ function Running({
   const finalize = async (auto: boolean) => {
       if (submittingRef.current) return;
       submittingRef.current = true;
+      monitoringActiveRef.current = false;
       setSubmitting(true);
       setConfirming(false);
       setTopErrors([]);
@@ -517,12 +507,85 @@ function Running({
         }
       }
       if (remaining <= 0) {
+        monitoringActiveRef.current = false;
         void apiRef.current.finalize(true);
       }
     };
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [session.deadlineAt]);
+
+  // Periodic compressed stills after consent and start. No video or audio upload.
+  useEffect(() => {
+    if (!session.cameraRequired || session.deliveryMode === "HTML") return;
+    monitoringActiveRef.current = true;
+    let cancelled = false;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const captureStill = async (consentCaptured: boolean) => {
+      if (!monitoringActiveRef.current || cancelled || submittingRef.current) return;
+      const video = monitoringVideoRef.current;
+      if (!video || video.videoWidth <= 0) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.min(video.videoWidth, 960);
+      canvas.height = Math.round((canvas.width / video.videoWidth) * video.videoHeight);
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+      const result = await storeMetMonitoringSnapshotAction({
+        token,
+        imageBase64,
+        contentType: "image/jpeg",
+        consentCaptured,
+      });
+      if (!result.ok) {
+        void recordMetMonitoringEventAction(token, "SNAPSHOT_UPLOAD_FAILED");
+      }
+    };
+
+    const startMonitoring = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        monitoringStreamRef.current = stream;
+        const noteDisconnect = () => {
+          monitoringActiveRef.current = false;
+          void recordMetMonitoringEventAction(token, "CAMERA_DISCONNECTED");
+          if (intervalId) clearInterval(intervalId);
+        };
+        stream.addEventListener("inactive", noteDisconnect);
+        for (const track of stream.getTracks()) {
+          track.addEventListener("ended", noteDisconnect);
+        }
+        if (monitoringVideoRef.current) {
+          monitoringVideoRef.current.srcObject = stream;
+          await monitoringVideoRef.current.play().catch(() => undefined);
+        }
+        await captureStill(true);
+        const ms = Math.max(1, session.snapshotIntervalMinutes) * 60_000;
+        intervalId = setInterval(() => {
+          void captureStill(false);
+        }, ms);
+      } catch {
+        monitoringActiveRef.current = false;
+        void recordMetMonitoringEventAction(token, "CAMERA_DENIED");
+      }
+    };
+
+    void startMonitoring();
+    return () => {
+      cancelled = true;
+      monitoringActiveRef.current = false;
+      if (intervalId) clearInterval(intervalId);
+      const stream = monitoringStreamRef.current;
+      monitoringStreamRef.current = null;
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, [session.cameraRequired, session.deliveryMode, session.snapshotIntervalMinutes, token]);
 
   // Warn before leaving mid-attempt.
   useEffect(() => {
@@ -608,6 +671,16 @@ function Running({
           {announcement}
         </p>
       </div>
+
+      {session.cameraRequired ? (
+        <video
+          ref={monitoringVideoRef}
+          className="sr-only"
+          muted
+          playsInline
+          aria-hidden="true"
+        />
+      ) : null}
 
       <ErrorSummary errors={topErrors} errorRef={errorRef} links={errorLinks} />
 
