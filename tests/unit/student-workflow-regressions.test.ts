@@ -43,10 +43,13 @@ describe("placement opportunity read chain", () => {
     const versions = files.map((name) => name.slice(0, 14));
     expect(versions.filter((version) => version === "20261030170000")).toHaveLength(1);
     expect(files).toContain("20261030170000_placement_opportunity_list_read_only.sql");
-    // Must not collide with Assessment Center monitoring (#286) versions on main.
-    expect(versions.filter((version) => version === "20261030120000")).toHaveLength(0);
-    expect(versions.filter((version) => version === "20261030150000")).toHaveLength(0);
-    expect(versions.filter((version) => version === "20261030160000")).toHaveLength(0);
+    // Placement must not reuse Assessment Center monitoring (#286) filenames.
+    expect(files.some((name) => name.startsWith("20261030120000_placement"))).toBe(false);
+    expect(files.some((name) => name.startsWith("20261030150000_placement"))).toBe(false);
+    expect(files.some((name) => name.startsWith("20261030160000_placement"))).toBe(false);
+    expect(
+      files.filter((name) => name.includes("placement_opportunity_list_read_only")),
+    ).toEqual(["20261030170000_placement_opportunity_list_read_only.sql"]);
     const duplicates = [...new Set(versions.filter((version, index) => versions.indexOf(version) !== index))];
     expect(duplicates).toEqual([]);
     const faculty = files.filter((name) => name.startsWith("20261027120000_"));
