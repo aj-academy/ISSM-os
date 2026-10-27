@@ -54,6 +54,9 @@ export type CommandCenterFilters = {
   to: string | null;
 };
 
+/** Unfiltered dashboard window. Matches getAdmissionsCommandCenterMetrics. */
+export const COMMAND_CENTER_DEFAULT_DATE_PRESET: AdmissionDateRangePreset = "LAST_30_DAYS";
+
 export const EMPTY_COMMAND_CENTER_FILTERS: CommandCenterFilters = {
   cycleIds: [],
   programmeIds: [],
@@ -65,7 +68,7 @@ export const EMPTY_COMMAND_CENTER_FILTERS: CommandCenterFilters = {
   applicationStatuses: [],
   outcomes: [],
   unassigned: false,
-  datePreset: "ALL",
+  datePreset: COMMAND_CENTER_DEFAULT_DATE_PRESET,
   from: null,
   to: null,
 };
@@ -148,10 +151,10 @@ function readEnum<T extends string>(input: SearchInput, key: string, allowed: re
 }
 
 export function parseCommandCenterFilters(input: SearchInput): CommandCenterFilters {
-  const dateRaw = readMany(input, "datePreset")[0] ?? "ALL";
+  const dateRaw = readMany(input, "datePreset")[0] ?? COMMAND_CENTER_DEFAULT_DATE_PRESET;
   const datePreset = (ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(dateRaw)
     ? (dateRaw as AdmissionDateRangePreset)
-    : "ALL";
+    : COMMAND_CENTER_DEFAULT_DATE_PRESET;
   const from = readMany(input, "from")[0] ?? "";
   const to = readMany(input, "to")[0] ?? "";
   return {
@@ -183,7 +186,9 @@ export function isCommandCenterFilterEmpty(filters: CommandCenterFilters): boole
     filters.applicationStatuses.length === 0 &&
     filters.outcomes.length === 0 &&
     !filters.unassigned &&
-    filters.datePreset === "ALL"
+    filters.datePreset === COMMAND_CENTER_DEFAULT_DATE_PRESET &&
+    !filters.from &&
+    !filters.to
   );
 }
 
@@ -199,7 +204,7 @@ export function commandCenterFilterCount(filters: CommandCenterFilters): number 
     filters.applicationStatuses.length +
     filters.outcomes.length +
     (filters.unassigned ? 1 : 0) +
-    (filters.datePreset !== "ALL" ? 1 : 0)
+    (filters.datePreset !== COMMAND_CENTER_DEFAULT_DATE_PRESET ? 1 : 0)
   );
 }
 
@@ -218,7 +223,7 @@ export function commandCenterFiltersToSearchParams(filters: CommandCenterFilters
   append("applicationStatus", filters.applicationStatuses);
   append("outcome", filters.outcomes);
   if (filters.unassigned) params.set("unassigned", "1");
-  if (filters.datePreset !== "ALL") params.set("datePreset", filters.datePreset);
+  if (filters.datePreset !== COMMAND_CENTER_DEFAULT_DATE_PRESET) params.set("datePreset", filters.datePreset);
   if (filters.datePreset === "CUSTOM") {
     if (filters.from) params.set("from", filters.from);
     if (filters.to) params.set("to", filters.to);
@@ -324,7 +329,7 @@ export function commandCenterFilterChips(
   push("applicationStatuses", filters.applicationStatuses, options.applicationStatuses);
   push("outcomes", filters.outcomes, options.outcomes);
   if (filters.unassigned) chips.push({ param: "unassigned", value: "1", label: "Unassigned prospects" });
-  if (filters.datePreset !== "ALL") {
+  if (filters.datePreset !== COMMAND_CENTER_DEFAULT_DATE_PRESET) {
     const range =
       filters.datePreset === "CUSTOM" && (filters.from || filters.to)
         ? `${filters.from ?? "…"} – ${filters.to ?? "…"}`
@@ -340,7 +345,9 @@ export function withoutCommandCenterFilterValue(
   value: string,
 ): CommandCenterFilters {
   if (param === "unassigned") return { ...filters, unassigned: false };
-  if (param === "datePreset") return { ...filters, datePreset: "ALL", from: null, to: null };
+  if (param === "datePreset") {
+    return { ...filters, datePreset: COMMAND_CENTER_DEFAULT_DATE_PRESET, from: null, to: null };
+  }
   const list = filters[param];
   if (!Array.isArray(list)) return filters;
   return { ...filters, [param]: list.filter((entry) => entry !== value) };

@@ -15,9 +15,12 @@ import {
 } from "@/lib/admissions/business-journey";
 import {
   applyCommandCenterPopulation,
+  COMMAND_CENTER_DEFAULT_DATE_PRESET,
+  commandCenterFilterChips,
   commandCenterFilterCount,
   commandCenterFiltersHref,
   commandCenterListSuppressions,
+  EMPTY_COMMAND_CENTER_FILTERS,
   isCommandCenterFilterEmpty,
   isLatestNavigation,
   parseCommandCenterFilters,
@@ -33,6 +36,20 @@ const PROGRAMME_A = "11111111-1111-4111-8111-111111111111";
 const PROGRAMME_B = "22222222-2222-4222-8222-222222222222";
 const COUNSELLOR_A = "33333333-3333-4333-8333-333333333333";
 const COUNSELLOR_B = "44444444-4444-4444-8444-444444444444";
+
+function emptyOptions() {
+  return {
+    cycles: [],
+    programmes: [],
+    counsellors: [],
+    sources: [],
+    vendors: [],
+    leadStatuses: [],
+    stages: [],
+    applicationStatuses: [],
+    outcomes: [],
+  };
+}
 
 function lead(overrides: Partial<CommandCenterLeadRow> = {}): CommandCenterLeadRow {
   return {
@@ -100,6 +117,40 @@ describe("command center filters", () => {
 
   it("keeps an empty filter off the dashboard URL", () => {
     expect(commandCenterFiltersHref("/admissions/dashboard", parseCommandCenterFilters({}))).toBe(
+      "/admissions/dashboard",
+    );
+  });
+
+  it("defaults an empty filter to the last 30 days and does not count that window", () => {
+    const filters = parseCommandCenterFilters({});
+    expect(filters.datePreset).toBe("LAST_30_DAYS");
+    expect(filters.datePreset).toBe(COMMAND_CENTER_DEFAULT_DATE_PRESET);
+    expect(EMPTY_COMMAND_CENTER_FILTERS.datePreset).toBe("LAST_30_DAYS");
+    expect(isCommandCenterFilterEmpty(filters)).toBe(true);
+    expect(commandCenterFilterCount(filters)).toBe(0);
+    expect(commandCenterFilterChips(filters, emptyOptions()).some((chip) => chip.param === "datePreset")).toBe(
+      false,
+    );
+  });
+
+  it("keeps explicit All time unbounded and counts it as an active filter", () => {
+    const filters = parseCommandCenterFilters({ datePreset: "ALL" });
+    expect(filters.datePreset).toBe("ALL");
+    expect(isCommandCenterFilterEmpty(filters)).toBe(false);
+    expect(commandCenterFilterCount(filters)).toBe(1);
+    expect(commandCenterFiltersHref("/admissions/dashboard", filters)).toBe(
+      "/admissions/dashboard?datePreset=ALL",
+    );
+    expect(commandCenterListSuppressions(filters).leadCreated).toBe(false);
+    expect(commandCenterFilterChips(filters, emptyOptions()).map((chip) => chip.label)).toEqual(["All time"]);
+  });
+
+  it("restores the 30-day default when the date chip is cleared", () => {
+    const allTime = parseCommandCenterFilters({ datePreset: "ALL" });
+    const cleared = withoutCommandCenterFilterValue(allTime, "datePreset", "ALL");
+    expect(cleared.datePreset).toBe("LAST_30_DAYS");
+    expect(isCommandCenterFilterEmpty(cleared)).toBe(true);
+    expect(commandCenterFiltersHref("/admissions/dashboard", EMPTY_COMMAND_CENTER_FILTERS)).toBe(
       "/admissions/dashboard",
     );
   });
