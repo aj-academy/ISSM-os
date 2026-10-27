@@ -10,17 +10,20 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsField,
+  AdmissionsModal,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
   AdmissionsTabs,
 } from "@/components/admissions/ui";
+import { AssessmentMonitoringModal } from "@/components/admissions/assessment-monitoring-modal";
 import {
   createMetTestAction,
   getMetTestDetailAction,
   updateMetTestDraftAction,
 } from "@/server/actions/admissions-met-tests";
+import { listTestAttemptMonitoringSummariesAction } from "@/server/actions/admissions-assessment-monitoring";
 import type { AssessmentCenterStats } from "@/lib/admissions/assessment-center";
 import type { AdmissionMetTestListItem } from "@/lib/admissions/met-tests";
 
@@ -238,6 +241,7 @@ type DraftFields = {
   duration: string;
   passMark: string;
   camera: boolean;
+  snapshotInterval: "1" | "2" | "3" | "5";
   draftId: string | null;
   code: string | null;
 };
@@ -247,6 +251,7 @@ const EMPTY_FIELDS: DraftFields = {
   duration: "60",
   passMark: "40",
   camera: false,
+  snapshotInterval: "3",
   draftId: null,
   code: null,
 };
@@ -294,11 +299,14 @@ function CreateAssessmentWizard({
       if (cancelled || !result.ok) return;
       const detail = result.detail;
       const loadedMethod: AssessmentMethod = detail.delivery_mode === "HTML" ? "HTML" : "NATIVE";
+      const interval = Number(detail.snapshot_interval_minutes ?? 3);
       const loaded: DraftFields = {
         title: detail.title,
         duration: String(detail.duration_minutes),
         passMark: String(detail.pass_mark),
         camera: Boolean(detail.camera_required),
+        snapshotInterval:
+          interval === 1 || interval === 2 || interval === 5 ? String(interval) as "1" | "2" | "3" | "5" : "3",
         draftId: detail.id,
         code: detail.code,
       };
@@ -319,7 +327,8 @@ function CreateAssessmentWizard({
       current.title !== baseline.title ||
       current.duration !== baseline.duration ||
       current.passMark !== baseline.passMark ||
-      current.camera !== baseline.camera;
+      current.camera !== baseline.camera ||
+      current.snapshotInterval !== baseline.snapshotInterval;
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -380,7 +389,10 @@ function CreateAssessmentWizard({
         update.set("title", title);
         update.set("durationMinutes", String(duration));
         update.set("passMark", String(passMark));
-        if (method === "NATIVE") update.set("cameraRequired", current.camera ? "true" : "false");
+        if (method === "NATIVE") {
+          update.set("cameraRequired", current.camera ? "true" : "false");
+          update.set("snapshotIntervalMinutes", current.snapshotInterval);
+        }
         const savedDraft = await updateMetTestDraftAction(update);
         if (!savedDraft.ok) {
           setFormError(savedDraft.message);
@@ -405,11 +417,12 @@ function CreateAssessmentWizard({
         return;
       }
       const code = created.code ?? null;
-      if (method === "NATIVE" && current.camera) {
+      if (method === "NATIVE" && (current.camera || current.snapshotInterval !== "3")) {
         const cameraForm = new FormData();
         cameraForm.set("institutionId", institutionId);
         cameraForm.set("id", created.id);
-        cameraForm.set("cameraRequired", "true");
+        cameraForm.set("cameraRequired", current.camera ? "true" : "false");
+        cameraForm.set("snapshotIntervalMinutes", current.snapshotInterval);
         const savedCamera = await updateMetTestDraftAction(cameraForm);
         if (!savedCamera.ok) {
           setFormError(`${savedCamera.message} The draft exists, and Camera required was not saved.`);
@@ -587,14 +600,35 @@ function CreateAssessmentWizard({
               </AdmissionsField>
             </div>
             {method === "NATIVE" && assessmentSchemaReady ? (
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={current.camera}
-                  onChange={(event) => updateCurrent({ camera: event.target.checked })}
-                />
-                Camera required
-              </label>
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={current.camera}
+                    onChange={(event) => updateCurrent({ camera: event.target.checked })}
+                  />
+                  Camera required
+                </label>
+                {current.camera ? (
+                  <AdmissionsField id="assessment-snapshot-interval" label="Monitoring still interval">
+                    <select
+                      id="assessment-snapshot-interval"
+                      className="h-10 w-full rounded-md border border-[var(--issm-border)] bg-[var(--issm-surface)] px-3 text-sm"
+                      value={current.snapshotInterval}
+                      onChange={(event) =>
+                        updateCurrent({
+                          snapshotInterval: event.target.value as DraftFields["snapshotInterval"],
+                        })
+                      }
+                    >
+                      <option value="1">Every 1 minute</option>
+                      <option value="2">Every 2 minutes</option>
+                      <option value="3">Every 3 minutes (default)</option>
+                      <option value="5">Every 5 minutes</option>
+                    </select>
+                  </AdmissionsField>
+                ) : null}
+              </div>
             ) : null}
             <div>
               <p className="m-0 text-sm font-medium">Assessment code</p>
@@ -660,52 +694,151 @@ function MethodCard({
 }
 
 function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
+  const [aboutTest, setAboutTest] = useState<AssessmentCenterRow | null>(null);
+  const [attempts, setAttempts] = useState<
+    Array<{
+      attemptId: string;
+      applicationId: string | null;
+      attemptStatus: string;
+      officialResultVisible: boolean;
+      officialResult: string | null;
+      canReviewEvidence: boolean;
+    }>
+  >([]);
+  const [aboutError, setAboutError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [reviewAttemptId, setReviewAttemptId] = useState<string | null>(null);
+
+  const openAbout = (test: AssessmentCenterRow) => {
+    setAboutTest(test);
+    setAboutError(null);
+    setAttempts([]);
+    startTransition(async () => {
+      const result = await listTestAttemptMonitoringSummariesAction(test.id);
+      if (!result.ok || !("attempts" in result)) {
+        setAboutError(result.ok ? "Attempts could not be loaded." : result.message);
+        return;
+      }
+      setAttempts(result.attempts);
+    });
+  };
+
   return (
-    <AdmissionsDataTable stickyHeader>
-      <thead>
-        <tr>
-          <th>Assessment</th>
-          <th>Type</th>
-          <th>Duration</th>
-          <th>Max</th>
-          <th>Pass</th>
-          <th>Assigned</th>
-          <th>Completed</th>
-          <th>Status</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {tests.map((test) => (
-          <tr key={test.id}>
-            <td>
-              <div className="font-semibold">{test.title}</div>
-              <div className="font-mono text-[11px] text-[var(--issm-muted)]">{test.code}</div>
-            </td>
-            <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
-            <td>{test.duration_minutes} min</td>
-            <td>{test.max_marks == null ? "In HTML" : test.max_marks}</td>
-            <td>{test.pass_mark}</td>
-            <td>{test.assigned}</td>
-            <td>{test.completed}</td>
-            <td>
-              <AdmissionsStatusBadge label={test.status} />
-            </td>
-            <td>
-              <div className="flex flex-wrap gap-2">
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`/admissions/applications/met-tests/${test.id}`}>
-                    {test.status === "DRAFT" ? "Edit draft" : "Preview"}
-                  </Link>
-                </Button>
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/applications">Assign</Link>
-                </Button>
-              </div>
-            </td>
+    <>
+      <AdmissionsDataTable stickyHeader>
+        <thead>
+          <tr>
+            <th>Assessment</th>
+            <th>Type</th>
+            <th>Duration</th>
+            <th>Max</th>
+            <th>Pass</th>
+            <th>Assigned</th>
+            <th>Completed</th>
+            <th>Status</th>
+            <th>Actions</th>
           </tr>
-        ))}
-      </tbody>
-    </AdmissionsDataTable>
+        </thead>
+        <tbody>
+          {tests.map((test) => (
+            <tr key={test.id}>
+              <td>
+                <div className="font-semibold">{test.title}</div>
+                <div className="font-mono text-[11px] text-[var(--issm-muted)]">{test.code}</div>
+              </td>
+              <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
+              <td>{test.duration_minutes} min</td>
+              <td>{test.max_marks == null ? "In HTML" : test.max_marks}</td>
+              <td>{test.pass_mark}</td>
+              <td>{test.assigned}</td>
+              <td>{test.completed}</td>
+              <td>
+                <AdmissionsStatusBadge label={test.status} />
+              </td>
+              <td>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => openAbout(test)}>
+                    About
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/admissions/applications/met-tests/${test.id}`}>
+                      {test.status === "DRAFT" ? "Edit draft" : "Preview"}
+                    </Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/admissions/applications">Assign</Link>
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </AdmissionsDataTable>
+
+      <AdmissionsModal
+        open={aboutTest != null}
+        onClose={() => setAboutTest(null)}
+        title={aboutTest ? `About · ${aboutTest.title}` : "About assessment"}
+        description="Review assigned attempts and open monitoring evidence when authorized."
+        size="lg"
+        footer={
+          <Button type="button" variant="outline" onClick={() => setAboutTest(null)}>
+            Close
+          </Button>
+        }
+      >
+        {pending ? <p className="text-sm text-[var(--issm-muted)]">Loading attempts…</p> : null}
+        {aboutError ? (
+          <p className="text-sm text-red-700" role="alert">
+            {aboutError}
+          </p>
+        ) : null}
+        {!pending && attempts.length === 0 ? (
+          <p className="text-sm text-[var(--issm-muted)]">No attempts yet for this assessment.</p>
+        ) : (
+          <ul className="space-y-3">
+            {attempts.map((attempt) => (
+              <li
+                key={attempt.attemptId}
+                className="flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--issm-border)] p-3 text-sm"
+              >
+                <div>
+                  <p className="font-semibold">{attempt.attemptStatus}</p>
+                  <p className="text-xs text-[var(--issm-muted)]">
+                    {attempt.officialResultVisible
+                      ? `Official result ${attempt.officialResult}`
+                      : "Official result not shown"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/admissions/assessments/attempts/${attempt.attemptId}`}>
+                      Attempts
+                    </Link>
+                  </Button>
+                  {attempt.canReviewEvidence ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setReviewAttemptId(attempt.attemptId)}
+                    >
+                      Review Evidence
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </AdmissionsModal>
+
+      <AssessmentMonitoringModal
+        attemptId={reviewAttemptId}
+        open={reviewAttemptId != null}
+        onClose={() => setReviewAttemptId(null)}
+        mode="review"
+      />
+    </>
   );
 }

@@ -45,6 +45,8 @@ export type AdmissionMetTestListItem = {
   html_source: string | null;
   instructions: string | null;
   camera_required: boolean;
+  /** Native camera assessments only. Minutes between still captures. Default 3. */
+  snapshot_interval_minutes: 1 | 2 | 3 | 5;
   monitor_tab_switch: boolean;
   monitor_fullscreen: boolean;
   content_version: number;

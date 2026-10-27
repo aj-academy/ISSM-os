@@ -235,11 +235,26 @@ export function AdmissionsMetTestEditor({
                 <input type="hidden" name="cameraRequired" value="false" />
               </p>
             ) : (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="hidden" name="cameraRequired" value="false" />
-                <input type="checkbox" name="cameraRequired" value="true" defaultChecked={test.camera_required} />
-                Camera required
-              </label>
+              <div className="space-y-3 md:col-span-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="hidden" name="cameraRequired" value="false" />
+                  <input type="checkbox" name="cameraRequired" value="true" defaultChecked={test.camera_required} />
+                  Camera required
+                </label>
+                <label className="flex flex-col gap-1 text-sm">
+                  Monitoring still interval
+                  <select
+                    name="snapshotIntervalMinutes"
+                    defaultValue={String(test.snapshot_interval_minutes ?? 3)}
+                    className="h-10 rounded-md border px-3"
+                  >
+                    <option value="1">Every 1 minute</option>
+                    <option value="2">Every 2 minutes</option>
+                    <option value="3">Every 3 minutes (default)</option>
+                    <option value="5">Every 5 minutes</option>
+                  </select>
+                </label>
+              </div>
             )}
             <label className="flex items-center gap-2 text-sm">
               <input type="hidden" name="monitorTabSwitch" value="false" />

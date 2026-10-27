@@ -11,6 +11,7 @@ import {
 } from "@/lib/admissions/assessment-evaluation";
 import type { MetAttemptStaffDetail } from "@/lib/admissions/met-runner";
 import { recordAssessmentEvaluationAction } from "@/server/actions/admissions-met-runner";
+import { AssessmentMonitoringLaunchButton } from "@/components/admissions/assessment-monitoring-modal";
 import {
   AdmissionsSectionCard,
   admissionsControlClassName,
@@ -114,6 +115,18 @@ export function AssessmentEvaluationWorkspace({
             </dd>
           </div>
         </dl>
+        <div className="mt-3">
+          <AssessmentMonitoringLaunchButton
+            attemptId={attempt.id}
+            label="View Monitoring"
+          />
+        </div>
+        <div className="mt-3">
+          <AssessmentMonitoringLaunchButton
+            attemptId={attempt.id}
+            label="View Monitoring"
+          />
+        </div>
         {attempt.evaluator_remarks ? (
           <p className="mt-3 text-sm">Evaluator remarks: {attempt.evaluator_remarks}</p>
         ) : null}

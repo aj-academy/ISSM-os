@@ -8,6 +8,7 @@ import {
   isCounselorOfficialScore,
   staffEvaluationLabel,
 } from "@/lib/admissions/assessment-evaluation";
+import { AssessmentMonitoringLaunchButton } from "@/components/admissions/assessment-monitoring-modal";
 import { AdmissionsField, AdmissionsSectionCard, admissionsControlClassName } from "@/components/admissions/ui";
 import {
   MET_ATTEMPT_STATUS_LABELS,
@@ -350,16 +351,19 @@ export function ApplicationMetPanel({
                   {attempt.evaluator_remarks ? (
                     <p className="mt-1 text-xs">Evaluator remarks: {attempt.evaluator_remarks}</p>
                   ) : null}
-                  {attempt.status === "SUBMITTED" || attempt.status === "PENDING_REVIEW" ? (
-                    <p className="mt-2">
-                      <Link
-                        className="text-sm font-medium underline"
-                        href={`/admissions/assessments/attempts/${attempt.id}`}
-                      >
-                        Review submission
-                      </Link>
-                    </p>
-                  ) : null}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {attempt.status === "SUBMITTED" || attempt.status === "PENDING_REVIEW" ? (
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/admissions/assessments/attempts/${attempt.id}`}>
+                          View Assessment
+                        </Link>
+                      </Button>
+                    ) : null}
+                    <AssessmentMonitoringLaunchButton
+                      attemptId={attempt.id}
+                      label="Monitoring Summary"
+                    />
+                  </div>
                   {canSend && (attempt.status === "SCHEDULED" || attempt.status === "IN_PROGRESS") ? (
                     <div className="mt-2">
                       <Button

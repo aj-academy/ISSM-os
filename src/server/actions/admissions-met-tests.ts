@@ -121,6 +121,12 @@ export async function updateMetTestDraftAction(formData: FormData) {
         htmlSource: payload.htmlSource !== undefined ? String(payload.htmlSource) : undefined,
         cameraRequired:
           payload.cameraRequired !== undefined ? String(payload.cameraRequired) === "true" : undefined,
+        snapshotIntervalMinutes:
+          payload.snapshotIntervalMinutes !== undefined
+            ? ([1, 2, 3, 5].includes(Number(payload.snapshotIntervalMinutes))
+                ? (Number(payload.snapshotIntervalMinutes) as 1 | 2 | 3 | 5)
+                : 3)
+            : undefined,
         monitorTabSwitch:
           payload.monitorTabSwitch !== undefined ? String(payload.monitorTabSwitch) === "true" : undefined,
         monitorFullscreen:

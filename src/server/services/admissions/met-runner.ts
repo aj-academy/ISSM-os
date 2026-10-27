@@ -690,6 +690,7 @@ type TestRow = {
   html_source: string | null;
   instructions: string | null;
   camera_required: boolean;
+  snapshot_interval_minutes: 1 | 2 | 3 | 5;
   monitor_tab_switch: boolean;
   monitor_fullscreen: boolean;
 };
@@ -725,7 +726,7 @@ async function loadTest(service: ServiceClient, attempt: AttemptRow): Promise<Te
   const { data, error } = await service
     .from("admission_met_tests")
     .select(
-      "id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions, delivery_mode, html_source, instructions, camera_required, monitor_tab_switch, monitor_fullscreen" as "id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions",
+      "id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions, delivery_mode, html_source, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen" as "id, title, description, duration_minutes, auto_submit_on_timeout, randomize_questions",
     )
     .eq("id", attempt.met_test_id)
     .eq("institution_id", attempt.institution_id)
@@ -744,18 +745,22 @@ async function loadTest(service: ServiceClient, attempt: AttemptRow): Promise<Te
       html_source: null,
       instructions: null,
       camera_required: false,
+      snapshot_interval_minutes: 3,
       monitor_tab_switch: true,
       monitor_fullscreen: false,
     };
   }
   if (error || !data) throw new AppError("NOT_FOUND", INVALID_LINK);
-  const row = data as unknown as TestRow;
+  const row = data as unknown as TestRow & { snapshot_interval_minutes?: number };
+  const interval = Number(row.snapshot_interval_minutes ?? 3);
   return {
     ...row,
     delivery_mode: row.delivery_mode === "HTML" ? "HTML" : "NATIVE",
     html_source: row.html_source ?? null,
     instructions: row.instructions ?? null,
     camera_required: Boolean(row.camera_required),
+    snapshot_interval_minutes:
+      interval === 1 || interval === 2 || interval === 5 ? interval : 3,
     monitor_tab_switch: row.monitor_tab_switch == null ? true : Boolean(row.monitor_tab_switch),
     monitor_fullscreen: Boolean(row.monitor_fullscreen),
   };
@@ -882,6 +887,7 @@ async function buildPublicView(
     deliveryMode: test.delivery_mode,
     instructions: test.instructions,
     cameraRequired: test.camera_required,
+    snapshotIntervalMinutes: test.snapshot_interval_minutes,
     monitorTabSwitch: test.monitor_tab_switch,
     monitorFullscreen: test.monitor_fullscreen,
     availableFrom: attempt.available_from,
@@ -1027,6 +1033,7 @@ export async function resolveMetAttemptByToken(rawToken: string): Promise<MetRes
         ? buildHtmlAssessmentDocument(test.html_source)
         : null,
     cameraRequired: test.camera_required,
+    snapshotIntervalMinutes: test.snapshot_interval_minutes,
     monitorTabSwitch: test.monitor_tab_switch,
     monitorFullscreen: test.monitor_fullscreen,
     questions: test.delivery_mode === "HTML" ? [] : questions,
@@ -1187,6 +1194,8 @@ const MONITORING_EVENT_TYPES = new Set([
   "FULLSCREEN_EXIT",
   "CONNECTION_LOST",
   "ATTEMPT_RESUMED",
+  "SNAPSHOT_CAPTURED",
+  "SNAPSHOT_UPLOAD_FAILED",
 ]);
 
 export async function recordMetMonitoringEvent(rawToken: string, eventType: string) {
