@@ -3,18 +3,20 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = path.resolve(process.cwd(), "supabase/migrations");
-const migrationName = "20261027140000_admissions_intake_service_role_grants.sql";
+const migrationName = "20261030120000_admissions_intake_service_role_grants.sql";
 const migration = readFileSync(path.join(migrationsDir, migrationName), "utf8").replace(
   /\r\n/g,
   "\n",
 );
 
 describe("admissions intake service_role grants migration", () => {
-  it("uses a unique version prefix and does not collide with existing files", () => {
+  it("uses a unique version prefix after known main migrations and does not collide", () => {
     const names = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"));
     expect(names).toContain(migrationName);
-    const samePrefix = names.filter((name) => name.startsWith("20261027140000"));
+    const samePrefix = names.filter((name) => name.startsWith("20261030120000"));
     expect(samePrefix).toEqual([migrationName]);
+    // Must sort after origin/main tip migrations through 20261029120000.
+    expect(migrationName > "20261029120000_academics_intake_unlinked_pending.sql").toBe(true);
   });
 
   it("grants only the demonstrated New Lead service_role privileges", () => {
