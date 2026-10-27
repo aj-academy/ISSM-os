@@ -447,6 +447,59 @@ describe("academics admissions handover service", () => {
     );
   });
 
+  it("rejects activation when batch, semester, or section is missing", async () => {
+    rpc.mockResolvedValue({
+      data: [
+        {
+          confirmation_id: "c1",
+          campus_id: "campus-actor",
+          handover_id: null,
+          student_name: "Ada",
+          admission_number: "ISSM-ADMNO-2026-1",
+          application_number: "APP-1",
+          email: "ada@example.com",
+          mobile: null,
+          programme_id: "p1",
+          programme_name: "MBA",
+          admission_date: "2026-10-01",
+          admission_status: "CONFIRMED",
+          handover_status: null,
+          workspace_status: "READY",
+          mapping_present: false,
+          academic_year_label: null,
+          semester_name: null,
+          section_name: null,
+          specialization_name: null,
+          student_profile_id: null,
+          linked_user_id: "u1",
+          resolved_user_id: "u1",
+          handover_user_id: null,
+          register_number_preview: "ISSM-REG-2026-1",
+          can_activate: true,
+          failure_code: null,
+          failure_reason: null,
+          last_attempt_at: null,
+          readiness_summary: "Ready for academic activation",
+          mapping_note: "intake",
+          awarding_university_name: "Fixture University A",
+        },
+      ],
+      error: null,
+    });
+
+    await expect(
+      activateAdmissionsStudentForAcademics({
+        confirmationId: "c1",
+        houseId: "house-1",
+        sectionId: "sec-1",
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      safeMessage: "Select an academic batch, semester, and section.",
+    });
+    expect(provisionAuthUser).not.toHaveBeenCalled();
+  });
+
   it("rejects a browser-supplied user id for an unlinked confirmation", async () => {
     rpc.mockResolvedValue({
       data: [
