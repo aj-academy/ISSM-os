@@ -44,21 +44,28 @@ export function AssessmentMonitoringModal({
   const [dossier, setDossier] = useState<AssessmentMonitoringDossier | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeImage, setActiveImage] = useState<{ id: string; url: string } | null>(null);
+  const loadToken = open && attemptId ? attemptId : null;
 
   useEffect(() => {
-    if (!open || !attemptId) return;
-    setError(null);
-    setDossier(null);
-    setActiveImage(null);
+    if (!loadToken) return;
+    let cancelled = false;
     startTransition(async () => {
-      const result = await getAssessmentMonitoringDossierAction(attemptId);
+      const result = await getAssessmentMonitoringDossierAction(loadToken);
+      if (cancelled) return;
       if (!result.ok || !("dossier" in result) || !result.dossier) {
         setError(result.ok ? "Monitoring evidence was not found." : result.message);
+        setDossier(null);
+        setActiveImage(null);
         return;
       }
+      setError(null);
+      setActiveImage(null);
       setDossier(result.dossier);
     });
-  }, [open, attemptId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadToken]);
 
   const openSnapshot = (snapshotId: string) => {
     startTransition(async () => {
