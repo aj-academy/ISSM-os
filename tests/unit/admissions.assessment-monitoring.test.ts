@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -213,7 +213,7 @@ describe("assessment monitoring evidence migration", () => {
 const periodicMigration = readFileSync(
   path.resolve(
     process.cwd(),
-    "supabase/migrations/20261030130000_admissions_assessment_monitoring_periodic_cleanup.sql",
+    "supabase/migrations/20261030170000_admissions_assessment_monitoring_periodic_cleanup.sql",
   ),
   "utf8",
 );
@@ -232,6 +232,30 @@ describe("assessment monitoring periodic capture and cleanup migration", () => {
     expect(periodicMigration).toContain("admissions_list_expired_monitoring_snapshots");
     expect(periodicMigration).toContain("admissions_mark_monitoring_snapshot_purged");
     expect(periodicMigration).toContain("expires_at <= now()");
+  });
+});
+
+describe("assessment monitoring migration version allocation", () => {
+  const migrationsDir = path.resolve(process.cwd(), "supabase/migrations");
+  const names = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"));
+  const sequence = [
+    "20261030120000_admissions_assessment_monitoring_evidence.sql",
+    "20261030170000_admissions_assessment_monitoring_periodic_cleanup.sql",
+    "20261030180000_admissions_assessment_monitoring_service_grants.sql",
+  ];
+
+  it("keeps the reviewed SQL order on free versions after production 30130000", () => {
+    for (const name of sequence) {
+      expect(names).toContain(name);
+    }
+    expect(sequence[0] < sequence[1]).toBe(true);
+    expect(sequence[1] < sequence[2]).toBe(true);
+    expect(names.filter((name) => name.startsWith("20261030130000"))).toEqual([]);
+    expect(names.filter((name) => name.startsWith("20261030140000"))).toEqual([]);
+    expect(names.filter((name) => name.startsWith("20261030150000"))).toEqual([]);
+    expect(names.filter((name) => name.startsWith("20261030160000"))).toEqual([]);
+    expect(names.filter((name) => name.startsWith("20261030170000"))).toEqual([sequence[1]]);
+    expect(names.filter((name) => name.startsWith("20261030180000"))).toEqual([sequence[2]]);
   });
 });
 
