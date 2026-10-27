@@ -28,7 +28,7 @@ function sqlFunction(sql: string, name: string) {
   return sql.slice(start, next === -1 ? undefined : next);
 }
 
-const migration = read("supabase/migrations/20261030160000_placement_opportunity_list_read_only.sql");
+const migration = read("supabase/migrations/20261030170000_placement_opportunity_list_read_only.sql");
 const listMigration = read("supabase/migrations/20261006150000_placement_journey_identity.sql");
 const currentIdentity = sqlFunction(migration, "placement_current_student_identity_id()");
 const identityState = sqlFunction(migration, "placement_own_journey_identity_state()");
@@ -41,8 +41,12 @@ describe("placement opportunity read chain", () => {
       name.endsWith(".sql"),
     );
     const versions = files.map((name) => name.slice(0, 14));
-    expect(versions.filter((version) => version === "20261030160000")).toHaveLength(1);
-    expect(files).toContain("20261030160000_placement_opportunity_list_read_only.sql");
+    expect(versions.filter((version) => version === "20261030170000")).toHaveLength(1);
+    expect(files).toContain("20261030170000_placement_opportunity_list_read_only.sql");
+    // Must not collide with Assessment Center monitoring (#286) versions on main.
+    expect(versions.filter((version) => version === "20261030120000")).toHaveLength(0);
+    expect(versions.filter((version) => version === "20261030150000")).toHaveLength(0);
+    expect(versions.filter((version) => version === "20261030160000")).toHaveLength(0);
     const duplicates = [...new Set(versions.filter((version, index) => versions.indexOf(version) !== index))];
     expect(duplicates).toEqual([]);
     const faculty = files.filter((name) => name.startsWith("20261027120000_"));

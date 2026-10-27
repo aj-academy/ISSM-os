@@ -1,10 +1,11 @@
--- Version 20261030160000.
+-- Version 20261030170000.
 -- Read-only placement opportunity listing.
 --
 -- Version note: earlier PR #276 filenames used 20261027120000,
--- 20261030120000, and 20261030150000. Those versions are reserved by other
--- migrations (including QA 20261030150000 admissions monitoring cleanup).
--- This file keeps the same Placement SQL under 20261030160000. Do not reuse
+-- 20261030120000, 20261030150000, and 20261030160000. Those versions are
+-- reserved by other migrations (Assessment Center monitoring #286 owns
+-- 20261030120000 / 20261030150000 / 20261030160000 on main).
+-- This file keeps the same Placement SQL under 20261030170000. Do not reuse
 -- the older versions.
 --
 -- list_own_placement_opportunities is STABLE. PostgREST runs it in a
