@@ -13,6 +13,7 @@ import {
   cancelMetAttempt,
   createMetAttemptAndInvite,
   getMetResultSummary,
+  remintMetAttemptLink,
   resolveMetAttemptByToken,
   saveMetAnswer,
   recordMetMonitoringEvent,
@@ -77,6 +78,29 @@ export async function cancelMetAttemptAction(
     return { ok: true, message: "MET attempt cancelled." };
   } catch (error) {
     return failure(error, "cancelMetAttempt");
+  }
+}
+
+export type CopyMetAttemptLinkActionResult =
+  | { ok: true; message: string; metUrl: string; tokenExpiresAt: string }
+  | Failure;
+
+export async function copyMetAttemptLinkAction(
+  formData: FormData,
+): Promise<CopyMetAttemptLinkActionResult> {
+  try {
+    const result = await remintMetAttemptLink(String(formData.get("attemptId") ?? ""));
+    const applicationId = String(formData.get("applicationId") ?? "");
+    if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    revalidatePath("/admissions/assessments");
+    return {
+      ok: true,
+      message: "Secure candidate link ready. It is shown once; previous links stop working.",
+      metUrl: result.metUrl,
+      tokenExpiresAt: result.tokenExpiresAt,
+    };
+  } catch (error) {
+    return failure(error, "copyMetAttemptLink");
   }
 }
 

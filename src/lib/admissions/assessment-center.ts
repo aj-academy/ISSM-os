@@ -103,7 +103,7 @@ export type AssessmentTestSnapshot = {
   id: string;
   code: string;
   title: string;
-  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  status: "DRAFT" | "PUBLISHED" | "INACTIVE" | "ARCHIVED";
   duration_minutes: number;
   pass_mark: number;
   delivery_mode: AssessmentDeliveryMode;

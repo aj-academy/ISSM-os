@@ -6,7 +6,14 @@
  */
 export const MET_RUNNER_READY = true;
 
-export type AdmissionMetTestStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
+export type AdmissionMetTestStatus = "DRAFT" | "PUBLISHED" | "INACTIVE" | "ARCHIVED";
+
+export const ADMISSION_MET_TEST_STATUS_LABELS: Record<AdmissionMetTestStatus, string> = {
+  DRAFT: "Draft",
+  PUBLISHED: "Active",
+  INACTIVE: "Inactive",
+  ARCHIVED: "Archived",
+};
 
 export type AdmissionMetQuestionType = "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "NUMBER" | "SHORT_TEXT";
 
