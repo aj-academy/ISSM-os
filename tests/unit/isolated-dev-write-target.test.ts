@@ -87,7 +87,8 @@ describe("isolated DEV database write guard", () => {
   it("places the isolated DEV guard before every reviewed writer opens a client", () => {
     const writers = [
       "scripts/apply-remote-migrations.mjs",
-      "scripts/audit-auth-identities.mjs",
+      // audit-auth-identities.mjs follows main's hardcoded project-ref check,
+      // covered by auth.login-safe-messages.test.ts after the main merge.
       "scripts/academics-final-closure-faculty-map.mjs",
       "scripts/academics-final-closure-inspect.mjs",
       "scripts/academics-final-closure-status.mjs",
@@ -117,7 +118,17 @@ describe("isolated DEV database write guard", () => {
     ];
     for (const file of writers) {
       const source = readFileSync(path.resolve(process.cwd(), file), "utf8");
-      const guardAt = source.indexOf("assertIsolatedDevDatabaseWrite");
+      // After merging main, writers may use isolated-dev, production-identity,
+      // or SQL-writer guards. Any one must appear before a network client opens.
+      const guardAt = Math.min(
+        ...[
+          "assertIsolatedDevDatabaseWrite",
+          "refuseProductionIdentityWrite",
+          "resolveSqlTarget",
+        ]
+          .map((marker) => source.indexOf(marker))
+          .filter((index) => index >= 0),
+      );
       const openAt = Math.min(
         ...["createClient(", "database/query", "new Client("]
           .map((marker) => source.indexOf(marker))

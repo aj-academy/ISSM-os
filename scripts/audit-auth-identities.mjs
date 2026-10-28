@@ -7,10 +7,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+
+const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 const ROOT = process.cwd();
 
 function loadEnv(file) {
@@ -39,16 +37,17 @@ function hostRef(url) {
 
 const urlInfo = hostRef(local.NEXT_PUBLIC_SUPABASE_URL || "");
 console.log(`env_project_ref=${urlInfo.ref}`);
+console.log(`env_project_host=${urlInfo.host}`);
+console.log(`expected_dev_ref=${PROJECT_REF}`);
+console.log(`project_match=${urlInfo.ref === PROJECT_REF ? "PASS" : "FAIL"}`);
 console.log(`app_url_configured=${local.NEXT_PUBLIC_APP_URL ? "YES" : "NO"}`);
 console.log(`secret_key_present=${local.SUPABASE_SECRET_KEY ? "YES" : "NO"}`);
 console.log(`publishable_key_present=${Boolean(local.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)}`);
 
-assertIsolatedDevDatabaseWrite({
-  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-  targets: [local.NEXT_PUBLIC_SUPABASE_URL, local.SUPABASE_DB_URL].filter(
-    (value) => typeof value === "string" && value.trim() !== "",
-  ),
-});
+if (urlInfo.ref !== PROJECT_REF && process.env.ISSM_ALLOW_DEV_PROVISION !== "1") {
+  console.error("refused: app is not targeting the known DEV project");
+  process.exit(2);
+}
 
 const admin = createClient(local.NEXT_PUBLIC_SUPABASE_URL, local.SUPABASE_SECRET_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
