@@ -17,7 +17,7 @@ export function ModuleLoginPage({
     (module === "GLOBAL" ? "Global Super Admin" : MODULE_LABEL[module as OsModule]);
 
   return (
-    <main className="issm-login scrollbar-hidden">
+    <main className="issm-login">
       <div className="issm-login-card">
         <div className="mb-5 flex justify-center">
           <IssmLogo variant="login" />

@@ -6,12 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { createClient } from "@supabase/supabase-js";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
-import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+import { refuseProductionIdentityWrite } from "./lib/production-identity-guard.mjs";
 
 function loadEnvFile(filePath) {
   if (!existsSync(filePath)) return;
@@ -32,25 +27,19 @@ function loadEnvFile(filePath) {
   }
 }
 
+refuseProductionIdentityWrite({ targets: [process.env.NEXT_PUBLIC_SUPABASE_URL] });
 loadEnvFile(path.resolve(".env.local"));
 loadEnvFile(path.resolve(".env.identities.local"));
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-assertIsolatedDevDatabaseWrite({
-  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-  targets: [url, process.env.SUPABASE_DB_URL].filter(
-    (value) => typeof value === "string" && value.trim() !== "",
-  ),
-});
-if (String(url || "").includes("ulfpefapjpglqrqbmgxp")) {
-  assertProductionIdentityWriterRefused("ulfpefapjpglqrqbmgxp");
-}
+refuseProductionIdentityWrite({ targets: [url] });
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !serviceKey) {
   console.error("Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
   process.exit(1);
 }
 
+const { createClient } = await import("@supabase/supabase-js");
 const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
 
 const DEMO = [

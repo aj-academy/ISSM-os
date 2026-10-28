@@ -10,7 +10,7 @@ import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listStudentOwnPlacementAssessments } from "@/server/services/placement/assessments";
 import {
-  listStudentEligibleOpenDrives,
+  readStudentOpenOpportunities,
   type StudentEligibleDriveRow,
 } from "@/server/services/placement/registrations";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
@@ -73,6 +73,7 @@ export type PlacementStudentSummary = {
   assessments: PlacementStudentAssessmentItem[];
   selection: PlacementStudentSelectionItem[];
   loadError?: string;
+  identityNotice?: string | null;
 };
 
 export type PlacementDashboardCompanyRow = {
@@ -840,11 +841,12 @@ export async function getPlacementStudentSummary(): Promise<PlacementStudentSumm
     return { ...emptyStudent, loadError: "Database is not configured." };
   }
   try {
-    const [opportunities, assessments, selection] = await Promise.all([
-      listStudentEligibleOpenDrives(),
+    const [opportunityRead, assessments, selection] = await Promise.all([
+      readStudentOpenOpportunities(),
       listStudentOwnPlacementAssessments(),
       listStudentOwnPlacementSelectionStatus(),
     ]);
+    const opportunities = opportunityRead.rows;
     return {
       openEligible: opportunities.length,
       awaitingResponse: opportunities.filter((row) => !row.existing_response).length,
@@ -854,6 +856,7 @@ export async function getPlacementStudentSummary(): Promise<PlacementStudentSumm
       opportunities,
       assessments,
       selection,
+      identityNotice: opportunityRead.identityNotice,
     };
   } catch (error) {
     return {

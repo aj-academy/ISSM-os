@@ -11,9 +11,9 @@ describe("Performance whole-app speed — query shape", () => {
     const src = read("src/app/(protected)/admissions/dashboard/page.tsx");
     expect(src).toContain("Promise.all([");
     expect(src).toContain("getAdmissionsDashboardContext");
-    expect(src).toContain("getAdmissionsCommandCenterMetrics");
+    expect(src).toContain("getCommandCenterMetrics");
     expect(src).not.toMatch(
-      /await getAdmissionsDashboardContext[\s\S]*await getAdmissionsCommandCenterMetrics/,
+      /await getAdmissionsDashboardContext[\s\S]*await getCommandCenterMetrics/,
     );
   });
 

@@ -9,9 +9,9 @@ import {
   resolveHandoverReviewAction,
   type AdmissionsStudentHandoverActionResult,
 } from "@/server/actions/admissions-student-handover";
+import { admissionHandoverPhaseLabel } from "@/lib/academic/admissions-handover-status";
 import {
   ADMISSION_IDENTITY_RESOLUTION_STATUS_LABELS,
-  ADMISSION_STUDENT_HANDOVER_STATUS_LABELS,
   type AdmissionApplicationHandoverPanel,
   type AdmissionHandoverArtifactState,
 } from "@/types/admissions";
@@ -59,6 +59,8 @@ export function ApplicationStudentHandoverPanel({
   const confirmationId = readiness.confirmationId;
   const reconciliation = readiness.reconciliation;
   const showReview = canManage && confirmationId && handover?.status === "NEEDS_REVIEW";
+  const actionRequired = readiness.blockers.some((blocker) => blocker.code !== "ACADEMIC_BATCH_MAPPING_MISSING");
+  const handoverPhase = admissionHandoverPhaseLabel(handover?.status, actionRequired);
 
   const [reviewResult, reviewAction, reviewPending] = useActionState(
     async (_prev: AdmissionsStudentHandoverActionResult | null, formData: FormData) => {
@@ -124,17 +126,14 @@ export function ApplicationStudentHandoverPanel({
             </p>
           ) : null}
           <p className="mt-1 text-xs text-[var(--issm-muted)]">
-            Academic mapping: {readiness.mappingPresent ? "Configured" : "Missing"}
+            Academics selects batch, semester, section and house during enrolment.
           </p>
         </div>
 
         {reconciliation || handover ? (
           <div className="space-y-2 rounded border border-[var(--issm-border)] p-3 text-sm">
             <p className="font-semibold">
-              Student Handover:{" "}
-              {handover
-                ? ADMISSION_STUDENT_HANDOVER_STATUS_LABELS[handover.status]
-                : "Not started"}
+              Student Handover: {handoverPhase}
             </p>
             <dl className="grid gap-2 sm:grid-cols-2">
               <div>
@@ -276,11 +275,6 @@ export function ApplicationStudentHandoverPanel({
           </div>
         ) : null}
 
-        {!readiness.mappingPresent && readiness.confirmationConfirmed ? (
-          <Button asChild variant="outline">
-            <Link href="/admissions/settings">Configure academic mapping</Link>
-          </Button>
-        ) : null}
       </div>
     </AdmissionsSectionCard>
   );

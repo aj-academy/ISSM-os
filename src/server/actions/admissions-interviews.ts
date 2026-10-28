@@ -25,6 +25,7 @@ import {
   startInterview,
 } from "@/server/services/admissions/interviews";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { queueStudentInterviewInvitation } from "@/server/services/admissions/communications/interview-invitation";
 import { createManualJob } from "@/server/services/admissions/communications/jobs";
 import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import type { AdmissionCommunicationChannel } from "@/types/admissions";
@@ -184,19 +185,17 @@ export async function scheduleInterviewAndSendAction(
       };
     }
 
-    const meetingLink = String(formData.get("meetingLink") ?? formData.get("meeting_link") ?? "").trim();
-    const interviewOverrides = meetingLink ? { meeting_link: meetingLink } : undefined;
-
     const queuedFor: string[] = [];
     try {
-      await createManualJob({
-        templateId,
-        channel,
-        recipientType: "APPLICANT",
-        applicationId,
-        variableOverrides: interviewOverrides,
-      });
-      queuedFor.push("student");
+      if (interview.id) {
+        const studentQueue = await queueStudentInterviewInvitation({
+          interviewId: interview.id,
+          templateId,
+          channel,
+          createWhenNone: true,
+        });
+        if (studentQueue === "queued" || studentQueue === "reuse-unsent") queuedFor.push("student");
+      }
     } catch {
       return {
         ok: true,
@@ -225,7 +224,6 @@ export async function scheduleInterviewAndSendAction(
               recipientType: "CUSTOM_EMAIL",
               applicationId,
               customEmail: member.email,
-              variableOverrides: interviewOverrides,
             });
             queuedFor.push(`panel:${member.fullName}`);
           } catch {
@@ -243,7 +241,6 @@ export async function scheduleInterviewAndSendAction(
         channel: "EMAIL",
         recipientType: "ASSIGNED_COUNSELLOR",
         applicationId,
-        variableOverrides: interviewOverrides,
       });
       queuedFor.push("counsellor");
     } catch {
@@ -252,7 +249,9 @@ export async function scheduleInterviewAndSendAction(
 
     return {
       ok: true,
-      message: `Interview scheduled and invitation queued (${queuedFor.join(", ")}).`,
+      message: queuedFor.length
+        ? `Interview scheduled and invitation queued (${queuedFor.join(", ")}).`
+        : "Interview scheduled. No new invitation was queued.",
       id: interview.id,
     };
   } catch (error) {
@@ -265,11 +264,33 @@ export async function scheduleInterviewAndSendAction(
 }
 
 export async function rescheduleInterviewAction(formData: FormData) {
-  return run(
+  const result = await run(
     "Interview rescheduled.",
     () => rescheduleInterview(formObject(formData), String(formData.get("institutionId") ?? "")),
     interviewPaths(formData),
   );
+  if (!result.ok || !result.id) return result;
+  try {
+    const institutionId = String(formData.get("institutionId") ?? "");
+    const templateId = await resolveInterviewInvitationTemplateId(institutionId, "");
+    if (templateId) {
+      const queued = await queueStudentInterviewInvitation({
+        interviewId: result.id,
+        templateId,
+        channel: "EMAIL",
+        createWhenNone: false,
+      });
+      if (queued === "queued") {
+        return {
+          ...result,
+          message: "Interview rescheduled. An updated invitation was queued.",
+        };
+      }
+    }
+  } catch {
+    // The saved schedule stands even when the invitation cannot be queued.
+  }
+  return result;
 }
 
 export async function cancelInterviewAction(formData: FormData) {

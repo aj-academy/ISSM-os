@@ -1,0 +1,147 @@
+import Link from "next/link";
+import { AdmissionsSectionCard, AdmissionsStatusBadge } from "@/components/admissions/ui";
+import type { AdmissionsStatusTone } from "@/components/admissions/ui";
+import {
+  ASSESSMENT_RESULT_OUTCOME_LABELS,
+  type AssessmentMarkDisplay,
+  type AssessmentResultEntry,
+  type AssessmentResultOutcome,
+  type AssessmentResultsSummary,
+} from "@/lib/admissions/assessment-results-summary";
+
+function toneForOutcome(outcome: AssessmentResultOutcome): AdmissionsStatusTone {
+  if (outcome === "PASS") return "success";
+  if (outcome === "FAIL" || outcome === "NO_SHOW" || outcome === "EXPIRED") return "danger";
+  if (
+    outcome === "PENDING_REVIEW" ||
+    outcome === "PENDING" ||
+    outcome === "SCORE_NOT_RECORDED" ||
+    outcome === "IN_PROGRESS"
+  ) {
+    return "warning";
+  }
+  return "neutral";
+}
+
+function formatWhen(value: string | null) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function MarksLine({
+  marks,
+  outcome,
+}: {
+  marks: AssessmentMarkDisplay;
+  outcome: AssessmentResultOutcome;
+}) {
+  if (marks.kind === "marks") {
+    return (
+      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]" data-marks="official">
+        {marks.obtained} / {marks.maximum ?? "—"}
+        {marks.percentage != null ? <span> · {marks.percentage}%</span> : null}
+      </p>
+    );
+  }
+  if (marks.kind === "withheld") {
+    return (
+      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]" data-marks="withheld">
+        Not recorded
+      </p>
+    );
+  }
+  return (
+    <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]" data-marks="none">
+      {outcome === "NOT_ATTEMPTED" ? "Not attempted" : "Not yet submitted"}
+    </p>
+  );
+}
+
+function ResultCard({ entry, eyebrow }: { entry: AssessmentResultEntry; eyebrow: string }) {
+  const when = formatWhen(entry.recordedAt);
+  return (
+    <article
+      className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-3 py-2.5"
+      data-result-key={entry.key}
+      data-outcome={entry.outcome}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            {eyebrow}
+          </p>
+          <p className="m-0 truncate text-sm font-semibold text-[var(--issm-navy)]">{entry.title}</p>
+        </div>
+        <AdmissionsStatusBadge
+          label={ASSESSMENT_RESULT_OUTCOME_LABELS[entry.outcome]}
+          tone={toneForOutcome(entry.outcome)}
+        />
+      </div>
+      <div className="mt-2">
+        <MarksLine marks={entry.marks} outcome={entry.outcome} />
+      </div>
+      <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+        {entry.attemptNumber != null ? `Attempt ${entry.attemptNumber}` : "No attempt"}
+        {entry.historyCount > 1 ? ` · ${entry.historyCount} in history` : ""}
+        {when && entry.recordedLabel ? ` · ${entry.recordedLabel} ${when}` : ""}
+      </p>
+    </article>
+  );
+}
+
+export function ApplicationAssessmentResultsSummary({
+  summary,
+}: {
+  summary: AssessmentResultsSummary;
+}) {
+  if (!summary.visible || !summary.met) return null;
+  return (
+    <AdmissionsSectionCard
+      title="Assessment results"
+      description="Latest official marks. Earlier attempts stay in the Assessment tab."
+      actions={
+        <Link
+          href="?tab=assessment"
+          className="text-xs font-semibold text-[var(--issm-navy)] underline"
+        >
+          Open assessment
+        </Link>
+      }
+    >
+      {summary.r1Waiver ? (
+        <p
+          className="m-0 mb-3 rounded-md border border-dashed border-[var(--issm-navy)]/40 bg-[var(--issm-surface-muted)] px-3 py-2 text-xs text-[var(--issm-navy)]"
+          data-r1-waiver="true"
+        >
+          R1 waived separately. This waiver does not change the assessment result.
+          {summary.r1Waiver.reason ? ` ${summary.r1Waiver.reason}` : ""}
+        </p>
+      ) : null}
+      <div
+        className="grid grid-cols-1 gap-2 md:grid-cols-2"
+        data-assessment-results-summary
+        data-layout="stacked-mobile"
+      >
+        <ResultCard entry={summary.met} eyebrow="Online MET" />
+        <div className="space-y-2" data-programme-count={summary.programmes.length}>
+          {summary.programmes.length === 0 ? (
+            <article className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-3 py-2.5">
+              <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                Programme assessment
+              </p>
+              <p className="m-0 mt-1 text-sm text-[var(--issm-ink)]">
+                No required programme assessment.
+              </p>
+            </article>
+          ) : (
+            summary.programmes.map((entry) => (
+              <ResultCard key={entry.key} entry={entry} eyebrow="Programme assessment" />
+            ))
+          )}
+        </div>
+      </div>
+    </AdmissionsSectionCard>
+  );
+}

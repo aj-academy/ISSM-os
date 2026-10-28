@@ -33,23 +33,29 @@ function mapCampus(row: {
 
 export async function listActiveCampuses(): Promise<CampusOption[]> {
   if (!isPublicSupabaseConfigured()) return [];
+  const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("campuses")
     .select("id, code, name, display_order, status")
+    .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
     .order("display_order", { ascending: true });
-  if (error) return [];
+  if (error) {
+    logger.error("Failed to list active campuses", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Campuses could not be loaded.");
+  }
   return (data ?? []).map((row) => mapCampus(row));
 }
 
 export async function listInstitutionCampuses(): Promise<CampusOption[]> {
-  await requireGlobalSuperAdmin();
+  const session = await requireGlobalSuperAdmin();
   if (!isPublicSupabaseConfigured()) return [];
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("campuses")
     .select("id, code, name, display_order, status")
+    .eq("institution_id", session.user.institution_id)
     .order("display_order", { ascending: true });
   if (error) {
     logger.error("Failed to list campuses", { code: error.code });
@@ -69,12 +75,14 @@ export async function loadSuperAdminCampusView(
   if (!isGlobalSuperAdminRole(session.roles)) return null;
   const campuses = await listActiveCampuses();
   const cookieStore = await cookies();
-  return resolveCampusView({
+  const cookieCampusId = cookieStore.get(CAMPUS_COOKIE)?.value ?? null;
+  const view = resolveCampusView({
     isGlobalSuperAdmin: true,
     campuses,
     requestedCampusId,
-    cookieCampusId: cookieStore.get(CAMPUS_COOKIE)?.value ?? null,
+    cookieCampusId,
   });
+  return view;
 }
 
 /**
@@ -100,6 +108,7 @@ export async function resolveActorCampusId(): Promise<string> {
     .from("user_campus_access")
     .select("campus_id")
     .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE");
 
   if (error) {
@@ -117,13 +126,17 @@ export async function resolveActorCampusId(): Promise<string> {
   return campusId as string;
 }
 
-async function loadCampusOptionById(campusId: string): Promise<CampusOption | null> {
+async function loadCampusOptionById(
+  campusId: string,
+  institutionId: string,
+): Promise<CampusOption | null> {
   if (!isPublicSupabaseConfigured()) return null;
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("campuses")
     .select("id, code, name, display_order, status")
     .eq("id", campusId)
+    .eq("institution_id", institutionId)
     .maybeSingle();
   if (error || !data) return null;
   return mapCampus(data);
@@ -143,7 +156,9 @@ export async function loadStaffCampusIndicator(): Promise<CampusView | null> {
     if (isAppError(error)) return null;
     throw error;
   }
-  return resolveAssignedCampusIndicator(await loadCampusOptionById(campusId));
+  return resolveAssignedCampusIndicator(
+    await loadCampusOptionById(campusId, session.user.institution_id),
+  );
 }
 
 /**
@@ -157,12 +172,15 @@ export async function loadStudentCampusIndicator(): Promise<CampusView | null> {
   const { data, error } = await supabase
     .from("student_profiles")
     .select("current_campus_id")
-    .eq("user_id", session.user.id);
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id);
   const rows = (data ?? []) as { current_campus_id?: string | null }[];
   if (error || rows.length !== 1) return null;
   const campusId = rows[0]?.current_campus_id;
   if (!campusId) return null;
-  return resolveAssignedCampusIndicator(await loadCampusOptionById(campusId));
+  return resolveAssignedCampusIndicator(
+    await loadCampusOptionById(campusId, session.user.institution_id),
+  );
 }
 
 /**
@@ -172,12 +190,8 @@ export async function loadStudentCampusIndicator(): Promise<CampusView | null> {
  */
 export async function loadDashboardCampusView(roleLabel: string): Promise<CampusView | null> {
   try {
-    if (roleLabel === "Global Super Admin") {
-      return await loadSuperAdminCampusView();
-    }
-    if (roleLabel === "Student") {
-      return await loadStudentCampusIndicator();
-    }
+    if (roleLabel === "Global Super Admin") return await loadSuperAdminCampusView();
+    if (roleLabel === "Student") return await loadStudentCampusIndicator();
     return await loadStaffCampusIndicator();
   } catch (error) {
     logger.error("Failed to load dashboard campus view", {

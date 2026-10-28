@@ -121,7 +121,10 @@ describe("academics admissions handover UI contracts", () => {
     expect(workspace).toContain("Academic allocation");
     expect(workspace).toContain("University is not set");
     expect(workspace).toContain("No student account is linked yet");
-    expect(workspace).toContain("detail.mappingNote");
+    expect(workspace).toContain(
+      "Academics selects batch, semester, section and house during enrolment.",
+    );
+    expect(workspace).not.toContain("detail.mappingNote");
     expect(workspace).toContain('id="intake-semester"');
     expect(workspace).toContain('id="intake-batch"');
     expect(workspace).toContain('id="intake-section"');

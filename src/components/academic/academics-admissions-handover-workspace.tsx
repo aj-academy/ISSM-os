@@ -378,7 +378,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
                 <h2 className="text-[14px] font-semibold text-[var(--issm-ink)]">
                   Academic allocation
                 </h2>
-                <p className="text-[12px] text-[var(--issm-muted)]">{detail.mappingNote}</p>
+                <p className="text-[12px] text-[var(--issm-muted)]">
+                  Academics selects batch, semester, section and house during enrolment.
+                </p>
                 {!detail.awardingUniversityName ? (
                   <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-[13px] text-amber-900">
                     University is not set. Enrolment stays blocked until an authorized correction

@@ -86,6 +86,10 @@ export function StudentPlacementDashboard({ summary }: { summary: PlacementStude
         </p>
       ) : null}
 
+      {!summary.loadError && summary.identityNotice ? (
+        <p className="text-sm text-[var(--student-muted)]">{summary.identityNotice}</p>
+      ) : null}
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
         <section className="relative overflow-hidden rounded-[20px] bg-[var(--student-navy)] px-5 py-6 text-[var(--student-white)] sm:px-7 sm:py-7">
           <div

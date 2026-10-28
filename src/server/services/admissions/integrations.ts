@@ -29,6 +29,8 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   ADMISSION_INTEGRATION_PROVIDERS,
+  ADMISSION_INTAKE_RESULTS,
+  ADMISSION_PORTAL_PROVIDERS,
   type AdmissionIntegration,
   type AdmissionIntegrationIntakeEvent,
   type AdmissionIntegrationProvider,
@@ -561,13 +563,30 @@ export async function upsertProgrammeMapping(input: {
   return data;
 }
 
+const INTAKE_HISTORY_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const INTAKE_HISTORY_PROVIDERS = new Set<string>([
+  ...ADMISSION_INTEGRATION_PROVIDERS,
+  ...ADMISSION_PORTAL_PROVIDERS,
+  "MANUAL_IMPORT",
+]);
+
+function intakeHistoryList(value: string | string[] | null | undefined): string[] {
+  if (!value) return [];
+  const raw = Array.isArray(value) ? value : String(value).split(",");
+  return [...new Set(raw.map((part) => part.trim()).filter(Boolean))];
+}
+
 export async function listIntakeHistory(filters: {
-  provider?: string | null;
-  integrationId?: string | null;
-  status?: string | null;
+  provider?: string | string[] | null;
+  integrationId?: string | string[] | null;
+  status?: string | string[] | null;
   from?: string | null;
   to?: string | null;
   needsReview?: boolean | null;
+  /** Receipt id, lead id, external reference, receipt code, or idempotency key. */
+  search?: string | null;
   limit?: number;
 }): Promise<AdmissionIntegrationIntakeEvent[]> {
   requireConfigured();
@@ -583,12 +602,43 @@ export async function listIntakeHistory(filters: {
     .order("received_at", { ascending: false })
     .limit(Math.min(filters.limit ?? 100, 500));
 
-  if (filters.provider) query = query.eq("provider", filters.provider);
-  if (filters.integrationId) query = query.eq("integration_id", filters.integrationId);
-  if (filters.status) query = query.eq("result", filters.status);
+  const providers = intakeHistoryList(filters.provider).filter((value) =>
+    INTAKE_HISTORY_PROVIDERS.has(value),
+  );
+  const results = intakeHistoryList(filters.status).filter((value) =>
+    (ADMISSION_INTAKE_RESULTS as readonly string[]).includes(value),
+  );
+  const integrationIds = intakeHistoryList(filters.integrationId).filter((value) =>
+    INTAKE_HISTORY_UUID.test(value),
+  );
+  if (providers.length === 1) query = query.eq("provider", providers[0]);
+  else if (providers.length > 1) query = query.in("provider", providers);
+  if (integrationIds.length === 1) query = query.eq("integration_id", integrationIds[0]);
+  else if (integrationIds.length > 1) query = query.in("integration_id", integrationIds);
+  if (results.length === 1) query = query.eq("result", results[0]);
+  else if (results.length > 1) query = query.in("result", results);
   if (filters.from) query = query.gte("received_at", filters.from);
   if (filters.to) query = query.lte("received_at", filters.to);
   if (filters.needsReview === true) query = query.eq("needs_review", true);
+
+  const search = filters.search?.trim().slice(0, 80) ?? "";
+  const searchSafe = search.replace(/[%_,.*()]/g, "");
+  if (searchSafe) {
+    const like = `%${searchSafe}%`;
+    const clauses = [
+      `external_lead_id.ilike.${like}`,
+      `receipt_code.ilike.${like}`,
+      `idempotency_key.ilike.${like}`,
+    ];
+    if (INTAKE_HISTORY_UUID.test(searchSafe)) {
+      clauses.push(
+        `id.eq.${searchSafe}`,
+        `lead_id.eq.${searchSafe}`,
+        `existing_lead_id.eq.${searchSafe}`,
+      );
+    }
+    query = query.or(clauses.join(","));
+  }
 
   const { data, error } = await query;
   if (error) {
@@ -800,6 +850,27 @@ export async function testIntegrationConnection(integrationId: string): Promise<
       message:
         "LIVE SHIKSHA CONNECTION BLOCKED — official API / webhook specification is not available. Use Test Lead (mock fixture) only.",
       liveVerified: false,
+    };
+  }
+
+  if (
+    integration.provider === "META_LEAD_ADS" ||
+    integration.provider === "GOOGLE_ADS_LEAD_FORMS"
+  ) {
+    return {
+      ok: true,
+      liveVerified: false,
+      message:
+        "Credentials are saved on the server. This check does not call Meta or Google. The first real lead confirms delivery.",
+    };
+  }
+
+  if (integration.provider === "COLLEGEDUNIA") {
+    return {
+      ok: false,
+      liveVerified: false,
+      message:
+        "Provider Setup Required. Collegedunia has no official API or webhook contract in ISSM.",
     };
   }
 

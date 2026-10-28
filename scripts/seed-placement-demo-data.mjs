@@ -9,8 +9,7 @@
  *   → Assessments / published results → Selection stages / candidates / decisions
  *
  * Safety:
- *   - Refuses unless NEXT_PUBLIC_SUPABASE_URL host contains ulfpefapjpglqrqbmgxp
- *     OR ISSM_ALLOW_DEV_PROVISION=1
+ *   - Refuses the production project ulfpefapjpglqrqbmgxp. No override flag.
  *   - Uses DEMO_* codes / DEMO display names only
  *   - Does not print passwords
  *
@@ -20,11 +19,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
-import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+import { refuseProductionIdentityWrite } from "./lib/production-identity-guard.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -56,22 +51,11 @@ function required(name, map) {
 }
 
 function assertDevProjectAllowed(supabaseUrl) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [supabaseUrl, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [supabaseUrl] });
 }
 
 async function applySql(pat, name, query) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`, {
     method: "POST",
     headers: {
@@ -88,13 +72,6 @@ async function applySql(pat, name, query) {
 }
 
 async function querySql(pat, query) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
-  assertProductionIdentityWriterRefused(PROJECT_REF);
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
     method: "POST",
     headers: {
@@ -942,7 +919,7 @@ async function reportCounts(pat) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const envMap = { ...loadEnvFile(ENV_FILE), ...loadEnvFile(IDS_FILE) };
   for (const [k, v] of Object.entries(envMap)) {
     if (process.env[k] === undefined) process.env[k] = v;

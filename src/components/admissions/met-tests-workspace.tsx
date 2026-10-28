@@ -87,9 +87,6 @@ export function AdmissionsMetTestsWorkspace({
         <AdmissionsSectionCard title="Create MET test">
           <form action={createAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
-            <AdmissionsField id="code" label="Code" required>
-              <Input id="code" name="code" required placeholder="MET-UG-2026" />
-            </AdmissionsField>
             <AdmissionsField id="title" label="Title" required>
               <Input id="title" name="title" required />
             </AdmissionsField>

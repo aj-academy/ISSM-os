@@ -1,11 +1,21 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+import { resolveSqlTarget } from "./lib/sql-writer-guard.mjs";
 
-const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
+const mode = process.argv[2] || "list";
+const requestedMigration = process.argv[3] || "";
+let PROJECT_REF = "";
+try {
+  const decision = resolveSqlTarget(process.env, {
+    mode,
+    migrationNames: mode === "apply-one" ? [requestedMigration] : [],
+    root: process.cwd(),
+  });
+  PROJECT_REF = decision.projectRef;
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "refused");
+  process.exit(1);
+}
 const API = `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`;
 
 function loadLocalEnv() {
@@ -27,7 +37,7 @@ function redact(text) {
 }
 
 const env = loadLocalEnv();
-const token = env.SUPABASE_ACCESS_TOKEN || "";
+const token = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN || "";
 if (!token.startsWith("sbp_")) {
   console.error("status=MISSING_PAT");
   process.exit(1);
@@ -38,13 +48,6 @@ const headers = {
   Accept: "application/json",
   "Content-Type": "application/json",
 };
-
-assertIsolatedDevDatabaseWrite({
-  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-  targets: [API, env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_DB_URL].filter(
-    (value) => typeof value === "string" && value.trim() !== "",
-  ),
-});
 
 const listRes = await fetch(API, { headers });
 console.log(`list_status=${listRes.status}`);
@@ -75,7 +78,6 @@ const files = readdirSync(dir)
   .filter((name) => name.endsWith(".sql"))
   .sort();
 
-const mode = process.argv[2] || "list";
 if (mode === "rls") {
   const queryRes = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
     method: "POST",

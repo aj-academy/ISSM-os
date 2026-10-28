@@ -4,19 +4,23 @@ import {
   isStudentCommunicationCapability,
   type StaffCommunicationOverride,
 } from "@/lib/admissions/student-communication-permissions";
+import { isServiceRoleConfigured } from "@/lib/env/server";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 
 /**
  * Reads stored overrides for one staff member in one institution.
- * A missing table (migration not applied) returns no overrides so Lead Ops
- * role defaults keep working and counsellors stay denied.
+ * A missing table (migration not applied) or missing privileged credentials
+ * returns no overrides so Admissions authorization can continue on role
+ * defaults. Counsellors stay denied. Email and WhatsApp send paths still
+ * require the service-role client and fail closed without it.
  */
 export async function loadStaffCommunicationOverrides(
   institutionId: string,
   staffUserId: string,
 ): Promise<StaffCommunicationOverride[]> {
   if (!institutionId || !staffUserId) return [];
+  if (!isServiceRoleConfigured()) return [];
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_staff_communication_overrides")

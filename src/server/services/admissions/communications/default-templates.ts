@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   ADMISSION_DEFAULT_TEMPLATES,
+  replacementForShippedInterviewInvitation,
   unknownVariablesInDefaultTemplate,
   type AdmissionDefaultTemplateCode,
 } from "@/lib/admissions/communications/default-templates";
@@ -96,7 +97,39 @@ export async function ensureDefaultAdmissionsTemplates(
     });
   }
 
+  await upgradeShippedInterviewInvitation(scopedInstitutionId);
+
   return { created, existing };
+}
+
+/** Replaces only an untouched shipped invitation. Custom subject, body, or HTML is left as saved. */
+export async function upgradeShippedInterviewInvitation(institutionId: string) {
+  const service = createServiceRoleClient();
+  const { data, error } = await service
+    .from("admission_communication_templates")
+    .select("id, subject, body_text, body_html")
+    .eq("institution_id", institutionId)
+    .eq("code", "INTERVIEW_INVITATION_STUDENT")
+    .eq("channel", "EMAIL")
+    .maybeSingle();
+  if (error || !data) return "unchanged" as const;
+  const next = replacementForShippedInterviewInvitation({
+    subject: (data.subject as string | null) ?? null,
+    bodyText: (data.body_text as string | null) ?? null,
+    bodyHtml: (data.body_html as string | null) ?? null,
+  });
+  if (!next) return "unchanged" as const;
+  const { error: updateError } = await service
+    .from("admission_communication_templates")
+    .update({ subject: next.subject, body_text: next.bodyText, body_html: null })
+    .eq("id", data.id)
+    .eq("institution_id", institutionId)
+    .eq("code", "INTERVIEW_INVITATION_STUDENT");
+  if (updateError) {
+    logger.error("Shipped interview invitation upgrade failed", { code: updateError.code });
+    return "unchanged" as const;
+  }
+  return "updated" as const;
 }
 
 async function selectActiveEmailTemplateIdByCode(institutionId: string, code: string) {
@@ -123,6 +156,13 @@ export async function resolveDefaultTemplateId(
   code: AdmissionDefaultTemplateCode,
   options: { ensure?: boolean } = {},
 ): Promise<string | null> {
+  if (code === "INTERVIEW_INVITATION_STUDENT") {
+    try {
+      await upgradeShippedInterviewInvitation(institutionId);
+    } catch {
+      // A custom or unavailable template must not block scheduling.
+    }
+  }
   const found = await selectActiveEmailTemplateIdByCode(institutionId, code);
   if (found || options.ensure === false) return found;
   try {

@@ -306,14 +306,24 @@ describe("Intake Monitor observability", () => {
     ]);
   });
 
-  it("the monitor table shows provider, reference, received, attempts, last attempt, error, retry, lead, assignment", () => {
+  it("the monitor table shows the compact columns and keeps secondary fields in details", () => {
     const source = readFileSync(
       path.resolve(process.cwd(), "src/components/admissions/intake-history-workspace.tsx"),
       "utf8",
     );
-    for (const header of ["Received", "Provider", "External ref", "Attempts", "Last attempt", "Lead", "Reason", "Assignment", "Retry"]) {
+    for (const header of ["Received", "Provider", "Integration", "Result", "Lead ID", "Actions"]) {
       expect(source, header).toContain(`>${header}</th>`);
     }
+    expect(source).not.toContain(">External ref</th>");
+    expect(source).not.toContain(">Attempts</th>");
+    expect(source).not.toContain(">Last attempt</th>");
+    expect(source).not.toContain(">Reason</th>");
+    expect(source).not.toContain(">Assignment</th>");
+    expect(source).toContain("External Reference");
+    expect(source).toContain("Attempts");
+    expect(source).toContain("Last Attempt");
+    expect(source).toContain("Assignment");
+    expect(source).toContain("Apply Filters");
     expect(source).toContain("ADMISSION_INTAKE_MONITOR_STATES");
     expect(source).toContain("Auto-retry queued");
     expect(source).not.toMatch(/safe_retry_payload|receipt_ref/);

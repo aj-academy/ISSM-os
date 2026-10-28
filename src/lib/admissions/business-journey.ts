@@ -10,6 +10,26 @@ import {
   currentStageFromStages,
   type ApplicationNextAction,
 } from "@/lib/admissions/application-next-action";
+import {
+  R1_CONFIRM_DETAIL,
+  R1_FAILED_DETAIL,
+  R1_IN_PROGRESS_DETAIL,
+  R1_MET_FAILED_DETAIL,
+  R1_NEXT_ASSESSMENT_FAILED,
+  R1_NEXT_AWAITING_MET,
+  R1_NEXT_COMPLETE,
+  R1_NEXT_MET_FAILED,
+  R1_NEXT_PENDING_REVIEW,
+  R1_NEXT_REMAINING_ASSESSMENTS,
+  R1_REMAINING_ASSESSMENTS_DETAIL,
+  R1_REVIEW_DETAIL,
+  R1_SCHEDULED_DETAIL,
+  projectRequiredAssessmentRound,
+  resolveR1AssessmentState,
+  type R1DecisionValue,
+  type R1LegacyAttemptInput,
+  type R1MetAttemptInput,
+} from "@/lib/admissions/r1-progression";
 import type {
   AdmissionApplicationAssessmentPanel,
   AdmissionApplicationConfirmationPanel,
@@ -87,6 +107,12 @@ export type BusinessJourneySnapshot = {
   offerStatus: string | null;
   confirmationStatus: string | null;
   handoverStatus: string | null;
+  /**
+   * Administrative waivers for process stages. A waiver never overrides a
+   * completed, blocked, or already not-required stage, and it never creates
+   * assessment, interview, payment, offer, confirmation, or handover evidence.
+   */
+  stageWaivers?: readonly AdmissionBusinessRoundId[];
 };
 
 export type BusinessJourneyResult = {
@@ -167,6 +193,17 @@ function markCurrent(stages: LifecycleStage[]): LifecycleStage[] {
   });
 }
 
+function waiveProcessStage(
+  stage: LifecycleStage,
+  stageId: AdmissionBusinessRoundId,
+  waivers: readonly AdmissionBusinessRoundId[] | undefined,
+  allowed: boolean,
+): LifecycleStage {
+  if (!allowed || !waivers?.includes(stageId)) return stage;
+  if (stage.state !== "pending" && stage.state !== "current") return stage;
+  return round(stageId, "not_required", "Waived by admissions administration");
+}
+
 function round(
   id: AdmissionBusinessRoundId,
   state: LifecycleStageState,
@@ -185,24 +222,32 @@ function round(
  * Do not treat empty attempts alone as not_required — requirement comes from offering config.
  */
 export function resolveBatchAssessmentState(input: {
-  hasRequiredMapping: boolean;
-  attempts: Array<{ result: string | null }>;
+  requiredAssessmentIds: string[];
+  attempts: R1LegacyAttemptInput[];
+  metAttempts?: Array<{
+    status: string;
+    result: string | null;
+    score?: number | null;
+    percentage?: number | null;
+    submittedAt?: string | null;
+    passMark?: number | null;
+  }>;
+  r1Decision?: R1DecisionValue | null;
 }): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
 } {
-  const attempts = input.attempts;
-  if (!input.hasRequiredMapping && attempts.length === 0) {
-    return { state: "not_required", detail: "Not required" };
-  }
-  if (input.hasRequiredMapping && attempts.some((a) => a.result === "PASS")) {
-    return { state: "completed" };
-  }
-  if (attempts.some((a) => a.result === "FAIL")) {
-    return { state: "blocked", detail: "Failed attempt" };
-  }
-  if (attempts.length > 0) return { state: "pending", detail: "In progress" };
-  return { state: "pending" };
+  const legacyState = projectRequiredAssessmentRound({
+    requiredAssessmentIds: input.requiredAssessmentIds,
+    attempts: input.attempts,
+  });
+  return resolveR1AssessmentState({
+    hasRequiredMapping: input.requiredAssessmentIds.length > 0,
+    attempts: input.attempts,
+    metAttempts: input.metAttempts,
+    r1Decision: input.r1Decision,
+    legacyState,
+  });
 }
 
 /**
@@ -229,28 +274,38 @@ export function resolveBatchInterviewState(input: {
   return { state: "pending" };
 }
 
-function deriveAssessmentState(panel: AdmissionApplicationAssessmentPanel): {
+function deriveAssessmentState(
+  panel: AdmissionApplicationAssessmentPanel,
+  signals?: {
+    metAttempts?: R1MetAttemptInput[];
+    r1Decision?: R1DecisionValue | null;
+  },
+): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
 } {
-  const requiredAssessments = panel.mappings.filter(
-    (m) => m.requirement_level === "REQUIRED" && m.status === "ACTIVE",
-  );
-  const attempts = panel.attempts;
-  if (requiredAssessments.length === 0 && attempts.length === 0) {
-    return { state: "not_required", detail: "Not required" };
-  }
-  const passedRequired = requiredAssessments.every((mapping) =>
-    attempts.some(
-      (attempt) =>
-        attempt.program_assessment_id === mapping.id && attempt.result === "PASS",
-    ),
-  );
-  const anyFail = attempts.some((attempt) => attempt.result === "FAIL");
-  if (passedRequired && requiredAssessments.length > 0) return { state: "completed" };
-  if (anyFail) return { state: "blocked", detail: "Failed attempt" };
-  if (attempts.length > 0) return { state: "pending", detail: "In progress" };
-  return { state: "pending" };
+  const requiredAssessmentIds = panel.mappings
+    .filter((mapping) => mapping.requirement_level === "REQUIRED" && mapping.status === "ACTIVE")
+    .map((mapping) => mapping.id);
+  const attempts: R1LegacyAttemptInput[] = panel.attempts.map((attempt) => ({
+    id: attempt.id,
+    programAssessmentId: attempt.program_assessment_id,
+    attemptNumber: attempt.attempt_number,
+    attemptStatus: attempt.attempt_status,
+    result: attempt.result,
+    score: attempt.score,
+    evaluatedAt: attempt.evaluated_at,
+    passMarks: attempt.pass_marks,
+  }));
+  const legacy = projectRequiredAssessmentRound({ requiredAssessmentIds, attempts });
+  if (!signals?.metAttempts && signals?.r1Decision == null) return legacy;
+  return resolveR1AssessmentState({
+    hasRequiredMapping: requiredAssessmentIds.length > 0,
+    attempts,
+    metAttempts: signals.metAttempts,
+    r1Decision: signals.r1Decision,
+    legacyState: legacy,
+  });
 }
 
 function deriveInterviewState(panel: AdmissionApplicationInterviewPanel): {
@@ -298,8 +353,14 @@ export function businessJourneySnapshotFromPanels(input: {
   handoverPanel: AdmissionApplicationHandoverPanel;
   counsellorDiscussionStatus?: CounsellorDiscussionStatus | null;
   feeDiscussionStatus?: FeeDiscussionStatus | null;
+  metAttempts?: R1MetAttemptInput[];
+  r1Decision?: R1DecisionValue | null;
+  stageWaivers?: readonly AdmissionBusinessRoundId[];
 }): BusinessJourneySnapshot {
-  const assessment = deriveAssessmentState(input.assessmentPanel);
+  const assessment = deriveAssessmentState(input.assessmentPanel, {
+    metAttempts: input.metAttempts,
+    r1Decision: input.r1Decision,
+  });
   const interview = deriveInterviewState(input.interviewPanel);
   return {
     applicationStatus: input.application.status,
@@ -316,6 +377,7 @@ export function businessJourneySnapshotFromPanels(input: {
     offerStatus: bestOfferStatus(input.offerPanel.offers),
     confirmationStatus: input.confirmationPanel.confirmation?.status ?? null,
     handoverStatus: input.handoverPanel.handover?.status ?? null,
+    stageWaivers: input.stageWaivers,
   };
 }
 
@@ -465,13 +527,32 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
     handover = round("HANDOVER", "pending");
   }
 
+  const interviewStage = waiveProcessStage(
+    interview,
+    "ROUND_2_INTERVIEW",
+    snapshot.stageWaivers,
+    true,
+  );
+  const counsellingStage = waiveProcessStage(
+    counselling,
+    "ROUND_3_COUNSELLING",
+    snapshot.stageWaivers,
+    true,
+  );
+  const feesStage = waiveProcessStage(
+    fees,
+    "ROUND_4_FEES",
+    snapshot.stageWaivers,
+    selectionReadyForFees,
+  );
+
   let rounds: LifecycleStage[] = [
     applicationRound,
     preScreening,
     met,
-    interview,
-    counselling,
-    fees,
+    interviewStage,
+    counsellingStage,
+    feesStage,
     confirmationRound,
     confirmed,
     handover,
@@ -517,6 +598,28 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
       tabId: "eligibility",
       tone: "info",
     };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_CONFIRM_DETAIL) {
+    nextAction = { label: R1_NEXT_COMPLETE, tabId: "assessment", tone: "info" };
+  } else if (
+    currentRound?.id === "ROUND_1_MET" &&
+    currentRound.detail === R1_REMAINING_ASSESSMENTS_DETAIL
+  ) {
+    nextAction = {
+      label: R1_NEXT_REMAINING_ASSESSMENTS,
+      tabId: "assessment",
+      tone: "warning",
+    };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_REVIEW_DETAIL) {
+    nextAction = { label: R1_NEXT_PENDING_REVIEW, tabId: "assessment", tone: "warning" };
+  } else if (
+    currentRound?.id === "ROUND_1_MET" &&
+    (currentRound.detail === R1_SCHEDULED_DETAIL || currentRound.detail === R1_IN_PROGRESS_DETAIL)
+  ) {
+    nextAction = { label: R1_NEXT_AWAITING_MET, tabId: "assessment", tone: "info" };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_MET_FAILED_DETAIL) {
+    nextAction = { label: R1_NEXT_MET_FAILED, tabId: "assessment", tone: "danger" };
+  } else if (currentRound?.id === "ROUND_1_MET" && currentRound.detail === R1_FAILED_DETAIL) {
+    nextAction = { label: R1_NEXT_ASSESSMENT_FAILED, tabId: "assessment", tone: "danger" };
   } else if (currentRound) {
     const id = currentRound.id as AdmissionBusinessRoundId;
     const tone =

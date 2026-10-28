@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  COLLEGE_INTEGRATION_HUB_PROVIDERS,
   getIntegrationHubProvider,
   INTEGRATION_HUB_PROVIDERS,
   mapIntakeResultToPublicStatus,
@@ -69,6 +70,17 @@ describe("integration hub catalog", () => {
     );
     expect(INTEGRATION_HUB_PROVIDERS.some((p) => p.key === "SHIKSHA")).toBe(true);
     expect(INTEGRATION_HUB_PROVIDERS.some((p) => p.key === "OTHER_LEAD_SOURCE")).toBe(true);
+    expect(COLLEGE_INTEGRATION_HUB_PROVIDERS.map((p) => p.key)).toEqual([
+      "META_LEAD_ADS",
+      "GOOGLE_ADS_LEAD_FORMS",
+      "GOOGLE_SHEETS",
+      "WEBSITE_API",
+      "SHIKSHA",
+      "COLLEGEDUNIA",
+    ]);
+    expect(getIntegrationHubProvider("CAREERS360")?.collegeVisible).toBe(false);
+    expect(getIntegrationHubProvider("WHATSAPP_BUSINESS")?.collegeVisible).toBe(false);
+    expect(getIntegrationHubProvider("COLLEGEDUNIA")?.providerContractRequired).toBe(true);
     expect(getIntegrationHubProvider("COLLEGEDEKHO")?.comingSoon).toBe(true);
     expect(providerKeyToSlug("GOOGLE_SHEETS")).toBe("google-sheets");
     expect(slugToProviderKey("website-api")).toBe("WEBSITE_API");
@@ -133,8 +145,16 @@ describe("integration hub status derivation", () => {
         secrets_configured: true,
       }),
     ]);
+    expect(summary.status).toBe("SETUP_REQUIRED");
     expect(summary.status).not.toBe("CONNECTED");
-    expect(summary.label).toBe("Test Mode");
+    expect(summary.label).toBe("Provider Setup Required");
+  });
+
+  it("does not present Collegedunia as connected or available", () => {
+    const def = getIntegrationHubProvider("COLLEGEDUNIA")!;
+    const summary = deriveHubCardStatus(def, []);
+    expect(summary.status).toBe("SETUP_REQUIRED");
+    expect(summary.label).toBe("Provider Setup Required");
   });
 });
 
@@ -214,10 +234,12 @@ describe("vendor receipt migration", () => {
 
 describe("integration hub UI + service wiring", () => {
   it("wires hub search, attention, coming soon, and vendor acknowledgement chrome", () => {
-    expect(hubUi).toContain("Search integrations");
     expect(hubUi).toContain("Needs Attention");
-    expect(hubUi).toContain("Coming Soon");
+    expect(hubUi).toContain("COLLEGE_INTEGRATION_HUB_PROVIDERS");
+    expect(hubUi).not.toContain("Careers360");
+    expect(hubUi).not.toContain("Coming Soon");
     expect(hubUi).toContain("AdmissionsErrorState");
+    expect(detailUi).toContain("Provider Setup Required");
     expect(detailUi).toContain("Vendor acknowledgement");
     expect(detailUi).toContain("Connection Healthy");
     expect(detailUi).toContain("Live Shiksha API is blocked pending official specification");

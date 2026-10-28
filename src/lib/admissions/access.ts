@@ -232,6 +232,33 @@ export function assertCanEvaluateAdmissionsAssessments(canEvaluateAssessments: b
   }
 }
 
+export function assertCanViewAssessmentMonitoringSummary(canViewSummary: boolean) {
+  if (!canViewSummary) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to view assessment monitoring summaries.",
+    );
+  }
+}
+
+export function assertCanReviewAssessmentMonitoring(canReviewEvidence: boolean) {
+  if (!canReviewEvidence) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to review assessment monitoring evidence.",
+    );
+  }
+}
+
+export function assertCanViewAssessmentMonitoringSnapshots(canViewSnapshots: boolean) {
+  if (!canViewSnapshots) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to view assessment monitoring snapshots.",
+    );
+  }
+}
+
 export function canManageAdmissionsInterviews(
   roles: RoleCode[],
   hasAdmissionsModule: boolean,
@@ -367,6 +394,42 @@ export function canManageAdmissionsLeadSources(
   if (!hasAdmissionsModule) return false;
   if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) return true;
   return staffRole === "ADMISSIONS_ADMIN";
+}
+
+/** Admissions Admin, module admin, or global super admin. Managers cannot waive R1. */
+/**
+ * Admissions Head (module admin), Admissions Admin, and Super Admin.
+ * Managers, counsellors, and reviewers cannot move a stage by exception.
+ */
+export function canManageAdmissionStages(input: {
+  canManageTeam: boolean;
+  admissionsRole: string;
+}) {
+  if (input.canManageTeam) return true;
+  return input.admissionsRole === "ADMISSIONS_ADMIN";
+}
+
+export function assertCanManageAdmissionStages(allowed: boolean) {
+  if (!allowed) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only an Admissions Head, Admissions Admin, or Super Admin can manage an admission stage.",
+    );
+  }
+}
+
+export function canWaiveAdmissionR1(input: { canManageTeam: boolean; admissionsRole: string }) {
+  if (input.canManageTeam) return true;
+  return input.admissionsRole === "ADMISSIONS_ADMIN";
+}
+
+export function assertCanWaiveAdmissionR1(allowed: boolean) {
+  if (!allowed) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only an Admissions Admin can mark R1 as not required.",
+    );
+  }
 }
 
 export function assertCanManageAdmissionsLeadSources(canManage: boolean) {

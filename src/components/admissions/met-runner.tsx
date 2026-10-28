@@ -12,6 +12,9 @@ import {
   type MetRunnerSession,
   type MetUnavailableReason,
 } from "@/lib/admissions/met-runner";
+import { HtmlExamFrame } from "@/components/admissions/html-exam-frame";
+import { storeMetMonitoringSnapshotAction } from "@/server/actions/admissions-assessment-monitoring";
+import { recordMetMonitoringEventAction } from "@/server/actions/admissions-met-runner";
 import {
   saveMetAnswerAction,
   startMetAttemptAction,
@@ -83,6 +86,7 @@ export function MetRunner({ token, initialView }: { token: string; initialView: 
 
       {phase.kind === "INTRO" ? (
         <Intro
+          token={token}
           view={initialView}
           starting={starting}
           errors={errors}
@@ -91,7 +95,21 @@ export function MetRunner({ token, initialView }: { token: string; initialView: 
         />
       ) : null}
 
-      {phase.kind === "RUNNING" ? (
+      {phase.kind === "RUNNING" && phase.session.deliveryMode === "HTML" && phase.session.htmlDocument ? (
+        <HtmlExamFrame
+          token={token}
+          title={phase.session.title}
+          htmlDocument={phase.session.htmlDocument}
+          deadlineAt={phase.session.deadlineAt}
+          serverNow={phase.session.serverNow}
+          monitorTabSwitch={phase.session.monitorTabSwitch}
+          monitorFullscreen={phase.session.monitorFullscreen}
+          onDone={(summary) => setPhase({ kind: "DONE", summary })}
+          onUnavailable={(reason, message) => setPhase({ kind: "UNAVAILABLE", reason, message })}
+        />
+      ) : null}
+
+      {phase.kind === "RUNNING" && phase.session.deliveryMode !== "HTML" ? (
         <Running
           token={token}
           session={phase.session}
@@ -154,12 +172,14 @@ function ErrorSummary({
 }
 
 function Intro({
+  token,
   view,
   starting,
   errors,
   errorRef,
   onStart,
 }: {
+  token: string;
   view: MetPublicView;
   starting: boolean;
   errors: string[];
@@ -167,6 +187,58 @@ function Intro({
   onStart: () => void;
 }) {
   const resuming = view.state === "IN_PROGRESS";
+  const [consent, setConsent] = useState(false);
+  const [cameraReady, setCameraReady] = useState(!view.cameraRequired);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const prestartStreamRef = useRef<MediaStream | null>(null);
+  const reportCamera = (eventType: "CAMERA_GRANTED" | "CAMERA_DENIED" | "CAMERA_DISCONNECTED") => {
+    void recordMetMonitoringEventAction(token, eventType);
+  };
+
+  useEffect(() => {
+    return () => {
+      const stream = prestartStreamRef.current;
+      prestartStreamRef.current = null;
+      // Stop without emitting CAMERA_DISCONNECTED — lobby teardown is expected before in-attempt monitoring starts.
+      stream?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
+    };
+  }, []);
+
+  const enableCamera = async () => {
+    if (!consent) {
+      setCameraError("Confirm monitoring consent before the camera check.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      prestartStreamRef.current = stream;
+      const noteDisconnect = () => {
+        if (prestartStreamRef.current !== stream) return;
+        setCameraReady(false);
+        reportCamera("CAMERA_DISCONNECTED");
+      };
+      stream.addEventListener("inactive", noteDisconnect);
+      for (const track of stream.getTracks()) {
+        track.addEventListener("ended", noteDisconnect);
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      setCameraReady(true);
+      setCameraError(null);
+      reportCamera("CAMERA_GRANTED");
+    } catch {
+      setCameraReady(false);
+      setCameraError("Camera permission was denied. This assessment cannot start without a camera.");
+      reportCamera("CAMERA_DENIED");
+    }
+  };
+
   return (
     <section aria-labelledby="met-title">
       <h1 id="met-title" className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -186,8 +258,8 @@ function Intro({
           <dd className="mt-1 text-lg font-semibold">{view.questionCount}</dd>
         </div>
         <div className="rounded-lg border p-4">
-          <dt className="text-xs uppercase tracking-wide text-muted-foreground">Total marks</dt>
-          <dd className="mt-1 text-lg font-semibold">{view.totalMarks}</dd>
+          <dt className="text-xs uppercase tracking-wide text-muted-foreground">Results</dt>
+          <dd className="mt-1 text-sm font-semibold">Not shown here</dd>
         </div>
       </dl>
 
@@ -202,13 +274,42 @@ function Intro({
           <li>The test is submitted automatically when time runs out.</li>
           <li>Some questions may have negative marking for wrong answers.</li>
           <li>Use a stable connection and do not share this link.</li>
+          <li>Your marks are not shown after submission. Admissions will contact you about next steps.</li>
+          {view.instructions ? <li className="whitespace-pre-line">{view.instructions}</li> : null}
         </ul>
       </div>
+
+      {view.cameraRequired ? (
+        <div className="mt-4 rounded-lg border p-4">
+          <h2 className="text-base font-semibold">Camera check</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            This assessment may capture compressed still images for monitoring after you start.
+            Video and audio are not recorded. Stills expire after 10 days.
+            Capture interval: every {view.snapshotIntervalMinutes} minute
+            {view.snapshotIntervalMinutes === 1 ? "" : "s"}.
+          </p>
+          <label className="mt-3 flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+            I consent to camera monitoring stills during this attempt.
+          </label>
+          <div className="mt-3">
+            <Button type="button" size="sm" variant="outline" onClick={() => void enableCamera()}>
+              Check camera
+            </Button>
+          </div>
+          <video ref={videoRef} className="mt-3 max-h-40 rounded border" muted playsInline />
+          {cameraError ? (
+            <p className="mt-2 text-sm text-red-700" role="alert">
+              {cameraError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <ErrorSummary errors={errors} errorRef={errorRef} />
 
       <div className="mt-6">
-        <Button type="button" size="lg" disabled={starting} onClick={onStart}>
+        <Button type="button" size="lg" disabled={starting || (view.cameraRequired && !cameraReady)} onClick={onStart}>
           {starting ? "Starting…" : resuming ? "Resume test" : "Start test"}
         </Button>
       </div>
@@ -229,31 +330,14 @@ function Done({ summary }: { summary: MetResultSummary }) {
           Your attempt was submitted automatically because time ran out.
         </p>
       ) : null}
-      {pending ? (
-        <p className="mt-4 text-sm">
-          Thank you. Your answers are being reviewed by the Admissions team. You will be contacted
-          once your result is ready.
-        </p>
-      ) : (
-        <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border p-4">
-            <dt className="text-xs uppercase tracking-wide text-muted-foreground">Score</dt>
-            <dd className="mt-1 text-lg font-semibold">
-              {summary.score ?? "—"} / {summary.maxScore ?? "—"}
-            </dd>
-          </div>
-          <div className="rounded-lg border p-4">
-            <dt className="text-xs uppercase tracking-wide text-muted-foreground">Percentage</dt>
-            <dd className="mt-1 text-lg font-semibold">
-              {summary.percentage != null ? `${summary.percentage}%` : "—"}
-            </dd>
-          </div>
-          <div className="rounded-lg border p-4">
-            <dt className="text-xs uppercase tracking-wide text-muted-foreground">Result</dt>
-            <dd className="mt-1 text-lg font-semibold">{summary.result ?? "—"}</dd>
-          </div>
-        </dl>
-      )}
+      <p className="mt-4 text-sm">
+        {pending
+          ? "Submitted successfully. Status: Under Review."
+          : "Submitted successfully. Status: Submitted Successfully."}
+      </p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Marks are not shown on this page. Our Admissions Team will contact you about the next steps.
+      </p>
       <p className="mt-4 text-xs text-muted-foreground">
         You can close this page. Admissions will contact you about next steps.
       </p>
@@ -280,6 +364,9 @@ function Running({
   const [submitting, setSubmitting] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(() => session.durationMinutes * 60);
   const [announcement, setAnnouncement] = useState("");
+  const monitoringVideoRef = useRef<HTMLVideoElement | null>(null);
+  const monitoringStreamRef = useRef<MediaStream | null>(null);
+  const monitoringActiveRef = useRef(true);
 
   const answersRef = useRef<Record<string, string[]>>(session.answers);
   const dirtyRef = useRef<Set<string>>(new Set());
@@ -312,6 +399,7 @@ function Running({
   const finalize = async (auto: boolean) => {
       if (submittingRef.current) return;
       submittingRef.current = true;
+      monitoringActiveRef.current = false;
       setSubmitting(true);
       setConfirming(false);
       setTopErrors([]);
@@ -426,6 +514,7 @@ function Running({
         }
       }
       if (remaining <= 0) {
+        monitoringActiveRef.current = false;
         void apiRef.current.finalize(true);
       }
     };
@@ -433,7 +522,106 @@ function Running({
     return () => clearInterval(id);
   }, [session.deadlineAt]);
 
+  // Periodic compressed stills after consent and start. No video or audio upload.
+  useEffect(() => {
+    if (!session.cameraRequired || session.deliveryMode === "HTML") return;
+    monitoringActiveRef.current = true;
+    let cancelled = false;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const captureStill = async (consentCaptured: boolean) => {
+      if (!monitoringActiveRef.current || cancelled || submittingRef.current) return;
+      const video = monitoringVideoRef.current;
+      if (!video || video.videoWidth <= 0) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.min(video.videoWidth, 960);
+      canvas.height = Math.round((canvas.width / video.videoWidth) * video.videoHeight);
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+      const result = await storeMetMonitoringSnapshotAction({
+        token,
+        imageBase64,
+        contentType: "image/jpeg",
+        consentCaptured,
+      });
+      if (!result.ok) {
+        void recordMetMonitoringEventAction(token, "SNAPSHOT_UPLOAD_FAILED");
+      }
+    };
+
+    const startMonitoring = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        monitoringStreamRef.current = stream;
+        const noteDisconnect = () => {
+          monitoringActiveRef.current = false;
+          void recordMetMonitoringEventAction(token, "CAMERA_DISCONNECTED");
+          if (intervalId) clearInterval(intervalId);
+        };
+        stream.addEventListener("inactive", noteDisconnect);
+        for (const track of stream.getTracks()) {
+          track.addEventListener("ended", noteDisconnect);
+        }
+        if (monitoringVideoRef.current) {
+          monitoringVideoRef.current.srcObject = stream;
+          await monitoringVideoRef.current.play().catch(() => undefined);
+        }
+        await captureStill(true);
+        const ms = Math.max(1, session.snapshotIntervalMinutes) * 60_000;
+        intervalId = setInterval(() => {
+          void captureStill(false);
+        }, ms);
+      } catch {
+        monitoringActiveRef.current = false;
+        void recordMetMonitoringEventAction(token, "CAMERA_DENIED");
+      }
+    };
+
+    void startMonitoring();
+    return () => {
+      cancelled = true;
+      monitoringActiveRef.current = false;
+      if (intervalId) clearInterval(intervalId);
+      const stream = monitoringStreamRef.current;
+      monitoringStreamRef.current = null;
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, [session.cameraRequired, session.deliveryMode, session.snapshotIntervalMinutes, token]);
+
   // Warn before leaving mid-attempt.
+  useEffect(() => {
+    const send = (eventType: string) => {
+      void recordMetMonitoringEventAction(token, eventType);
+    };
+    const onVisibility = () => {
+      if (!session.monitorTabSwitch) return;
+      send(document.visibilityState === "hidden" ? "TAB_HIDDEN" : "ATTEMPT_RESUMED");
+    };
+    const onBlur = () => {
+      if (session.monitorTabSwitch) send("WINDOW_BLUR");
+    };
+    const onFullscreen = () => {
+      if (session.monitorFullscreen && !document.fullscreenElement) send("FULLSCREEN_EXIT");
+    };
+    const onOffline = () => send("CONNECTION_LOST");
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("fullscreenchange", onFullscreen);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [session.monitorFullscreen, session.monitorTabSwitch, token]);
+
   useEffect(() => {
     const handler = (event: BeforeUnloadEvent) => {
       if (submittingRef.current) return;
@@ -490,6 +678,16 @@ function Running({
           {announcement}
         </p>
       </div>
+
+      {session.cameraRequired ? (
+        <video
+          ref={monitoringVideoRef}
+          className="sr-only"
+          muted
+          playsInline
+          aria-hidden="true"
+        />
+      ) : null}
 
       <ErrorSummary errors={topErrors} errorRef={errorRef} links={errorLinks} />
 

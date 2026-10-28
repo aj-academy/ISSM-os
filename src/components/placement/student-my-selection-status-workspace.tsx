@@ -321,6 +321,7 @@ export function StudentMySelectionStatusWorkspace({
   finalSelections = [],
   configured,
   loadError,
+  historyLoadError,
   interviewLoadError,
   finalSelectionLoadError,
 }: {
@@ -337,6 +338,7 @@ export function StudentMySelectionStatusWorkspace({
   finalSelections?: PlacementStudentFinalSelectionItem[];
   configured: boolean;
   loadError?: string;
+  historyLoadError?: string;
   interviewLoadError?: string;
   finalSelectionLoadError?: string;
 }) {
@@ -391,6 +393,17 @@ export function StudentMySelectionStatusWorkspace({
           title="Database is not configured"
           description="Connect Supabase before students can view published selection status."
         />
+      ) : null}
+
+      {configured && historyLoadError ? (
+        <StudentSurface>
+          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">
+            Unable to load placement history
+          </h2>
+          <p className="mt-1 text-sm text-[var(--issm-danger)]" role="alert">
+            {historyLoadError}
+          </p>
+        </StudentSurface>
       ) : null}
 
       {configured && loadError ? (

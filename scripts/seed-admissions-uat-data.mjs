@@ -9,12 +9,7 @@
  *
  * Does not print secrets. Safe to re-run (tagged DEV-UAT rows).
  */
-import { createClient } from "@supabase/supabase-js";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
-import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+import { refuseProductionIdentityWrite } from "./lib/production-identity-guard.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -34,12 +29,7 @@ function loadEnvFile(file) {
 }
 
 function assertDevProject(url) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [url, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [url] });
 }
 
 async function tableExists(admin, name) {
@@ -72,7 +62,8 @@ async function userIdByEmail(admin, email) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
+  const { createClient } = await import("@supabase/supabase-js");
   const env = {
     ...loadEnvFile(path.join(ROOT, ".env")),
     ...loadEnvFile(path.join(ROOT, ".env.local")),

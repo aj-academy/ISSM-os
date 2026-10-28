@@ -66,6 +66,14 @@ const ROUTE_CHROME: Array<{
     },
   },
   {
+    match: /^\/admissions\/assessments(\/|$)/,
+    chrome: {
+      pageTitle: "Assessments",
+      pageSubtitle: "Assessment Center",
+      sidebarCurrent: "assessment-center",
+    },
+  },
+  {
     match: /^\/admissions\/queues\/assessments/,
     chrome: {
       pageTitle: "Assessments",

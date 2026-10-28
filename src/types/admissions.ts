@@ -2368,6 +2368,7 @@ export type AdmissionFeeDiscussion = {
   currency_code: string;
   scholarship_notes: string | null;
   payment_plan_notes: string | null;
+  interest_level: string | null;
   remarks: string | null;
   discussed_by: string | null;
   discussed_at: string | null;

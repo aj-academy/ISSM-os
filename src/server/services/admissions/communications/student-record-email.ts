@@ -14,6 +14,7 @@ import {
   officialStudentEmailTemplateScope,
 } from "@/lib/admissions/student-communication-permissions";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
+import { classifyStudentEmailDuplicate } from "@/lib/admissions/manual-student-email-revalidation";
 import {
   resolveStudentEmailSchedule,
   type StudentEmailSendMode,
@@ -228,27 +229,72 @@ export async function queueStudentRecordEmail(input: {
   }
 
   const duplicateSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  let duplicateQuery = service
+  const duplicateSelect =
+    "id, status, trigger_source, idempotency_key, created_by_user_id, created_at";
+  let openQuery = service
     .from("admission_communication_jobs")
-    .select("id, status, trigger_source")
+    .select(duplicateSelect)
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("template_id", input.templateId)
-    .in("status", ["PENDING", "PROCESSING", "SENT", "DELIVERED"])
+    .in("status", ["PENDING", "PROCESSING"])
+    .limit(50);
+  let recentWorkflowQuery = service
+    .from("admission_communication_jobs")
+    .select(duplicateSelect)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("template_id", input.templateId)
+    .in("status", ["SENT", "DELIVERED"])
     .gte("created_at", duplicateSince)
-    .limit(1);
-  duplicateQuery = input.applicationId
-    ? duplicateQuery.eq("application_id", input.applicationId)
-    : duplicateQuery.eq("lead_id", input.leadId ?? "");
-  const { data: duplicates, error: duplicateError } = await duplicateQuery;
-  if (duplicateError) {
-    logger.error("student email duplicate check failed", { code: duplicateError.code });
+    .limit(50);
+  openQuery = input.applicationId
+    ? openQuery.eq("application_id", input.applicationId)
+    : openQuery.eq("lead_id", input.leadId ?? "");
+  recentWorkflowQuery = input.applicationId
+    ? recentWorkflowQuery.eq("application_id", input.applicationId)
+    : recentWorkflowQuery.eq("lead_id", input.leadId ?? "");
+  const [openResult, recentResult] = await Promise.all([openQuery, recentWorkflowQuery]);
+  if (openResult.error || recentResult.error) {
+    logger.error("student email duplicate check failed", {
+      code: openResult.error?.code ?? recentResult.error?.code,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
-  if ((duplicates ?? []).length > 0) {
-    throw new AppError(
-      "CONFLICT",
-      "This template was already queued or sent for this student in the last 24 hours. A second message was not created.",
-    );
+  const duplicateDecision = classifyStudentEmailDuplicate({
+    jobs: [...(openResult.data ?? []), ...(recentResult.data ?? [])],
+    actorUserId: ctx.session.user.id,
+    nowMs: Date.now(),
+  });
+  if (duplicateDecision.action === "conflict") {
+    throw new AppError("CONFLICT", duplicateDecision.message);
+  }
+  if (duplicateDecision.cancelPendingIds.length > 0) {
+    const now = new Date().toISOString();
+    const { data: replaced, error: replaceError } = await service
+      .from("admission_communication_jobs")
+      .update({
+        status: "CANCELLED",
+        claim_token: null,
+        updated_at: now,
+        last_error_category: "CANCELLED_BY_STAFF",
+        last_error_message: "Replaced by a revised student-record schedule before send.",
+      })
+      .in("id", duplicateDecision.cancelPendingIds)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .eq("status", "PENDING")
+      .eq("trigger_source", "MANUAL")
+      .eq("created_by_user_id", ctx.session.user.id)
+      .like("idempotency_key", "student-record:%")
+      .select("id");
+    if (replaceError) {
+      logger.error("student email schedule replacement failed", { code: replaceError.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    if ((replaced ?? []).length !== duplicateDecision.cancelPendingIds.length) {
+      throw new AppError(
+        "CONFLICT",
+        "A queued message changed while it was being replaced. A second message was not created.",
+      );
+    }
   }
 
   // Recipient is resolved server-side from the record. Never accept client email override.
@@ -283,6 +329,7 @@ export async function queueStudentRecordEmail(input: {
       lead_id: input.leadId ?? null,
       application_id: input.applicationId ?? null,
       client_request_fingerprint: createHash("sha256").update(clientRequestId).digest("hex").slice(0, 16),
+      replaced_pending_job_ids: duplicateDecision.cancelPendingIds,
       // Never log recipient address or custom content.
     },
   });

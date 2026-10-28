@@ -7,6 +7,11 @@ import {
   FEE_DISCUSSION_UNIVERSITY_UNSET,
   type FeeDiscussionQueueStatus,
 } from "@/lib/admissions/fee-discussion-queue";
+import {
+  discussionMeetingPatch,
+  discussionScheduleTransition,
+  feeDiscussionNotePatch,
+} from "@/lib/admissions/discussion-notes";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -77,6 +82,7 @@ function mapDiscussion(row: Record<string, unknown>): AdmissionFeeDiscussion {
     currency_code: String(row.currency_code ?? "INR"),
     scholarship_notes: (row.scholarship_notes as string | null) ?? null,
     payment_plan_notes: (row.payment_plan_notes as string | null) ?? null,
+    interest_level: (row.interest_level as string | null) ?? null,
     remarks: (row.remarks as string | null) ?? null,
     discussed_by: (row.discussed_by as string | null) ?? null,
     discussed_at: (row.discussed_at as string | null) ?? null,
@@ -513,11 +519,22 @@ export async function saveFeeDiscussion(
     throw new AppError("VALIDATION_ERROR", "Cancelled fee discussion cannot be edited.");
   }
 
-  const scheduledAtRaw = payload.scheduledAt?.trim() || null;
-  const scheduledAt =
+  const scheduleProvided = payload.scheduledAt !== undefined;
+  const scheduledAtRaw = scheduleProvided ? payload.scheduledAt?.trim() || null : null;
+  const providedScheduledAt =
     scheduledAtRaw && Number.isFinite(Date.parse(scheduledAtRaw))
       ? new Date(scheduledAtRaw).toISOString()
       : null;
+  const transition = discussionScheduleTransition({
+    existingStatus: (existing?.status as AdmissionFeeDiscussion["status"] | undefined) ?? null,
+    existingScheduledAt: (existing?.scheduled_at as string | null) ?? null,
+    scheduledAtProvided: scheduleProvided,
+    scheduledAt: providedScheduledAt,
+    complete: payload.complete,
+    cancel: payload.cancel,
+  });
+  const nextStatus = transition.status;
+  const scheduledAt = transition.scheduledAt;
 
   const base = {
     proposed_amount: payload.proposedAmount ?? null,
@@ -525,19 +542,17 @@ export async function saveFeeDiscussion(
     currency_code: (payload.currencyCode ?? "INR").toUpperCase(),
     scholarship_notes: payload.scholarshipNotes?.trim() || null,
     payment_plan_notes: payload.paymentPlanNotes?.trim() || null,
-    remarks: payload.remarks?.trim() || null,
-    meeting_mode: payload.meetingMode ?? null,
-    meeting_link: payload.meetingLink?.trim() || null,
-    meeting_venue: payload.meetingVenue?.trim() || null,
+    ...feeDiscussionNotePatch({
+      interestLevel: payload.interestLevel,
+      remarks: payload.remarks,
+    }),
+    ...discussionMeetingPatch({
+      meetingMode: payload.meetingMode,
+      meetingLink: payload.meetingLink,
+      meetingVenue: payload.meetingVenue,
+    }),
     updated_by: userId,
   };
-
-  let nextStatus: AdmissionFeeDiscussion["status"] = "DRAFT";
-  if (payload.cancel) nextStatus = "CANCELLED";
-  else if (payload.complete) nextStatus = "COMPLETED";
-  else if (scheduledAt) nextStatus = "SCHEDULED";
-  else if (existing?.status === "SCHEDULED" && !scheduledAt) nextStatus = "DRAFT";
-  else if (existing?.status) nextStatus = existing.status as AdmissionFeeDiscussion["status"];
 
   const schedulePatch: {
     status: AdmissionFeeDiscussion["status"];
@@ -545,18 +560,14 @@ export async function saveFeeDiscussion(
     discussed_by?: string;
     discussed_at?: string;
   } =
-    nextStatus === "SCHEDULED"
-      ? { scheduled_at: scheduledAt, status: "SCHEDULED" }
-      : nextStatus === "CANCELLED"
-        ? { status: "CANCELLED", scheduled_at: scheduledAt }
-        : nextStatus === "COMPLETED"
-          ? {
-              status: "COMPLETED",
-              scheduled_at: scheduledAt,
-              discussed_by: userId,
-              discussed_at: new Date().toISOString(),
-            }
-          : { status: "DRAFT", scheduled_at: scheduledAt };
+    nextStatus === "COMPLETED"
+      ? {
+          status: "COMPLETED",
+          scheduled_at: scheduledAt,
+          discussed_by: userId,
+          discussed_at: new Date().toISOString(),
+        }
+      : { status: nextStatus, scheduled_at: scheduledAt };
 
   if (existing) {
     const previousScheduledAt = (existing.scheduled_at as string | null) ?? null;

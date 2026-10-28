@@ -426,13 +426,14 @@ export async function listTasksForLead(leadId: string) {
  * Lists tasks matching a work-queue bucket (today/overdue/upcoming/completed)
  * and scope (mine/team). Overdue = status OPEN/IN_PROGRESS and due_at < now.
  */
-export async function listCrmTasksForWorkQueue(input: unknown) {
+export async function listCrmTasksForWorkQueue(input: unknown, leadIds?: string[] | null) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
   if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
     throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
   }
+  if (leadIds && leadIds.length === 0) return [];
   const supabase = await createAuthenticatedServerClient();
 
   let request = supabase
@@ -440,6 +441,7 @@ export async function listCrmTasksForWorkQueue(input: unknown) {
     .select(TASK_WORK_QUEUE_SELECT)
     .eq("institution_id", ctx.session.user.institution_id)
     .or("lead_id.is.null,admission_leads.deleted_at.is.null");
+  if (leadIds && leadIds.length > 0) request = request.in("lead_id", [...new Set(leadIds)]);
 
   if (query.scope === "MY") {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);
@@ -487,13 +489,14 @@ export async function listCrmTasksForWorkQueue(input: unknown) {
   return (data ?? []).map((row) => mapTaskRow(row as Record<string, unknown>));
 }
 
-export async function countCrmTasksForWorkQueue(input: unknown): Promise<number> {
+export async function countCrmTasksForWorkQueue(input: unknown, leadIds?: string[] | null): Promise<number> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
   if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
     throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
   }
+  if (leadIds && leadIds.length === 0) return 0;
   const supabase = await createAuthenticatedServerClient();
 
   let request = supabase
@@ -504,6 +507,7 @@ export async function countCrmTasksForWorkQueue(input: unknown): Promise<number>
     })
     .eq("institution_id", ctx.session.user.institution_id)
     .or("lead_id.is.null,admission_leads.deleted_at.is.null");
+  if (leadIds && leadIds.length > 0) request = request.in("lead_id", [...new Set(leadIds)]);
 
   if (query.scope === "MY") {
     request = request.eq("assigned_to_user_id", ctx.session.user.id);

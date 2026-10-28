@@ -974,6 +974,7 @@ async function listReadyApplications(
 
 export async function listAdmissionConfirmations(
   filters: unknown = {},
+  drillDown?: { applicationIds: string[] } | null,
 ): Promise<AdmissionConfirmationListItem[]> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
@@ -981,15 +982,20 @@ export async function listAdmissionConfirmations(
   const data = parseOrThrow(admissionConfirmationListFilterSchema, filters ?? {});
   const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
+  const applicationIds = drillDown ? [...new Set(drillDown.applicationIds)] : null;
+  if (applicationIds && applicationIds.length === 0) return [];
 
   if (data.status === "READY") {
-    return listReadyApplications(
+    const ready = await listReadyApplications(
       supabase,
       institutionId,
       campusId,
       data.search ?? undefined,
       data.awardingUniversityId || undefined,
     );
+    if (!applicationIds) return ready;
+    const allowed = new Set(applicationIds);
+    return ready.filter((item) => allowed.has(item.application_id));
   }
 
   let expectedTotal: number | null = null;
@@ -999,6 +1005,7 @@ export async function listAdmissionConfirmations(
       .select(CONFIRMATION_LIST_SELECT, { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .eq("campus_id", campusId);
+    if (applicationIds) countQuery = countQuery.in("application_id", applicationIds);
     if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
       countQuery = countQuery.eq("status", data.status);
     }
@@ -1031,6 +1038,7 @@ export async function listAdmissionConfirmations(
           .eq("campus_id", campusId)
           .order("confirmed_at", { ascending: false })
           .order("id", { ascending: false });
+        if (applicationIds) query = query.in("application_id", applicationIds);
         if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
           query = query.eq("status", data.status);
         }

@@ -2,9 +2,15 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import {
+  commandCenterListSuppressions,
+  isCommandCenterFilterEmpty,
+  parseCommandCenterFilters,
+} from "@/lib/admissions/command-center-filters";
 import { admissionsApplicationsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { searchApplicants } from "@/server/services/admissions/applicants";
 import {
   listApplications,
@@ -19,6 +25,7 @@ import {
   applicationsScopeLabel,
   getApplicationsOperationsAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
+import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
 export const dynamic = "force-dynamic";
@@ -96,11 +103,25 @@ export default async function AdmissionsApplicationsPage({
   let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
   let awardingUniversities: Array<{ id: string; name: string; code: string }> = [];
   let campusLabel = "";
+  let timeZone: string | null = null;
+
+  if (configured) {
+    try {
+      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+    } catch {
+      timeZone = null;
+    }
+  }
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
       const institutionId = ctx.session.user.institution_id;
+      const commandFilters = parseCommandCenterFilters(params);
+      const suppressions = commandCenterListSuppressions(commandFilters);
+      const drill = isCommandCenterFilterEmpty(commandFilters)
+        ? null
+        : await commandCenterDrillDownForParams(params);
       const scope = {
         cycleId: query.cycleId || undefined,
         programmeId: query.programmeId || undefined,
@@ -120,7 +141,17 @@ export default async function AdmissionsApplicationsPage({
         awardingUnivRows,
       ] =
         await Promise.all([
-          listApplications(query),
+          listApplications(
+            query,
+            drill
+              ? {
+                  applicationIds: drill.applicationIds,
+                  suppressProgramme: suppressions.applicationProgramme,
+                  suppressCycle: suppressions.applicationCycle,
+                  suppressStatus: suppressions.applicationStatus,
+                }
+              : null,
+          ),
           listOpenOfferingsForApplications(),
           supabase
             .from("admission_cycles")
@@ -153,7 +184,7 @@ export default async function AdmissionsApplicationsPage({
       intakes = (intakeRows.data ?? []) as typeof intakes;
       programmes = (programmeRows.data ?? []) as typeof programmes;
       searchedApplicants = applicantRows.rows;
-      analytics = opsAnalytics;
+      analytics = drill ? drill.journey : opsAnalytics;
       offeringUniversities = offeringUnivRows;
       awardingUniversities = awardingUnivRows.map((row) => ({
         id: row.id,
@@ -235,6 +266,7 @@ export default async function AdmissionsApplicationsPage({
         scopeLabel={scopeLabel}
         analytics={analytics}
         initialMode={initialMode}
+        timeZone={timeZone}
       />
     </>
   );

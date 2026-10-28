@@ -2,9 +2,155 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { CampusOption } from "@/lib/campus/view-context";
 import { updateCampusAction } from "@/server/actions/campus-admin";
+
+type CampusDraft = { name: string; displayOrder: string; status: "ACTIVE" | "INACTIVE" };
+
+export function planCampusSave(
+  campus: CampusOption,
+  draft: { status: "ACTIVE" | "INACTIVE" } | undefined,
+): { confirm: CampusOption | null; persist: boolean } {
+  if (!draft) return { confirm: null, persist: false };
+  if (draft.status === "INACTIVE" && campus.status !== "INACTIVE") {
+    return { confirm: campus, persist: false };
+  }
+  return { confirm: null, persist: true };
+}
+
+export function planCampusDeactivationChoice(choice: "confirm" | "cancel"): { persist: boolean } {
+  return { persist: choice === "confirm" };
+}
+
+function draftFor(campus: CampusOption): CampusDraft {
+  return {
+    name: campus.name,
+    displayOrder: String(campus.displayOrder),
+    status: campus.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+  };
+}
+
+export function SuperAdminCampusesWorkspaceView({
+  campuses,
+  drafts,
+  error,
+  pending,
+  confirmCampus,
+  onDraft,
+  onSave,
+  onCancelDeactivate,
+  onConfirmDeactivate,
+}: {
+  campuses: CampusOption[];
+  drafts: Record<string, CampusDraft>;
+  error: string | null;
+  pending: boolean;
+  confirmCampus: CampusOption | null;
+  onDraft: (campusId: string, patch: Partial<CampusDraft>) => void;
+  onSave: (campus: CampusOption) => void;
+  onCancelDeactivate: () => void;
+  onConfirmDeactivate: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      {error ? (
+        <p className="text-sm text-[var(--issm-danger)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <p className="text-sm text-muted-foreground">
+        Campus code stays stable. Deactivating a campus is blocked while staff still have an active assignment there.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead>
+            <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
+              <th className="py-2 pr-3 font-medium">Code</th>
+              <th className="py-2 pr-3 font-medium">Name</th>
+              <th className="py-2 pr-3 font-medium">Order</th>
+              <th className="py-2 pr-3 font-medium">Status</th>
+              <th className="py-2 font-medium">Save</th>
+            </tr>
+          </thead>
+          <tbody>
+            {campuses.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-6 text-muted-foreground">
+                  No campuses are available for this institution.
+                </td>
+              </tr>
+            ) : null}
+            {campuses.map((campus) => {
+              const draft = drafts[campus.id];
+              if (!draft) return null;
+              return (
+                <tr key={campus.id} className="border-b border-[var(--issm-line)]/70">
+                  <td className="py-2 pr-3 font-medium">{campus.code}</td>
+                  <td className="py-2 pr-3">
+                    <input
+                      aria-label={`${campus.code} name`}
+                      value={draft.name}
+                      onChange={(event) => onDraft(campus.id, { name: event.target.value })}
+                      className="h-8 w-full rounded border border-[var(--issm-line)] bg-white px-2"
+                    />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <input
+                      aria-label={`${campus.code} display order`}
+                      type="number"
+                      value={draft.displayOrder}
+                      onChange={(event) => onDraft(campus.id, { displayOrder: event.target.value })}
+                      className="h-8 w-24 rounded border border-[var(--issm-line)] bg-white px-2"
+                    />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <select
+                      aria-label={`${campus.code} status`}
+                      value={draft.status}
+                      onChange={(event) =>
+                        onDraft(campus.id, {
+                          status: event.target.value === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+                        })
+                      }
+                      className="h-8 rounded border border-[var(--issm-line)] bg-white px-2"
+                    >
+                      <option value="ACTIVE">Active</option>
+                      <option value="INACTIVE">Inactive</option>
+                    </select>
+                  </td>
+                  <td className="py-2">
+                    <Button
+                      type="button"
+                      size="compact"
+                      disabled={pending}
+                      aria-label={`Save ${campus.code}`}
+                      onClick={() => onSave(campus)}
+                    >
+                      Save
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {confirmCampus ? (
+        <AcademicConfirmDialog
+          title="Deactivate campus"
+          message={`Deactivate ${confirmCampus.name}? Staff with an active assignment there must be closed first.`}
+          confirmLabel="Deactivate"
+          destructive
+          pending={pending}
+          onClose={onCancelDeactivate}
+          onConfirm={onConfirmDeactivate}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 export function SuperAdminCampusesWorkspace({
   campuses,
@@ -16,21 +162,21 @@ export function SuperAdminCampusesWorkspace({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(loadError ?? null);
-  const [drafts, setDrafts] = useState<Record<string, { name: string; displayOrder: string; status: "ACTIVE" | "INACTIVE" }>>(
-    () =>
-      Object.fromEntries(
-        campuses.map((campus) => [
-          campus.id,
-          {
-            name: campus.name,
-            displayOrder: String(campus.displayOrder),
-            status: campus.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-          },
-        ]),
-      ),
+  const [confirmCampus, setConfirmCampus] = useState<CampusOption | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, CampusDraft>>(() =>
+    Object.fromEntries(campuses.map((campus) => [campus.id, draftFor(campus)])),
   );
 
   function save(campus: CampusOption) {
+    const decision = planCampusSave(campus, drafts[campus.id]);
+    if (decision.confirm) {
+      setConfirmCampus(decision.confirm);
+      return;
+    }
+    if (decision.persist) persist(campus);
+  }
+
+  function persist(campus: CampusOption) {
     const draft = drafts[campus.id];
     if (!draft) return;
     startTransition(async () => {
@@ -50,86 +196,28 @@ export function SuperAdminCampusesWorkspace({
   }
 
   return (
-    <div className="space-y-4">
-      {error ? <p className="text-sm text-[var(--issm-danger)]">{error}</p> : null}
-      <p className="text-sm text-muted-foreground">
-        Campus code stays stable. Deactivating a campus is blocked while staff still have an active assignment there.
-      </p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead>
-            <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
-              <th className="py-2 pr-3 font-medium">Code</th>
-              <th className="py-2 pr-3 font-medium">Name</th>
-              <th className="py-2 pr-3 font-medium">Order</th>
-              <th className="py-2 pr-3 font-medium">Status</th>
-              <th className="py-2 font-medium">Save</th>
-            </tr>
-          </thead>
-          <tbody>
-            {campuses.map((campus) => {
-              const draft = drafts[campus.id];
-              if (!draft) return null;
-              return (
-                <tr key={campus.id} className="border-b border-[var(--issm-line)]/70">
-                  <td className="py-2 pr-3 font-medium">{campus.code}</td>
-                  <td className="py-2 pr-3">
-                    <input
-                      aria-label={`${campus.code} name`}
-                      value={draft.name}
-                      onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [campus.id]: { ...draft, name: event.target.value },
-                        }))
-                      }
-                      className="h-8 w-full rounded border border-[var(--issm-line)] bg-white px-2"
-                    />
-                  </td>
-                  <td className="py-2 pr-3">
-                    <input
-                      aria-label={`${campus.code} display order`}
-                      type="number"
-                      value={draft.displayOrder}
-                      onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [campus.id]: { ...draft, displayOrder: event.target.value },
-                        }))
-                      }
-                      className="h-8 w-24 rounded border border-[var(--issm-line)] bg-white px-2"
-                    />
-                  </td>
-                  <td className="py-2 pr-3">
-                    <select
-                      aria-label={`${campus.code} status`}
-                      value={draft.status}
-                      onChange={(event) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [campus.id]: {
-                            ...draft,
-                            status: event.target.value === "INACTIVE" ? "INACTIVE" : "ACTIVE",
-                          },
-                        }))
-                      }
-                      className="h-8 rounded border border-[var(--issm-line)] bg-white px-2"
-                    >
-                      <option value="ACTIVE">Active</option>
-                      <option value="INACTIVE">Inactive</option>
-                    </select>
-                  </td>
-                  <td className="py-2">
-                    <Button type="button" size="compact" disabled={pending} onClick={() => save(campus)}>
-                      Save
-                    </Button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <SuperAdminCampusesWorkspaceView
+      campuses={campuses}
+      drafts={drafts}
+      error={error}
+      pending={pending}
+      confirmCampus={confirmCampus}
+      onDraft={(campusId, patch) =>
+        setDrafts((current) => {
+          const draft = current[campusId];
+          if (!draft) return current;
+          return { ...current, [campusId]: { ...draft, ...patch } };
+        })
+      }
+      onSave={save}
+      onCancelDeactivate={() => {
+        if (!planCampusDeactivationChoice("cancel").persist) setConfirmCampus(null);
+      }}
+      onConfirmDeactivate={() => {
+        const campus = confirmCampus;
+        setConfirmCampus(null);
+        if (campus && planCampusDeactivationChoice("confirm").persist) persist(campus);
+      }}
+    />
   );
 }

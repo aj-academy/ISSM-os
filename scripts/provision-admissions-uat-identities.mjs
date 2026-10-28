@@ -8,14 +8,14 @@
  * Does not modify production. Does not weaken auth. Idempotent upserts.
  *
  * Requires: NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SECRET_KEY in .env.local
- * Target: development project only (ulfpefapjpglqrqbmgxp) unless ISSM_ALLOW_DEV_PROVISION=1
+ * Target: refuses the production project ulfpefapjpglqrqbmgxp. No override flag.
+ * Existing stored demo passwords are kept unless
+ * CONFIRM_IDENTITY_PASSWORD_ROTATION=rotate-existing-demo-passwords.
  */
-import { createClient } from "@supabase/supabase-js";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+  assertNoSilentPasswordReplacement,
+  refuseProductionIdentityWrite,
+} from "./lib/production-identity-guard.mjs";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -69,12 +69,7 @@ function loadEnvFile(file) {
 }
 
 function assertDevProject(url) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [url, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [url] });
 }
 
 function generatePassword() {
@@ -107,14 +102,15 @@ async function findAuthUserByEmail(admin, email) {
   return null;
 }
 
-async function ensureAuthUser(admin, identity, password) {
+async function ensureAuthUser(admin, identity, password, replacePassword) {
   const existing = await findAuthUserByEmail(admin, identity.email);
   if (existing) {
-    const { error } = await admin.auth.admin.updateUserById(existing.id, {
-      password,
+    const patch = {
       email_confirm: true,
       user_metadata: { full_name: identity.name },
-    });
+    };
+    if (replacePassword) patch.password = password;
+    const { error } = await admin.auth.admin.updateUserById(existing.id, patch);
     if (error) throw error;
     return existing.id;
   }
@@ -129,7 +125,8 @@ async function ensureAuthUser(admin, identity, password) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
+  const { createClient } = await import("@supabase/supabase-js");
   const env = { ...loadEnvFile(ENV_FILE), ...loadEnvFile(ENV_LOCAL) };
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
   const secret = env.SUPABASE_SECRET_KEY;
@@ -158,10 +155,19 @@ async function main() {
     .maybeSingle();
   const actorId = gsaRow?.id ?? null;
 
+  const stored = loadEnvFile(IDENTITIES_FILE);
+  const replacePasswords = process.env.CONFIRM_IDENTITY_PASSWORD_ROTATION === "rotate-existing-demo-passwords";
+  assertNoSilentPasswordReplacement({
+    existingPasswordKeys: IDENTITIES.map((identity) => identity.envPassword).filter(
+      (key) => String(stored[key] ?? "").trim() !== "",
+    ),
+    rotationConfirmation: process.env.CONFIRM_IDENTITY_PASSWORD_ROTATION,
+  });
+
   const updates = {};
   for (const identity of IDENTITIES) {
-    const password = generatePassword();
-    const userId = await ensureAuthUser(admin, identity, password);
+    const password = stored[identity.envPassword] || generatePassword();
+    const userId = await ensureAuthUser(admin, identity, password, replacePasswords);
 
     const { error: userErr } = await admin.from("users").upsert(
       {

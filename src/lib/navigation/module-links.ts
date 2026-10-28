@@ -17,6 +17,7 @@ import {
 export const DOCUMENT_QUEUE_HREF = "/admissions/queues/documents";
 export const ELIGIBILITY_QUEUE_HREF = "/admissions/queues/eligibility";
 export const ASSESSMENT_QUEUE_HREF = "/admissions/queues/assessments";
+export const ASSESSMENTS_HREF = "/admissions/assessments";
 
 export type AdmissionsNavProfile =
   | "counsellor"
@@ -99,11 +100,10 @@ export function getAdmissionsNavLinks(
   // Integrations / Automation pages serve lead-ops managers (Admin + Manager).
   const showIntegrations = profile === "admin" || profile === "manager";
   const showAutomation = profile === "admin" || profile === "manager";
+  // Counsellors do not use Operations. Reports is the only remaining item in
+  // that group for them, so omitting it hides the section entirely.
   const showReports =
-    profile === "admin" ||
-    profile === "manager" ||
-    profile === "auditor" ||
-    profile === "counsellor";
+    profile === "admin" || profile === "manager" || profile === "auditor";
   // Team / Admin hub pages are guarded for module / global admins only.
   const showTeam = canManageTeam;
   const showSettings = canManageSetup || profile === "admin" || profile === "manager";
@@ -269,9 +269,20 @@ export function getAdmissionsNavLinks(
     links,
     {
       href: ASSESSMENT_QUEUE_HREF,
-      label: "Assessment",
+      label: "Assessments",
       key: "assessment-queue",
       icon: "GraduationCap",
+      group: "Admissions Process",
+    },
+    showAssessmentQueue,
+  );
+  push(
+    links,
+    {
+      href: ASSESSMENTS_HREF,
+      label: "Assessment Center",
+      key: "assessment-center",
+      icon: "ClipboardList",
       group: "Admissions Process",
     },
     showAssessmentQueue,

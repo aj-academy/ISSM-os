@@ -18,6 +18,7 @@ export const ADMISSION_DEFAULT_TEMPLATE_CODES = [
   "ELIGIBILITY_UPDATE",
   "MET_INVITATION",
   "MET_REMINDER",
+  "ASSESSMENT_SUBMITTED",
   "INTERVIEW_INVITATION_STUDENT",
   "INTERVIEW_ASSIGNMENT_PANEL",
   "INTERVIEW_REMINDER",
@@ -42,6 +43,37 @@ export type AdmissionDefaultTemplate = {
 };
 
 const SIGN_OFF = "\n\nRegards,\n{{institution_name}} Admissions";
+
+/** Exact shipped invitation text. Only an unchanged copy of one of these may be upgraded. */
+export const SHIPPED_INTERVIEW_INVITATION_HISTORY = [
+  {
+    subject: "Round 2 — Personal Interview Scheduled | {{application_number}}",
+    bodyText:
+      "Dear {{applicant_name}},\n\nYour Round 2 — Personal Interview for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}. The admissions team will share venue or meeting details with you. Please be available on time." +
+      SIGN_OFF,
+  },
+] as const;
+
+const INTERVIEW_INVITATION_SUBJECT = "Round 2 — Personal Interview Scheduled | {{application_number}}";
+const INTERVIEW_INVITATION_BODY =
+  "Dear {{applicant_name}},\n\nYour Round 2 — Personal Interview for {{programme_name}} (application {{application_number}}) at {{institution_name}} is scheduled.\n\nDate: {{interview_date}}\nTime: {{interview_time}}\nTimezone: {{interview_timezone}}\nMode: {{interview_mode}}\n\n{{interview_access}}\n\nPlease be available on time." +
+  SIGN_OFF;
+
+export function replacementForShippedInterviewInvitation(current: {
+  subject: string | null;
+  bodyText: string | null;
+  bodyHtml?: string | null;
+}) {
+  if ((current.bodyHtml ?? "").trim()) return null;
+  const subject = current.subject ?? "";
+  const bodyText = current.bodyText ?? "";
+  const matchesHistory = SHIPPED_INTERVIEW_INVITATION_HISTORY.some(
+    (item) => item.subject === subject && item.bodyText === bodyText,
+  );
+  if (!matchesHistory) return null;
+  if (subject === INTERVIEW_INVITATION_SUBJECT && bodyText === INTERVIEW_INVITATION_BODY) return null;
+  return { subject: INTERVIEW_INVITATION_SUBJECT, bodyText: INTERVIEW_INVITATION_BODY };
+}
 
 export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = [
   {
@@ -93,6 +125,13 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
       SIGN_OFF,
   },
   {
+    code: "ASSESSMENT_SUBMITTED",
+    name: "Assessment Submitted",
+    subject: "Your Admission Assessment Has Been Submitted Successfully",
+    bodyText:
+      "Dear {{applicant_name}},\n\nYour admission assessment has been successfully submitted.\n\nAssessment: {{assessment_name}}\n\nSubmission Date: {{assessment_at}}\n\nStatus: Submitted Successfully\n\nOur Admissions Team will review your assessment and contact you regarding the next steps.\n\nThank you,\n{{institution_name}} Admissions Team",
+  },
+  {
     code: "MET_REMINDER",
     name: "MET Reminder",
     subject: "Reminder: Round 1 MET for application {{application_number}}",
@@ -103,10 +142,8 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
   {
     code: "INTERVIEW_INVITATION_STUDENT",
     name: "Interview Invitation (Student)",
-    subject: "Round 2 — Personal Interview Scheduled | {{application_number}}",
-    bodyText:
-      "Dear {{applicant_name}},\n\nYour Round 2 — Personal Interview for {{programme_name}} (application {{application_number}}) is scheduled for {{interview_at}}. The admissions team will share venue or meeting details with you. Please be available on time." +
-      SIGN_OFF,
+    subject: INTERVIEW_INVITATION_SUBJECT,
+    bodyText: INTERVIEW_INVITATION_BODY,
   },
   {
     code: "INTERVIEW_ASSIGNMENT_PANEL",

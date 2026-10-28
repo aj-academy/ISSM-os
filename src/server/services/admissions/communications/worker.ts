@@ -25,6 +25,13 @@ import {
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
 import { sendWhatsAppTemplate } from "@/server/services/admissions/communications/whatsapp";
+import {
+  formatInterviewSchedule,
+  interviewAccessInstruction,
+  interviewIdFromInvitationKey,
+  interviewModeLabel,
+  safePersistedMeetingLink,
+} from "@/lib/admissions/interview-invitation";
 import { listMissingRequiredDocuments } from "@/server/services/admissions/document-requests";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
@@ -158,9 +165,11 @@ export async function buildTemplateVars(
     job.variable_overrides && typeof job.variable_overrides === "object"
       ? (job.variable_overrides as Record<string, unknown>)
       : {};
+  const overrideKeys = new Set<string>();
   for (const [key, value] of Object.entries(overrides)) {
     if (typeof value === "string" && value.trim()) {
       vars[key] = value.trim();
+      overrideKeys.add(key);
     }
   }
 
@@ -185,7 +194,9 @@ export async function buildTemplateVars(
       payload = (event.payload as Record<string, unknown> | null) ?? {};
     }
   }
-  vars.status = payloadString(payload, "status") ?? payloadString(payload, "decision");
+  if (!overrideKeys.has("status")) {
+    vars.status = payloadString(payload, "status") ?? payloadString(payload, "decision");
+  }
   vars.document_name =
     payloadString(payload, "document_name") ??
     payloadString(payload, "document_type_name") ??
@@ -325,10 +336,11 @@ export async function buildTemplateVars(
         vars.admission_number = confirmation?.admission_number ?? null;
       }
 
-      const interviewId = payloadString(payload, "interview_id");
+      const interviewId =
+        interviewIdFromInvitationKey(job.idempotency_key) ?? payloadString(payload, "interview_id");
       let interviewQuery = service
         .from("admission_interviews")
-        .select("scheduled_at")
+        .select("scheduled_at, mode, meeting_link, venue")
         .eq("application_id", job.application_id)
         .eq("institution_id", inst);
       interviewQuery = interviewId
@@ -337,8 +349,26 @@ export async function buildTemplateVars(
       const { data: interviews } = await interviewQuery
         .order("scheduled_at", { ascending: true })
         .limit(1);
-      vars.interview_at = formatTemplateDateTime(interviews?.[0]?.scheduled_at ?? null, timeZone);
+      const interview = interviews?.[0];
+      vars.interview_at = formatTemplateDateTime(interview?.scheduled_at ?? null, timeZone);
+      if (interview) {
+        const schedule = formatInterviewSchedule(interview.scheduled_at as string | null, timeZone);
+        vars.interview_date = schedule?.interview_date ?? null;
+        vars.interview_time = schedule?.interview_time ?? null;
+        vars.interview_timezone = schedule?.interview_timezone ?? null;
+        vars.interview_mode = interviewModeLabel(interview.mode as string | null);
+        vars.interview_access = interviewAccessInstruction({
+          mode: interview.mode as string | null,
+          meetingLink: interview.meeting_link as string | null,
+          venue: interview.venue as string | null,
+        });
+        vars.meeting_link = safePersistedMeetingLink({
+          mode: interview.mode as string | null,
+          meetingLink: interview.meeting_link as string | null,
+        });
+      }
 
+      if (!overrideKeys.has("assessment_at")) {
       const attemptId = payloadString(payload, "assessment_attempt_id");
       const metAttemptId = payloadString(payload, "met_attempt_id");
       let attemptQuery = service
@@ -373,6 +403,7 @@ export async function buildTemplateVars(
           (met?.available_from as string | null) ?? (met?.created_at as string | null) ?? null,
           timeZone,
         );
+      }
       }
 
       if (referencesVariable(options.templateTexts, "missing_documents")) {
@@ -442,6 +473,10 @@ export async function buildTemplateVars(
     vars.programme_name = programme?.name ?? null;
   }
 
+  if (vars.meeting_link && !isSafePersistedOverride(vars.meeting_link)) {
+    vars.meeting_link = null;
+  }
+
   counsellorUserId = recipientKeyId(job.recipient_key, "counsellor") ?? counsellorUserId;
   if (counsellorUserId) {
     const counsellor = await loadInstitutionUser(service, inst, counsellorUserId);
@@ -449,6 +484,10 @@ export async function buildTemplateVars(
   }
 
   return vars;
+}
+
+function isSafePersistedOverride(value: string | null | undefined) {
+  return safePersistedMeetingLink({ mode: "ONLINE", meetingLink: value }) !== null;
 }
 
 function templateTexts(template: AdmissionCommunicationTemplate) {

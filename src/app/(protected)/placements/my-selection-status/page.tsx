@@ -21,6 +21,7 @@ export default async function PlacementsMySelectionStatusPage() {
   let interviews: PlacementStudentInterviewScheduleItem[] = [];
   let finalSelections: PlacementStudentFinalSelectionItem[] = [];
   let history: Awaited<ReturnType<typeof listOwnPlacementDriveCards>> = [];
+  let historyLoadError: string | undefined;
   let loadError: string | undefined;
   let interviewLoadError: string | undefined;
   let finalSelectionLoadError: string | undefined;
@@ -28,8 +29,10 @@ export default async function PlacementsMySelectionStatusPage() {
   if (configured) {
     try {
       history = await listOwnPlacementDriveCards();
-    } catch {
-      history = [];
+    } catch (error) {
+      historyLoadError = isAppError(error)
+        ? error.safeMessage
+        : "Your placement history could not be loaded. Please try again.";
     }
 
     try {
@@ -67,6 +70,7 @@ export default async function PlacementsMySelectionStatusPage() {
         finalSelections={finalSelections}
         configured={configured}
         loadError={loadError}
+        historyLoadError={historyLoadError}
         interviewLoadError={interviewLoadError}
         finalSelectionLoadError={finalSelectionLoadError}
       />

@@ -11,10 +11,13 @@ export const dynamic = "force-dynamic";
 
 export default async function AdmissionsMetTestDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ testId: string }>;
+  searchParams: Promise<{ step?: string }>;
 }) {
   const { testId } = await params;
+  const { step } = await searchParams;
   const ctx = await guardAdmissionsStaffRoute();
   if (!isPublicSupabaseConfigured()) {
     return (
@@ -56,6 +59,7 @@ export default async function AdmissionsMetTestDetailPage({
         test={test}
         institutionId={ctx.session.user.institution_id}
         canManage={ctx.canManageApplications}
+        building={step === "build"}
       />
     </>
   );

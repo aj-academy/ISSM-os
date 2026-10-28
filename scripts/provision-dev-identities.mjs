@@ -21,9 +21,9 @@
  *   3) PROVISION_HANDOFF=1 npm run identities:provision
  *
  * Safety:
- *   - Refuses unless every connection target is the isolated DEV project.
- *     A production URL or an unverifiable pooler URL is refused. ISSM_ALLOW_DEV_PROVISION is not a bypass.
- *     The management API project constant remains production and is still hard-refused.
+ *   - Refuses the production project ulfpefapjpglqrqbmgxp. No override flag.
+ *   - Refuses to replace demo passwords already stored in .env.identities.local
+ *     unless CONFIRM_IDENTITY_PASSWORD_ROTATION=rotate-existing-demo-passwords.
  *   - Never prints passwords except the ONE-TIME HANDOFF block when PROVISION_HANDOFF=1.
  *   - Does not commit .env.identities.local or .env.local.
  *   - Default provision does not create/reactivate Academics TEST_* programmes.
@@ -36,11 +36,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+  assertNoSilentPasswordReplacement,
+  refuseProductionIdentityWrite,
+} from "./lib/production-identity-guard.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -493,17 +492,8 @@ function required(name) {
   return value;
 }
 
-function connectionTargets(supabaseUrl) {
-  return [supabaseUrl, process.env.SUPABASE_DB_URL].filter(
-    (value) => typeof value === "string" && value.trim() !== "",
-  );
-}
-
 function assertDevProjectAllowed(supabaseUrl) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: connectionTargets(supabaseUrl),
-  });
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [supabaseUrl] });
 }
 
 function sqlLit(value) {
@@ -516,11 +506,7 @@ function generatePassword() {
 }
 
 async function applySql(pat, name, query) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: connectionTargets(process.env.NEXT_PUBLIC_SUPABASE_URL),
-  });
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`, {
     method: "POST",
     headers: {
@@ -1084,12 +1070,19 @@ function printHandoff(uiWithPasswords) {
 }
 
 async function main() {
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
   const envMap = loadEnvFile();
   applyEnv(envMap);
+  const pat = required("SUPABASE_ACCESS_TOKEN");
   const url = required("NEXT_PUBLIC_SUPABASE_URL");
   assertDevProjectAllowed(url);
-  assertProductionIdentityWriterRefused(PROJECT_REF);
-  const pat = required("SUPABASE_ACCESS_TOKEN");
+  const identitiesBefore = loadIdentitiesEnvFile();
+  assertNoSilentPasswordReplacement({
+    existingPasswordKeys: Object.keys(identitiesBefore).filter(
+      (key) => key.endsWith("_PASSWORD") && String(identitiesBefore[key] ?? "").trim() !== "",
+    ),
+    rotationConfirmation: process.env.CONFIRM_IDENTITY_PASSWORD_ROTATION,
+  });
 
   const usedPasswords = new Set();
   function uniquePassword() {

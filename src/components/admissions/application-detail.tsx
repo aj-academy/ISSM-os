@@ -16,8 +16,17 @@ import {
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
+import { ApplicationAssessmentResultsSummary } from "@/components/admissions/application-assessment-results-summary";
 import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
+import { ApplicationR1ProgressionPanel } from "@/components/admissions/application-r1-progression-panel";
+import { ApplicationStageAdministrationPanel } from "@/components/admissions/application-stage-administration-panel";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
+import { assessmentResultsFromApplication } from "@/lib/admissions/assessment-results-summary";
+import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
+import {
+  stageEvidenceFromPanels,
+  type StageExceptionEvent,
+} from "@/lib/admissions/stage-administration";
 import type { ApplicationTimelineItem } from "@/lib/admissions/application-timeline";
 import type { AdmissionFormAttachment } from "@/server/services/admissions/application-forms";
 import { ApplicationInterviewPanel } from "@/components/admissions/application-interview-panel";
@@ -116,6 +125,9 @@ type EligiblePanelMember = {
   roleCode: string;
   fullName: string;
   email: string;
+  department?: string | null;
+  designation?: string | null;
+  source?: "STAFF" | "FACULTY";
 };
 
 type OfferingOption = {
@@ -171,6 +183,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel,
   handoverPanel,
   eligiblePanelMembers,
+  institutionTimeZone = null,
   interviewInvitationTemplates = [],
   communicationJobs = [],
   canRetryCommunications = false,
@@ -179,6 +192,10 @@ export function AdmissionsApplicationDetail({
   metPublishedTests = [],
   metAttempts = [],
   metEmailTemplates = [],
+  r1Decision = null,
+  canWaiveR1 = false,
+  canManageStages = false,
+  stageEvents = [],
   sourceAttribution,
   timelineItems = [],
   roleLabel,
@@ -220,6 +237,7 @@ export function AdmissionsApplicationDetail({
   confirmationPanel: AdmissionApplicationConfirmationPanel;
   handoverPanel: AdmissionApplicationHandoverPanel;
   eligiblePanelMembers: EligiblePanelMember[];
+  institutionTimeZone?: string | null;
   interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
   canRetryCommunications?: boolean;
@@ -228,6 +246,13 @@ export function AdmissionsApplicationDetail({
   metPublishedTests?: MetPublishedTestOption[];
   metAttempts?: MetAttemptStaffRow[];
   metEmailTemplates?: Array<{ id: string; name: string }>;
+  r1Decision?: {
+    decision: R1DecisionValue;
+    reason: string | null;
+  } | null;
+  canWaiveR1?: boolean;
+  canManageStages?: boolean;
+  stageEvents?: StageExceptionEvent[];
   sourceAttribution: SourceAttributionView;
   timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
@@ -244,6 +269,36 @@ export function AdmissionsApplicationDetail({
     last_name: application.applicant_last_name,
   });
 
+  const r1MetAttempts = metAttempts.map((attempt) => ({
+    id: attempt.id,
+    status: attempt.status,
+    result: attempt.result,
+    score: attempt.score,
+    maxScore: attempt.max_score,
+    percentage: attempt.percentage,
+    submittedAt: attempt.submitted_at,
+    passMark: attempt.pass_mark,
+  }));
+  const r1Evaluation = evaluateR1Progression({
+    applicationStatus: application.status,
+    documentsComplete: documentCompleteness.state === "COMPLETE",
+    eligibilityStatus: eligibilityDetail.review?.status ?? null,
+    requiredAssessmentIds: assessmentPanel.mappings
+      .filter((mapping) => mapping.requirement_level === "REQUIRED" && mapping.status === "ACTIVE")
+      .map((mapping) => mapping.id),
+    legacyAttempts: assessmentPanel.attempts.map((attempt) => ({
+      id: attempt.id,
+      programAssessmentId: attempt.program_assessment_id,
+      attemptNumber: attempt.attempt_number,
+      attemptStatus: attempt.attempt_status,
+      result: attempt.result,
+      score: attempt.score,
+      evaluatedAt: attempt.evaluated_at,
+      passMarks: attempt.pass_marks,
+    })),
+    metAttempts: r1MetAttempts,
+    decision: r1Decision?.decision ?? null,
+  });
   function openStudentEmail(stage: StudentEmailComposerStage) {
     setEmailStage(stage);
     setEmailComposerKey((value) => value + 1);
@@ -253,6 +308,23 @@ export function AdmissionsApplicationDetail({
   const mobileDigits = (application.applicant_mobile ?? "").replace(/\D/g, "");
   const whatsappHref = mobileDigits.length >= 8 ? `https://wa.me/${mobileDigits}` : null;
 
+  const stageEvidence = stageEvidenceFromPanels({
+    applicationStatus: application.status,
+    r1Decided: r1Decision != null,
+    rounds: interviewPanel.rounds,
+    interviews: interviewPanel.interviews,
+    counsellingStatus: counsellorPanel.discussion?.status ?? null,
+    selectionDecision: selectionPanel.decision?.decision ?? null,
+    feeStatus: feePanel.discussion?.status ?? null,
+    offerStatus: offerPanel.offers.some((offer) => offer.status === "ACCEPTED")
+      ? "ACCEPTED"
+      : offerPanel.offers.some((offer) => offer.status === "ISSUED")
+        ? "ISSUED"
+        : (offerPanel.offers[0]?.status ?? null),
+    confirmationStatus: confirmationPanel.confirmation?.status ?? null,
+    handoverStatus: handoverPanel.handover?.status ?? null,
+    events: stageEvents,
+  });
   const businessJourney = deriveBusinessJourney(
     businessJourneySnapshotFromPanels({
       application,
@@ -266,6 +338,9 @@ export function AdmissionsApplicationDetail({
       handoverPanel,
       counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
       feeDiscussionStatus: feePanel.discussion?.status ?? null,
+      metAttempts: r1MetAttempts,
+      r1Decision: r1Decision?.decision ?? null,
+      stageWaivers: stageEvidence.activeWaivers,
     }),
   );
   const stages = businessJourney.rounds;
@@ -734,6 +809,38 @@ export function AdmissionsApplicationDetail({
 
       <AdmissionsApplicationProgress stages={stages} interactive />
 
+      <ApplicationAssessmentResultsSummary
+        summary={assessmentResultsFromApplication({
+          canScheduleAssessments,
+          canEvaluateAssessments,
+          metAttempts,
+          panel: assessmentPanel,
+          r1Decision: r1Decision?.decision ?? null,
+          r1WaiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
+        })}
+      />
+
+      {canManageStages && application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
+        <ApplicationStageAdministrationPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          currentStageLabel={currentStage?.label ?? "—"}
+          evidence={stageEvidence}
+          history={stageEvents}
+        />
+      ) : null}
+
+      {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
+        <ApplicationR1ProgressionPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          evaluation={r1Evaluation}
+          canCompleteR1={canEvaluateAssessments}
+          canWaiveR1={canWaiveR1}
+          waiverReason={r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null}
+        />
+      ) : null}
+
       <AdmissionsTabs
         defaultTabId="overview"
         syncToUrl
@@ -791,6 +898,7 @@ export function AdmissionsApplicationDetail({
                   tests={metPublishedTests}
                   attempts={metAttempts}
                   emailTemplates={metEmailTemplates}
+                  notices={communicationJobs}
                   canSend={canManageApplications && canScheduleAssessments}
                   applicationReady={
                     application.status !== "DRAFT" && application.status !== "CANCELLED"
@@ -825,6 +933,7 @@ export function AdmissionsApplicationDetail({
                 panel={interviewPanel}
                 eligiblePanelMembers={eligiblePanelMembers}
                 interviewInvitationTemplates={interviewInvitationTemplates}
+                institutionTimeZone={institutionTimeZone}
                 canSchedule={canScheduleInterviews}
                 canManage={canManageInterviews}
               />

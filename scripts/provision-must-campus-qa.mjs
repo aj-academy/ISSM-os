@@ -7,17 +7,16 @@
  *   node --use-system-ca scripts/provision-must-campus-qa.mjs
  *
  * Credentials are written only to gitignored .env.identities.local.
- * Refuses unless NEXT_PUBLIC_SUPABASE_URL is the designated DEV project.
+ * Refuses the production project and refuses to read production credential files.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertProductionIdentityWriterRefused } from "./lib/refuse-production-migration-writer.mjs";
 import {
-  ISOLATED_DEV_PROJECT_REF,
-  assertIsolatedDevDatabaseWrite,
-} from "./lib/isolated-dev-write-target.mjs";
+  assertQaScriptDoesNotReadProductionCredentials,
+  refuseProductionIdentityWrite,
+} from "./lib/production-identity-guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_FILE = path.join(ROOT, ".env.local");
@@ -88,12 +87,7 @@ function redact(text, secrets) {
 }
 
 function assertDevProject(supabaseUrl) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [supabaseUrl, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF, targets: [supabaseUrl] });
 }
 
 function upsertIdentityKeys(updates) {
@@ -831,13 +825,6 @@ where must_campus.code = 'MUST' and must_campus.status = 'ACTIVE';
 }
 
 async function querySql(pat, query, secrets) {
-  assertIsolatedDevDatabaseWrite({
-    verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
-    targets: [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_DB_URL].filter(
-      (value) => typeof value === "string" && value.trim() !== "",
-    ),
-  });
-  assertProductionIdentityWriterRefused(PROJECT_REF);
   const res = await fetch(`https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`, {
     method: "POST",
     headers: {
@@ -1001,7 +988,8 @@ async function verifySession(url, apiKey, token, summary, role) {
 }
 
 async function main() {
-  assertProductionIdentityWriterRefused(PROJECT_REF);
+  refuseProductionIdentityWrite({ projectRef: PROJECT_REF });
+  assertQaScriptDoesNotReadProductionCredentials([ENV_FILE, IDENTITIES_ENV_FILE]);
   const env = { ...loadEnvFile(ENV_FILE), ...loadEnvFile(IDENTITIES_ENV_FILE) };
   const pat = env.SUPABASE_ACCESS_TOKEN;
   const url = env.NEXT_PUBLIC_SUPABASE_URL;

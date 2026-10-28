@@ -1,13 +1,16 @@
 /**
- * Apply a single SQL migration file to the development Supabase project.
- * Does not print secrets. Usage: node scripts/apply-migration-file.mjs <path>
+ * Apply one reviewed SQL migration. Does not print secrets.
+ * Usage: node scripts/apply-migration-file.mjs <path>
+ * Set ISSM_SQL_PROJECT_REF and ISSM_SQL_PROJECT_CONFIRMATION to the same ref.
+ * Production also requires CONFIRM_PRODUCTION_MIGRATION equal to that ref
+ * and the filename listed in scripts/production-migration-allowlist.txt.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { resolveSqlTarget } from "./lib/sql-writer-guard.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
-const PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 
 function loadEnv() {
   const map = {};
@@ -37,6 +40,19 @@ if (!fileArg) {
 const abs = path.resolve(ROOT, fileArg);
 if (!existsSync(abs)) {
   console.error("File not found");
+  process.exit(1);
+}
+
+let PROJECT_REF;
+try {
+  const decision = resolveSqlTarget(process.env, {
+    mode: "apply-one",
+    migrationNames: [path.basename(abs)],
+    root: ROOT,
+  });
+  PROJECT_REF = decision.projectRef;
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "refused");
   process.exit(1);
 }
 
