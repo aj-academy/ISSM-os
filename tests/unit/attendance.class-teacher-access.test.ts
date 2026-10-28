@@ -162,4 +162,47 @@ describe("class teacher twice-daily authorization", () => {
     expect(sql).not.toContain("drop index");
     expect(sql).not.toMatch(/on public\.student_profiles[\s\S]*for insert/);
   });
+
+  it("gives class-teacher-only faculty a SELECT path without subject faculty_assignments", () => {
+    const sql = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261031120000_academic_attendance_class_teacher_select_scope.sql",
+      ),
+      "utf8",
+    );
+    const ctPolicy = sql.slice(
+      sql.indexOf("create policy section_class_teacher_assignments_select"),
+      sql.indexOf("comment on policy section_class_teacher_assignments_select"),
+    );
+    expect(ctPolicy).toContain("faculty_user_id = auth.uid()");
+    expect(ctPolicy).toContain("academic_enrolment_section_campus_visible(section_id)");
+    expect(ctPolicy).toContain("institution_id = public.current_app_user_institution_id()");
+    expect(ctPolicy).toContain("public.is_academic_admin()");
+    expect(ctPolicy).toContain("public.is_faculty_coordinator()");
+    expect(ctPolicy).toContain("class_teacher_section_in_coordinator_scope(section_id)");
+    expect(ctPolicy).not.toMatch(/role\.code in \('FACULTY'/);
+    expect(ctPolicy).not.toContain("for insert");
+    expect(ctPolicy).not.toContain("for update");
+    expect(ctPolicy).not.toContain("for delete");
+    expect(sql).toContain("create or replace function public.class_teacher_section_in_coordinator_scope");
+    expect(sql).toContain("security definer");
+    expect(sql).toContain("coordinator_has_scope(");
+    expect(sql).toContain("drop policy if exists sections_select_linked on public.sections");
+    expect(sql).toContain("assignment.status = 'ACTIVE'");
+    expect(sql).toContain("assignment.faculty_user_id = auth.uid()");
+    expect(sql).toContain("assignment.institution_id = sections.institution_id");
+    expect(sql).toContain("PERIOD_WISE remains subject-assignment based");
+    expect(sql).toContain("Ordinary campus FACULTY must not enumerate");
+    expect(sql).not.toContain("disable row level security");
+    const workspace = readFileSync(
+      path.resolve(process.cwd(), "src/server/services/attendance/faculty-workspace.ts"),
+      "utf8",
+    );
+    expect(workspace).toContain('accessSource: "CLASS_TEACHER"');
+    expect(workspace).toContain("class-teacher:${sectionId}");
+    expect(workspace).toContain("listOwnFacultyAssignmentsLabeled");
+    expect(workspace).toContain(".eq(\"mode\", \"PERIOD_WISE\")");
+  });
 });
+

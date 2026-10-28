@@ -1,5 +1,9 @@
 import "server-only";
 import { classTeacherAssignmentAuthorizesDate } from "@/lib/attendance/class-teacher-access";
+import {
+  foldFacultyAttendanceSummaryRows,
+  type FacultySummarySessionRow,
+} from "@/lib/attendance/faculty-summary";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -784,62 +788,74 @@ export async function getFacultyOwnAttendanceSummary(input: {
   const actor = await requireRole(["FACULTY"]);
   const assignments = await listOwnFacultyAssignmentsLabeled();
   const assignmentIds = (assignments as Array<Record<string, unknown>>).map((row) => String(row.id));
-  if (assignmentIds.length === 0) {
-    return {
-      assignedClasses: 0,
-      sessionsConducted: 0,
-      sessionsSubmitted: 0,
-      sessionsDraft: 0,
-      bySubject: [],
-    };
-  }
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("academic_attendance_sessions")
-    .select(
-      "id, status, conduct_status, faculty_assignment_id, subject_id, section_id, subjects(name), sections(name)",
-    )
+  const { data: classTeacherRows, error: classTeacherError } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("id, section_id")
+    .eq("faculty_user_id", actor.user.id)
     .eq("institution_id", actor.user.institution_id)
-    .eq("mode", "PERIOD_WISE")
-    .in("faculty_assignment_id", assignmentIds)
-    .gte("attendance_date", input.fromDate)
-    .lte("attendance_date", input.toDate)
-    .limit(2000);
-  if (error) throw new AppError("INTERNAL_ERROR");
-  let sessionsConducted = 0;
-  let sessionsSubmitted = 0;
-  let sessionsDraft = 0;
-  const byKey = new Map<string, { subjectName: string; sectionLabel: string; conducted: number; submitted: number }>();
-  for (const row of data ?? []) {
-    const subject = Array.isArray(row.subjects) ? row.subjects[0] : row.subjects;
-    const section = Array.isArray(row.sections) ? row.sections[0] : row.sections;
-    const subjectName = String(subject?.name ?? "Subject");
-    const sectionLabel = String(section?.name ?? "Section");
-    const key = `${row.subject_id ?? "x"}:${row.section_id}`;
-    const current = byKey.get(key) ?? {
-      subjectName,
-      sectionLabel,
-      conducted: 0,
-      submitted: 0,
-    };
-    if (row.conduct_status === "CONDUCTED") {
-      sessionsConducted += 1;
-      current.conducted += 1;
-      if (row.status === "DRAFT") sessionsDraft += 1;
-      if (row.status === "SUBMITTED" || row.status === "LOCKED") {
-        sessionsSubmitted += 1;
-        current.submitted += 1;
-      }
-    }
-    byKey.set(key, current);
+    .eq("status", "ACTIVE")
+    .limit(100);
+  if (classTeacherError) {
+    logger.error("Class teacher summary count failed", { code: classTeacherError.code });
+    throw new AppError("INTERNAL_ERROR");
   }
+  const classTeacherAssignmentIds = (classTeacherRows ?? [])
+    .map((row) => String(row.id))
+    .filter(Boolean);
+  const classTeacherSectionIds = new Set(
+    (classTeacherRows ?? []).map((row) => String(row.section_id)).filter(Boolean),
+  );
+  const assignedClasses = new Set([
+    ...assignmentIds,
+    ...[...classTeacherSectionIds].map((sectionId) => `class-teacher:${sectionId}`),
+  ]).size;
+
+  const periodPromise =
+    assignmentIds.length > 0
+      ? supabase
+          .from("academic_attendance_sessions")
+          .select(
+            "id, status, conduct_status, faculty_assignment_id, class_teacher_assignment_id, subject_id, section_id, mode, subjects(name), sections(name)",
+          )
+          .eq("institution_id", actor.user.institution_id)
+          .eq("mode", "PERIOD_WISE")
+          .in("faculty_assignment_id", assignmentIds)
+          .gte("attendance_date", input.fromDate)
+          .lte("attendance_date", input.toDate)
+          .limit(2000)
+      : Promise.resolve({ data: [] as FacultySummarySessionRow[], error: null });
+
+  const twiceDailyPromise =
+    classTeacherAssignmentIds.length > 0
+      ? supabase
+          .from("academic_attendance_sessions")
+          .select(
+            "id, status, conduct_status, faculty_assignment_id, class_teacher_assignment_id, subject_id, section_id, mode, subjects(name), sections(name)",
+          )
+          .eq("institution_id", actor.user.institution_id)
+          .eq("mode", "TWICE_DAILY")
+          .in("class_teacher_assignment_id", classTeacherAssignmentIds)
+          .gte("attendance_date", input.fromDate)
+          .lte("attendance_date", input.toDate)
+          .limit(2000)
+      : Promise.resolve({ data: [] as FacultySummarySessionRow[], error: null });
+
+  const [periodResult, twiceDailyResult] = await Promise.all([periodPromise, twiceDailyPromise]);
+  if (periodResult.error || twiceDailyResult.error) {
+    logger.error("Faculty attendance summary load failed", {
+      code: periodResult.error?.code ?? twiceDailyResult.error?.code ?? null,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const totals = foldFacultyAttendanceSummaryRows([
+    ...((periodResult.data ?? []) as FacultySummarySessionRow[]),
+    ...((twiceDailyResult.data ?? []) as FacultySummarySessionRow[]),
+  ]);
+
   return {
-    assignedClasses: assignmentIds.length,
-    sessionsConducted,
-    sessionsSubmitted,
-    sessionsDraft,
-    bySubject: [...byKey.values()].sort((a, b) =>
-      a.subjectName.localeCompare(b.subjectName) || a.sectionLabel.localeCompare(b.sectionLabel),
-    ),
+    assignedClasses,
+    ...totals,
   };
 }
