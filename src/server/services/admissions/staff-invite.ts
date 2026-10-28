@@ -22,6 +22,7 @@ import {
   syncAppUserStatus,
   type AuthIdentityDelivery,
 } from "@/server/services/user-provisioning/provision";
+import { maybeSendInstitutionStaffWelcomeEmail } from "@/server/services/email/institution-welcome";
 import {
   ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionsStaffHistoryItem,
@@ -191,6 +192,19 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
       phone_provided: Boolean(phone),
     },
   });
+
+  if (identity.delivery === "INVITE_SENT") {
+    const roleLabel =
+      ADMISSIONS_STAFF_ROLE_LABELS[roleCode as keyof typeof ADMISSIONS_STAFF_ROLE_LABELS] ?? roleCode;
+    await maybeSendInstitutionStaffWelcomeEmail({
+      to: email,
+      fullName,
+      roleLabel,
+      module: "ADMISSIONS",
+      activationInviteSent: true,
+      idempotencyKey: `staff-welcome:admissions:${identity.id}:${roleCode}`,
+    });
+  }
 
   return {
     userId: identity.id,

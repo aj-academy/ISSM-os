@@ -135,6 +135,7 @@ export async function processClaimedDelivery(
     text: rendered.text,
     html: rendered.html,
     idempotencyKey: row.idempotency_key,
+    attachments: rendered.attachments.length > 0 ? rendered.attachments : undefined,
   });
 
   if (result.ok) {

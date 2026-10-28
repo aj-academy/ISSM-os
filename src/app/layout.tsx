@@ -10,6 +10,10 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "ISSM College OS",
   description: "Academic Operations for ISSM College",
+  icons: {
+    icon: [{ url: "/issm-logo.png", type: "image/png" }],
+    apple: [{ url: "/issm-logo.png", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({

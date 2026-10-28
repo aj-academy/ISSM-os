@@ -1,4 +1,5 @@
 import { StudentApplyWorkspace } from "@/components/admissions/student-apply-workspace";
+import { IssmLogo } from "@/components/shared/issm-logo";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { getStudentApplicationByToken } from "@/server/services/admissions/student-application";
 
@@ -35,9 +36,7 @@ export default async function StudentApplyPage({
   return (
     <main className="min-h-screen bg-background">
       <div className="mx-auto max-w-2xl px-4 py-10">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          ISSM College OS
-        </p>
+        <IssmLogo variant="login" className="mb-6 max-w-[220px]" />
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">Complete your application</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Secure student application. Your progress can be saved as a draft before final submit.

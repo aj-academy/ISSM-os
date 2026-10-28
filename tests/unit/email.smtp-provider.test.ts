@@ -242,37 +242,44 @@ describe("email provider factory + SMTP", () => {
       key: "APP_UPDATE",
       name: "Update",
       channel: "EMAIL",
-      subject: "Subject {{name}}",
-      body_text: "Hi {{name}}",
-      body_html: "<p>Hi {{name}}</p>",
+      subject: "Subject {{lead_name}}",
+      body_text: "Hi {{lead_name}}",
+      body_html: "<p>Hi {{lead_name}}</p>",
       status: "ACTIVE",
       version: 1,
       created_at: "",
       updated_at: "",
     } as never;
 
+    let capturedHtml = "";
     const ok = await sendCommunicationEmail(
       {
         to: "a@example.com",
         template,
-        vars: { name: "Ada" },
+        vars: { lead_name: "Ada", institution_name: "ISSM Business School" },
         idempotencyKey: "k1",
       },
       {
-        send: async () => ({
-          ok: true,
-          status: "PROVIDER_ACCEPTED",
-          providerMessageId: "smtp-1",
-        }),
+        send: async (message) => {
+          capturedHtml = message.html;
+          return {
+            ok: true,
+            status: "PROVIDER_ACCEPTED",
+            providerMessageId: "smtp-1",
+          };
+        },
       },
     );
     expect(ok).toEqual({ ok: true, providerMessageId: "smtp-1" });
+    expect(capturedHtml).toContain("issm-institution-email");
+    expect(capturedHtml).toMatch(/cid:issm-institution-logo|\/email\/issm-logo\.png/);
+    expect(capturedHtml).toContain("Hi Ada");
 
     const failed = await sendCommunicationEmail(
       {
         to: "a@example.com",
         template,
-        vars: { name: "Ada" },
+        vars: { lead_name: "Ada" },
         idempotencyKey: "k2",
       },
       {

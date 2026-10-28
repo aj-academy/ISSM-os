@@ -116,6 +116,9 @@ describe("notification engine domain", () => {
     expect(templateContainsForbiddenContent(`${email.html} ${email.text} ${inApp.body}`)).toBe(false);
     expect(email.html).not.toMatch(/<script/i);
     expect(email.text).toContain("Open timetable");
+    expect(email.html).toContain("issm-institution-email");
+    expect(email.html).toMatch(/cid:issm-institution-logo|\/email\/issm-logo\.png/);
+    expect(email.attachments.length).toBeGreaterThan(0);
   });
 
   it("TT-NOT-01 / TT-NOT-02 draft versus publish event mapping", () => {

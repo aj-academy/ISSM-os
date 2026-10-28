@@ -35,6 +35,16 @@ export class ResendProvider implements EmailProvider {
           text: message.text,
           html: message.html,
           ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+          ...(message.attachments?.length
+            ? {
+                attachments: message.attachments.map((attachment) => ({
+                  filename: attachment.filename,
+                  content: attachment.content.toString("base64"),
+                  content_id: attachment.cid,
+                  content_type: attachment.contentType,
+                })),
+              }
+            : {}),
         }),
       });
       const payload = (await response.json().catch(() => ({}))) as { id?: string; message?: string };

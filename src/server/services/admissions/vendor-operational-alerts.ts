@@ -1,12 +1,14 @@
 import "server-only";
 
-import { createEmailProvider } from "@/server/services/email/create-email-provider";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { plainTextBodyToEmailHtml } from "@/lib/email/institution-email-layout";
+import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
+import { formatTemplateDateTime } from "@/lib/admissions/domain-event-policy";
 import {
   parseVendorAckSettings,
   type VendorAckSettings,
 } from "@/lib/admissions/vendor-acknowledgement";
-import { formatTemplateDateTime } from "@/lib/admissions/domain-event-policy";
+import { createEmailProvider } from "@/server/services/email/create-email-provider";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 
 /**
  * Phase 1B vendor operational alerts (exceptions only — never per-lead success).
@@ -102,12 +104,17 @@ async function sendSafeVendorAlert(input: {
   const provider = createEmailProvider();
   let sent = 0;
   for (const to of recipients) {
+    const branded = prepareInstitutionEmail({
+      bodyHtml: plainTextBodyToEmailHtml(input.text),
+      previewText: input.subject,
+    });
     const result = await provider.send({
       to,
       subject: input.subject,
       text: input.text,
-      html: `<pre>${input.text.replace(/</g, "&lt;")}</pre>`,
+      html: branded.html,
       idempotencyKey: `${input.idempotencyKey}:${to}`,
+      attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
     });
     if (result.ok) sent += 1;
   }

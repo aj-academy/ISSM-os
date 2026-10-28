@@ -7,6 +7,7 @@ import {
   renderTemplateHtml,
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
+import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider } from "@/server/services/email/provider";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
@@ -26,12 +27,20 @@ export async function sendCommunicationEmail(
 ): Promise<EmailSendResult> {
   const subject = renderTemplate(input.template.subject ?? "Admissions update", input.vars);
   const text = renderTemplate(input.template.body_text ?? "", input.vars);
-  const html = renderTemplateHtml(
+  const bodyHtml = renderTemplateHtml(
     input.template.body_html?.trim()
       ? input.template.body_html
       : plainTextToHtmlTemplate(input.template.body_text ?? ""),
     input.vars,
   );
+  const institutionName = input.vars.institution_name?.trim() || null;
+  const supportEmail = input.vars.support_email?.trim() || null;
+  const prepared = prepareInstitutionEmail({
+    bodyHtml,
+    institutionName,
+    supportEmail,
+    previewText: subject,
+  });
   if (!input.to.trim()) {
     return { ok: false, retryable: false, category: "INVALID_DATA", message: "Missing recipient email." };
   }
@@ -40,8 +49,9 @@ export async function sendCommunicationEmail(
     to: input.to.trim(),
     subject,
     text,
-    html,
+    html: prepared.html,
     idempotencyKey: input.idempotencyKey,
+    attachments: prepared.logoAttachment ? [prepared.logoAttachment] : undefined,
   });
 
   if (result.ok) {

@@ -8,6 +8,7 @@ import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/servi
 import { requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { maybeSendInstitutionStaffWelcomeEmail } from "@/server/services/email/institution-welcome";
 import {
   ensureAuthAppUser,
   syncAppUserStatus,
@@ -291,6 +292,16 @@ export async function assignPlacementCoordinator(input: {
       fullName,
       phone: input.phone ?? null,
     });
+    if (identity.delivery === "INVITE_SENT") {
+      await maybeSendInstitutionStaffWelcomeEmail({
+        to: email,
+        fullName,
+        roleLabel: "Placement Coordinator",
+        module: "PLACEMENTS",
+        activationInviteSent: true,
+        idempotencyKey: `staff-welcome:placements:${userId}:PLACEMENT_COORDINATOR`,
+      });
+    }
   }
 
   await grantInheritedCampusAccess(userId, "PLACEMENTS");
