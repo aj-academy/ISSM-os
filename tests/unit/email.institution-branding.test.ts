@@ -62,6 +62,15 @@ describe("institution email branding", () => {
     expect(twice).toBe(once);
   });
 
+  it("injects institutional logo into staff-authored full HTML documents", () => {
+    const custom = "<!DOCTYPE html><html><body><p>Custom body</p></body></html>";
+    const html = wrapInstitutionEmailHtml({ bodyHtml: custom, logoSrc: "cid:issm-institution-logo" });
+    expect(html).toContain(INSTITUTION_EMAIL_MARKER);
+    expect(html).toContain("cid:issm-institution-logo");
+    expect(html).toContain("Custom body");
+    expect(html.match(/<!DOCTYPE html>/gi)?.length).toBe(1);
+  });
+
   it("omits invented support contacts and includes configured ones only", () => {
     const without = wrapInstitutionEmailHtml({ bodyHtml: "<p>Hi</p>" });
     expect(without).not.toMatch(/mailto:/i);

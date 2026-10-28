@@ -58,7 +58,26 @@ function sanitizeEmailHref(value: string) {
 }
 
 export function isAlreadyInstitutionBranded(html: string) {
-  return html.includes(INSTITUTION_EMAIL_MARKER) || /<html[\s>]/i.test(html);
+  // Only our marker means chrome is already applied. A staff-authored <html>
+  // document is NOT treated as branded — see inject path below.
+  return html.includes(INSTITUTION_EMAIL_MARKER);
+}
+
+function buildLogoBlock(logoUrl: string, institution: string, logoHeight: number) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td align="center" style="padding:28px 24px 20px 24px;background-color:${C.background};">
+      <img src="${escapeHtml(logoUrl)}" width="${ISSM_EMAIL_LOGO_DISPLAY_WIDTH}" height="${logoHeight}" alt="${institution} logo" style="display:block;width:${ISSM_EMAIL_LOGO_DISPLAY_WIDTH}px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;" />
+    </td>
+  </tr>
+  <tr>
+    <td style="padding:0 24px 16px 24px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr><td style="border-top:1px solid ${C.border};font-size:0;line-height:0;">&nbsp;</td></tr>
+      </table>
+    </td>
+  </tr>
+</table>`;
 }
 
 /**
@@ -89,6 +108,23 @@ export function wrapInstitutionEmailHtml(input: InstitutionEmailLayoutInput): st
     ? `<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:16px;color:${C.muted};">This is an automated message from ${institution}. Please do not reply unless a reply address was provided.</p>`
     : "";
 
+  const logoBlock = buildLogoBlock(logoUrl, institution, logoHeight);
+
+  // Staff-authored full HTML documents: inject institutional header after <body>
+  // so custom markup still receives the logo without nesting a second document.
+  if (/<html[\s>]/i.test(input.bodyHtml)) {
+    const injected = input.bodyHtml.replace(
+      /(<body[^>]*>)/i,
+      `$1${INSTITUTION_EMAIL_MARKER}${logoBlock}`,
+    );
+    if (injected !== input.bodyHtml) {
+      return injected.includes(INSTITUTION_EMAIL_MARKER)
+        ? injected
+        : `${INSTITUTION_EMAIL_MARKER}${injected}`;
+    }
+    return `${INSTITUTION_EMAIL_MARKER}${logoBlock}${input.bodyHtml}`;
+  }
+
   return `${INSTITUTION_EMAIL_MARKER}
 <!DOCTYPE html>
 <html lang="en">
@@ -104,15 +140,8 @@ ${preview ? `<div style="display:none;font-size:1px;color:${C.footerBg};line-hei
     <td align="center">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:${C.background};border:1px solid ${C.border};">
         <tr>
-          <td align="center" style="padding:28px 24px 20px 24px;background-color:${C.background};">
-            <img src="${escapeHtml(logoUrl)}" width="${ISSM_EMAIL_LOGO_DISPLAY_WIDTH}" height="${logoHeight}" alt="${institution} logo" style="display:block;width:${ISSM_EMAIL_LOGO_DISPLAY_WIDTH}px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;" />
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0 24px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-              <tr><td style="border-top:1px solid ${C.border};font-size:0;line-height:0;">&nbsp;</td></tr>
-            </table>
+          <td>
+            ${logoBlock}
           </td>
         </tr>
         <tr>

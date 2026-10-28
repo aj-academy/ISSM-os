@@ -1,5 +1,6 @@
 import {
   cidInstitutionEmailLogoSrc,
+  ISSM_EMAIL_LOGO_CID,
   loadInstitutionEmailLogoAttachment,
   type InstitutionEmailLogoAttachment,
 } from "@/lib/email/institution-email-assets";
@@ -16,6 +17,8 @@ export type PreparedInstitutionEmail = {
 /**
  * Wraps content with institutional chrome and prefers CID logo embedding
  * when the PNG asset is available on disk.
+ * Attachments are omitted when the HTML does not reference the CID (avoids
+ * orphan/invalid attachment payloads).
  */
 export function prepareInstitutionEmail(
   input: Omit<InstitutionEmailLayoutInput, "logoSrc">,
@@ -25,5 +28,9 @@ export function prepareInstitutionEmail(
     ...input,
     logoSrc: logoAttachment ? cidInstitutionEmailLogoSrc() : undefined,
   });
-  return { html, logoAttachment };
+  const referencesCid = html.includes(`cid:${ISSM_EMAIL_LOGO_CID}`);
+  return {
+    html,
+    logoAttachment: referencesCid ? logoAttachment : null,
+  };
 }

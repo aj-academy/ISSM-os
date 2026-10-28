@@ -26,15 +26,21 @@ jobs:
         run: npm run lint
 
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
 
       - name: Unit tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm test
 
       - name: SQL writer guard
         run: npm run test:sql-writer-guard
 
       - name: Production build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
       - name: Client bundle secret scan

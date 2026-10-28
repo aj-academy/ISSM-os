@@ -289,9 +289,21 @@ export function renderTemplateHtml(html: string, vars: Record<string, string | n
   });
 }
 
-/** Plain-text body wrapped as HTML when a template has no HTML body. */
+/**
+ * Plain-text body wrapped as HTML when a template has no HTML body.
+ * Escapes once; blank lines become paragraphs; single newlines become <br />.
+ */
 export function plainTextToHtmlTemplate(text: string) {
-  return `<p>${escapeHtml(text).replace(/\r?\n/g, "<br />")}</p>`;
+  const escaped = escapeHtml(String(text ?? ""));
+  const blocks = escaped.split(/\r?\n(?:[ \t]*\r?\n)+/);
+  if (blocks.length <= 1) {
+    return `<p>${escaped.replace(/\r?\n/g, "<br />")}</p>`;
+  }
+  return blocks
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => `<p>${block.replace(/\r?\n/g, "<br />")}</p>`)
+    .join("");
 }
 
 function templateTokens(texts: Array<string | null | undefined>) {
