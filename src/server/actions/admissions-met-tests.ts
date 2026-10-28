@@ -5,8 +5,11 @@ import { admissionsFormPayload } from "@/lib/admissions/form-payload";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  activateMetTest,
   archiveMetTest,
   createMetTest,
+  deactivateMetTest,
+  deleteMetTestDraft,
   duplicateMetTest,
   getMetTestDetail,
   listMetTests,
@@ -160,15 +163,36 @@ export async function publishMetTestAction(formData: FormData) {
 
 export async function archiveMetTestAction(formData: FormData) {
   const testId = String(formData.get("testId") ?? formData.get("id") ?? "");
-  return run("MET test archived.", () =>
+  return run("Assessment archived.", () =>
     archiveMetTest(testId, String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function deactivateMetTestAction(formData: FormData) {
+  const testId = String(formData.get("testId") ?? formData.get("id") ?? "");
+  return run("Assessment deactivated. Existing attempts are unchanged.", () =>
+    deactivateMetTest(testId, String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function activateMetTestAction(formData: FormData) {
+  const testId = String(formData.get("testId") ?? formData.get("id") ?? "");
+  return run("Assessment activated.", () =>
+    activateMetTest(testId, String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function deleteMetTestDraftAction(formData: FormData) {
+  const testId = String(formData.get("testId") ?? formData.get("id") ?? "");
+  return run("Unused draft deleted.", () =>
+    deleteMetTestDraft(testId, String(formData.get("institutionId") ?? "")),
   );
 }
 
 export async function duplicateMetTestAction(formData: FormData) {
   const testId = String(formData.get("testId") ?? formData.get("id") ?? "");
   const payload = admissionsFormPayload(formData);
-  return run("MET test duplicated.", () =>
+  return run("Assessment duplicated as a new draft.", () =>
     duplicateMetTest(
       testId,
       { title: String(payload.title ?? "") || undefined },

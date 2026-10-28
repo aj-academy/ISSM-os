@@ -19,13 +19,23 @@ import {
 } from "@/components/admissions/ui";
 import { AssessmentMonitoringModal } from "@/components/admissions/assessment-monitoring-modal";
 import {
+  activateMetTestAction,
+  archiveMetTestAction,
   createMetTestAction,
+  deactivateMetTestAction,
+  deleteMetTestDraftAction,
+  duplicateMetTestAction,
   getMetTestDetailAction,
   updateMetTestDraftAction,
 } from "@/server/actions/admissions-met-tests";
+import { copyMetAttemptLinkAction } from "@/server/actions/admissions-met-runner";
 import { listTestAttemptMonitoringSummariesAction } from "@/server/actions/admissions-assessment-monitoring";
 import type { AssessmentCenterStats } from "@/lib/admissions/assessment-center";
-import type { AdmissionMetTestListItem } from "@/lib/admissions/met-tests";
+import {
+  ADMISSION_MET_TEST_STATUS_LABELS,
+  type AdmissionMetTestListItem,
+  type AdmissionMetTestStatus,
+} from "@/lib/admissions/met-tests";
 
 export type AssessmentCenterRow = AdmissionMetTestListItem & {
   max_marks: number | null;
@@ -127,7 +137,12 @@ export function AssessmentCenterWorkspace({
                     description="Create a native question paper or paste a custom HTML assessment."
                   />
                 ) : (
-                  <LibraryTable tests={filtered} />
+                  <LibraryTable
+                    tests={filtered}
+                    institutionId={institutionId}
+                    canManage={canManage}
+                    onMessage={setMessage}
+                  />
                 )}
               </div>
             ),
@@ -693,7 +708,22 @@ function MethodCard({
   );
 }
 
-function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
+type LibraryConfirm =
+  | { kind: "activate" | "deactivate" | "archive" | "duplicate" | "delete"; test: AssessmentCenterRow }
+  | null;
+
+function LibraryTable({
+  tests,
+  institutionId,
+  canManage,
+  onMessage,
+}: {
+  tests: AssessmentCenterRow[];
+  institutionId: string;
+  canManage: boolean;
+  onMessage: (message: string | null) => void;
+}) {
+  const router = useRouter();
   const [aboutTest, setAboutTest] = useState<AssessmentCenterRow | null>(null);
   const [attempts, setAttempts] = useState<
     Array<{
@@ -708,10 +738,15 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
   const [aboutError, setAboutError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [reviewAttemptId, setReviewAttemptId] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<LibraryConfirm>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
+  const [linkBusyId, setLinkBusyId] = useState<string | null>(null);
 
   const openAbout = (test: AssessmentCenterRow) => {
     setAboutTest(test);
     setAboutError(null);
+    setCopiedLink(null);
     setAttempts([]);
     startTransition(async () => {
       const result = await listTestAttemptMonitoringSummariesAction(test.id);
@@ -722,6 +757,65 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
       setAttempts(result.attempts);
     });
   };
+
+  const runLibraryAction = () => {
+    if (!confirm) return;
+    const formData = new FormData();
+    formData.set("testId", confirm.test.id);
+    formData.set("institutionId", institutionId);
+    setConfirmError(null);
+    startTransition(async () => {
+      const result =
+        confirm.kind === "activate"
+          ? await activateMetTestAction(formData)
+          : confirm.kind === "deactivate"
+            ? await deactivateMetTestAction(formData)
+            : confirm.kind === "archive"
+              ? await archiveMetTestAction(formData)
+              : confirm.kind === "duplicate"
+                ? await duplicateMetTestAction(formData)
+                : await deleteMetTestDraftAction(formData);
+      if (!result.ok) {
+        setConfirmError(result.message);
+        return;
+      }
+      onMessage(result.message);
+      setConfirm(null);
+      if (confirm.kind === "duplicate" && result.id) {
+        router.push(`/admissions/applications/met-tests/${result.id}`);
+        return;
+      }
+      router.refresh();
+    });
+  };
+
+  const copyCandidateLink = (attemptId: string, applicationId: string | null) => {
+    const formData = new FormData();
+    formData.set("attemptId", attemptId);
+    if (applicationId) formData.set("applicationId", applicationId);
+    setLinkBusyId(attemptId);
+    setCopiedLink(null);
+    setAboutError(null);
+    startTransition(async () => {
+      const result = await copyMetAttemptLinkAction(formData);
+      setLinkBusyId(null);
+      if (!result.ok) {
+        setAboutError(result.message);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(result.metUrl);
+        setCopiedLink(result.metUrl);
+        onMessage(`${result.message} Expires ${new Date(result.tokenExpiresAt).toLocaleString()}.`);
+      } catch {
+        setCopiedLink(result.metUrl);
+        onMessage(result.message);
+      }
+    });
+  };
+
+  const statusLabel = (status: AdmissionMetTestStatus) =>
+    ADMISSION_MET_TEST_STATUS_LABELS[status] ?? status;
 
   return (
     <>
@@ -753,7 +847,7 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
               <td>{test.assigned}</td>
               <td>{test.completed}</td>
               <td>
-                <AdmissionsStatusBadge label={test.status} />
+                <AdmissionsStatusBadge label={statusLabel(test.status)} />
               </td>
               <td>
                 <div className="flex flex-wrap gap-2">
@@ -765,9 +859,73 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
                       {test.status === "DRAFT" ? "Edit draft" : "Preview"}
                     </Link>
                   </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/admissions/applications">Assign</Link>
-                  </Button>
+                  {test.status === "PUBLISHED" ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/admissions/applications">Assign</Link>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled
+                      title="Activate or publish before assigning"
+                    >
+                      Assign
+                    </Button>
+                  )}
+                  {canManage ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setConfirm({ kind: "duplicate", test })}
+                      >
+                        Duplicate
+                      </Button>
+                      {test.status === "PUBLISHED" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirm({ kind: "deactivate", test })}
+                        >
+                          Deactivate
+                        </Button>
+                      ) : null}
+                      {test.status === "INACTIVE" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirm({ kind: "activate", test })}
+                        >
+                          Activate
+                        </Button>
+                      ) : null}
+                      {test.status !== "ARCHIVED" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirm({ kind: "archive", test })}
+                        >
+                          Archive
+                        </Button>
+                      ) : null}
+                      {test.status === "DRAFT" && test.assigned === 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirm({ kind: "delete", test })}
+                        >
+                          Delete
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : null}
                 </div>
               </td>
             </tr>
@@ -777,9 +935,12 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
 
       <AdmissionsModal
         open={aboutTest != null}
-        onClose={() => setAboutTest(null)}
+        onClose={() => {
+          setAboutTest(null);
+          setCopiedLink(null);
+        }}
         title={aboutTest ? `About · ${aboutTest.title}` : "About assessment"}
-        description="Review assigned attempts and open monitoring evidence when authorized."
+        description="Review assigned attempts, copy a secure candidate link when scheduled, and open monitoring evidence when authorized."
         size="lg"
         footer={
           <Button type="button" variant="outline" onClick={() => setAboutTest(null)}>
@@ -787,11 +948,22 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
           </Button>
         }
       >
-        {pending ? <p className="text-sm text-[var(--issm-muted)]">Loading attempts…</p> : null}
+        {pending && !linkBusyId ? <p className="text-sm text-[var(--issm-muted)]">Loading attempts…</p> : null}
         {aboutError ? (
           <p className="text-sm text-red-700" role="alert">
             {aboutError}
           </p>
+        ) : null}
+        {copiedLink ? (
+          <div className="mb-3 space-y-2 rounded border border-emerald-300 bg-emerald-50 p-3 text-sm">
+            <p className="font-semibold text-emerald-900">Candidate link (shown once)</p>
+            <input
+              readOnly
+              className="h-10 w-full rounded-md border px-3 font-mono text-xs"
+              value={copiedLink}
+              aria-label="Secure candidate link"
+            />
+          </div>
         ) : null}
         {!pending && attempts.length === 0 ? (
           <p className="text-sm text-[var(--issm-muted)]">No attempts yet for this assessment.</p>
@@ -811,6 +983,17 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {canManage && attempt.attemptStatus === "SCHEDULED" && aboutTest?.status === "PUBLISHED" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={linkBusyId === attempt.attemptId || pending}
+                      onClick={() => copyCandidateLink(attempt.attemptId, attempt.applicationId)}
+                    >
+                      {linkBusyId === attempt.attemptId ? "Preparing…" : "Copy Link"}
+                    </Button>
+                  ) : null}
                   <Button asChild size="sm" variant="outline">
                     <Link href={`/admissions/assessments/attempts/${attempt.attemptId}`}>
                       Attempts
@@ -831,6 +1014,68 @@ function LibraryTable({ tests }: { tests: AssessmentCenterRow[] }) {
             ))}
           </ul>
         )}
+      </AdmissionsModal>
+
+      <AdmissionsModal
+        open={confirm != null}
+        onClose={() => {
+          setConfirm(null);
+          setConfirmError(null);
+        }}
+        title={
+          confirm?.kind === "activate"
+            ? "Activate assessment"
+            : confirm?.kind === "deactivate"
+              ? "Deactivate assessment"
+              : confirm?.kind === "archive"
+                ? "Archive assessment"
+                : confirm?.kind === "duplicate"
+                  ? "Duplicate assessment"
+                  : "Delete draft"
+        }
+        description={
+          confirm?.kind === "activate"
+            ? "Candidates can be assigned again. Existing attempts stay as they are."
+            : confirm?.kind === "deactivate"
+              ? "Stops new assignments. In-progress and completed attempts are kept."
+              : confirm?.kind === "archive"
+                ? "Hides this assessment from the default library. History is retained."
+                : confirm?.kind === "duplicate"
+                  ? "Creates a new draft with a new assessment code. The original is unchanged."
+                  : "Permanently deletes this unused draft. This cannot be undone."
+        }
+        size="sm"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setConfirm(null);
+                setConfirmError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="button" disabled={pending || !confirm} onClick={runLibraryAction}>
+              {pending ? "Working…" : "Confirm"}
+            </Button>
+          </div>
+        }
+      >
+        {confirm ? (
+          <p className="m-0 text-sm">
+            <span className="font-semibold">{confirm.test.title}</span>
+            <span className="mt-1 block font-mono text-xs text-[var(--issm-muted)]">
+              {confirm.test.code} · {statusLabel(confirm.test.status)}
+            </span>
+          </p>
+        ) : null}
+        {confirmError ? (
+          <p className="mt-3 text-sm text-red-700" role="alert">
+            {confirmError}
+          </p>
+        ) : null}
       </AdmissionsModal>
 
       <AssessmentMonitoringModal

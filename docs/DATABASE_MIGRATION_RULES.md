@@ -70,3 +70,7 @@ npx supabase db push
 ```
 
 Do not recreate tables in the Dashboard Table Editor. Do not apply `supabase/seed.sql` remotely.
+
+### Production historical-equivalence block
+
+Never execute `20261030170000` or `20261030180000` against production project `ulfpefapjpglqrqbmgxp`. Their intended effects are already present under earlier production history. See [`PRODUCTION_MIGRATION_EQUIVALENCE_20261030.md`](./PRODUCTION_MIGRATION_EQUIVALENCE_20261030.md). SQL writer scripts refuse those versions on production with no override.

@@ -12,8 +12,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PRODUCTION_PROJECT_REF, QA_PROJECT_REF } from "./production-identity-guard.mjs";
+import { assertProductionBlockedMigrationsRefused } from "./refuse-production-blocked-migrations.mjs";
 
 export { PRODUCTION_PROJECT_REF, QA_PROJECT_REF };
+export {
+  PRODUCTION_BLOCKED_MIGRATION_VERSIONS,
+  PRODUCTION_BLOCKED_MIGRATION_EQUIVALENCE,
+  assertProductionBlockedMigrationsRefused,
+} from "./refuse-production-blocked-migrations.mjs";
 
 export const READ_ONLY_SQL_MODES = new Set([
   "list",
@@ -121,6 +127,12 @@ export function evaluateSqlOperation(input = {}) {
   if (names.length === 0 || names.some((name) => !allowed.has(String(name)))) {
     throw new Error("refused: production migration is not on the reviewed allowlist");
   }
+  // Historical-equivalence versions must never execute on production, even if
+  // mistakenly added to the allowlist. DEV/QA apply-one is allowed above.
+  assertProductionBlockedMigrationsRefused({
+    projectRef: ref,
+    versions: names,
+  });
   return { projectRef: ref, access: "production-migration" };
 }
 

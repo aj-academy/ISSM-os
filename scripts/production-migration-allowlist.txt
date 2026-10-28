@@ -7,3 +7,7 @@
 #   node scripts/apply-remote-migrations.mjs apply-one <filename>
 #   node scripts/apply-migration-file.mjs supabase/migrations/<filename>
 # The bulk apply mode is refused. Do not add a filename until it has been reviewed.
+#
+# NEVER allowlist (historical equivalence — see docs/PRODUCTION_MIGRATION_EQUIVALENCE_20261030.md):
+#   20261030170000_placement_opportunity_list_read_only.sql
+#   20261030180000_admissions_intake_service_role_grants.sql
