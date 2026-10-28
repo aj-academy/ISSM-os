@@ -527,6 +527,18 @@ export async function archiveMetTest(testId: string, clientInstitutionId: string
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
 
+  const { data: existing, error: loadError } = await supabase
+    .from("admission_met_tests")
+    .select("id, status")
+    .eq("id", testId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (loadError) throw new AppError("INTERNAL_ERROR");
+  if (!existing) throw new AppError("NOT_FOUND", "MET test was not found.");
+  if (existing.status === "ARCHIVED") {
+    throw new AppError("CONFLICT", "This assessment is already archived.");
+  }
+
   const { data: row, error } = await supabase
     .from("admission_met_tests")
     .update({ status: "ARCHIVED", updated_by: ctx.session.user.id })
@@ -536,6 +548,110 @@ export async function archiveMetTest(testId: string, clientInstitutionId: string
     .single();
   if (error || !row) throw new AppError("NOT_FOUND", "MET test was not found.");
   return mapTestRow(row as Record<string, unknown>);
+}
+
+/** Temporarily stop new assignments while keeping history and active attempts. */
+export async function deactivateMetTest(
+  testId: string,
+  clientInstitutionId: string,
+): Promise<AdmissionMetTestListItem> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: row, error } = await supabase
+    .from("admission_met_tests")
+    .update({ status: "INACTIVE", updated_by: ctx.session.user.id })
+    .eq("id", testId)
+    .eq("institution_id", institutionId)
+    .eq("status", "PUBLISHED")
+    .select("*")
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!row) {
+    throw new AppError("CONFLICT", "Only active (published) assessments can be deactivated.");
+  }
+  return mapTestRow(row as Record<string, unknown>);
+}
+
+/** Restore an inactive assessment so it can be assigned again. */
+export async function activateMetTest(
+  testId: string,
+  clientInstitutionId: string,
+): Promise<AdmissionMetTestListItem> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: row, error } = await supabase
+    .from("admission_met_tests")
+    .update({ status: "PUBLISHED", updated_by: ctx.session.user.id })
+    .eq("id", testId)
+    .eq("institution_id", institutionId)
+    .eq("status", "INACTIVE")
+    .select("*")
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!row) {
+    throw new AppError("CONFLICT", "Only inactive assessments can be activated. Publish drafts instead.");
+  }
+  return mapTestRow(row as Record<string, unknown>);
+}
+
+/** Permanently remove an unused draft. Published history must be archived, not deleted. */
+export async function deleteMetTestDraft(
+  testId: string,
+  clientInstitutionId: string,
+): Promise<{ id: string }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: test, error: loadError } = await supabase
+    .from("admission_met_tests")
+    .select("id, status")
+    .eq("id", testId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (loadError) throw new AppError("INTERNAL_ERROR");
+  if (!test) throw new AppError("NOT_FOUND", "MET test was not found.");
+  if (test.status !== "DRAFT") {
+    throw new AppError("CONFLICT", "Only unused drafts can be deleted. Archive published assessments instead.");
+  }
+
+  const { count, error: countError } = await supabase
+    .from("admission_met_attempts")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("met_test_id", testId);
+  if (countError) throw new AppError("INTERNAL_ERROR");
+  if ((count ?? 0) > 0) {
+    throw new AppError("CONFLICT", "This draft already has attempts and cannot be deleted.");
+  }
+
+  const { error: qError } = await supabase
+    .from("admission_met_questions")
+    .delete()
+    .eq("institution_id", institutionId)
+    .eq("test_id", testId);
+  if (qError) throw new AppError("INTERNAL_ERROR");
+
+  const { data: deleted, error } = await supabase
+    .from("admission_met_tests")
+    .delete()
+    .eq("id", testId)
+    .eq("institution_id", institutionId)
+    .eq("status", "DRAFT")
+    .select("id")
+    .maybeSingle();
+  if (error || !deleted) throw new AppError("CONFLICT", "The draft could not be deleted.");
+  return { id: testId };
 }
 
 export async function duplicateMetTest(
@@ -561,7 +677,11 @@ export async function duplicateMetTest(
     detail.instructions ||
     detail.camera_required ||
     detail.monitor_fullscreen ||
-    detail.html_source
+    detail.monitor_tab_switch === false ||
+    detail.snapshot_interval_minutes !== 3 ||
+    detail.html_source ||
+    detail.auto_submit_on_timeout === false ||
+    detail.randomize_questions
   ) {
     await updateMetTestDraft(
       {
@@ -569,8 +689,11 @@ export async function duplicateMetTest(
         instructions: detail.instructions,
         htmlSource: detail.html_source,
         cameraRequired: detail.camera_required,
+        snapshotIntervalMinutes: detail.snapshot_interval_minutes,
         monitorTabSwitch: detail.monitor_tab_switch,
         monitorFullscreen: detail.monitor_fullscreen,
+        autoSubmitOnTimeout: detail.auto_submit_on_timeout,
+        randomizeQuestions: detail.randomize_questions,
       },
       clientInstitutionId,
     );

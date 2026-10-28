@@ -601,6 +601,90 @@ export async function cancelMetAttempt(attemptId: string): Promise<{ id: string 
   return { id: attemptId };
 }
 
+/**
+ * Issue a fresh one-time candidate link for a SCHEDULED attempt.
+ * Previous tokens stop working. Does not email and does not change scores.
+ */
+export async function remintMetAttemptLink(attemptId: string): Promise<{
+  attemptId: string;
+  metUrl: string;
+  tokenExpiresAt: string;
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = ctx.session.user.institution_id;
+  if (!UUID_RE.test(attemptId ?? "")) throw new AppError("NOT_FOUND", "MET attempt was not found.");
+  const supabase = await createAuthenticatedServerClient();
+  const { data: attempt, error } = await supabase
+    .from("admission_met_attempts")
+    .select("id, status, available_from, available_until, token_expires_at, met_test_id")
+    .eq("id", attemptId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!attempt) throw new AppError("NOT_FOUND", "MET attempt was not found.");
+  if (attempt.status !== "SCHEDULED") {
+    throw new AppError(
+      "CONFLICT",
+      "Only scheduled attempts that have not started can receive a replacement link.",
+    );
+  }
+  const now = Date.now();
+  if (attempt.available_until && new Date(attempt.available_until).getTime() <= now) {
+    throw new AppError("VALIDATION_ERROR", "This attempt’s availability window has ended.");
+  }
+  if (attempt.available_from && new Date(attempt.available_from).getTime() > now) {
+    throw new AppError("VALIDATION_ERROR", "This attempt is not open yet.");
+  }
+
+  const { data: test } = await supabase
+    .from("admission_met_tests")
+    .select("id, status, duration_minutes")
+    .eq("id", attempt.met_test_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!test || test.status !== "PUBLISHED") {
+    throw new AppError("CONFLICT", "Activate the assessment before copying a candidate link.");
+  }
+
+  const tokenExpiresAt = attempt.available_until
+    ? String(attempt.available_until)
+    : new Date(
+        now + TOKEN_DEFAULT_DAYS * 86_400_000 + Number(test.duration_minutes ?? 60) * 60_000,
+      ).toISOString();
+  const rawToken = mintRawToken();
+  const { data: updated, error: updateError } = await supabase
+    .from("admission_met_attempts")
+    .update({
+      token_hash: hashToken(rawToken),
+      token_expires_at: tokenExpiresAt,
+    })
+    .eq("id", attemptId)
+    .eq("institution_id", institutionId)
+    .eq("status", "SCHEDULED")
+    .select("id")
+    .maybeSingle();
+  if (updateError || !updated) {
+    throw new AppError("CONFLICT", "The candidate link could not be refreshed.");
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "MET_ATTEMPT_LINK_ISSUED",
+    entityType: "ADMISSION_MET_ATTEMPT",
+    entityId: attemptId,
+    after: { token_expires_at: tokenExpiresAt },
+  });
+
+  return {
+    attemptId,
+    metUrl: `${resolveAppUrl()}/met/${rawToken}`,
+    tokenExpiresAt,
+  };
+}
+
 /** Published tests available for "Send MET" (staff, authenticated client). */
 export async function listPublishedMetTestsForSend(): Promise<MetPublishedTestOption[]> {
   requireConfigured();
