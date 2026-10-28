@@ -26,9 +26,12 @@ describe("production blocked migration guard", () => {
     expect(BLOCKED_FILES.map((name) => migrationVersionFromName(name))).toEqual([
       ...PRODUCTION_BLOCKED_MIGRATION_VERSIONS,
     ]);
-    for (const version of PRODUCTION_BLOCKED_MIGRATION_VERSIONS) {
-      expect(PRODUCTION_BLOCKED_MIGRATION_EQUIVALENCE[version]?.priorEffect.length).toBeGreaterThan(20);
-    }
+    expect(PRODUCTION_BLOCKED_MIGRATION_EQUIVALENCE["20261030170000"].priorEffect.length).toBeGreaterThan(
+      20,
+    );
+    expect(PRODUCTION_BLOCKED_MIGRATION_EQUIVALENCE["20261030180000"].priorEffect.length).toBeGreaterThan(
+      20,
+    );
   });
 
   it("refuses production execution of blocked versions with no override", () => {
