@@ -114,7 +114,8 @@ describe("Academics user-friendly workflow UX", () => {
   it("disambiguates attendance entry↔session embeds for student percentage queries", () => {
     const calculation = read("src/server/services/attendance/calculation.ts");
     expect(calculation).toContain("academic_attendance_sessions!attendance_session_id!inner(");
-    expect(calculation).toContain("academic_attendance_entries!attendance_session_id(");
+    expect(calculation).toContain('.from("academic_attendance_entries")');
+    expect(calculation).not.toContain("academic_attendance_entries!attendance_session_id(");
     expect(calculation).not.toMatch(/academic_attendance_sessions!inner\(/);
     const sessionPage = read("src/app/(protected)/faculty/attendance/session/[sessionId]/page.tsx");
     expect(sessionPage).toContain("workspace?.allowCorrections");

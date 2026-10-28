@@ -70,23 +70,7 @@ export async function listStudents(query: ListQuery) {
   return { items: (data ?? []) as StudentProfile[], total: count ?? 0 };
 }
 
-export async function getOwnStudentProfile() {
-  requireConfigured();
-  const session = await requireActiveUser();
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("student_profiles")
-    .select("*")
-    .eq("user_id", session.user.id)
-    .maybeSingle();
-  if (error) {
-    logger.error("Own student profile failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  if (!data) throw new AppError("NOT_FOUND", "Student profile was not found.");
-  assertOwnsStudent(session.user.id, data.user_id);
-  return data as StudentProfile;
-}
+export { getOwnStudentProfile } from "@/server/services/student-management/own-student-profile";
 
 export async function getManagedStudentProfile(id: string) {
   requireConfigured();
