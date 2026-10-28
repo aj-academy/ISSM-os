@@ -9,9 +9,9 @@ import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { setLeadClosingSourceAction } from "@/server/actions/admissions-lead-sources";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 
-function formatWhen(value: string | null) {
+function formatWhen(value: string | null, timeZone?: string | null) {
   if (!value) return null;
-  const formatted = formatAdmissionDateTime(value);
+  const formatted = formatAdmissionDateTime(value, timeZone);
   return formatted === "—" ? null : formatted;
 }
 
@@ -43,12 +43,14 @@ export function SourceIntelligenceCard({
   canManageClosing = false,
   showLeadLink = false,
   compact = false,
+  timeZone = null,
 }: {
   intelligence: SourceIntelligenceView;
   historySources?: AdmissionLeadSourceOption[];
   canManageClosing?: boolean;
   showLeadLink?: boolean;
   compact?: boolean;
+  timeZone?: string | null;
 }) {
   const [journeyOpen, setJourneyOpen] = useState(false);
   const [closingOpen, setClosingOpen] = useState(false);
@@ -79,8 +81,8 @@ export function SourceIntelligenceCard({
             label="First Acquisition"
             value={intelligence.primarySourceLabel}
             hint={
-              formatWhen(intelligence.primaryFirstSeenAt)
-                ? `First received ${formatWhen(intelligence.primaryFirstSeenAt)}`
+              formatWhen(intelligence.primaryFirstSeenAt, timeZone)
+                ? `First received ${formatWhen(intelligence.primaryFirstSeenAt, timeZone)}`
                 : "Primary acquisition (first-valid)"
             }
           />
@@ -94,7 +96,7 @@ export function SourceIntelligenceCard({
             value={intelligence.closingSourceLabel}
             hint={
               intelligence.closingSourceSetAt
-                ? `Confirmed ${formatWhen(intelligence.closingSourceSetAt)}`
+                ? `Confirmed ${formatWhen(intelligence.closingSourceSetAt, timeZone)}`
                 : "Authorised conversion attribution"
             }
           />
@@ -135,7 +137,7 @@ export function SourceIntelligenceCard({
                     className="list-none border-l-2 border-[var(--issm-navy)]/30 pl-3"
                   >
                     <p className="m-0 text-[11px] text-[var(--issm-muted)]">
-                      {formatWhen(item.receivedAt) ?? "Date unknown"}
+                      {formatWhen(item.receivedAt, timeZone) ?? "Date unknown"}
                     </p>
                     <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{item.label}</p>
                     <p className="m-0 text-[11px] text-[var(--issm-muted)]">

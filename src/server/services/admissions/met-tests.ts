@@ -204,8 +204,7 @@ export async function createMetTest(
       );
     }
   }
-  const supplied = input.code?.trim() ?? "";
-  const code = supplied || (await allocateAssessmentCode(institutionId, deliveryMode));
+  const code = await allocateAssessmentCode(institutionId, deliveryMode);
 
   const { data: row, error } = await supabase
     .from("admission_met_tests")

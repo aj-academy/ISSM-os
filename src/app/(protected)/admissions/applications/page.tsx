@@ -10,6 +10,7 @@ import {
 import { admissionsApplicationsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { searchApplicants } from "@/server/services/admissions/applicants";
 import {
   listApplications,
@@ -102,6 +103,15 @@ export default async function AdmissionsApplicationsPage({
   let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
   let awardingUniversities: Array<{ id: string; name: string; code: string }> = [];
   let campusLabel = "";
+  let timeZone: string | null = null;
+
+  if (configured) {
+    try {
+      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+    } catch {
+      timeZone = null;
+    }
+  }
 
   if (configured) {
     try {
@@ -256,6 +266,7 @@ export default async function AdmissionsApplicationsPage({
         scopeLabel={scopeLabel}
         analytics={analytics}
         initialMode={initialMode}
+        timeZone={timeZone}
       />
     </>
   );

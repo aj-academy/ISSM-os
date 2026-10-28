@@ -128,6 +128,8 @@ export type LeadCrmWorkspaceProps = {
   communicationJobs?: AdmissionCommunicationJob[];
   canViewCommunicationHistory?: boolean;
   roleLabel: string;
+  /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
+  timeZone?: string | null;
 };
 
 type CrmTab = "activity" | "followups" | "calls" | "tasks" | "application";
@@ -200,8 +202,8 @@ const CRM_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], s
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function formatDateTime(value: string | null) {
-  return formatAdmissionDateTime(value);
+function formatDateTime(value: string | null, timeZone?: string | null) {
+  return formatAdmissionDateTime(value, timeZone);
 }
 
 function isFollowupOpenDue(followup: AdmissionLeadFollowupRecord) {
@@ -254,6 +256,7 @@ function buildActivityEntries({
   tasks,
   crmEvents,
   sourceAttributions,
+  timeZone = null,
 }: {
   assignmentEvents: AdmissionLeadAssignmentEvent[];
   followups: AdmissionLeadFollowupRecord[];
@@ -261,6 +264,7 @@ function buildActivityEntries({
   tasks: AdmissionCrmTask[];
   crmEvents: AdmissionLeadCrmEvent[];
   sourceAttributions: AdmissionLeadSourceAttributionView[];
+  timeZone?: string | null;
 }): ActivityEntry[] {
   const timelineItems: ActivityEntry[] = [
     ...assignmentEvents.map((event) => ({
@@ -278,7 +282,7 @@ function buildActivityEntries({
       ]
         .filter(Boolean)
         .join(" · "),
-      meta: `${formatDateTime(event.performed_at)}${
+      meta: `${formatDateTime(event.performed_at, timeZone)}${
         event.performed_by_name ? ` · ${event.performed_by_name}` : ""
       }`,
       tone: "neutral" as const,
@@ -294,7 +298,7 @@ function buildActivityEntries({
               item.status === "CANCELLED" ? "cancelled" : "completed"
             } · ${item.summary}`,
       detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
-      meta: `${formatDateTime(item.due_at ?? item.occurred_at)}${
+      meta: `${formatDateTime(item.due_at ?? item.occurred_at, timeZone)}${
         item.created_by_name ? ` · ${item.created_by_name}` : ""
       }`,
       tone:
@@ -310,7 +314,7 @@ function buildActivityEntries({
       kind: "call" as const,
       title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}`,
       detail: call.remarks ?? undefined,
-      meta: `${formatDateTime(call.called_at)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
+      meta: `${formatDateTime(call.called_at, timeZone)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
       tone:
         call.outcome === "CONNECTED"
           ? ("success" as const)
@@ -324,7 +328,7 @@ function buildActivityEntries({
       kind: "task" as const,
       title: `Task ${ADMISSION_CRM_TASK_STATUS_LABELS[task.status].toLowerCase()} · ${task.title}`,
       detail: task.assigned_to_name ? `Owner: ${task.assigned_to_name}` : undefined,
-      meta: formatDateTime(task.due_at ?? task.created_at),
+      meta: formatDateTime(task.due_at ?? task.created_at, timeZone),
       tone:
         task.status === "COMPLETED"
           ? ("success" as const)
@@ -343,9 +347,9 @@ function buildActivityEntries({
         title: "Follow-up rescheduled",
         detail:
           event.from_value && event.to_value
-            ? `${formatDateTime(event.from_value)} → ${formatDateTime(event.to_value)}`
+            ? `${formatDateTime(event.from_value, timeZone)} → ${formatDateTime(event.to_value, timeZone)}`
             : undefined,
-        meta: `${formatDateTime(event.performed_at)}${
+        meta: `${formatDateTime(event.performed_at, timeZone)}${
           event.performed_by_name ? ` · ${event.performed_by_name}` : ""
         }`,
         tone: "warning" as const,
@@ -363,7 +367,7 @@ function buildActivityEntries({
           kind: "crm" as const,
           title: CRM_TIMELINE_TITLES[event.event_type]!,
           detail: statusDetail ?? event.remarks ?? undefined,
-          meta: `${formatDateTime(event.performed_at)}${
+          meta: `${formatDateTime(event.performed_at, timeZone)}${
             event.performed_by_name ? ` · ${event.performed_by_name}` : ""
           }`,
           tone:
@@ -385,7 +389,7 @@ function buildActivityEntries({
           ? `Application channel · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
           : `Existing lead received again · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`,
       detail: attr.form_or_campaign ?? attr.origin,
-      meta: formatDateTime(attr.first_seen_at),
+      meta: formatDateTime(attr.first_seen_at, timeZone),
       tone: "neutral" as const,
       time: attr.first_seen_at,
     })),
@@ -1430,6 +1434,7 @@ export function LeadCrmWorkspace({
   communicationJobs = [],
   canViewCommunicationHistory = false,
   roleLabel,
+  timeZone = null,
 }: LeadCrmWorkspaceProps) {
   const router = useRouter();
   const [tab, setTab] = useState<CrmTab>("activity");
@@ -1496,8 +1501,9 @@ export function LeadCrmWorkspace({
         tasks,
         crmEvents,
         sourceAttributions,
+        timeZone,
       }),
-    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions],
+    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions, timeZone],
   );
 
   const filteredActivity = useMemo(() => {
@@ -1942,7 +1948,7 @@ export function LeadCrmWorkspace({
                               />
                             </div>
                             <p className="m-0 text-[var(--issm-muted)]">
-                              Due: {formatDateTime(item.due_at)}
+                              Due: {formatDateTime(item.due_at, timeZone)}
                             </p>
                             {canManageLeads ? (
                               <div className="mt-2 flex flex-wrap gap-2">
@@ -1993,7 +1999,7 @@ export function LeadCrmWorkspace({
                         {historyFollowups.map((item) => (
                           <RowCard key={item.id}>
                             <p className="m-0 font-semibold">
-                              {formatDateTime(item.occurred_at)} ·{" "}
+                              {formatDateTime(item.occurred_at, timeZone)} ·{" "}
                               {ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]}
                             </p>
                             <p className="m-0">{item.summary}</p>
@@ -2002,7 +2008,7 @@ export function LeadCrmWorkspace({
                             ) : null}
                             {item.next_follow_up_at ? (
                               <p className="m-0 text-[var(--issm-muted)]">
-                                Next: {formatDateTime(item.next_follow_up_at)}
+                                Next: {formatDateTime(item.next_follow_up_at, timeZone)}
                               </p>
                             ) : null}
                             {item.created_by_name ? (
@@ -2045,7 +2051,7 @@ export function LeadCrmWorkspace({
                         <RowCard key={call.id}>
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="m-0 font-semibold">
-                              {formatDateTime(call.called_at)} ·{" "}
+                              {formatDateTime(call.called_at, timeZone)} ·{" "}
                               {ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}
                             </p>
                             {call.duration_seconds != null ? (
@@ -2107,7 +2113,7 @@ export function LeadCrmWorkspace({
                           </div>
                           {task.description ? <p className="m-0">{task.description}</p> : null}
                           <p className="m-0 text-[var(--issm-muted)]">
-                            Owner: {task.assigned_to_name ?? "—"} · Due: {formatDateTime(task.due_at)}
+                            Owner: {task.assigned_to_name ?? "—"} · Due: {formatDateTime(task.due_at, timeZone)}
                           </p>
                           {(task.status === "OPEN" || task.status === "IN_PROGRESS") &&
                           canManageLeads ? (
@@ -2165,7 +2171,7 @@ export function LeadCrmWorkspace({
                       </ol>
                       <p className="m-0 text-sm text-[var(--issm-muted)]">
                         {lead.converted_at
-                          ? `Converted ${formatDateTime(lead.converted_at)}.`
+                          ? `Converted ${formatDateTime(lead.converted_at, timeZone)}.`
                           : "An application is linked to this lead."}{" "}
                         Detailed stages live in the application workspace.
                       </p>
@@ -2257,14 +2263,14 @@ export function LeadCrmWorkspace({
               <InfoRow label="Offering" value={lead.offering_label ?? "—"} />
               <InfoRow
                 label="Received"
-                value={formatDateTime(lead.intake_received_at ?? lead.created_at)}
+                value={formatDateTime(lead.intake_received_at ?? lead.created_at, timeZone)}
               />
               <InfoRow label="Provider" value={lead.external_provider ?? "Not recorded"} />
               <InfoRow
                 label="Form / Campaign"
                 value={lead.external_form_or_campaign ?? "Not recorded"}
               />
-              <InfoRow label="Updated" value={formatDateTime(lead.updated_at)} />
+              <InfoRow label="Updated" value={formatDateTime(lead.updated_at, timeZone)} />
             </dl>
             {lead.enquiry_summary ? (
               <p className="m-0 mt-2 rounded-md bg-[var(--issm-bg)] px-3 py-2 text-sm text-[var(--issm-ink)]">
@@ -2320,6 +2326,7 @@ export function LeadCrmWorkspace({
               }
               canManageClosing={canManageLeadSources}
               showLeadLink={false}
+              timeZone={timeZone}
             />
             {canManageLeadSources && activeSources.length > 0 ? (
               <Button
@@ -2349,7 +2356,7 @@ export function LeadCrmWorkspace({
                   )}
                 >
                   {nextActionOverdue ? "Overdue · " : "Due "}
-                  {formatDateTime(nextActionAt)}
+                  {formatDateTime(nextActionAt, timeZone)}
                 </p>
               </div>
             ) : (

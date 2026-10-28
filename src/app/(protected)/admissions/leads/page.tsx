@@ -12,6 +12,7 @@ import {
 import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   getApplication,
@@ -189,6 +190,15 @@ export default async function AdmissionsLeadsPage({
   };
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
+  let timeZone: string | null = null;
+
+  if (configured) {
+    try {
+      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+    } catch {
+      timeZone = null;
+    }
+  }
 
   if (configured) {
     try {
@@ -314,6 +324,7 @@ export default async function AdmissionsLeadsPage({
         deskData={deskData}
         deskId={deskId}
         deskLoadFailed={deskLoadFailed}
+        timeZone={timeZone}
       />
     
     </>

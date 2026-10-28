@@ -28,7 +28,7 @@ function partsMap(date: Date, timeZone: string) {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   });
   const map: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
   for (const part of formatter.formatToParts(date)) {
@@ -60,4 +60,27 @@ export function formatAdmissionDateTime(
   const hour = hourRaw === "24" ? "00" : hourRaw.padStart(2, "0");
   const minute = (parts.minute ?? "00").padStart(2, "0");
   return `${day} ${month} ${year}, ${hour}:${minute}`;
+}
+
+/** Date portion of {@link formatAdmissionDateTime}. Same zone on server and client. */
+export function formatAdmissionDate(
+  value: string | null | undefined,
+  timeZone?: string | null,
+): string {
+  const formatted = formatAdmissionDateTime(value, timeZone);
+  if (formatted === "—") return formatted;
+  const comma = formatted.lastIndexOf(", ");
+  return comma === -1 ? formatted : formatted.slice(0, comma);
+}
+
+/** Clock portion of {@link formatAdmissionDateTime}, or null when the value is empty. */
+export function formatAdmissionClock(
+  value: string | null | undefined,
+  timeZone?: string | null,
+): string | null {
+  const formatted = formatAdmissionDateTime(value, timeZone);
+  if (formatted === "—") return null;
+  const comma = formatted.lastIndexOf(", ");
+  if (comma === -1) return null;
+  return formatted.slice(comma + 2);
 }

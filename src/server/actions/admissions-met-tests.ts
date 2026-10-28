@@ -79,7 +79,6 @@ export async function createMetTestAction(formData: FormData) {
   return run("MET test created.", () =>
     createMetTest(
       {
-        code: String(payload.code ?? "").trim() || undefined,
         title: String(payload.title ?? ""),
         description: String(payload.description ?? "") || null,
         durationMinutes: payload.durationMinutes

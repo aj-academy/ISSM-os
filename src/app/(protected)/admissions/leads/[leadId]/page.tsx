@@ -9,6 +9,7 @@ import {
   type AdmissionCommunicationJob,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { listOpenOfferingsForApplications } from "@/server/services/admissions/applications";
 import { listActiveOfferingUniversityOptions } from "@/server/services/admissions/awarding-universities";
 import { listAssignmentEvents } from "@/server/services/admissions/lead-assignment";
@@ -54,6 +55,13 @@ export default async function AdmissionsLeadDetailPage({
   let communicationJobs: AdmissionCommunicationJob[] = [];
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
+  let timeZone: string | null = null;
+
+  try {
+    timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+  } catch {
+    timeZone = null;
+  }
 
   try {
     lead = await getLead(leadId);
@@ -161,6 +169,7 @@ export default async function AdmissionsLeadDetailPage({
         activeSources={activeSources}
         communicationJobs={communicationJobs}
         roleLabel={roleLabel}
+        timeZone={timeZone}
       />
     
     </>

@@ -10,6 +10,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { listIntakeHistory, listIntegrations } from "@/server/services/admissions/integrations";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,14 @@ export default async function AdmissionsIntakeHistoryPage({
     : "LAST_7_DAYS";
   const from = typeof params.from === "string" ? params.from : "";
   const to = typeof params.to === "string" ? params.to : "";
+  let timeZone: string | null = null;
+  if (configured) {
+    try {
+      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+    } catch {
+      timeZone = null;
+    }
+  }
   const dateRange = resolveDateRangePreset(datePreset, from || null, to || null);
 
   const split = (value: string | string[] | undefined) =>
@@ -107,6 +116,7 @@ export default async function AdmissionsIntakeHistoryPage({
           configured={configured}
           loadError={loadError}
           roleLabel={roleLabel}
+          timeZone={timeZone}
         />
       </div>
     
