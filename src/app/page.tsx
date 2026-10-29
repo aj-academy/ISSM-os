@@ -27,15 +27,17 @@ export default async function ModuleGatewayPage() {
 
   return (
     <main className="issm-login scrollbar-hidden">
-      <div className="w-full max-w-5xl px-4 py-8">
-        <div className="mb-10 flex flex-col items-center text-center">
+      <div className="w-full max-w-5xl px-2 py-4 sm:px-4 sm:py-8">
+        <div className="mb-8 flex flex-col items-center text-center sm:mb-10">
           <IssmLogo variant="login" />
-          <h1 className="mt-6 text-3xl font-bold text-[var(--issm-navy)]">ISSM College OS</h1>
+          <h1 className="mt-5 text-2xl font-bold text-[var(--issm-navy)] sm:mt-6 sm:text-3xl">
+            ISSM College OS
+          </h1>
           <p className="mt-3 max-w-xl text-sm text-[var(--issm-muted)]">
             Choose a module to continue. Access is granted by the college administrator.
           </p>
         </div>
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
           {OS_MODULES.map((moduleCode) => {
             const href = signedIn && authorized.has(moduleCode)
               ? MODULE_DASHBOARD[moduleCode]

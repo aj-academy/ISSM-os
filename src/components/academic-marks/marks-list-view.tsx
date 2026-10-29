@@ -212,7 +212,7 @@ export function MarksListView({
           No assessments match this status. Choose All or another filter.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+        <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
           <table className="min-w-[960px] w-full border-collapse text-left text-[13px]">
             <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>

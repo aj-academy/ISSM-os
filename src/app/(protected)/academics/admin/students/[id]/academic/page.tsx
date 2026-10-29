@@ -131,7 +131,7 @@ function CurrentPlacement({ row }: { row: Record<string, unknown> }) {
 
 function HistoryTable({ rows }: { rows: Record<string, unknown>[] }) {
   return (
-    <div className="academic-table-wrap scrollbar-hidden">
+    <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
       <table className="academic-table min-w-[820px]">
         <thead>
           <tr>

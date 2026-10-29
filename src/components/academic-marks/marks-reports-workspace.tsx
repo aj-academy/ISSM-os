@@ -102,7 +102,7 @@ export function MarksReportsWorkspace({
         </ul>
       </nav>
 
-      <form method="get" className="flex flex-wrap items-end gap-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
+      <form method="get" className="issm-stack rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
         <input type="hidden" name="kind" value={kind} />
         <label className="text-[12px] font-semibold text-[var(--issm-muted)]" htmlFor="assessmentId">
           Assessment filter
@@ -158,7 +158,7 @@ export function MarksReportsWorkspace({
           No marks rows are available for this report.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+        <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
           <table className="min-w-[960px] w-full border-collapse text-left text-[13px]">
             <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>

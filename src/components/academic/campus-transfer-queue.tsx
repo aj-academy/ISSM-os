@@ -38,7 +38,7 @@ export function CampusTransferQueue({
 
   return (
     <>
-      <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+      <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
         <table className="min-w-full text-left text-[13px]">
           <thead className="bg-[#f7f8fb] text-[12px] text-[var(--issm-muted)]">
             <tr>

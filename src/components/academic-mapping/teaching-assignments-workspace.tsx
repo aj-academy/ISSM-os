@@ -184,7 +184,7 @@ export function TeachingAssignmentsWorkspace({
           </p>
         }
         toolbar={
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="issm-stack">
             <DataTableSearch
               value={query.search}
               loading={pending}
@@ -253,7 +253,7 @@ export function TeachingAssignmentsWorkspace({
         }
       >
         <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
-          <div className="overflow-x-auto">
+          <div className="issm-table-scroll">
             <table className="w-full min-w-[1100px] text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">

@@ -107,7 +107,7 @@ export default async function AdminAttendancePage({
                         No attendance sessions or College Leave for today.
                       </p>
                     ) : (
-                      <div className="academic-table-wrap scrollbar-hidden">
+                      <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
                         <table className="academic-table min-w-[720px]">
                           <thead>
                             <tr>
@@ -149,7 +149,7 @@ export default async function AdminAttendancePage({
                         No College Leave declared today.
                       </p>
                     ) : (
-                      <div className="academic-table-wrap scrollbar-hidden">
+                      <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
                         <table className="academic-table min-w-[560px]">
                           <thead>
                             <tr>

@@ -131,7 +131,7 @@ export default async function StudentProfilePage({
               <CardTitle>Transfer history</CardTitle>
               <CardDescription>Campus moves stay separate from the original admission snapshot.</CardDescription>
             </CardHeader>
-            <CardContent className="overflow-x-auto">
+            <CardContent className="issm-table-scroll">
               <table className="min-w-full text-left text-[13px]">
                 <thead className="text-[12px] text-muted-foreground">
                   <tr>

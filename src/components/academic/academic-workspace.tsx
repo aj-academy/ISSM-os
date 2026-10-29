@@ -404,7 +404,7 @@ export function AcademicWorkspace({
         ) : null}
 
         {rows.length > 0 ? (
-          <div className="academic-table-wrap scrollbar-hidden">
+          <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
             <table className="academic-table table-fixed">
               <thead>
                 <tr>

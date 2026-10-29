@@ -120,7 +120,7 @@ export function AcademicsTeamWorkspace({
           ) : null}
 
           {pageRows.length > 0 ? (
-          <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+          <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-[var(--issm-line)] bg-white text-[12px] text-muted-foreground">
                 <tr>

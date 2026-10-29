@@ -145,22 +145,22 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(dashboard).toContain("PLACEMENT_COORDINATOR");
   });
 
-  it("24. mobile sidebar keeps nav scrollable above the identity footer", () => {
+  it("24. mobile sidebar uses shared off-canvas drawer for every shell variant", () => {
     const mobile = css.slice(css.indexOf("@media (max-width: 1024px)"));
-    expect(mobile).toMatch(
-      /\.issm-shell-placements \.issm-sidebar\s*\{[^}]*height:\s*min\(100dvh, max\(40dvh, 22rem\)\);[^}]*overflow:\s*hidden;/,
-    );
-    expect(mobile).toMatch(
-      /\.issm-shell-placements \.issm-sidebar > \.min-h-0\s*\{[^}]*overflow-y:\s*auto;/,
-    );
-    expect(mobile).toMatch(
-      /\.issm-shell-placements \.issm-side-user\s*\{[^}]*flex-shrink:\s*0;/,
-    );
+    expect(mobile).toContain('data-nav-open="true"');
+    expect(mobile).toContain("min(300px, 82vw)");
+    expect(mobile).toContain(".issm-shell-placements .issm-sidebar");
+    expect(mobile).toContain(".issm-shell-academics .issm-sidebar");
+    expect(mobile).toContain(".issm-mobile-topbar");
+    expect(mobile).toMatch(/\.issm-sidebar > \.min-h-0\s*\{[^}]*overflow-y:\s*auto;/);
+    expect(mobile).toMatch(/\.issm-side-user\s*\{[^}]*flex-shrink:\s*0;/);
+    expect(mobile).not.toMatch(/max-height:\s*40dvh/);
+    expect(mobile).not.toMatch(/height:\s*min\(100dvh, max\(40dvh, 22rem\)\)/);
+    expect(appShell).toContain("issm-mobile-topbar");
+    expect(appShell).toContain("issm-nav-toggle");
     expect(appShell).toMatch(
       /min-h-0 flex-1 overflow-auto scrollbar-hidden[\s\S]*className="issm-side-user"/,
     );
-    expect(mobile).not.toMatch(/\.issm-shell-academics \.issm-sidebar\s*\{[^}]*height:\s*40dvh/);
-    expect(mobile).toMatch(/\.issm-shell-admissions \.issm-sidebar\s*\{[^}]*height:\s*100dvh/);
   });
 
   it("hides the Placement document scrollbar without clipping page scroll", () => {

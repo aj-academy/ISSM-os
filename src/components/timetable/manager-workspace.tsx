@@ -292,7 +292,7 @@ export function TimetableManagerWorkspace({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="issm-stack">
             <label className="space-y-1 text-[12px] text-[var(--issm-muted)]">
               Programme
               <select
@@ -315,7 +315,7 @@ export function TimetableManagerWorkspace({
                     );
                   }
                 }}
-                className="block h-[34px] min-w-[160px] rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)]"
+                className="block h-[34px] w-full min-w-0 rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)] sm:min-w-[160px]"
               >
                 <option value="">Select…</option>
                 {programmes.map((row) => (
@@ -345,7 +345,7 @@ export function TimetableManagerWorkspace({
                     );
                   }
                 }}
-                className="block h-[34px] min-w-[140px] rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)]"
+                className="block h-[34px] w-full min-w-0 rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)] sm:min-w-[140px]"
               >
                 <option value="">Select…</option>
                 {yearOptions.map((row) => (
@@ -360,7 +360,7 @@ export function TimetableManagerWorkspace({
               <select
                 value={draftSectionId}
                 onChange={(event) => setDraftSectionId(event.target.value)}
-                className="block h-[34px] min-w-[120px] rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)]"
+                className="block h-[34px] w-full min-w-0 rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)] sm:min-w-[120px]"
               >
                 <option value="">Select…</option>
                 {sectionOptions.map((row) => (

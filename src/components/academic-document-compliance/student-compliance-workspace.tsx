@@ -132,7 +132,7 @@ export function StudentComplianceWorkspace(data: StudentCompliancePageData) {
               />
             }
           >
-            <div className="academic-table-wrap overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+            <div className="academic-table-wrap issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
               <table className="academic-table w-full min-w-[780px] text-left text-[13px]">
                 <thead>
                   <tr className="border-b border-[var(--issm-line)] bg-white">

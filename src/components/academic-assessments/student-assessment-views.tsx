@@ -181,7 +181,7 @@ function StudentAssessmentTable({
 }) {
   return (
     <>
-      <div className="academic-table-wrap scrollbar-hidden hidden md:block">
+      <div className="academic-table-wrap issm-table-scroll scrollbar-hidden hidden md:block">
         <table className="academic-table min-w-[600px]" data-table-layout="student">
           <caption className="sr-only">My assessments</caption>
           <thead>

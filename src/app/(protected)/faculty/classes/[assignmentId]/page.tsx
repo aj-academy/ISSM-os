@@ -38,7 +38,7 @@ export default async function FacultyClassStudentsPage({
           <p className="py-6 text-muted-foreground">No students are enrolled in this class yet.</p>
         ) : null}
         {students.length > 0 ? (
-          <div className="academic-table-wrap scrollbar-hidden">
+          <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
             <table className="academic-table min-w-[480px]">
               <thead>
                 <tr>

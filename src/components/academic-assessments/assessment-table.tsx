@@ -175,7 +175,7 @@ export function AcademicAssessmentTable(props: TableProps) {
   const { items, basePath, role, timeZone } = props;
   return (
     <>
-      <div className="academic-table-wrap scrollbar-hidden hidden md:block">
+      <div className="academic-table-wrap issm-table-scroll scrollbar-hidden hidden md:block">
         {role === "FACULTY" ? <FacultyAssessmentTable {...props} /> : <ManagerAssessmentTable {...props} />}
       </div>
 

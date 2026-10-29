@@ -167,7 +167,7 @@ export function AssessmentReportsWorkspace({
             />
           ) : (
             <div className="space-y-2">
-              <div className="academic-table-wrap scrollbar-hidden">
+              <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
                 <table className="academic-table min-w-[640px]" data-report-table={report.kind}>
                   <caption className="sr-only">
                     {ASSESSMENT_REPORT_KIND_LABELS[report.kind]} assessment report

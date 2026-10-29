@@ -161,7 +161,7 @@ export default async function CoordinatorAttendancePage({
                     No attendance sessions or College Leave for today.
                   </p>
                 ) : (
-                  <div className="academic-table-wrap scrollbar-hidden">
+                  <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
                     <table className="academic-table min-w-[640px]">
                       <thead>
                         <tr>

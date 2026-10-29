@@ -133,7 +133,7 @@ export default async function StudentOwnProfilePage() {
       {profile ? <StudentSelfProfileForm initialMobile={profile.mobile} /> : null}
 
       {history.length > 0 ? (
-        <div className="academic-table-wrap scrollbar-hidden">
+        <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
           <table className="academic-table min-w-[640px]">
             <thead>
               <tr>

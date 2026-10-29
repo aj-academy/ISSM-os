@@ -95,7 +95,7 @@ export default async function StudentAttendancePage() {
           {subjects.length === 0 ? (
             <p className="text-[13px] text-[var(--issm-muted)]">No conducted period attendance yet.</p>
           ) : (
-            <div className="academic-table-wrap scrollbar-hidden">
+            <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
               <table className="academic-table min-w-[560px]">
                 <thead>
                   <tr>
@@ -129,7 +129,7 @@ export default async function StudentAttendancePage() {
           {daily.length === 0 ? (
             <p className="text-[13px] text-[var(--issm-muted)]">No daily presence records yet.</p>
           ) : (
-            <div className="academic-table-wrap scrollbar-hidden">
+            <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
               <table className="academic-table min-w-[420px]">
                 <thead>
                   <tr>
@@ -157,7 +157,7 @@ export default async function StudentAttendancePage() {
           {history.length === 0 ? (
             <p className="text-[13px] text-[var(--issm-muted)]">No attendance history yet.</p>
           ) : (
-            <div className="academic-table-wrap scrollbar-hidden">
+            <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
               <table className="academic-table min-w-[640px]">
                 <thead>
                   <tr>
