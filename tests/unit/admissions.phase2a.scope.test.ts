@@ -135,8 +135,8 @@ describe("admissions Phase 2A finance-role scope correction", () => {
   });
 
   it("removes payment wording from the Admissions dashboard and does not introduce GD", () => {
-    expect(dashboard).toContain("getCommandCenterMetrics");
-    expect(dashboard).toContain("AdmissionsCommandCenter");
+    expect(dashboard).toContain("DashboardMetricsPanel");
+    expect(dashboard).toContain("Suspense");
     expect(dashboard).not.toMatch(/payment|fee|receipt|refund|finance|reconciliation/i);
     expect(correction).not.toMatch(/group discussion|\bGD\b|GROUP_DISCUSSION/i);
     expect(types).not.toMatch(/group discussion|\bGD\b|GROUP_DISCUSSION/i);

@@ -1,0 +1,166 @@
+{
+  "base": "http://127.0.0.1:3010",
+  "qaTarget": "wfjfqrhrvfxhtehipnwv",
+  "productionRefused": true,
+  "beforeReference": {
+    "dashboardNetworkIdleMs": 15661,
+    "filter7dMs": 9776,
+    "filter30dMs": 12150,
+    "filter90dMs": 14416,
+    "filterCustomMs": 10450,
+    "note": "Prior networkIdle-only measurements from docs/audits/pr292-visual-qa/report.json"
+  },
+  "performance": {
+    "default": {
+      "label": "default30d",
+      "url": "http://127.0.0.1:3010/admissions/dashboard",
+      "domContentLoadedMs": 12494,
+      "kpisAppearMs": null,
+      "chartsAppearMs": 12669,
+      "interactiveMs": 12669,
+      "networkIdleMs": 12928,
+      "networkIdleWaitAfterContentMs": 259,
+      "supabaseRequestCount": 0,
+      "supabaseHosts": [],
+      "hasExecutiveKpis": true,
+      "hasGrowth": true,
+      "hasAging": true,
+      "unavailable": false
+    }
+  },
+  "filters": {
+    "7d": {
+      "label": "7d",
+      "url": "http://127.0.0.1:3010/admissions/dashboard?datePreset=LAST_7_DAYS",
+      "domContentLoadedMs": 8163,
+      "kpisAppearMs": null,
+      "chartsAppearMs": 8258,
+      "interactiveMs": 8258,
+      "networkIdleMs": 8666,
+      "networkIdleWaitAfterContentMs": 408,
+      "supabaseRequestCount": 0,
+      "supabaseHosts": [],
+      "hasExecutiveKpis": true,
+      "hasGrowth": true,
+      "hasAging": true,
+      "unavailable": false
+    },
+    "30d": {
+      "label": "30d",
+      "url": "http://127.0.0.1:3010/admissions/dashboard?datePreset=LAST_30_DAYS",
+      "domContentLoadedMs": 6736,
+      "kpisAppearMs": null,
+      "chartsAppearMs": 6878,
+      "interactiveMs": 6879,
+      "networkIdleMs": 7207,
+      "networkIdleWaitAfterContentMs": 328,
+      "supabaseRequestCount": 0,
+      "supabaseHosts": [],
+      "hasExecutiveKpis": true,
+      "hasGrowth": true,
+      "hasAging": true,
+      "unavailable": false
+    },
+    "90d": {
+      "label": "90d",
+      "url": "http://127.0.0.1:3010/admissions/dashboard?datePreset=LAST_90_DAYS",
+      "domContentLoadedMs": 6560,
+      "kpisAppearMs": null,
+      "chartsAppearMs": 6648,
+      "interactiveMs": 6648,
+      "networkIdleMs": 7058,
+      "networkIdleWaitAfterContentMs": 410,
+      "supabaseRequestCount": 0,
+      "supabaseHosts": [],
+      "hasExecutiveKpis": true,
+      "hasGrowth": true,
+      "hasAging": true,
+      "unavailable": false
+    },
+    "custom": {
+      "label": "custom",
+      "url": "http://127.0.0.1:3010/admissions/dashboard?datePreset=CUSTOM&from=2026-01-01&to=2026-12-31",
+      "domContentLoadedMs": 6715,
+      "kpisAppearMs": null,
+      "chartsAppearMs": 6849,
+      "interactiveMs": 6849,
+      "networkIdleMs": 7199,
+      "networkIdleWaitAfterContentMs": 350,
+      "supabaseRequestCount": 0,
+      "supabaseHosts": [],
+      "hasExecutiveKpis": true,
+      "hasGrowth": true,
+      "hasAging": true,
+      "unavailable": false
+    },
+    "zeroFuture": {
+      "label": "zeroFuture",
+      "url": "http://127.0.0.1:3010/admissions/dashboard?datePreset=CUSTOM&from=2099-01-01&to=2099-01-02",
+      "domContentLoadedMs": 6498,
+      "kpisAppearMs": null,
+      "chartsAppearMs": 6597,
+      "interactiveMs": 6598,
+      "networkIdleMs": 6942,
+      "networkIdleWaitAfterContentMs": 344,
+      "supabaseRequestCount": 0,
+      "supabaseHosts": [],
+      "hasExecutiveKpis": true,
+      "hasGrowth": true,
+      "hasAging": true,
+      "unavailable": false,
+      "emptyOrZero": true
+    }
+  },
+  "interactions": {
+    "programme": {
+      "empty": false,
+      "legendText": {},
+      "ms": 8485,
+      "url": "http://127.0.0.1:3010/admissions/dashboard?programmeId=ebe735b2-1fcb-4874-8d18-450485246c74",
+      "hasCommandCenter": true
+    },
+    "counsellor": {
+      "empty": false,
+      "legendText": {},
+      "ms": 7728,
+      "url": "http://127.0.0.1:3010/admissions/dashboard?counsellorId=323a4a40-f5d1-45cb-ac29-ec08474dd403",
+      "hasCommandCenter": true
+    },
+    "leadSource": {
+      "empty": false,
+      "legendText": {},
+      "ms": 7880,
+      "url": "http://127.0.0.1:3010/admissions/dashboard?source=OTHER",
+      "hasCommandCenter": true
+    },
+    "kpiSelector": {
+      "executiveKpiCount": 4,
+      "legacyMainScopedCount": 0,
+      "diagnosis": "selector_issue_no_main_landmark"
+    },
+    "executiveKpiClick": {
+      "href": "/admissions/leads",
+      "ms": 11450,
+      "landed": "http://127.0.0.1:3010/admissions/leads"
+    },
+    "operationalAlertClick": {
+      "href": "/admissions/leads?queue=UNASSIGNED",
+      "ms": 2723,
+      "landed": "http://127.0.0.1:3010/admissions/leads?queue=UNASSIGNED"
+    },
+    "funnelStageClick": {
+      "href": "/admissions/applications",
+      "ms": 2504,
+      "landed": "http://127.0.0.1:3010/admissions/applications"
+    }
+  },
+  "defects": [],
+  "pass": true,
+  "environmentNotes": [
+    "Local next dev --webpack (worktree; Turbopack rejects node_modules junction).",
+    "networkIdle includes compile + supabase; application-code from next logs is closer to SSR query cost.",
+    "Date-only presets use reporting path (stock KPIs institution-wide); advanced filters use population scan."
+  ],
+  "supabaseHosts": [],
+  "supabaseQaOnly": false
+}

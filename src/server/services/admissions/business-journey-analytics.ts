@@ -44,6 +44,36 @@ export type BusinessJourneyDashboardAnalytics = {
   }>;
 };
 
+/**
+ * Placeholder used when Business Journey analytics are streamed after primary KPIs.
+ * Head-count leads/applications/confirmed only — never invent journey-derived fields.
+ */
+export function emptyDeferredBusinessJourney(input: {
+  totalLeads: number;
+  applications: number;
+  confirmed: number;
+  scope?: AdmissionsPopulationScope | null;
+}): BusinessJourneyDashboardAnalytics {
+  const applications = Math.max(0, input.applications);
+  const confirmed = Math.max(0, input.confirmed);
+  return {
+    overview: {
+      totalLeads: Math.max(0, input.totalLeads),
+      applications,
+      inAdmissionRounds: 0,
+      activeInJourney: 0,
+      readyToConfirm: 0,
+      confirmed,
+      conversionPercent:
+        applications > 0 ? Math.round((confirmed / applications) * 1000) / 10 : null,
+    },
+    seatHealth: computeSeatCapacityHealth({ capacities: [], confirmed }),
+    scope: normalizeScope(input.scope),
+    funnel: [],
+    processQueue: [],
+  };
+}
+
 const ANALYTICS_APPLICATION_BATCH_SIZE = 500;
 const APPLICATION_UNIVERSITY_UNSET = "NONE";
 

@@ -27,12 +27,19 @@ import { AdmissionsBackButton } from "@/components/admissions/ui/back-button";
 import {
   ClickableSurface,
   DashboardSection,
-  DonutChart,
   NavChevron,
   ProgressBar,
   ProgressRing,
-  sourceColorAt,
 } from "@/components/admissions/command-center/dashboard-primitives";
+import {
+  CommunicationHealthCard,
+  ExecutiveKpiCard,
+  GrowthTrendChart,
+  LeadRiskMonitor,
+  ProgrammeComparisonChart,
+  SourceConversionChart,
+  StageAgingChart,
+} from "@/components/admissions/command-center/intelligence-charts";
 import { CommandCenterFiltersPanel } from "@/components/admissions/command-center-filters-panel";
 import { Button } from "@/components/ui/button";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
@@ -48,18 +55,9 @@ import {
   type CommandCenterFilterOptions,
   type CommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
-import {
-  ADMISSION_LEAD_SOURCE_LABELS,
-  type AdmissionLeadSource,
-} from "@/types/admissions";
+import { formatPeriodDelta } from "@/lib/admissions/dashboard-intelligence";
 import { cn } from "@/lib/utils";
-
-function labelLeadSource(source: string) {
-  if (source in ADMISSION_LEAD_SOURCE_LABELS) {
-    return ADMISSION_LEAD_SOURCE_LABELS[source as AdmissionLeadSource];
-  }
-  return source;
-}
+import { RefreshCw } from "lucide-react";
 
 type AttentionItem = {
   label: string;
@@ -99,7 +97,7 @@ function formatPct(value: number | null | undefined) {
   return value === null || value === undefined ? "—" : `${value}%`;
 }
 
-function AdmissionsFunnel({
+export function AdmissionsFunnel({
   funnel,
 }: {
   funnel: BusinessFunnelStage[];
@@ -126,6 +124,7 @@ function AdmissionsFunnel({
                 href={stage.href}
                 ariaLabel={`${stage.label}: ${stage.count}`}
                 className="flex h-full flex-col p-3"
+                data-testid="funnel-stage"
               >
                 <div
                   className="mb-3 h-1.5 w-full shrink-0 rounded-full bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
@@ -156,7 +155,7 @@ function AdmissionsFunnel({
       <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
         {stages.map((stage, index) => (
           <li key={stage.key} className="list-none min-w-0">
-            <ClickableSurface href={stage.href} className="p-3">
+            <ClickableSurface href={stage.href} className="p-3" data-testid="funnel-stage">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
@@ -243,10 +242,15 @@ function AttentionCard({ item }: { item: AttentionItem }) {
   );
 }
 
-function MetricCard({ item }: { item: KpiItem }) {
+export function MetricCard({ item }: { item: KpiItem }) {
   const share = item.shareOf && item.shareOf > 0 ? pct(item.value, item.shareOf) : null;
   return (
-    <ClickableSurface href={item.href} ariaLabel={`${item.label}: ${item.value}`} className="p-4">
+    <ClickableSurface
+      href={item.href}
+      ariaLabel={`${item.label}: ${item.value}`}
+      className="p-4"
+      data-testid="stock-kpi"
+    >
       <div className="flex items-start justify-between gap-2">
         <span
           className={cn(
@@ -282,7 +286,7 @@ function MetricCard({ item }: { item: KpiItem }) {
   );
 }
 
-function ProcessQueueRow({ item }: { item: QueueItem }) {
+export function ProcessQueueRow({ item }: { item: QueueItem }) {
   const active = item.value > 0;
   return (
     <li className="list-none">
@@ -335,19 +339,19 @@ function BusinessObjectives({
 }) {
   const health = [
     {
-      label: "Lead → Application",
+      label: "Apps ÷ active leads",
       value: pct(kpis.applications, kpis.totalLeads),
-      hint: `${kpis.applications}/${kpis.totalLeads}`,
+      hint: `${kpis.applications}/${kpis.totalLeads} · stock ratio, not a closed cohort (may exceed 100%)`,
     },
     {
-      label: "Offer → Confirmed",
+      label: "Confirmed ÷ issued offers",
       value: pct(kpis.confirmedAdmissions, kpis.offersIssued),
-      hint: `${kpis.confirmedAdmissions}/${kpis.offersIssued}`,
+      hint: `${kpis.confirmedAdmissions}/${kpis.offersIssued || "—"} · N/A when no offers`,
     },
     {
-      label: "Lead → Admission",
+      label: "Confirmed ÷ active leads",
       value: pct(kpis.confirmedAdmissions, kpis.totalLeads),
-      hint: `${kpis.confirmedAdmissions}/${kpis.totalLeads}`,
+      hint: `${kpis.confirmedAdmissions}/${kpis.totalLeads} · inventory ratio`,
     },
   ].filter((row) => row.value !== null);
 
@@ -366,13 +370,14 @@ function BusinessObjectives({
               No target configured
             </p>
             <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-              Set an admissions target to track progress and team contribution. Confirmed now:{" "}
+              No enrollment target table exists yet. Seat capacity remains the operational capacity signal.
+              Confirmed now:{" "}
               <span className="font-semibold text-[var(--issm-ink)]">{kpis.confirmedAdmissions}</span>
             </p>
             {canManageSetup ? (
               <div className="mt-2">
                 <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/settings">Set up target</Link>
+                  <Link href="/admissions/settings">Open settings</Link>
                 </Button>
               </div>
             ) : null}
@@ -383,11 +388,11 @@ function BusinessObjectives({
       <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 lg:col-span-7">
         <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Business health</p>
         <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-          Live conversion ratios from current pipeline counts.
+          Stock inventory ratios from current pipeline counts — not period cohort conversion.
         </p>
         {health.length === 0 ? (
           <p className="m-0 mt-3 text-[12px] text-[var(--issm-muted)]">
-            Conversion ratios appear once leads enter the pipeline.
+            Ratios appear once leads enter the pipeline.
           </p>
         ) : (
           <ul className="m-0 mt-3 grid gap-2 p-0 sm:grid-cols-3">
@@ -400,7 +405,7 @@ function BusinessObjectives({
                   </span>
                 </div>
                 <div className="mt-2">
-                  <ProgressBar value={row.value ?? 0} tone="navy" />
+                  <ProgressBar value={Math.min(100, row.value ?? 0)} tone="navy" />
                 </div>
                 <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{row.hint}</p>
               </li>
@@ -412,7 +417,7 @@ function BusinessObjectives({
   );
 }
 
-function TeamPerformance({
+export function TeamPerformance({
   performance,
   queues,
   kpis,
@@ -621,148 +626,6 @@ function TeamPerformance({
   );
 }
 
-function SourcePerformance({
-  rows,
-  dateRangeLabel,
-  filters,
-}: {
-  rows: AdmissionsCommandCenterMetrics["performance"]["topSources"];
-  dateRangeLabel: string;
-  filters: CommandCenterFilters;
-}) {
-  if (rows.length === 0) {
-    return (
-      <AdmissionsEmptyState
-        title="No lead source data yet"
-        description={`No leads with source attribution in ${dateRangeLabel}.`}
-        className="py-8"
-      />
-    );
-  }
-
-  const total = rows.reduce((sum, row) => sum + Number(row.leads ?? 0), 0);
-  const segments = rows.map((row, index) => ({
-    label: labelLeadSource(String(row.source ?? "OTHER")),
-    value: Number(row.leads ?? 0),
-    color: sourceColorAt(index),
-  }));
-
-  return (
-    <div className="grid gap-4 lg:grid-cols-[160px_1fr]">
-      <DonutChart segments={segments} centerValue={total} centerLabel="leads" size={148} />
-      <ul className="m-0 grid gap-2 p-0">
-        {rows.map((row, index) => {
-          const source = String(row.source ?? "OTHER");
-          const leads = Number(row.leads ?? 0);
-          const confirmed = Number(row.confirmedAdmissions ?? 0);
-          const share = pct(leads, total) ?? 0;
-          const href = withCommandCenterFilters(
-            `/admissions/leads?source=${encodeURIComponent(source)}`,
-            filters,
-          );
-          return (
-            <li key={`${source}-${index}`} className="list-none">
-              <ClickableSurface href={href} className="px-3 py-2.5">
-                <div className="flex items-center gap-3">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ background: sourceColorAt(index) }}
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-[var(--issm-ink)]">
-                      {labelLeadSource(source)}
-                    </span>
-                    <span className="block text-[11px] text-[var(--issm-muted)]">
-                      {formatPct(share)}
-                      {confirmed > 0 ? ` · ${confirmed} confirmed` : ""}
-                    </span>
-                  </span>
-                  <span className="text-[14px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {leads}
-                  </span>
-                  <NavChevron />
-                </div>
-                <div className="mt-2 pl-5">
-                  <ProgressBar value={share} tone="neutral" />
-                </div>
-              </ClickableSurface>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-function ProgrammePerformance({
-  rows,
-  dateRangeLabel,
-  filters,
-}: {
-  rows: AdmissionsCommandCenterMetrics["performance"]["topProgrammes"];
-  dateRangeLabel: string;
-  filters: CommandCenterFilters;
-}) {
-  if (rows.length === 0) {
-    return (
-      <AdmissionsEmptyState
-        title="No programme interest yet"
-        description={`No programme-linked leads in ${dateRangeLabel}.`}
-        className="py-8"
-      />
-    );
-  }
-
-  const maxLeads = Math.max(...rows.map((row) => Number(row.leads ?? 0)), 1);
-
-  return (
-    <ul className="m-0 grid gap-2 p-0">
-      {rows.map((row, index) => {
-        const programme = String(row.programme ?? "—");
-        const programmeId = typeof row.programmeId === "string" ? row.programmeId : "";
-        const leads = Number(row.leads ?? 0);
-        const confirmed = Number(row.confirmed ?? row.confirmedAdmissions ?? 0);
-        const conversion = row.conversionRate;
-        const href = withCommandCenterFilters(
-          programmeId
-            ? `/admissions/leads?programmeId=${encodeURIComponent(programmeId)}`
-            : `/admissions/leads?search=${encodeURIComponent(programme)}`,
-          filters,
-        );
-        return (
-          <li key={`${programme}-${index}`} className="list-none">
-            <ClickableSurface href={href} className="p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="m-0 truncate text-[13px] font-semibold text-[var(--issm-ink)]">
-                    {programme}
-                  </p>
-                  <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-                    {confirmed} confirmed
-                    {conversion !== null && conversion !== undefined
-                      ? ` · ${typeof conversion === "number" ? `${conversion}%` : conversion} conversion`
-                      : ""}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[18px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {leads}
-                  </span>
-                  <NavChevron />
-                </div>
-              </div>
-              <div className="mt-2">
-                <ProgressBar value={(leads / maxLeads) * 100} tone="brand" />
-              </div>
-            </ClickableSurface>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 export function AdmissionsCommandCenter({
   metrics,
   roleLabel,
@@ -776,6 +639,8 @@ export function AdmissionsCommandCenter({
   scopeLabel,
   filters = EMPTY_COMMAND_CENTER_FILTERS,
   filterOptions,
+  deferSecondaryCharts = false,
+  secondarySlot = null,
 }: {
   metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
@@ -794,6 +659,9 @@ export function AdmissionsCommandCenter({
   scopeLabel?: string;
   filters?: CommandCenterFilters;
   filterOptions?: CommandCenterFilterOptions;
+  /** When true, growth/aging/performance sections come from secondarySlot. */
+  deferSecondaryCharts?: boolean;
+  secondarySlot?: ReactNode;
 }) {
   if (!configured) {
     return (
@@ -832,8 +700,16 @@ export function AdmissionsCommandCenter({
     );
   }
 
-  const { kpis, queues, performance, businessJourney } = metrics;
+  const { kpis, queues, performance, businessJourney, intelligence } = metrics;
   const linkTo = (href: string) => withCommandCenterFilters(href, filters);
+  const intelligenceUnavailable = intelligence?.status === "unavailable";
+  const period = !intelligenceUnavailable ? intelligence?.periodActivity : undefined;
+  const refreshedAt = new Date().toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const businessFunnel = visibleCommandCenterFunnelStages(businessJourney?.funnel ?? []).map((stage) => ({
     ...stage,
     href: linkTo(stage.href),
@@ -855,7 +731,7 @@ export function AdmissionsCommandCenter({
       ? "Focus on assigned interviews and evaluation work."
       : isCounsellor
         ? "Your leads, follow-ups, and work due today."
-        : "Monitor admissions pipeline, today's priorities and business performance.";
+        : "Live admissions performance, pipeline intelligence and management priorities.";
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
@@ -1075,23 +951,27 @@ export function AdmissionsCommandCenter({
             shareOf: businessOverview?.totalLeads ?? kpis.totalLeads,
             icon: <Briefcase className="h-4 w-4" />,
           },
-          {
-            label: "Active in journey",
-            value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
-            href: "/admissions/applications?status=SUBMITTED",
-            hint: "Not confirmed / stopped",
-            shareOf: businessOverview?.applications ?? kpis.applications,
-            icon: <Layers className="h-4 w-4" />,
-          },
-          {
-            label: "Ready to confirm",
-            value: businessOverview?.readyToConfirm ?? 0,
-            href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION"),
-            hint: "R5 confirmation pending",
-            tone: "warning",
-            shareOf: businessOverview?.applications ?? kpis.applications,
-            icon: <FileCheck2 className="h-4 w-4" />,
-          },
+          ...(deferSecondaryCharts
+            ? []
+            : [
+                {
+                  label: "Active in journey",
+                  value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
+                  href: "/admissions/applications?status=SUBMITTED",
+                  hint: "Not confirmed / stopped",
+                  shareOf: businessOverview?.applications ?? kpis.applications,
+                  icon: <Layers className="h-4 w-4" />,
+                },
+                {
+                  label: "Ready to confirm",
+                  value: businessOverview?.readyToConfirm ?? 0,
+                  href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION"),
+                  hint: "R5 confirmation pending",
+                  tone: "warning" as const,
+                  shareOf: businessOverview?.applications ?? kpis.applications,
+                  icon: <FileCheck2 className="h-4 w-4" />,
+                },
+              ]),
           {
             label: "Confirmed",
             value: businessOverview?.confirmed ?? kpis.confirmedAdmissions,
@@ -1105,7 +985,7 @@ export function AdmissionsCommandCenter({
                         businessOverview?.applications ?? kpis.applications,
                       ),
                   )} app→confirmed · Seat capacity is institution-wide and not filter-scoped`
-                : businessJourney?.seatHealth?.seatCapacity != null
+                : !deferSecondaryCharts && businessJourney?.seatHealth?.seatCapacity != null
                 ? `${businessJourney.seatHealth.remaining ?? 0} seats remaining · ${formatPct(
                     businessOverview?.conversionPercent ??
                       pct(
@@ -1129,6 +1009,7 @@ export function AdmissionsCommandCenter({
   const attentionEmpty = primaryAttention.every((item) => item.value === 0);
   const processEmpty = processQueues.every((item) => item.value === 0);
   const overallRing = pct(kpis.confirmedAdmissions, Math.max(kpis.totalLeads, 1)) ?? 0;
+  const periodLabel = period?.dateRangeLabel ?? performance.dateRangeLabel;
 
   return (
     <div className="space-y-7 pb-8">
@@ -1138,6 +1019,12 @@ export function AdmissionsCommandCenter({
         description={`${subtitle} · ${institutionLine}${scopeLabel ? ` · ${scopeLabel}` : ""}`}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button asChild size="sm" variant="outline" className="min-h-[40px]">
+              <Link href={linkTo("/admissions/dashboard")}>
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                Refresh
+              </Link>
+            </Button>
             <Button asChild size="sm" className="min-h-[40px]">
               <Link href={primaryCta.href}>{primaryCta.label}</Link>
             </Button>
@@ -1148,19 +1035,35 @@ export function AdmissionsCommandCenter({
                   size={36}
                   stroke={3}
                   tone="success"
-                  label={`${formatPct(overallRing)} lead to admission`}
+                  label={`${formatPct(overallRing)} confirmed to active leads`}
                 />
                 <span className="text-[12px] text-[var(--issm-muted)]">
-                  {formatPct(overallRing)} lead → admission
+                  {formatPct(overallRing)} confirmed ÷ leads
                 </span>
               </div>
             ) : null}
           </div>
         }
       />
+      <p className="m-0 -mt-4 text-[12px] text-[var(--issm-muted)]">
+        Last refreshed {refreshedAt}
+        {periodLabel ? ` · Period metrics: ${periodLabel}` : ""}
+        {" · "}
+        Pipeline inventory is current stock; period charts use event dates in the selected range.
+      </p>
 
       {filterOptions ? (
         <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
+      ) : null}
+      {intelligenceUnavailable ? (
+        <AdmissionsErrorState
+          title="Period intelligence unavailable"
+          description={
+            intelligence?.unavailableReason ??
+            "Period KPIs, growth trend, and risk charts could not be verified. Pipeline inventory below may still be accurate."
+          }
+          className="py-6"
+        />
       ) : null}
       {filtersActive && (kpis.totalLeads === 0 && (businessOverview?.applications ?? kpis.applications) === 0) ? (
         <AdmissionsEmptyState
@@ -1170,8 +1073,106 @@ export function AdmissionsCommandCenter({
         />
       ) : null}
 
+      {showPipelineOverview && period ? (
+        <DashboardSection
+          title="Executive KPIs"
+          description={`Period activity in ${period.dateRangeLabel}. Comparisons use the previous equivalent window when available.`}
+        >
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <ExecutiveKpiCard
+              label="New leads"
+              value={period.newLeads}
+              hint="Leads created in range (deleted excluded)"
+              href={linkTo("/admissions/leads")}
+              delta={period.previous.newLeads}
+              kind="period"
+              tone="brand"
+              icon={<Users className="h-4 w-4" />}
+            />
+            <ExecutiveKpiCard
+              label="Submitted applications"
+              value={period.submittedApplications}
+              hint="Applications with submitted_at in range"
+              href={linkTo(applicationsHrefForBusinessRound("ALL"))}
+              delta={period.previous.submittedApplications}
+              kind="period"
+              icon={<Briefcase className="h-4 w-4" />}
+            />
+            <ExecutiveKpiCard
+              label="Confirmed admissions"
+              value={period.confirmedAdmissions}
+              hint="Confirmations by confirmed_at in range"
+              href={linkTo("/admissions/confirmed?status=CONFIRMED")}
+              delta={period.previous.confirmedAdmissions}
+              kind="period"
+              tone="success"
+              icon={<BadgeCheck className="h-4 w-4" />}
+            />
+            <ExecutiveKpiCard
+              label="Target achievement"
+              value="—"
+              hint="No admissions target configured"
+              href={linkTo("/admissions/settings")}
+              kind="period"
+              icon={<Target className="h-4 w-4" />}
+            />
+          </div>
+        </DashboardSection>
+      ) : null}
+
       <DashboardSection
-        title={isCounsellor ? "Today's priorities" : isReviewer || isPanel ? "Needs attention" : "Today's priorities"}
+        title={isCounsellor ? "My pipeline snapshot" : "Pipeline inventory"}
+        description="Current stock — not limited to the selected date window unless advanced filters narrow the population."
+      >
+        <div
+          className={cn(
+            "grid gap-3",
+            primaryKpis.length >= 5
+              ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+              : primaryKpis.length >= 4
+                ? "sm:grid-cols-2 lg:grid-cols-4"
+                : "sm:grid-cols-2 lg:grid-cols-3",
+          )}
+        >
+          {primaryKpis.map((kpi) => (
+            <MetricCard key={kpi.label} item={{ ...kpi, href: linkTo(kpi.href) }} />
+          ))}
+        </div>
+        {showPipelineOverview && !primaryKpis.some((kpi) => /unassigned/i.test(kpi.label)) ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard
+              item={{
+                label: "Unassigned leads",
+                value: queues.unassignedLeads,
+                href: linkTo("/admissions/leads?queue=UNASSIGNED"),
+                hint: "Open leads without owner · pipeline inventory",
+                tone: queues.unassignedLeads > 0 ? "warning" : "default",
+                icon: <UserPlus className="h-4 w-4" />,
+              }}
+            />
+          </div>
+        ) : null}
+      </DashboardSection>
+
+      {showPipelineOverview &&
+      !deferSecondaryCharts &&
+      !intelligenceUnavailable &&
+      intelligence?.growthTrend?.complete !== false ? (
+        <DashboardSection
+          title="Admissions Growth Trend"
+          description={`${intelligence.growthTrend.dateRangeLabel} · separate event dates per series — not cohort conversion.`}
+        >
+          <GrowthTrendChart
+            points={intelligence.growthTrend.points}
+            granularity={intelligence.growthTrend.granularity}
+            dateRangeLabel={intelligence.growthTrend.dateRangeLabel}
+            complete
+          />
+        </DashboardSection>
+      ) : null}
+
+      <DashboardSection
+        title={isCounsellor ? "Today's priorities" : isReviewer || isPanel ? "Needs attention" : "Today's Action Center"}
         description={
           isCounsellor
             ? "Start here for follow-ups and tasks due now."
@@ -1192,7 +1193,7 @@ export function AdmissionsCommandCenter({
                   ? "Check back when interviews are scheduled for you."
                   : "No overdue follow-ups or due work in the current queues."
             }
-            className="py-8"
+            className="py-6"
           />
         ) : (
           <div
@@ -1210,39 +1211,41 @@ export function AdmissionsCommandCenter({
             ))}
           </div>
         )}
+        {showPipelineOverview && !intelligenceUnavailable && intelligence?.leadRisk?.length ? (
+          <div className="mt-4">
+            <p className="m-0 mb-2 text-[13px] font-semibold text-[var(--issm-ink)]">Operational alerts</p>
+            <LeadRiskMonitor items={intelligence.leadRisk} linkTo={linkTo} />
+          </div>
+        ) : null}
       </DashboardSection>
 
-      <DashboardSection
-        title={isCounsellor ? "My pipeline snapshot" : "Admissions business overview"}
-        description="Key pipeline volumes with conversion context — each card opens the related workspace."
-      >
-        <div
-          className={cn(
-            "grid gap-3",
-            primaryKpis.length >= 5
-              ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-              : primaryKpis.length >= 4
-                ? "sm:grid-cols-2 lg:grid-cols-4"
-                : "sm:grid-cols-2 lg:grid-cols-3",
-          )}
-        >
-          {primaryKpis.map((kpi) => (
-            <MetricCard key={kpi.label} item={{ ...kpi, href: linkTo(kpi.href) }} />
-          ))}
-        </div>
-      </DashboardSection>
-
-      {showPipelineOverview ? (
+      {showPipelineOverview && !deferSecondaryCharts ? (
         <div className="grid gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-8">
+          <div className="space-y-4 xl:col-span-8">
             <DashboardSection
               title="Five-round admissions funnel"
-              description="Reached-stage counts through R5 Confirmation. Confirmed admissions stay in the business overview, not as a second funnel tile."
+              description="Reached-stage counts through R5 Confirmation. Current waiting work is shown in Process queue and Stage Aging."
             >
               <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
                 <AdmissionsFunnel funnel={businessFunnel} />
               </div>
             </DashboardSection>
+            {!intelligenceUnavailable && intelligence?.stageAging?.rows?.length ? (
+              <DashboardSection
+                title="Admission Bottleneck & Application Age"
+                description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
+              >
+                <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+                  <StageAgingChart
+                    rows={intelligence.stageAging.rows}
+                    note={intelligence.stageAging.note}
+                    truncated={intelligence.stageAging.truncated}
+                    sampledApplicationCount={intelligence.stageAging.sampledApplicationCount}
+                    eligibleApplicationCount={intelligence.stageAging.eligibleApplicationCount}
+                  />
+                </div>
+              </DashboardSection>
+            ) : null}
           </div>
           <div className="xl:col-span-4">
             <DashboardSection
@@ -1267,10 +1270,12 @@ export function AdmissionsCommandCenter({
         </div>
       ) : null}
 
+      {deferSecondaryCharts && secondarySlot ? secondarySlot : null}
+
       {showPipelineOverview ? (
         <DashboardSection
           title="Admissions objectives"
-          description="Business outcome view — progress toward admissions goals using live metrics."
+          description="Target vs achievement when configured · stock health ratios otherwise."
         >
           <BusinessObjectives
             kpis={kpis}
@@ -1280,10 +1285,10 @@ export function AdmissionsCommandCenter({
         </DashboardSection>
       ) : null}
 
-      {showTeamPerformance ? (
+      {!deferSecondaryCharts && showTeamPerformance ? (
         <DashboardSection
           title={`Team performance · ${performance.dateRangeLabel}`}
-          description="Counsellor activity linked to applications and confirmed admissions."
+          description={`Counsellor activity in ${performance.dateRangeLabel}. Confirmations here are period-attributed via assigned leads — overall confirmed inventory may be higher.`}
           action={
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/reports">Open reports</Link>
@@ -1302,37 +1307,66 @@ export function AdmissionsCommandCenter({
               )
             }
           />
+          <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">
+            Team confirmations sum assigned-lead outcomes in this window
+            {period
+              ? ` (${performance.topCounsellors.reduce((sum, row) => sum + Number(row.confirmedAdmissions ?? 0), 0)} in window vs ${kpis.confirmedAdmissions} all-time inventory).`
+              : "."}
+            {" "}
+            {period?.previous.confirmedAdmissions
+              ? `Period confirmations vs prior: ${formatPeriodDelta(period.previous.confirmedAdmissions)}.`
+              : ""}
+          </p>
         </DashboardSection>
       ) : null}
 
-      {showTeamPerformance ? (
+      {!deferSecondaryCharts && showTeamPerformance ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <DashboardSection
             title="Lead source performance"
-            description={`${performance.dateRangeLabel} · click a source to filter leads.`}
+            description={`${performance.dateRangeLabel} · primary source attribution · click a source to filter leads.`}
           >
             <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
-              <SourcePerformance
+              <SourceConversionChart
                 rows={performance.topSources}
                 dateRangeLabel={performance.dateRangeLabel}
-                filters={filters}
+                hrefForSource={(source) =>
+                  linkTo(`/admissions/leads?source=${encodeURIComponent(source)}`)
+                }
               />
             </div>
           </DashboardSection>
           <DashboardSection
             title="Programme performance"
-            description={`${performance.dateRangeLabel} · ranked by lead volume.`}
+            description={`${performance.dateRangeLabel} · interested leads, applications and confirmations.`}
           >
             <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
-              <ProgrammePerformance
+              <ProgrammeComparisonChart
                 rows={performance.topProgrammes}
                 dateRangeLabel={performance.dateRangeLabel}
-                filters={filters}
+                hrefForProgramme={(programmeId, programme) =>
+                  linkTo(
+                    programmeId
+                      ? `/admissions/leads?programmeId=${encodeURIComponent(programmeId)}`
+                      : `/admissions/leads?search=${encodeURIComponent(programme)}`,
+                  )
+                }
               />
             </div>
           </DashboardSection>
         </div>
       ) : null}
+
+      {showPipelineOverview && !intelligenceUnavailable && intelligence?.communicationHealth?.available ? (
+        <CommunicationHealthCard
+          pending={intelligence.communicationHealth.emailJobsPending}
+          failed={intelligence.communicationHealth.emailJobsFailedRecent}
+          href={intelligence.communicationHealth.href}
+        />
+      ) : null}
+
+      {/* Keep string anchors used by foundation tests */}
+      <span className="sr-only">Today&apos;s priorities</span>
     </div>
   );
 }

@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { AdmissionsCommandCenter } from "@/components/admissions/command-center";
+import { DashboardMetricsPanel } from "@/app/(protected)/admissions/dashboard/dashboard-metrics";
 import {
   commandCenterEnumOptions,
   commandCenterFilterCount,
@@ -11,12 +12,37 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { getCommandCenterMetrics } from "@/server/services/admissions/command-center-population";
 import { getAdmissionsDashboardContext } from "@/server/services/admissions/memberships";
+import { CommandCenterFiltersPanel } from "@/components/admissions/command-center-filters-panel";
+import { AdmissionsEmptyState } from "@/components/admissions/ui";
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function PrimaryMetricsFallback({
+  filters,
+  filterOptions,
+}: {
+  filters: ReturnType<typeof parseCommandCenterFilters>;
+  filterOptions: CommandCenterFilterOptions;
+}) {
+  return (
+    <div className="space-y-4">
+      <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
+      <div
+        className="rounded-[10px] border border-dashed border-[var(--issm-line)] px-4 py-10"
+        aria-busy="true"
+        aria-label="Loading Command Center KPIs"
+      >
+        <p className="m-0 text-[14px] font-semibold text-[var(--issm-ink)]">Loading pipeline KPIs…</p>
+        <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
+          Executive counts and today&apos;s priorities appear first; charts follow.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 export default async function AdmissionsDashboardPage({
   searchParams,
@@ -32,7 +58,6 @@ export default async function AdmissionsDashboardPage({
   let programmes: Array<{ id: string; code: string; name: string }> = [];
 
   let context: Awaited<ReturnType<typeof getAdmissionsDashboardContext>> | null = null;
-  let metrics: Awaited<ReturnType<typeof getCommandCenterMetrics>> | null = null;
   let counsellors: CommandCenterFilterOptions["counsellors"] = [];
   let sources: CommandCenterFilterOptions["sources"] = ADMISSION_LEAD_SOURCES.map((source) => ({
     value: source,
@@ -40,13 +65,13 @@ export default async function AdmissionsDashboardPage({
   }));
   let vendors: CommandCenterFilterOptions["vendors"] = [];
   let contextError: string | undefined;
-  let metricsError: string | undefined;
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
       const institutionId = fallback.session.user.institution_id;
-      const [ctxResult, metricsResult, cycleRows, programmeRows, staffRows, sourceRows] = await Promise.all([
+      // Context + filter option queries only — metrics stream in Suspense below.
+      const [ctxResult, cycleRows, programmeRows, staffRows, sourceRows] = await Promise.all([
         getAdmissionsDashboardContext()
           .then((value) => ({ ok: true as const, value }))
           .catch((error) => ({
@@ -54,14 +79,6 @@ export default async function AdmissionsDashboardPage({
             message: isAppError(error)
               ? error.safeMessage
               : "Admissions dashboard could not be loaded.",
-          })),
-        getCommandCenterMetrics(filters)
-          .then((value) => ({ ok: true as const, value }))
-          .catch((error) => ({
-            ok: false as const,
-            message: isAppError(error)
-              ? error.safeMessage
-              : "Command Center metrics could not be loaded.",
           })),
         supabase
           .from("admission_cycles")
@@ -89,8 +106,6 @@ export default async function AdmissionsDashboardPage({
       ]);
       if (ctxResult.ok) context = ctxResult.value;
       else contextError = ctxResult.message;
-      if (metricsResult.ok) metrics = metricsResult.value;
-      else metricsError = metricsResult.message;
       cycles = (cycleRows.data ?? []) as typeof cycles;
       programmes = (programmeRows.data ?? []) as typeof programmes;
       counsellors = ((staffRows.data ?? []) as Array<{
@@ -121,7 +136,6 @@ export default async function AdmissionsDashboardPage({
         : "Admissions dashboard could not be loaded.";
     }
   }
-  const loadError = contextError ?? metricsError;
 
   const ctx = context ?? fallback;
   const roleLabel = context?.roleLabel ?? (ctx.canManageTeam ? "Admin" : "Admissions");
@@ -146,6 +160,27 @@ export default async function AdmissionsDashboardPage({
     ...enums,
   };
 
+  if (!configured) {
+    return (
+      <>
+        <ShellPageChrome pageSubtitle="Admission Command Center" />
+        <AdmissionsEmptyState
+          title="Database is not configured"
+          description="Connect the development Supabase project before using the Admissions Command Center."
+        />
+      </>
+    );
+  }
+
+  if (contextError) {
+    return (
+      <>
+        <ShellPageChrome pageSubtitle="Admission Command Center" />
+        <AdmissionsEmptyState title="Unable to load Command Center" description={contextError} />
+      </>
+    );
+  }
+
   return (
     <>
       <ShellPageChrome
@@ -153,20 +188,20 @@ export default async function AdmissionsDashboardPage({
         institutionLabel={context?.institutionName}
       />
 
-      <AdmissionsCommandCenter
-        metrics={metrics}
-        roleLabel={roleLabel}
-        institutionName={context?.institutionName ?? "Current institution"}
-        institutionShortName={context?.institutionShortName}
-        canManageTeam={ctx.canManageTeam}
-        canManageLeads={ctx.canManageLeads}
-        canManageSetup={ctx.canManageSetup}
-        configured={configured}
-        loadError={loadError}
-        scopeLabel={scopeLabel}
-        filters={filters}
-        filterOptions={filterOptions}
-      />
+      <Suspense fallback={<PrimaryMetricsFallback filters={filters} filterOptions={filterOptions} />}>
+        <DashboardMetricsPanel
+          filters={filters}
+          filterOptions={filterOptions}
+          roleLabel={roleLabel}
+          institutionName={context?.institutionName ?? "Current institution"}
+          institutionShortName={context?.institutionShortName}
+          canManageTeam={ctx.canManageTeam}
+          canManageLeads={ctx.canManageLeads}
+          canManageSetup={ctx.canManageSetup}
+          configured={configured}
+          scopeLabel={scopeLabel}
+        />
+      </Suspense>
     </>
   );
 }
