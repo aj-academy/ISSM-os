@@ -41,16 +41,19 @@ export function ClickableSurface({
   children,
   className,
   ariaLabel,
+  "data-testid": dataTestId,
 }: {
   href: string;
   children: ReactNode;
   className?: string;
   ariaLabel?: string;
+  "data-testid"?: string;
 }) {
   return (
     <Link
       href={href}
       aria-label={ariaLabel}
+      data-testid={dataTestId}
       className={cn(
         "issm-adm-focus-ring group relative block min-h-[44px] rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] no-underline shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition duration-150 ease-out",
         "hover:-translate-y-0.5 hover:border-[var(--issm-brand)]/40 hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)]",

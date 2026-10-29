@@ -174,18 +174,29 @@ export function parseCommandCenterFilters(input: SearchInput): CommandCenterFilt
   };
 }
 
+/**
+ * Dimension filters that narrow the stock population (programme, counsellor, etc.).
+ * Date preset alone does not — stock KPIs stay institution-wide while period charts
+ * and performance rankings follow the selected window via the reporting path.
+ */
+export function hasAdvancedCommandCenterFilters(filters: CommandCenterFilters): boolean {
+  return (
+    filters.cycleIds.length > 0 ||
+    filters.programmeIds.length > 0 ||
+    filters.counsellorIds.length > 0 ||
+    filters.sources.length > 0 ||
+    filters.vendorIds.length > 0 ||
+    filters.leadStatuses.length > 0 ||
+    filters.stages.length > 0 ||
+    filters.applicationStatuses.length > 0 ||
+    filters.outcomes.length > 0 ||
+    filters.unassigned
+  );
+}
+
 export function isCommandCenterFilterEmpty(filters: CommandCenterFilters): boolean {
   return (
-    filters.cycleIds.length === 0 &&
-    filters.programmeIds.length === 0 &&
-    filters.counsellorIds.length === 0 &&
-    filters.sources.length === 0 &&
-    filters.vendorIds.length === 0 &&
-    filters.leadStatuses.length === 0 &&
-    filters.stages.length === 0 &&
-    filters.applicationStatuses.length === 0 &&
-    filters.outcomes.length === 0 &&
-    !filters.unassigned &&
+    !hasAdvancedCommandCenterFilters(filters) &&
     filters.datePreset === COMMAND_CENTER_DEFAULT_DATE_PRESET &&
     !filters.from &&
     !filters.to
@@ -381,9 +392,30 @@ export type CommandCenterApplicationRow = {
   programmeId: string | null;
   cycleId: string | null;
   createdAt: string;
+  submittedAt: string | null;
+  confirmedAt: string | null;
   currentRound: string | null;
   confirmationStatus: string | null;
 };
+
+/** Submission activity has a business-event date only when submitted_at is present. */
+export function applicationSubmissionEventAt(
+  application: CommandCenterApplicationRow,
+): string | null {
+  return application.submittedAt;
+}
+
+/** Confirmation activity requires both a confirmed outcome and its business-event date. */
+export function applicationConfirmationEventAt(
+  application: CommandCenterApplicationRow,
+): string | null {
+  return application.confirmationStatus === "CONFIRMED" ? application.confirmedAt : null;
+}
+
+/** Aging may fall back to record creation because it needs a clock for every application. */
+export function applicationAgeClockAt(application: CommandCenterApplicationRow): string {
+  return application.submittedAt ?? application.createdAt;
+}
 
 export type CommandCenterOfferingRef = {
   programmeId: string | null;
@@ -462,7 +494,7 @@ export function applyCommandCenterPopulation(input: {
     ) {
       return false;
     }
-    if (!inRange(app.createdAt)) return false;
+    if (!inRange(app.submittedAt ?? app.createdAt)) return false;
     return true;
   };
 

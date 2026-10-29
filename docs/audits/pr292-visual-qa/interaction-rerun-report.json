@@ -1,0 +1,49 @@
+{
+  "base": "http://127.0.0.1:3010",
+  "qaTarget": "wfjfqrhrvfxhtehipnwv",
+  "interactions": {
+    "programme": {
+      "empty": false,
+      "legendText": {},
+      "ms": 8485,
+      "url": "http://127.0.0.1:3010/admissions/dashboard?programmeId=ebe735b2-1fcb-4874-8d18-450485246c74",
+      "hasCommandCenter": true
+    },
+    "counsellor": {
+      "empty": false,
+      "legendText": {},
+      "ms": 7728,
+      "url": "http://127.0.0.1:3010/admissions/dashboard?counsellorId=323a4a40-f5d1-45cb-ac29-ec08474dd403",
+      "hasCommandCenter": true
+    },
+    "leadSource": {
+      "empty": false,
+      "legendText": {},
+      "ms": 7880,
+      "url": "http://127.0.0.1:3010/admissions/dashboard?source=OTHER",
+      "hasCommandCenter": true
+    },
+    "executiveKpiClick": {
+      "href": "/admissions/leads",
+      "ms": 11450,
+      "landed": "http://127.0.0.1:3010/admissions/leads"
+    },
+    "operationalAlertClick": {
+      "href": "/admissions/leads?queue=UNASSIGNED",
+      "ms": 2723,
+      "landed": "http://127.0.0.1:3010/admissions/leads?queue=UNASSIGNED"
+    },
+    "funnelStageClick": {
+      "href": "/admissions/applications",
+      "ms": 2504,
+      "landed": "http://127.0.0.1:3010/admissions/applications"
+    },
+    "kpiSelector": {
+      "executiveKpiCount": 4,
+      "legacyMainScopedCount": 0,
+      "diagnosis": "selector_issue_no_main_landmark"
+    }
+  },
+  "defects": [],
+  "pass": true
+}

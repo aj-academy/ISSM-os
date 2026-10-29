@@ -261,7 +261,12 @@ export async function listLeads(
     suppressProgramme?: boolean;
     suppressCreated?: boolean;
   } | null,
-) {
+): Promise<{
+  rows: AdmissionLeadListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
@@ -275,40 +280,57 @@ export async function listLeads(
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const timeZone = await getInstitutionTimezone(institutionId);
 
-  let request = supabase
+  // Separate exact count (id-only) from the joined page select so Postgres does not
+  // count through embeds — a common cause of statement timeouts (57014) under load.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  let countRequest: any = supabase
     .from("admission_leads")
-    .select(LEAD_LIST_SELECT, { count: "exact" })
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .is("deleted_at", null);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  let request: any = supabase
+    .from("admission_leads")
+    .select(LEAD_LIST_SELECT)
     .eq("institution_id", institutionId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .range(from, from + query.pageSize - 1);
 
+  const applyBoth = (fn: (q: typeof request) => typeof request) => {
+    request = fn(request);
+    countRequest = fn(countRequest);
+  };
+
   if (drillDown && drillDown.leadIds.length > 0) {
-    request = request.in("id", [...new Set(drillDown.leadIds)]);
+    const ids = [...new Set(drillDown.leadIds)];
+    applyBoth((q) => q.in("id", ids));
   }
 
   if (query.queue === "MY" || query.mine) {
-    request = request.eq("assigned_to_user_id", ctx.session.user.id);
+    applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
   } else if (query.queue === "UNASSIGNED") {
-    request = request.is("assigned_to_user_id", null);
+    applyBoth((q) => q.is("assigned_to_user_id", null));
   } else if (query.assignedToUserId) {
-    request = request.eq("assigned_to_user_id", query.assignedToUserId);
+    applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId));
   }
 
   const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   if (query.queue === "QUALIFIED") {
-    request = request.eq("status", "QUALIFIED");
+    applyBoth((q) => q.eq("status", "QUALIFIED"));
   } else if (query.queue === "CONVERTED") {
-    request = request.eq("status", "CONVERTED");
+    applyBoth((q) => q.eq("status", "CONVERTED"));
   } else if (query.queue === "UNASSIGNED") {
-    request = request.in("status", openStatusesForQueue);
+    applyBoth((q) => q.in("status", openStatusesForQueue));
   } else if (query.status !== "ALL" && !drillDown?.suppressStatus) {
-    request = request.eq("status", query.status);
+    applyBoth((q) => q.eq("status", query.status));
   }
 
-  if (query.source !== "ALL" && !drillDown?.suppressSource) request = request.eq("source", query.source);
+  if (query.source !== "ALL" && !drillDown?.suppressSource) {
+    applyBoth((q) => q.eq("source", query.source));
+  }
   if (query.closingSource && query.closingSource !== "ALL") {
-    // Resolve closing source code → id when column is present (post-migration).
     const { data: closingSourceRow } = await supabase
       .from("admission_lead_sources")
       .select("id")
@@ -316,18 +338,20 @@ export async function listLeads(
       .ilike("code", query.closingSource)
       .maybeSingle();
     if (closingSourceRow?.id) {
-      request = request.eq("closing_source_id", closingSourceRow.id);
+      applyBoth((q) => q.eq("closing_source_id", closingSourceRow.id));
     }
   }
-  if (query.programmeId && !drillDown?.suppressProgramme) request = request.eq("programme_id", query.programmeId);
+  if (query.programmeId && !drillDown?.suppressProgramme) {
+    applyBoth((q) => q.eq("programme_id", query.programmeId));
+  }
   if (query.journey === "NOT_APPLIED") {
-    request = request.is("converted_application_id", null);
+    applyBoth((q) => q.is("converted_application_id", null));
   } else if (query.journey === "HAS_APPLICATION") {
-    request = request.not("converted_application_id", "is", null);
+    applyBoth((q) => q.not("converted_application_id", "is", null));
   }
   if (query.campaign) {
     const campaignTerm = sanitizeSearchTerm(query.campaign);
-    request = request.ilike("external_form_or_campaign", `%${campaignTerm}%`);
+    applyBoth((q) => q.ilike("external_form_or_campaign", `%${campaignTerm}%`));
   }
 
   const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
@@ -340,8 +364,8 @@ export async function listLeads(
         new Date(),
         timeZone,
       );
-  if (createdRange.from) request = request.gte("created_at", createdRange.from);
-  if (createdRange.to) request = request.lte("created_at", createdRange.to);
+  if (createdRange.from) applyBoth((q) => q.gte("created_at", createdRange.from));
+  if (createdRange.to) applyBoth((q) => q.lte("created_at", createdRange.to));
 
   const activityRange = resolveDateRangePreset(
     query.activityPreset,
@@ -350,8 +374,8 @@ export async function listLeads(
     new Date(),
     timeZone,
   );
-  if (activityRange.from) request = request.gte("updated_at", activityRange.from);
-  if (activityRange.to) request = request.lte("updated_at", activityRange.to);
+  if (activityRange.from) applyBoth((q) => q.gte("updated_at", activityRange.from));
+  if (activityRange.to) applyBoth((q) => q.lte("updated_at", activityRange.to));
 
   const followUpRange = resolveDateRangePreset(
     query.followUpPreset,
@@ -361,9 +385,9 @@ export async function listLeads(
     timeZone,
   );
   if (followUpRange.from || followUpRange.to) {
-    request = request.not("next_follow_up_at", "is", null);
-    if (followUpRange.from) request = request.gte("next_follow_up_at", followUpRange.from);
-    if (followUpRange.to) request = request.lte("next_follow_up_at", followUpRange.to);
+    applyBoth((q) => q.not("next_follow_up_at", "is", null));
+    if (followUpRange.from) applyBoth((q) => q.gte("next_follow_up_at", followUpRange.from));
+    if (followUpRange.to) applyBoth((q) => q.lte("next_follow_up_at", followUpRange.to));
   }
 
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
@@ -376,21 +400,21 @@ export async function listLeads(
   const todayEnd = todayRange.toIso!;
 
   if (query.queue === "OVERDUE" || query.followUpDue === "OVERDUE") {
-    request = request
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .lt("next_follow_up_at", todayStart);
+    applyBoth((q) =>
+      q.in("status", openStatuses).not("next_follow_up_at", "is", null).lt("next_follow_up_at", todayStart),
+    );
   } else if (query.queue === "NEEDS_FOLLOW_UP" || query.followUpDue === "TODAY") {
-    request = request
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .gte("next_follow_up_at", todayStart)
-      .lte("next_follow_up_at", todayEnd);
+    applyBoth((q) =>
+      q
+        .in("status", openStatuses)
+        .not("next_follow_up_at", "is", null)
+        .gte("next_follow_up_at", todayStart)
+        .lte("next_follow_up_at", todayEnd),
+    );
   } else if (query.followUpDue === "UPCOMING") {
-    request = request
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .gt("next_follow_up_at", todayEnd);
+    applyBoth((q) =>
+      q.in("status", openStatuses).not("next_follow_up_at", "is", null).gt("next_follow_up_at", todayEnd),
+    );
   }
 
   if (query.search) {
@@ -399,16 +423,21 @@ export async function listLeads(
       ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"],
       term,
     );
-    if (filters) request = request.or(filters);
+    if (filters) applyBoth((q) => q.or(filters));
   }
 
-  const { data, error, count } = await request;
-  if (error) {
-    logger.error("Admissions lead list failed", { code: error.code ?? "UNKNOWN" });
+  const [{ data, error }, { count, error: countError }] = await Promise.all([
+    request,
+    countRequest,
+  ]);
+  if (error || countError) {
+    logger.error("Admissions lead list failed", {
+      code: error?.code ?? countError?.code ?? "UNKNOWN",
+    });
     throw new AppError("INTERNAL_ERROR");
   }
   return {
-    rows: (data ?? []).map((row) => mapLeadRow(row as Record<string, unknown>)),
+    rows: (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row)),
     total: count ?? 0,
     page: query.page,
     pageSize: query.pageSize,
@@ -425,22 +454,79 @@ export async function countLeadQueues(
     suppressCreated?: boolean;
   } | null,
 ) {
-  const queues = [
-    "ALL",
-    "MY",
-    "UNASSIGNED",
-    "NEEDS_FOLLOW_UP",
-    "OVERDUE",
-    "QUALIFIED",
-    "CONVERTED",
-  ] as const;
-  const results = await Promise.all(
-    queues.map(async (queue) => {
-      const listed = await listLeads({ page: 1, pageSize: 1, queue }, drillDown);
-      return [queue, listed.total] as const;
-    }),
-  );
-  return Object.fromEntries(results) as Record<(typeof queues)[number], number>;
+  // Head-only id counts (no joined list select). Avoids 7× listLeads under load (57014).
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  assertNotVendorCrmReader(ctx.admissionsRole);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const { resolveInstitutionDateRange } = await import("@/lib/admissions/institution-date-range");
+  const timeZone = await getInstitutionTimezone(institutionId);
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
+  const todayStart = todayRange.fromIso!;
+  const todayEnd = todayRange.toIso!;
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+
+  if (drillDown && drillDown.leadIds.length === 0) {
+    return {
+      ALL: 0,
+      MY: 0,
+      UNASSIGNED: 0,
+      NEEDS_FOLLOW_UP: 0,
+      OVERDUE: 0,
+      QUALIFIED: 0,
+      CONVERTED: 0,
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  const base = (): any => {
+    let q = supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null);
+    if (drillDown && drillDown.leadIds.length > 0) {
+      q = q.in("id", [...new Set(drillDown.leadIds)]);
+    }
+    return q;
+  };
+
+  const [
+    { count: all },
+    { count: mine },
+    { count: unassigned },
+    { count: needsFollowUp },
+    { count: overdue },
+    { count: qualified },
+    { count: converted },
+  ] = await Promise.all([
+    base(),
+    base().eq("assigned_to_user_id", ctx.session.user.id),
+    base().is("assigned_to_user_id", null).in("status", openStatuses),
+    base()
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gte("next_follow_up_at", todayStart)
+      .lte("next_follow_up_at", todayEnd),
+    base()
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .lt("next_follow_up_at", todayStart),
+    base().eq("status", "QUALIFIED"),
+    base().eq("status", "CONVERTED"),
+  ]);
+
+  return {
+    ALL: all ?? 0,
+    MY: mine ?? 0,
+    UNASSIGNED: unassigned ?? 0,
+    NEEDS_FOLLOW_UP: needsFollowUp ?? 0,
+    OVERDUE: overdue ?? 0,
+    QUALIFIED: qualified ?? 0,
+    CONVERTED: converted ?? 0,
+  };
 }
 
 export async function getLead(leadId: string) {
