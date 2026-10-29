@@ -26,7 +26,7 @@ function revalidateVendorAdmin() {
 
 export async function upsertAdmissionVendorAction(formData: FormData): Promise<ActionResult> {
   try {
-    await upsertAdmissionVendor({
+    const vendor = await upsertAdmissionVendor({
       id: String(formData.get("id") || "") || undefined,
       code: formData.get("code"),
       name: formData.get("name"),
@@ -34,7 +34,13 @@ export async function upsertAdmissionVendorAction(formData: FormData): Promise<A
       status: String(formData.get("status") || "ACTIVE") || "ACTIVE",
     });
     revalidateVendorAdmin();
-    return { ok: true, message: "Vendor saved." };
+    const isCreate = !String(formData.get("id") || "").trim();
+    return {
+      ok: true,
+      message: isCreate
+        ? `Vendor created. Code ${vendor.code} was assigned automatically.`
+        : "Vendor saved.",
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

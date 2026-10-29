@@ -84,16 +84,23 @@ export function VendorsAdminWorkspace({
             </h2>
             {selected ? <input type="hidden" name="id" value={selected.id} /> : null}
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-semibold">
-                Code
-                <input
-                  name="code"
-                  required
-                  defaultValue={selected?.code ?? ""}
-                  className="mt-1 h-9 w-full rounded-md border border-[#d7e0ea] px-2"
-                />
-              </label>
-              <label className="text-xs font-semibold">
+              {selected ? (
+                <label className="text-xs font-semibold">
+                  Code
+                  <input
+                    name="code"
+                    readOnly
+                    value={selected.code}
+                    className="mt-1 h-9 w-full rounded-md border border-[#d7e0ea] bg-[#f7fafc] px-2 text-[var(--issm-muted)]"
+                  />
+                </label>
+              ) : (
+                <p className="sm:col-span-2 m-0 text-xs text-[var(--issm-muted)]">
+                  Vendor code is assigned automatically on create (for example{" "}
+                  <span className="font-semibold">VP-000001</span>).
+                </p>
+              )}
+              <label className={`text-xs font-semibold ${selected ? "" : "sm:col-span-2"}`}>
                 Name
                 <input
                   name="name"

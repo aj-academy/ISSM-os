@@ -5,18 +5,32 @@ import { AppError } from "@/lib/errors/app-error";
 import { zodFieldErrors } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { canManageAdmissionVendors, assertCanManageAdmissionVendors } from "@/lib/admissions/access";
+import { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { AdmissionVendor, VendorMasterStatus } from "@/types/vendor-portal";
 
+export { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
+
+const vendorCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, underscore or hyphen.");
+
 const vendorUpsertSchema = z.object({
   id: z.string().uuid().optional(),
-  code: z
-    .string()
-    .trim()
-    .min(2)
-    .max(40)
-    .regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, underscore or hyphen."),
+  /** Optional on create — server assigns VP-######. Kept stable on update. */
+  code: z.preprocess(
+    (v) => (v == null || v === "" ? undefined : String(v).trim()),
+    z
+      .string()
+      .min(2)
+      .max(40)
+      .regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, underscore or hyphen.")
+      .optional(),
+  ),
   name: z.string().trim().min(2).max(120),
   contactEmail: z
     .string()
@@ -27,6 +41,31 @@ const vendorUpsertSchema = z.object({
     .transform((v) => v || null),
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
 });
+
+async function allocateAdmissionVendorCode(
+  service: ReturnType<typeof createServiceRoleClient>,
+  institutionId: string,
+): Promise<string> {
+  const { data, error } = await service
+    .from("admission_vendors")
+    .select("code")
+    .eq("institution_id", institutionId);
+  if (error) throw new AppError("INTERNAL_ERROR", "Unable to allocate vendor code.");
+  const codes = (data ?? []).map((row) => String(row.code ?? ""));
+  let candidate = nextAdmissionVendorCode(codes);
+  // Collision guard if non-sequential codes already exist.
+  const used = new Set(codes.map((c) => c.toUpperCase()));
+  let attempts = 0;
+  while (used.has(candidate) && attempts < 50) {
+    attempts += 1;
+    candidate = nextAdmissionVendorCode([...used, candidate]);
+  }
+  const parsed = vendorCodeSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw new AppError("INTERNAL_ERROR", "Unable to allocate vendor code.");
+  }
+  return parsed.data.toUpperCase();
+}
 
 function mapVendor(row: Record<string, unknown>): AdmissionVendor {
   return {
@@ -78,7 +117,6 @@ export async function upsertAdmissionVendor(input: unknown) {
 
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
-  const code = parsed.data.code.toUpperCase();
 
   if (parsed.data.id) {
     const { data: before } = await service
@@ -88,6 +126,9 @@ export async function upsertAdmissionVendor(input: unknown) {
       .eq("institution_id", institutionId)
       .maybeSingle();
     if (!before) throw new AppError("NOT_FOUND", "Vendor not found.");
+
+    // Keep existing code stable on edit (UI sends read-only value).
+    const code = String(before.code).toUpperCase();
 
     const { data, error } = await service
       .from("admission_vendors")
@@ -116,6 +157,11 @@ export async function upsertAdmissionVendor(input: unknown) {
     return mapVendor(data as Record<string, unknown>);
   }
 
+  const code =
+    parsed.data.code && vendorCodeSchema.safeParse(parsed.data.code).success
+      ? parsed.data.code.toUpperCase()
+      : await allocateAdmissionVendorCode(service, institutionId);
+
   const { data, error } = await service
     .from("admission_vendors")
     .insert({
@@ -131,7 +177,7 @@ export async function upsertAdmissionVendor(input: unknown) {
     .maybeSingle();
 
   if (error?.code === "23505") {
-    throw new AppError("CONFLICT", "A vendor with this code already exists.");
+    throw new AppError("CONFLICT", "A vendor with this code already exists. Retry create.");
   }
   if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to create vendor.");
 
