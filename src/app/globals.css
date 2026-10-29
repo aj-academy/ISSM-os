@@ -597,10 +597,12 @@ body:has(.issm-shell-admissions) {
   max-width: min(148px, 100%);
 }
 
-/* Admissions collapsed rail: keep crest visible from the left of the lockup. */
+/* Admissions collapsed rail: clip from the left so the crest stays in the 48px rail. */
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
   width: 48px;
   max-width: 48px;
+  justify-content: flex-start;
+  overflow: hidden;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
@@ -608,6 +610,9 @@ body:has(.issm-shell-admissions) {
   width: 148px !important;
   max-width: none;
   height: auto !important;
+  object-position: left center;
+  margin-left: 0;
+  margin-right: auto;
 }
 
 .issm-drawer-close {

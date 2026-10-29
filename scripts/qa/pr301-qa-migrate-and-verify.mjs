@@ -210,6 +210,26 @@ try {
     process.exit(ready ? 0 : 3);
   }
 
+  async function recordLedger(ver, name) {
+    const abs = path.join(ROOT, "supabase/migrations", name);
+    const body = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : `-- ${name}`;
+    try {
+      await client.query(
+        `insert into supabase_migrations.schema_migrations
+           (version, name, statements, created_by, applied_at)
+         values ($1, $2, $3::text[], $4, now())
+         on conflict (version) do nothing`,
+        [ver, name, [body], "pr301-qa-migrate-and-verify"],
+      );
+      return true;
+    } catch (error) {
+      console.error(
+        "LEDGER_RECORD_ERROR=" + String(error instanceof Error ? error.message : error).slice(0, 240),
+      );
+      return false;
+    }
+  }
+
   for (const file of TARGET_MIGRATIONS) {
     const ver = versionOf(file);
     if (versions && versions.has(ver)) {
@@ -221,6 +241,27 @@ try {
       console.error(`MISSING_FILE=${file}`);
       process.exit(4);
     }
+
+    // Objects may already exist from a prior statement-by-statement apply that
+    // omitted the ledger row. Record ledger only when probe effects already cover
+    // this migration; otherwise apply SQL then record.
+    const effectsNow = await probe();
+    const objectsPresentFor = {
+      "20261017120000_data_protection_deletion_request_batches.sql":
+        Boolean(effectsNow.date_groups) && Boolean(effectsNow.batches_table),
+      "20261101130000_academics_edit_assigned_awarding_university.sql":
+        Boolean(effectsNow.academics_edit_univ),
+      "20261101140000_admissions_institution_wide_operational_visibility.sql":
+        Boolean(effectsNow.admissions_visible) && Boolean(effectsNow.resolve_campus),
+    };
+
+    if (objectsPresentFor[file]) {
+      const recorded = await recordLedger(ver, file);
+      console.log(`LEDGER_RECORDED_EXISTING_OBJECTS=${file} ok=${recorded}`);
+      if (versions) versions.add(ver);
+      continue;
+    }
+
     const sql = fs.readFileSync(abs, "utf8");
     const stmts = splitSql(sql);
     console.log(`APPLYING=${file} bytes=${sql.length} statements=${stmts.length}`);
@@ -228,7 +269,9 @@ try {
       for (let i = 0; i < stmts.length; i++) {
         await client.query(stmts[i]);
       }
-      console.log(`APPLIED=${file}`);
+      const recorded = await recordLedger(ver, file);
+      console.log(`APPLIED=${file} ledger=${recorded}`);
+      if (versions) versions.add(ver);
     } catch (error) {
       console.error(`APPLY_FAILED=${file}`);
       console.error(String(error instanceof Error ? error.message : error).slice(0, 400));
