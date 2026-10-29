@@ -5,12 +5,22 @@ import { AppError } from "@/lib/errors/app-error";
 import { zodFieldErrors } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { canManageAdmissionVendors, assertCanManageAdmissionVendors } from "@/lib/admissions/access";
+import { canonicalIntakeMobile } from "@/lib/admissions/lead-intake-helpers";
 import { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import type { AdmissionVendor, VendorMasterStatus } from "@/types/vendor-portal";
+import type {
+  AdmissionVendor,
+  VendorDirectoryRow,
+  VendorMasterStatus,
+} from "@/types/vendor-portal";
+
+export type { VendorDirectoryRow };
 
 export { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
+
+const VENDOR_SELECT =
+  "id, institution_id, code, name, contact_email, company_name, website, primary_contact_name, mobile, mobile_canonical, notes, config, status, created_by, created_at, updated_at";
 
 const vendorCodeSchema = z
   .string()
@@ -18,6 +28,23 @@ const vendorCodeSchema = z
   .min(2)
   .max(40)
   .regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, underscore or hyphen.");
+
+function normalizeOptionalWebsite(value: unknown): string | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const withProtocol = raw.includes("://") ? raw : `https://${raw}`;
+  try {
+    const u = new URL(withProtocol);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      throw new Error("invalid");
+    }
+    return u.toString();
+  } catch {
+    throw new AppError("VALIDATION_ERROR", "Enter a valid website URL.", {
+      fieldErrors: { website: "Enter a valid website URL." },
+    });
+  }
+}
 
 const vendorUpsertSchema = z.object({
   id: z.string().uuid().optional(),
@@ -32,6 +59,16 @@ const vendorUpsertSchema = z.object({
       .optional(),
   ),
   name: z.string().trim().min(2).max(120),
+  companyName: z
+    .string()
+    .trim()
+    .max(160)
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => v || null),
+  website: z.preprocess((v) => String(v ?? "").trim(), z.string().max(300)).optional(),
+  primaryContactName: z.string().trim().min(2).max(120),
+  mobile: z.string().trim().min(8).max(32),
   contactEmail: z
     .string()
     .trim()
@@ -39,8 +76,26 @@ const vendorUpsertSchema = z.object({
     .optional()
     .or(z.literal(""))
     .transform((v) => v || null),
+  notes: z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => v || null),
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
 });
+
+export type VendorDirectoryFilters = {
+  q?: string;
+  status?: VendorMasterStatus | "ALL";
+  portalLogin?: "ALL" | "NOT_CREATED" | "ACTIVE" | "SUSPENDED";
+  inviteStatus?: "ALL" | "NOT_SENT" | "SENT" | "FAILED" | "ACCEPTED";
+  createdFrom?: string | null;
+  createdTo?: string | null;
+  page?: number;
+  pageSize?: number;
+};
 
 async function allocateAdmissionVendorCode(
   service: ReturnType<typeof createServiceRoleClient>,
@@ -53,7 +108,6 @@ async function allocateAdmissionVendorCode(
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to allocate vendor code.");
   const codes = (data ?? []).map((row) => String(row.code ?? ""));
   let candidate = nextAdmissionVendorCode(codes);
-  // Collision guard if non-sequential codes already exist.
   const used = new Set(codes.map((c) => c.toUpperCase()));
   let attempts = 0;
   while (used.has(candidate) && attempts < 50) {
@@ -74,8 +128,15 @@ function mapVendor(row: Record<string, unknown>): AdmissionVendor {
     code: String(row.code),
     name: String(row.name),
     contact_email: (row.contact_email as string | null) ?? null,
+    company_name: (row.company_name as string | null) ?? null,
+    website: (row.website as string | null) ?? null,
+    primary_contact_name: (row.primary_contact_name as string | null) ?? null,
+    mobile: (row.mobile as string | null) ?? null,
+    mobile_canonical: (row.mobile_canonical as string | null) ?? null,
+    notes: (row.notes as string | null) ?? null,
     config: (row.config as Record<string, unknown>) ?? {},
     status: String(row.status) as VendorMasterStatus,
+    created_by: (row.created_by as string | null) ?? null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -99,11 +160,149 @@ export async function listAdmissionVendors() {
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_vendors")
-    .select("id, institution_id, code, name, contact_email, config, status, created_at, updated_at")
+    .select(VENDOR_SELECT)
     .eq("institution_id", ctx.session.user.institution_id)
     .order("name", { ascending: true });
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendors.");
   return (data ?? []).map((row) => mapVendor(row as Record<string, unknown>));
+}
+
+export async function getAdmissionVendor(vendorId: string) {
+  const ctx = await requireVendorAdmin();
+  const service = createServiceRoleClient();
+  const { data, error } = await service
+    .from("admission_vendors")
+    .select(VENDOR_SELECT)
+    .eq("id", vendorId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendor.");
+  if (!data) throw new AppError("NOT_FOUND", "Vendor not found.");
+  return mapVendor(data as Record<string, unknown>);
+}
+
+export async function listAdmissionVendorDirectory(
+  filters: VendorDirectoryFilters = {},
+): Promise<{ rows: VendorDirectoryRow[]; total: number; page: number; pageSize: number }> {
+  const ctx = await requireVendorAdmin();
+  const service = createServiceRoleClient();
+  const institutionId = ctx.session.user.institution_id;
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
+  const q = (filters.q ?? "").trim().toLowerCase();
+
+  const { data: vendors, error } = await service
+    .from("admission_vendors")
+    .select(VENDOR_SELECT)
+    .eq("institution_id", institutionId)
+    .order("created_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendors.");
+
+  const vendorRows = (vendors ?? []).map((row) => mapVendor(row as Record<string, unknown>));
+  const vendorIds = vendorRows.map((v) => v.id);
+
+  const membershipsByVendor = new Map<
+    string,
+    {
+      id: string;
+      status: string;
+      invite_status: string;
+      last_invite_attempt_at: string | null;
+      last_invite_error: string | null;
+      invite_email: string | null;
+    }
+  >();
+
+  if (vendorIds.length > 0) {
+    const { data: memberships } = await service
+      .from("admission_vendor_memberships")
+      .select(
+        "id, vendor_id, status, invite_status, last_invite_attempt_at, last_invite_error, invite_email, created_at",
+      )
+      .eq("institution_id", institutionId)
+      .in("vendor_id", vendorIds)
+      .order("created_at", { ascending: false });
+
+    for (const m of memberships ?? []) {
+      const vendorId = String(m.vendor_id);
+      if (membershipsByVendor.has(vendorId)) continue;
+      membershipsByVendor.set(vendorId, {
+        id: String(m.id),
+        status: String(m.status),
+        invite_status: String(m.invite_status ?? "NOT_SENT"),
+        last_invite_attempt_at: (m.last_invite_attempt_at as string | null) ?? null,
+        last_invite_error: (m.last_invite_error as string | null) ?? null,
+        invite_email: (m.invite_email as string | null) ?? null,
+      });
+    }
+  }
+
+  const volumes = await getAdmissionVendorVolumesBatch(vendorIds);
+
+  let filtered: VendorDirectoryRow[] = vendorRows.map((vendor) => {
+    const membership = membershipsByVendor.get(vendor.id) ?? null;
+    let portalLoginStatus: VendorDirectoryRow["portalLoginStatus"] = "NOT_CREATED";
+    if (membership) {
+      portalLoginStatus = membership.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE";
+      if (membership.status === "INACTIVE") portalLoginStatus = "SUSPENDED";
+    }
+    const inviteStatus = (membership?.invite_status ??
+      "NOT_SENT") as VendorDirectoryRow["inviteStatus"];
+    return {
+      ...vendor,
+      portalLoginStatus,
+      inviteStatus,
+      lastInviteAttemptAt: membership?.last_invite_attempt_at ?? null,
+      lastInviteError: membership?.last_invite_error ?? null,
+      membershipId: membership?.id ?? null,
+      loginEmail: membership?.invite_email ?? vendor.contact_email,
+      volumes: volumes[vendor.id] ?? { total: 0, duplicates: 0, confirmed: 0 },
+    };
+  });
+
+  if (filters.status && filters.status !== "ALL") {
+    filtered = filtered.filter((row) => row.status === filters.status);
+  }
+  if (filters.portalLogin && filters.portalLogin !== "ALL") {
+    filtered = filtered.filter((row) => row.portalLoginStatus === filters.portalLogin);
+  }
+  if (filters.inviteStatus && filters.inviteStatus !== "ALL") {
+    filtered = filtered.filter((row) => row.inviteStatus === filters.inviteStatus);
+  }
+  if (filters.createdFrom) {
+    const from = new Date(filters.createdFrom).getTime();
+    if (!Number.isNaN(from)) {
+      filtered = filtered.filter((row) => new Date(row.created_at).getTime() >= from);
+    }
+  }
+  if (filters.createdTo) {
+    const to = new Date(filters.createdTo).getTime();
+    if (!Number.isNaN(to)) {
+      filtered = filtered.filter((row) => new Date(row.created_at).getTime() <= to);
+    }
+  }
+  if (q) {
+    filtered = filtered.filter((row) => {
+      const hay = [
+        row.name,
+        row.code,
+        row.primary_contact_name,
+        row.mobile,
+        row.mobile_canonical,
+        row.contact_email,
+        row.company_name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  const total = filtered.length;
+  const start = (page - 1) * pageSize;
+  const rows = filtered.slice(start, start + pageSize);
+  return { rows, total, page, pageSize };
 }
 
 export async function upsertAdmissionVendor(input: unknown) {
@@ -117,6 +316,27 @@ export async function upsertAdmissionVendor(input: unknown) {
 
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const mobileDisplay = parsed.data.mobile.trim();
+  const mobileCanonical = canonicalIntakeMobile(mobileDisplay);
+  if (mobileCanonical.length < 10) {
+    throw new AppError("VALIDATION_ERROR", "Enter a valid mobile number.", {
+      fieldErrors: { mobile: "Enter a valid mobile number." },
+    });
+  }
+  const website = normalizeOptionalWebsite(parsed.data.website ?? "");
+
+  const patch = {
+    name: parsed.data.name,
+    company_name: parsed.data.companyName,
+    website,
+    primary_contact_name: parsed.data.primaryContactName,
+    mobile: mobileDisplay,
+    mobile_canonical: mobileCanonical,
+    contact_email: parsed.data.contactEmail,
+    notes: parsed.data.notes,
+    status: parsed.data.status ?? "ACTIVE",
+    updated_by: ctx.session.user.id,
+  };
 
   if (parsed.data.id) {
     const { data: before } = await service
@@ -127,21 +347,18 @@ export async function upsertAdmissionVendor(input: unknown) {
       .maybeSingle();
     if (!before) throw new AppError("NOT_FOUND", "Vendor not found.");
 
-    // Keep existing code stable on edit (UI sends read-only value).
     const code = String(before.code).toUpperCase();
 
     const { data, error } = await service
       .from("admission_vendors")
       .update({
         code,
-        name: parsed.data.name,
-        contact_email: parsed.data.contactEmail,
+        ...patch,
         status: parsed.data.status ?? before.status,
-        updated_by: ctx.session.user.id,
       })
       .eq("id", parsed.data.id)
       .eq("institution_id", institutionId)
-      .select("*")
+      .select(VENDOR_SELECT)
       .maybeSingle();
     if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to update vendor.");
 
@@ -167,13 +384,11 @@ export async function upsertAdmissionVendor(input: unknown) {
     .insert({
       institution_id: institutionId,
       code,
-      name: parsed.data.name,
-      contact_email: parsed.data.contactEmail,
+      ...patch,
       status: parsed.data.status ?? "ACTIVE",
       created_by: ctx.session.user.id,
-      updated_by: ctx.session.user.id,
     })
-    .select("*")
+    .select(VENDOR_SELECT)
     .maybeSingle();
 
   if (error?.code === "23505") {
@@ -210,7 +425,7 @@ export async function setAdmissionVendorStatus(vendorId: string, status: VendorM
     .update({ status, updated_by: ctx.session.user.id })
     .eq("id", vendorId)
     .eq("institution_id", institutionId)
-    .select("*")
+    .select(VENDOR_SELECT)
     .maybeSingle();
   if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to update vendor status.");
 
@@ -235,33 +450,132 @@ export async function setAdmissionVendorStatus(vendorId: string, status: VendorM
 }
 
 export async function getAdmissionVendorVolume(vendorId: string) {
+  const batch = await getAdmissionVendorVolumesBatch([vendorId]);
+  return {
+    total: batch[vendorId]?.total ?? 0,
+    duplicates: batch[vendorId]?.duplicates ?? 0,
+    created: batch[vendorId]?.confirmed ?? 0,
+    confirmed: batch[vendorId]?.confirmed ?? 0,
+  };
+}
+
+export async function getAdmissionVendorVolumesBatch(vendorIds: string[]) {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
   const institutionId = ctx.session.user.institution_id;
+  const empty = () => ({ total: 0, duplicates: 0, confirmed: 0 });
+  const out: Record<string, { total: number; duplicates: number; confirmed: number }> = {};
+  for (const id of vendorIds) out[id] = empty();
+  if (vendorIds.length === 0) return out;
 
-  const { count: total } = await service
+  const { data: events } = await service
     .from("admission_integration_intake_events")
-    .select("id", { count: "exact", head: true })
+    .select("vendor_id, result, lead_id, existing_lead_id")
     .eq("institution_id", institutionId)
-    .eq("vendor_id", vendorId);
+    .in("vendor_id", vendorIds);
 
-  const { count: duplicates } = await service
-    .from("admission_integration_intake_events")
-    .select("id", { count: "exact", head: true })
+  const leadToVendor = new Map<string, string>();
+  for (const event of events ?? []) {
+    const vendorId = String(event.vendor_id);
+    if (!out[vendorId]) out[vendorId] = empty();
+    out[vendorId].total += 1;
+    if (event.result === "DUPLICATE") out[vendorId].duplicates += 1;
+    const leadId =
+      (event.lead_id as string | null) ?? (event.existing_lead_id as string | null);
+    if (leadId) leadToVendor.set(String(leadId), vendorId);
+  }
+
+  const leadIds = [...leadToVendor.keys()];
+  if (leadIds.length === 0) return out;
+
+  const { data: leads } = await service
+    .from("admission_leads")
+    .select("id, converted_application_id")
     .eq("institution_id", institutionId)
-    .eq("vendor_id", vendorId)
-    .eq("result", "DUPLICATE");
+    .in("id", leadIds);
 
-  const { count: created } = await service
-    .from("admission_integration_intake_events")
-    .select("id", { count: "exact", head: true })
+  const appToVendor = new Map<string, string>();
+  for (const lead of leads ?? []) {
+    const appId = lead.converted_application_id as string | null;
+    const vendorId = leadToVendor.get(String(lead.id));
+    if (appId && vendorId) appToVendor.set(String(appId), vendorId);
+  }
+
+  const appIds = [...appToVendor.keys()];
+  if (appIds.length === 0) return out;
+
+  const { data: confirmations } = await service
+    .from("admission_confirmations")
+    .select("application_id, status")
     .eq("institution_id", institutionId)
-    .eq("vendor_id", vendorId)
-    .eq("result", "CREATED");
+    .eq("status", "CONFIRMED")
+    .in("application_id", appIds);
 
-  return {
-    total: total ?? 0,
-    duplicates: duplicates ?? 0,
-    created: created ?? 0,
+  for (const row of confirmations ?? []) {
+    const vendorId = appToVendor.get(String(row.application_id));
+    if (!vendorId || !out[vendorId]) continue;
+    out[vendorId].confirmed += 1;
+  }
+
+  return out;
+}
+
+/** Vendor-safe profile update (self-service). Never changes login email, status, or code. */
+export async function updateVendorSelfProfile(input: {
+  companyName?: string | null;
+  website?: string | null;
+  primaryContactName?: string | null;
+  mobile?: string | null;
+}) {
+  const { requireVendorPortalUser } = await import("@/server/authz/vendor-portal");
+  const portal = await requireVendorPortalUser();
+  const service = createServiceRoleClient();
+
+  const companyName =
+    input.companyName === undefined
+      ? undefined
+      : String(input.companyName ?? "").trim() || null;
+  const website =
+    input.website === undefined ? undefined : normalizeOptionalWebsite(input.website);
+  const primaryContactName =
+    input.primaryContactName === undefined
+      ? undefined
+      : String(input.primaryContactName ?? "").trim();
+  if (primaryContactName !== undefined && primaryContactName.length < 2) {
+    throw new AppError("VALIDATION_ERROR", "Contact name is required.", {
+      fieldErrors: { primaryContactName: "Contact name is required." },
+    });
+  }
+  let mobile: string | undefined;
+  let mobileCanonical: string | undefined;
+  if (input.mobile !== undefined) {
+    mobile = String(input.mobile ?? "").trim();
+    mobileCanonical = canonicalIntakeMobile(mobile);
+    if (mobileCanonical.length < 10) {
+      throw new AppError("VALIDATION_ERROR", "Enter a valid mobile number.", {
+        fieldErrors: { mobile: "Enter a valid mobile number." },
+      });
+    }
+  }
+
+  const patch: Record<string, unknown> = {
+    updated_by: portal.session.user.id,
   };
+  if (companyName !== undefined) patch.company_name = companyName;
+  if (website !== undefined) patch.website = website;
+  if (primaryContactName !== undefined) patch.primary_contact_name = primaryContactName;
+  if (mobile !== undefined) {
+    patch.mobile = mobile;
+    patch.mobile_canonical = mobileCanonical;
+  }
+
+  const { data, error } = await service
+    .from("admission_vendors")
+    .update(patch)
+    .eq("id", portal.vendor.id)
+    .eq("institution_id", portal.session.user.institution_id)
+    .select(VENDOR_SELECT)
+    .maybeSingle();
+  if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to update profile.");
+  return mapVendor(data as Record<string, unknown>);
 }

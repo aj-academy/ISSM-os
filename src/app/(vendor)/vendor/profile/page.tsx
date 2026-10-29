@@ -1,3 +1,4 @@
+import { VendorProfileForm } from "@/components/vendor/vendor-profile-form";
 import { requireVendorPortalUser } from "@/server/authz/vendor-portal";
 
 export default async function VendorProfilePage() {
@@ -10,25 +11,20 @@ export default async function VendorProfilePage() {
           Your vendor organisation details.
         </p>
       </div>
-      <section className="rounded-xl border border-[#d7e0ea] bg-white p-5 space-y-3">
-        <Row label="Organisation" value={ctx.vendor.name} />
-        <Row label="Vendor code" value={ctx.vendor.code} />
-        <Row label="Contact email" value={ctx.vendor.contact_email} />
-        <Row label="Status" value={ctx.vendor.status} />
-        <Row label="Signed in as" value={ctx.session.user.full_name} />
-        <Row label="Login email" value={ctx.session.user.email} />
-      </section>
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string | null | undefined }) {
-  return (
-    <div>
-      <p className="m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--issm-muted)]">
-        {label}
-      </p>
-      <p className="m-0 mt-1 text-sm font-medium">{value?.trim() ? value : "—"}</p>
+      <VendorProfileForm
+        vendor={{
+          name: ctx.vendor.name,
+          code: ctx.vendor.code,
+          company_name: ctx.vendor.company_name,
+          website: ctx.vendor.website,
+          primary_contact_name: ctx.vendor.primary_contact_name,
+          mobile: ctx.vendor.mobile,
+          contact_email: ctx.vendor.contact_email,
+          status: ctx.vendor.status,
+        }}
+        signedInAs={ctx.session.user.full_name}
+        loginEmail={ctx.session.user.email}
+      />
     </div>
   );
 }

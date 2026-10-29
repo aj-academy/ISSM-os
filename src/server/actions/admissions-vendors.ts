@@ -8,9 +8,12 @@ import {
   upsertAdmissionVendor,
 } from "@/server/services/admissions/vendors";
 import {
+  deleteVendorUserAccount,
   inviteVendorUser,
+  resendVendorInvite,
   resetVendorUserAccess,
   setVendorUserStatus,
+  type VendorInviteResult,
 } from "@/server/services/admissions/vendor-users";
 import {
   getInternalVendorPerformanceReport,
@@ -22,24 +25,75 @@ function revalidateVendorAdmin() {
   revalidatePath("/admissions/integrations/vendors");
   revalidatePath("/admissions/reports/vendors");
   revalidatePath("/admissions/integrations");
+  revalidatePath("/vendor/profile");
 }
 
-export async function upsertAdmissionVendorAction(formData: FormData): Promise<ActionResult> {
+export type VendorInviteActionResult = ActionResult & {
+  invite?: VendorInviteResult;
+};
+
+export async function upsertAdmissionVendorAction(formData: FormData): Promise<ActionResult & { vendorId?: string }> {
   try {
     const vendor = await upsertAdmissionVendor({
       id: String(formData.get("id") || "") || undefined,
       code: formData.get("code"),
       name: formData.get("name"),
+      companyName: formData.get("companyName"),
+      website: formData.get("website"),
+      primaryContactName: formData.get("primaryContactName"),
+      mobile: formData.get("mobile"),
       contactEmail: formData.get("contactEmail"),
+      notes: formData.get("notes"),
       status: String(formData.get("status") || "ACTIVE") || "ACTIVE",
     });
     revalidateVendorAdmin();
     const isCreate = !String(formData.get("id") || "").trim();
     return {
       ok: true,
+      vendorId: vendor.id,
       message: isCreate
         ? `Vendor created. Code ${vendor.code} was assigned automatically.`
         : "Vendor saved.",
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function createVendorAndInviteAction(
+  formData: FormData,
+): Promise<VendorInviteActionResult & { vendorId?: string }> {
+  try {
+    const vendor = await upsertAdmissionVendor({
+      id: String(formData.get("id") || "") || undefined,
+      code: formData.get("code"),
+      name: formData.get("name"),
+      companyName: formData.get("companyName"),
+      website: formData.get("website"),
+      primaryContactName: formData.get("primaryContactName"),
+      mobile: formData.get("mobile"),
+      contactEmail: formData.get("contactEmail"),
+      notes: formData.get("notes"),
+      status: String(formData.get("status") || "ACTIVE") || "ACTIVE",
+    });
+
+    const invite = await inviteVendorUser({
+      vendorId: vendor.id,
+      fullName: formData.get("primaryContactName"),
+      email: formData.get("contactEmail"),
+    });
+
+    revalidateVendorAdmin();
+    return {
+      ok: invite.inviteStatus !== "FAILED",
+      vendorId: vendor.id,
+      message: invite.message,
+      invite,
+      fieldErrors:
+        invite.inviteStatus === "FAILED"
+          ? { inviteStatus: invite.inviteStatus, safeFailureReason: invite.safeFailureReason ?? "" }
+          : undefined,
     };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -61,7 +115,7 @@ export async function setAdmissionVendorStatusAction(
   }
 }
 
-export async function inviteVendorUserAction(formData: FormData): Promise<ActionResult> {
+export async function inviteVendorUserAction(formData: FormData): Promise<VendorInviteActionResult> {
   try {
     const result = await inviteVendorUser({
       vendorId: formData.get("vendorId"),
@@ -69,7 +123,40 @@ export async function inviteVendorUserAction(formData: FormData): Promise<Action
       email: formData.get("email"),
     });
     revalidateVendorAdmin();
-    return { ok: true, message: result.message };
+    return {
+      ok: result.inviteStatus !== "FAILED",
+      message: result.message,
+      invite: result,
+      fieldErrors:
+        result.inviteStatus === "FAILED"
+          ? {
+              inviteStatus: result.inviteStatus,
+              safeFailureReason: result.safeFailureReason ?? "",
+            }
+          : undefined,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function resendVendorInviteAction(membershipId: string): Promise<VendorInviteActionResult> {
+  try {
+    const result = await resendVendorInvite(membershipId);
+    revalidateVendorAdmin();
+    return {
+      ok: result.inviteStatus !== "FAILED",
+      message: result.message,
+      invite: result,
+      fieldErrors:
+        result.inviteStatus === "FAILED"
+          ? {
+              inviteStatus: result.inviteStatus,
+              safeFailureReason: result.safeFailureReason ?? "",
+            }
+          : undefined,
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
@@ -93,6 +180,18 @@ export async function setVendorUserStatusAction(
 export async function resetVendorUserAccessAction(membershipId: string): Promise<ActionResult> {
   try {
     const result = await resetVendorUserAccess(membershipId);
+    revalidateVendorAdmin();
+    return { ok: true, message: result.message };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function deleteVendorUserAccountAction(membershipId: string): Promise<ActionResult> {
+  try {
+    const result = await deleteVendorUserAccount(membershipId);
+    revalidateVendorAdmin();
     return { ok: true, message: result.message };
   } catch (error) {
     const safe = toSafeClientError(error);
