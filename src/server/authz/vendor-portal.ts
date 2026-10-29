@@ -105,10 +105,12 @@ export async function guardVendorPortalRoute(): Promise<VendorPortalContext> {
   try {
     return await requireVendorPortalUser();
   } catch (error) {
+    // Only authz failures send browsers to login. Other errors must surface,
+    // not be misreported as a lost session (and must not swallow NEXT_REDIRECT).
     if (isAppError(error) && (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")) {
       redirect("/vendor/login");
     }
-    redirect("/vendor/login");
+    throw error;
   }
 }
 
