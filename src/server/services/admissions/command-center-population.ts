@@ -344,14 +344,56 @@ type ApplicationSqlPushdown = {
   fromIso: string | null;
   toIso: string | null;
   cycleIds: string[];
+  /**
+   * When set, only these application ids are fetched (lead-owned filters).
+   * Empty array matches nothing — do not page the full institution.
+   */
+  applicationIds?: string[] | null;
 };
+
+type ApplicationFilterRow = CommandCenterApplicationRow & {
+  offeringId: string;
+  status: AdmissionApplicationStatus;
+};
+
+function mapApplicationFilterRow(row: Record<string, unknown>): ApplicationFilterRow {
+  const offering = nested(
+    row.admission_program_offerings as unknown as
+      | {
+          programme_id: string | null;
+          admission_intakes:
+            | { admission_cycle_id: string }
+            | { admission_cycle_id: string }[]
+            | null;
+        }
+      | {
+          programme_id: string | null;
+          admission_intakes:
+            | { admission_cycle_id: string }
+            | { admission_cycle_id: string }[]
+            | null;
+        }[]
+      | null,
+  );
+  const intake = nested(offering?.admission_intakes ?? null);
+  return {
+    id: String(row.id),
+    status: row.status as AdmissionApplicationStatus,
+    programmeId: offering?.programme_id ?? null,
+    cycleId: intake?.admission_cycle_id ?? null,
+    createdAt: String(row.created_at),
+    submittedAt: (row.submitted_at as string | null) ?? null,
+    confirmedAt: null,
+    currentRound: null,
+    confirmationStatus: null,
+    offeringId: String(row.admission_program_offering_id),
+  };
+}
 
 async function loadApplications(
   institutionId: string,
   pushdown?: ApplicationSqlPushdown,
-): Promise<
-  Array<CommandCenterApplicationRow & { offeringId: string; status: AdmissionApplicationStatus }>
-> {
+): Promise<ApplicationFilterRow[]> {
   const supabase = await createAuthenticatedServerClient();
   const select = `
     id,
@@ -366,79 +408,84 @@ async function loadApplications(
       )
     )
   `;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  function applySharedFilters(query: any): any {
+    let next = query;
+    if (pushdown?.applicationStatuses.length) {
+      next = next.in("status", pushdown.applicationStatuses);
+    }
+    if (pushdown?.programmeIds.length) {
+      next = next.in("admission_program_offerings.programme_id", pushdown.programmeIds);
+    }
+    if (pushdown?.cycleIds.length) {
+      next = next.in(
+        "admission_program_offerings.admission_intakes.admission_cycle_id",
+        pushdown.cycleIds,
+      );
+    }
+    // Event-date window: submitted_at in range OR (null submitted_at AND created_at in range).
+    if (pushdown?.fromIso && pushdown?.toIso) {
+      next = next.or(
+        `and(submitted_at.gte.${pushdown.fromIso},submitted_at.lte.${pushdown.toIso}),and(submitted_at.is.null,created_at.gte.${pushdown.fromIso},created_at.lte.${pushdown.toIso})`,
+      );
+    } else if (pushdown?.fromIso) {
+      next = next.or(
+        `submitted_at.gte.${pushdown.fromIso},and(submitted_at.is.null,created_at.gte.${pushdown.fromIso})`,
+      );
+    } else if (pushdown?.toIso) {
+      next = next.or(
+        `submitted_at.lte.${pushdown.toIso},and(submitted_at.is.null,created_at.lte.${pushdown.toIso})`,
+      );
+    }
+    return next;
+  }
+
+  // Lead-owned filters: fetch only converted application ids (preserve date/programme ANDs).
+  if (pushdown?.applicationIds) {
+    if (pushdown.applicationIds.length === 0) return [];
+    const uniqueIds = [...new Set(pushdown.applicationIds)];
+    const rows: ApplicationFilterRow[] = [];
+    try {
+      for (let index = 0; index < uniqueIds.length; index += 100) {
+        const chunk = uniqueIds.slice(index, index + 100);
+        const { data, error } = await applySharedFilters(
+          supabase
+            .from("admission_applications")
+            .select(select)
+            .eq("institution_id", institutionId)
+            .in("id", chunk),
+        );
+        if (error) {
+          logger.error("Command Center application id-chunk fetch failed", { code: error.code });
+          throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+        }
+        for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+          rows.push(mapApplicationFilterRow(row));
+        }
+      }
+      return rows;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw error;
+    }
+  }
+
   try {
     return await collectBoundedPages(
       async (from, to) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-        let query: any = supabase
-          .from("admission_applications")
-          .select(select)
-          .eq("institution_id", institutionId)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(from, to);
-        if (pushdown?.applicationStatuses.length) {
-          query = query.in("status", pushdown.applicationStatuses);
-        }
-        if (pushdown?.programmeIds.length) {
-          query = query.in("admission_program_offerings.programme_id", pushdown.programmeIds);
-        }
-        if (pushdown?.cycleIds.length) {
-          query = query.in(
-            "admission_program_offerings.admission_intakes.admission_cycle_id",
-            pushdown.cycleIds,
-          );
-        }
-        // Event-date window: submitted_at in range OR (null submitted_at AND created_at in range).
-        if (pushdown?.fromIso && pushdown?.toIso) {
-          query = query.or(
-            `and(submitted_at.gte.${pushdown.fromIso},submitted_at.lte.${pushdown.toIso}),and(submitted_at.is.null,created_at.gte.${pushdown.fromIso},created_at.lte.${pushdown.toIso})`,
-          );
-        } else if (pushdown?.fromIso) {
-          query = query.or(
-            `submitted_at.gte.${pushdown.fromIso},and(submitted_at.is.null,created_at.gte.${pushdown.fromIso})`,
-          );
-        } else if (pushdown?.toIso) {
-          query = query.or(
-            `submitted_at.lte.${pushdown.toIso},and(submitted_at.is.null,created_at.lte.${pushdown.toIso})`,
-          );
-        }
-        const { data, error } = await query;
+        const { data, error } = await applySharedFilters(
+          supabase
+            .from("admission_applications")
+            .select(select)
+            .eq("institution_id", institutionId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        );
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return {
-          rows: ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
-            const offering = nested(
-              row.admission_program_offerings as unknown as
-                | {
-                    programme_id: string | null;
-                    admission_intakes:
-                      | { admission_cycle_id: string }
-                      | { admission_cycle_id: string }[]
-                      | null;
-                  }
-                | {
-                    programme_id: string | null;
-                    admission_intakes:
-                      | { admission_cycle_id: string }
-                      | { admission_cycle_id: string }[]
-                      | null;
-                  }[]
-                | null,
-            );
-            const intake = nested(offering?.admission_intakes ?? null);
-            return {
-              id: String(row.id),
-              status: row.status as AdmissionApplicationStatus,
-              programmeId: offering?.programme_id ?? null,
-              cycleId: intake?.admission_cycle_id ?? null,
-              createdAt: String(row.created_at),
-              submittedAt: (row.submitted_at as string | null) ?? null,
-              confirmedAt: null,
-              currentRound: null,
-              confirmationStatus: null,
-              offeringId: String(row.admission_program_offering_id),
-            };
-          }),
+          rows: ((data ?? []) as Array<Record<string, unknown>>).map(mapApplicationFilterRow),
         };
       },
       { pageSize: PAGE_SIZE },
@@ -457,9 +504,60 @@ type ConfirmationEvent = {
   confirmedAt: string | null;
 };
 
-async function loadConfirmationEvents(institutionId: string): Promise<Map<string, ConfirmationEvent>> {
+async function loadConfirmationEvents(
+  institutionId: string,
+  applicationIds?: string[] | null,
+): Promise<Map<string, ConfirmationEvent>> {
   const supabase = await createAuthenticatedServerClient();
+  const events = new Map<string, ConfirmationEvent>();
+
+  function ingest(
+    rows: Array<{
+      id: string;
+      application_id: string;
+      status: string;
+      confirmed_at: string | null;
+    }>,
+  ) {
+    for (const row of rows) {
+      const applicationId = String(row.application_id);
+      if (events.has(applicationId)) continue;
+      events.set(applicationId, {
+        status: String(row.status),
+        confirmedAt: row.confirmed_at ?? null,
+      });
+    }
+  }
+
   try {
+    if (applicationIds) {
+      if (applicationIds.length === 0) return events;
+      const uniqueIds = [...new Set(applicationIds)];
+      for (let index = 0; index < uniqueIds.length; index += 100) {
+        const chunk = uniqueIds.slice(index, index + 100);
+        const { data, error } = await supabase
+          .from("admission_confirmations")
+          .select("id, application_id, status, confirmed_at")
+          .eq("institution_id", institutionId)
+          .in("application_id", chunk)
+          .order("confirmed_at", { ascending: false })
+          .order("id", { ascending: false });
+        if (error) {
+          logger.error("Command Center confirmation id-chunk fetch failed", { code: error.code });
+          throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+        }
+        ingest(
+          (data ?? []) as Array<{
+            id: string;
+            application_id: string;
+            status: string;
+            confirmed_at: string | null;
+          }>,
+        );
+      }
+      return events;
+    }
+
     const rows = await collectBoundedPages(
       async (from, to) => {
         const { data, error } = await supabase
@@ -481,17 +579,10 @@ async function loadConfirmationEvents(institutionId: string): Promise<Map<string
       },
       { pageSize: PAGE_SIZE },
     );
-    const events = new Map<string, ConfirmationEvent>();
-    for (const row of rows) {
-      const applicationId = String(row.application_id);
-      if (events.has(applicationId)) continue;
-      events.set(applicationId, {
-        status: String(row.status),
-        confirmedAt: row.confirmed_at ?? null,
-      });
-    }
+    ingest(rows);
     return events;
   } catch (error) {
+    if (error instanceof AppError) throw error;
     if (error instanceof BoundedPageFetchError) {
       logger.error("Command Center confirmation event fetch failed", {
         code: error.causeError?.code,
@@ -562,27 +653,48 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
   const createdRange =
     created?.from && created.to ? { fromIso: created.from, toIso: created.to } : null;
 
-  const [leadRows, applicationRows, confirmationEvents] = await Promise.all([
-    loadInstitutionLeads(institutionId, {
-      programmeIds: filters.programmeIds,
-      counsellorIds: filters.counsellorIds,
-      sources: filters.sources,
-      vendorIds: filters.vendorIds,
-      leadStatuses: filters.leadStatuses,
-      unassigned: filters.unassigned,
-      fromIso: createdRange?.fromIso ?? null,
-      toIso: createdRange?.toIso ?? null,
-      cycleOfferingIds,
-      programmeOfferingIds,
-    }),
+  // Lead-owned filters (source / counsellor / vendor / status / unassigned) must not
+  // page the full application table — load leads first, then converted application ids.
+  const leadOwned =
+    filters.sources.length > 0 ||
+    filters.vendorIds.length > 0 ||
+    filters.counsellorIds.length > 0 ||
+    filters.leadStatuses.length > 0 ||
+    filters.unassigned;
+
+  const leadRows = await loadInstitutionLeads(institutionId, {
+    programmeIds: filters.programmeIds,
+    counsellorIds: filters.counsellorIds,
+    sources: filters.sources,
+    vendorIds: filters.vendorIds,
+    leadStatuses: filters.leadStatuses,
+    unassigned: filters.unassigned,
+    fromIso: createdRange?.fromIso ?? null,
+    toIso: createdRange?.toIso ?? null,
+    cycleOfferingIds,
+    programmeOfferingIds,
+  });
+
+  const convertedApplicationIds = leadOwned
+    ? [
+        ...new Set(
+          leadRows
+            .map((lead) => lead.convertedApplicationId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ]
+    : null;
+
+  const [applicationRows, confirmationEvents] = await Promise.all([
     loadApplications(institutionId, {
       programmeIds: filters.programmeIds,
       applicationStatuses: filters.applicationStatuses,
       fromIso: createdRange?.fromIso ?? null,
       toIso: createdRange?.toIso ?? null,
       cycleIds: filters.cycleIds,
+      applicationIds: convertedApplicationIds,
     }),
-    loadConfirmationEvents(institutionId),
+    loadConfirmationEvents(institutionId, convertedApplicationIds),
   ]);
 
   const vendorCodes = new Set<string>();
