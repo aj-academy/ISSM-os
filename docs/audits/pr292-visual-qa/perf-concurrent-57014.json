@@ -1,0 +1,18 @@
+{
+  "base": "http://127.0.0.1:3010",
+  "qaTarget": "wfjfqrhrvfxhtehipnwv",
+  "elapsedMs": 12586,
+  "dashStatus": 200,
+  "leadsStatus": 200,
+  "serverErrors57014": [],
+  "supabase5xx": [],
+  "bodyHints": {
+    "dashHasKpis": false,
+    "leadsHasList": true,
+    "cancelMention": false
+  },
+  "notes": [
+    "Concurrent dashboard + leads navigation under authenticated session.",
+    "57014 detection via response bodies containing cancel/timeout markers."
+  ]
+}

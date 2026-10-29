@@ -258,7 +258,7 @@ export default async function AdmissionsLeadsPage({
       queueCounts = counts;
       activeSources = sources;
       sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
-        leadRows.rows.map((row) => row.id),
+        leadRows.rows.map((row: { id: string }) => row.id),
       ).catch(() => ({}));
       if (programmeRows.error) loadError = "Some filter options could not be loaded.";
     } catch (error) {

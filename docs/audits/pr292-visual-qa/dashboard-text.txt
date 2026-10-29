@@ -1,0 +1,240 @@
+Admissions
+ISSM College OS
+OVERVIEW
+Dashboard
+CRM
+ADMISSIONS PROCESS
+OPERATIONS
+MANAGEMENT
+QA Review Admissions Admin
+Admin
+ISSM (ISSM)
+Sign out
+
+Admissions
+
+Admission Command Center
+Viewing: QA Review Campus
+Search leads, applications, offers, admissions
+Search
+Back
+Admissions Command Center
+
+Monitor admissions pipeline, today's priorities and business performance. · ISSM (ISSM)
+
++ Add Lead
+0% lead → admission
+Advanced Filters
+Today's priorities
+
+What needs attention today — click a card to open the filtered queue.
+
+UNASSIGNED LEADS
+
+1
+
+Assign to a counsellor
+
+OVERDUE FOLLOW-UPS
+
+0
+
+Nothing pending
+
+FOLLOW-UPS TODAY
+
+0
+
+Nothing pending
+
+OPEN TASKS
+
+0
+
+Nothing pending
+
+CALLS DUE TODAY
+
+0
+
+Nothing pending
+
+Admissions business overview
+
+Key pipeline volumes with conversion context — each card opens the related workspace.
+
+TOTAL LEADS
+
+1
+
+1 new leads
+
+New status in pipeline
+
+APPLICATIONS
+
+1
+
+100% of leads
+
+100%
+
+ACTIVE IN JOURNEY
+
+1
+
+Not confirmed / stopped
+
+100%
+
+READY TO CONFIRM
+
+0
+
+R5 confirmation pending
+
+0%
+
+CONFIRMED
+
+0
+
+10 seats remaining · 0% app→confirmed
+
+0%
+Five-round admissions funnel
+
+Reached-stage counts through R5 Confirmation. Confirmed admissions stay in the business overview, not as a second funnel tile.
+
+Applications
+
+1
+
+Submitted applications
+
+R1 MET
+
+0
+
+0% of applications
+
+0% stage conversion · −1 drop-off
+
+R2 Personal Interview
+
+0
+
+0% of applications
+
+— stage conversion · −0 drop-off
+
+R3 Counselling
+
+0
+
+0% of applications
+
+— stage conversion · −0 drop-off
+
+R4 Fee Discussion
+
+0
+
+0% of applications
+
+— stage conversion · −0 drop-off
+
+R5 Confirmation
+
+0
+
+0% of applications
+
+— stage conversion · −0 drop-off
+
+Process queue
+
+Current operational workload by business round — click to open matching applications.
+
+Pre-Screening Pending
+Current workload in this stage
+1
+MET Pending
+Current workload in this stage
+0
+Personal Interviews Pending
+Current workload in this stage
+0
+Counsellor Discussions Pending
+Current workload in this stage
+0
+Fee Discussions Pending
+Current workload in this stage
+0
+Confirmation Pending
+Current workload in this stage
+0
+Handover Pending
+Current workload in this stage
+0
+Admissions objectives
+
+Business outcome view — progress toward admissions goals using live metrics.
+
+ADMISSIONS TARGET
+
+No target configured
+
+Set an admissions target to track progress and team contribution. Confirmed now: 0
+
+Set up target
+
+Business health
+
+Live conversion ratios from current pipeline counts.
+
+Lead → Application
+100%
+
+1/1
+
+Lead → Admission
+0%
+
+0/1
+
+Team performance · 30 Sept 2026 – 29 Oct 2026
+
+Counsellor activity linked to applications and confirmed admissions.
+
+Open reports
+
+TEAM ASSIGNED LEADS
+
+0
+
+1 still unassigned
+
+TEAM MEMBER	ASSIGNED	FOLLOW-UPS COMPLETED	APPS	CONFIRMED	CONVERSION
+QA Review Admissions Officer	
+0
+	0	0	0	—
+QA Review Counsellor	
+0
+	0	0	0	—
+Lead source performance
+
+30 Sept 2026 – 29 Oct 2026 · click a source to filter leads.
+
+1
+leads
+Other
+100%
+1
+Programme performance
+
+30 Sept 2026 – 29 Oct 2026 · ranked by lead volume.
+
+No programme interest yet
+
+No programme-linked leads in 30 Sept 2026 – 29 Oct 2026.

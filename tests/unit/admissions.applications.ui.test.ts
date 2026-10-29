@@ -53,7 +53,7 @@ describe("admissions applications UI contracts", () => {
     expect(applicantPage).toContain("listApplicationsForApplicant");
     expect(nav).toContain('href: "/admissions/applications"');
     expect(nav).toContain('label: "Applications"');
-    expect(dashboard).toContain("getCommandCenterMetrics");
-    expect(dashboard).toContain("AdmissionsCommandCenter");
+    expect(dashboard).toContain("DashboardMetricsPanel");
+    expect(dashboard).toContain("Suspense");
   });
 });
