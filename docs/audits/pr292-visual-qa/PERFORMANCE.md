@@ -4,7 +4,7 @@
 
 1. **Progressive load** — `getDashboardPrimaryAnalytics` streams stock KPIs, today's queues, and period Executive KPI counts first. Business Journey (full application paging + snapshots), growth series, stage aging, and the three performance reports load via `getDashboardSecondaryAnalytics` under Suspense.
 2. **Business Journey off primary path** — primary uses head-count inventory (leads / non-draft applications / confirmed) plus an empty deferred BJ placeholder. Funnel, process queue, active-in-journey, and ready-to-confirm render from the secondary stream with exact snapshot semantics.
-3. **Advanced-filter SQL pushdown** — programme / counsellor / source / status / cycle / date constraints are applied in PostgREST before paging; `applyCommandCenterPopulation` remains the semantic safety net.
+3. **Advanced-filter SQL pushdown** — programme / counsellor / source / status / cycle / date constraints are applied in PostgREST before paging; `applyCommandCenterPopulation` remains the semantic safety net. Lead-owned filters (source / counsellor / vendor / lead status / unassigned) load applications by converted ids after the lead query (issue #296) so source filters do not page the full application table.
 4. **Leads 57014 mitigation** — list exact counts use id-only head queries (no joined embeds); `countLeadQueues` uses seven head counts instead of seven `listLeads` joined selects.
 
 ## Query map (date-only)

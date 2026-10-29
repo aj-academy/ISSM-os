@@ -436,6 +436,8 @@ describe("command center access boundaries", () => {
       expect(source).not.toContain("createServiceRoleClient");
     }
     expect(selector).toContain("ctx.session.user.institution_id");
+    expect(selector).toContain("convertedApplicationIds");
+    expect(selector).toContain("applicationIds: convertedApplicationIds");
     expect(leads).toContain("drillDown.leadIds.length === 0");
     expect(applications).toContain("drillDown.applicationIds.length === 0");
     expect(confirmations).toContain("applicationIds.length === 0");
