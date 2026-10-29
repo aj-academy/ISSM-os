@@ -7,7 +7,7 @@ describe("admissions vendor portal security contracts", () => {
 
   it("adds vendor membership migration with RLS helpers", () => {
     const sql = readFileSync(
-      join(root, "supabase/migrations/20261031120000_admissions_vendor_portal.sql"),
+      join(root, "supabase/migrations/20261031130000_admissions_vendor_portal.sql"),
       "utf8",
     );
     expect(sql).toContain("admission_vendor_memberships");
