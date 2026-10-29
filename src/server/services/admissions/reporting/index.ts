@@ -29,7 +29,8 @@ import {
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
 import {
-  loadDashboardIntelligence,
+  loadDashboardPrimaryIntelligence,
+  loadDashboardSecondaryIntelligence,
   unavailableDashboardIntelligence,
   type DashboardIntelligence,
 } from "@/server/services/admissions/dashboard-intelligence";
@@ -2260,20 +2261,19 @@ export type AdmissionsDashboardAnalytics = {
   intelligence: DashboardIntelligence;
 };
 
-/**
- * Powers the Admissions Command Center. KPI cards and operational queues are
- * stock / today-scoped (institution timezone when configured). Performance
- * rankings and `intelligence` follow the reporting date preset (last 30 days
- * by default). The Performance section reuses the same report functions as the
- * Reports workspace so both surfaces always agree.
- */
-export async function getDashboardAnalytics(
-  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+export type DashboardSecondaryAnalytics = {
+  performance: AdmissionsDashboardPerformance;
+  growthTrend: DashboardIntelligence["growthTrend"];
+  stageAging: DashboardIntelligence["stageAging"];
+  leadRisk: DashboardIntelligence["leadRisk"];
+};
+
+async function resolveDashboardContext(
+  rawFilters: unknown,
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
-): Promise<AdmissionsDashboardAnalytics> {
+) {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
-  const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const parsedFilters = parseReportingFilters(toRawFilterRecord(rawFilters));
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
@@ -2282,22 +2282,45 @@ export async function getDashboardAnalytics(
   );
   const timeZone = (await getInstitutionTimezone(institutionId)) || "UTC";
   const performanceDateRange = resolveReportingDateRange(parsedFilters, new Date(), timeZone);
-  const todayRange = resolveInstitutionDateRange({
-    preset: "TODAY",
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
+  return {
+    institutionId,
+    parsedFilters,
     timeZone,
-  });
-  const todayStart = todayRange.fromIso!;
-  const todayEnd = todayRange.toIso!;
+    performanceDateRange,
+    todayStart: todayRange.fromIso!,
+    todayEnd: todayRange.toIso!,
+    scope: scope ?? null,
+  };
+}
+
+/**
+ * Priority-1 Command Center payload: stock KPIs, today's queues, process queue /
+ * funnel overview, and period Executive KPI counts. Does not wait on growth
+ * series, stage aging, or the three performance report scans.
+ */
+export async function getDashboardPrimaryAnalytics(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<AdmissionsDashboardAnalytics> {
+  const {
+    institutionId,
+    parsedFilters,
+    timeZone,
+    performanceDateRange,
+    todayStart,
+    todayEnd,
+    scope: resolvedScope,
+  } = await resolveDashboardContext(rawFilters, scope);
+  const supabase = await createAuthenticatedServerClient();
   const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-
-  const fallbackIntelligence: DashboardIntelligence = unavailableDashboardIntelligence(
+  const fallbackIntelligence = unavailableDashboardIntelligence(
     performanceDateRange.label,
     "Period intelligence failed to load. Values below are not verified zeros.",
   );
 
-  // KPI counts, performance reports, and intelligence load independently — run in one wave.
   const [
     { count: totalLeads },
     { count: newLeads },
@@ -2320,11 +2343,8 @@ export async function getDashboardAnalytics(
     { count: openTasks },
     { count: tasksDueToday },
     { count: callbacksDue },
-    programmeReport,
-    sourceReport,
-    counsellorReport,
-    intelligence,
     businessJourneyBase,
+    intelligenceBase,
   ] = await Promise.all([
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null),
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).eq("status", "NEW"),
@@ -2352,26 +2372,40 @@ export async function getDashboardAnalytics(
     supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]),
     supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]).gte("due_at", todayStart).lte("due_at", todayEnd),
     supabase.from("admission_lead_followups").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "OPEN").eq("follow_up_type", "CALL").gte("due_at", todayStart).lte("due_at", todayEnd),
-    getProgrammePerformanceReport(rawFilters),
-    getSourcePerformanceReport(rawFilters),
-    getCounsellorPerformanceReport(rawFilters),
-    loadDashboardIntelligence({
+    getBusinessJourneyDashboardAnalytics({ scope: resolvedScope }),
+    loadDashboardPrimaryIntelligence({
       institutionId,
       timeZone,
       datePreset: parsedFilters.datePreset,
       customFrom: parsedFilters.from ?? null,
       customTo: parsedFilters.to ?? null,
-      scope,
+      scope: resolvedScope,
       includeCommunicationHealth: true,
+      confirmationPending: 0,
     }).catch((error: unknown) => {
-      logger.error("Admissions dashboard intelligence load failed", {
+      logger.error("Admissions dashboard primary intelligence load failed", {
         code: error instanceof Error ? error.name : "UNKNOWN",
       });
       return null;
     }),
-    // Overlaps stage-aging app loads but must not wait for the rest of the wave.
-    getBusinessJourneyDashboardAnalytics({ scope }),
   ]);
+
+  const confirmationPending =
+    businessJourneyBase.processQueue.find((row) => row.key === "ROUND_5_CONFIRMATION")?.value ?? 0;
+  const intelligence = intelligenceBase
+    ? {
+        ...intelligenceBase,
+        leadRisk: intelligenceBase.leadRisk.map((item) =>
+          item.key === "pending_confirmation"
+            ? {
+                ...item,
+                count: confirmationPending,
+                severity: (confirmationPending > 0 ? "warning" : "info") as typeof item.severity,
+              }
+            : item,
+        ),
+      }
+    : null;
 
   const businessJourney = {
     ...businessJourneyBase,
@@ -2390,7 +2424,6 @@ export async function getDashboardAnalytics(
     offers: offersTotal ?? 0,
     confirmed: confirmedAdmissions ?? 0,
   };
-  const funnel = buildFunnelStages(counts);
 
   return {
     kpis: {
@@ -2416,15 +2449,89 @@ export async function getDashboardAnalytics(
       tasksDueToday: tasksDueToday ?? 0,
       callbacksDue: callbacksDue ?? 0,
     },
-    funnel,
+    funnel: buildFunnelStages(counts),
     businessJourney,
     performance: {
-      dateRangeLabel: programmeReport.dateRangeLabel,
+      dateRangeLabel: performanceDateRange.label,
+      topProgrammes: [],
+      topSources: [],
+      topCounsellors: [],
+    },
+    intelligence: intelligence ?? fallbackIntelligence,
+  };
+}
+
+/**
+ * Priority-2 analytics: growth trend, stage aging, and top programme/source/counsellor.
+ * Safe to stream after primary KPIs are visible.
+ */
+export async function getDashboardSecondaryAnalytics(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<DashboardSecondaryAnalytics> {
+  const { institutionId, parsedFilters, timeZone, performanceDateRange, scope: resolvedScope } =
+    await resolveDashboardContext(rawFilters, scope);
+
+  const [programmeReport, sourceReport, counsellorReport, charts] = await Promise.all([
+    getProgrammePerformanceReport(rawFilters),
+    getSourcePerformanceReport(rawFilters),
+    getCounsellorPerformanceReport(rawFilters),
+    loadDashboardSecondaryIntelligence({
+      institutionId,
+      timeZone,
+      datePreset: parsedFilters.datePreset,
+      customFrom: parsedFilters.from ?? null,
+      customTo: parsedFilters.to ?? null,
+      scope: resolvedScope,
+    }).catch((error: unknown) => {
+      logger.error("Admissions dashboard secondary intelligence load failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
+  ]);
+
+  const emptyAging = unavailableDashboardIntelligence(
+    performanceDateRange.label,
+    "Secondary analytics unavailable.",
+  ).stageAging;
+
+  return {
+    performance: {
+      dateRangeLabel: programmeReport.dateRangeLabel || performanceDateRange.label,
       topProgrammes: programmeReport.rows.slice(0, 5),
       topSources: sourceReport.rows.slice(0, 5),
       topCounsellors: counsellorReport.rows.slice(0, 5),
     },
-    intelligence: intelligence ?? fallbackIntelligence,
+    growthTrend: charts?.growthTrend ?? {
+      ...unavailableDashboardIntelligence(performanceDateRange.label, "Growth unavailable.").growthTrend,
+    },
+    stageAging: charts?.stageAging ?? emptyAging,
+    leadRisk: charts?.leadRisk ?? [],
+  };
+}
+
+/**
+ * Full dashboard payload (primary + secondary in parallel). Prefer the split
+ * loaders on the Command Center page so secondary charts do not block KPIs.
+ */
+export async function getDashboardAnalytics(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<AdmissionsDashboardAnalytics> {
+  const [primary, secondary] = await Promise.all([
+    getDashboardPrimaryAnalytics(rawFilters, scope),
+    getDashboardSecondaryAnalytics(rawFilters, scope),
+  ]);
+  return {
+    ...primary,
+    performance: secondary.performance,
+    intelligence: {
+      ...primary.intelligence,
+      growthTrend: secondary.growthTrend,
+      stageAging: secondary.stageAging,
+      leadRisk: secondary.leadRisk.length > 0 ? secondary.leadRisk : primary.intelligence.leadRisk,
+    },
   };
 }
 

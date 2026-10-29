@@ -44,7 +44,11 @@ import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsReportsViewer } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
-import { getAdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
+import {
+  getAdmissionsCommandCenterMetrics,
+  getAdmissionsCommandCenterPrimaryMetrics,
+  getAdmissionsCommandCenterSecondaryMetrics,
+} from "@/server/services/admissions/command-center";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
 import type { DashboardIntelligence } from "@/server/services/admissions/dashboard-intelligence";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
@@ -213,14 +217,33 @@ function nested<T>(value: T | T[] | null | undefined): T | null {
   return value ?? null;
 }
 
-async function loadInstitutionLeads(institutionId: string): Promise<CommandCenterLeadRow[]> {
+type LeadSqlPushdown = {
+  programmeIds: string[];
+  counsellorIds: string[];
+  sources: string[];
+  vendorIds: string[];
+  leadStatuses: string[];
+  unassigned: boolean;
+  fromIso: string | null;
+  toIso: string | null;
+  /** When non-null, only these offerings (cycle filter). Empty array matches nothing. */
+  cycleOfferingIds: string[] | null;
+  /** Offerings that belong to selected programmes (for OR with programme_id). */
+  programmeOfferingIds: string[] | null;
+};
+
+async function loadInstitutionLeads(
+  institutionId: string,
+  pushdown?: LeadSqlPushdown,
+): Promise<CommandCenterLeadRow[]> {
   const supabase = await createAuthenticatedServerClient();
   const select =
     "id, status, source, primary_source_id, assigned_to_user_id, programme_id, admission_program_offering_id, created_at, converted_application_id, next_follow_up_at";
   try {
     return await collectBoundedPages(
       async (from, to) => {
-        const { data, error } = await supabase
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+        let query: any = supabase
           .from("admission_leads")
           .select(select)
           .eq("institution_id", institutionId)
@@ -228,11 +251,44 @@ async function loadInstitutionLeads(institutionId: string): Promise<CommandCente
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to);
+        if (pushdown?.fromIso) query = query.gte("created_at", pushdown.fromIso);
+        if (pushdown?.toIso) query = query.lte("created_at", pushdown.toIso);
+        if (pushdown?.leadStatuses.length) query = query.in("status", pushdown.leadStatuses);
+        if (pushdown?.sources.length) query = query.in("source", pushdown.sources);
+        if (pushdown?.vendorIds.length) {
+          query = query.in("primary_source_id", pushdown.vendorIds);
+        }
+        if (pushdown?.counsellorIds.length || pushdown?.unassigned) {
+          const parts: string[] = [];
+          if (pushdown.counsellorIds.length) {
+            parts.push(`assigned_to_user_id.in.(${pushdown.counsellorIds.join(",")})`);
+          }
+          if (pushdown.unassigned) parts.push("assigned_to_user_id.is.null");
+          if (parts.length) query = query.or(parts.join(","));
+        }
+        if (pushdown?.programmeIds.length) {
+          const offeringIds = pushdown.programmeOfferingIds ?? [];
+          if (offeringIds.length > 0) {
+            query = query.or(
+              `programme_id.in.(${pushdown.programmeIds.join(",")}),admission_program_offering_id.in.(${offeringIds.join(",")})`,
+            );
+          } else {
+            query = query.in("programme_id", pushdown.programmeIds);
+          }
+        }
+        if (pushdown?.cycleOfferingIds) {
+          if (pushdown.cycleOfferingIds.length === 0) {
+            query = query.eq("id", "00000000-0000-0000-0000-000000000000");
+          } else {
+            query = query.in("admission_program_offering_id", pushdown.cycleOfferingIds);
+          }
+        }
+        const { data, error } = await query;
         if (error) {
           return { rows: [], error: { code: error.code, message: error.message } };
         }
         return {
-          rows: (data ?? []).map((row) => ({
+          rows: (data ?? []).map((row: Record<string, unknown>) => ({
             id: String(row.id),
             status: String(row.status),
             source: String(row.source ?? ""),
@@ -282,7 +338,18 @@ async function loadOfferings(institutionId: string): Promise<Map<string, Command
   return map;
 }
 
-async function loadApplications(institutionId: string): Promise<
+type ApplicationSqlPushdown = {
+  programmeIds: string[];
+  applicationStatuses: string[];
+  fromIso: string | null;
+  toIso: string | null;
+  cycleIds: string[];
+};
+
+async function loadApplications(
+  institutionId: string,
+  pushdown?: ApplicationSqlPushdown,
+): Promise<
   Array<CommandCenterApplicationRow & { offeringId: string; status: AdmissionApplicationStatus }>
 > {
   const supabase = await createAuthenticatedServerClient();
@@ -302,16 +369,44 @@ async function loadApplications(institutionId: string): Promise<
   try {
     return await collectBoundedPages(
       async (from, to) => {
-        const { data, error } = await supabase
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+        let query: any = supabase
           .from("admission_applications")
           .select(select)
           .eq("institution_id", institutionId)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to);
+        if (pushdown?.applicationStatuses.length) {
+          query = query.in("status", pushdown.applicationStatuses);
+        }
+        if (pushdown?.programmeIds.length) {
+          query = query.in("admission_program_offerings.programme_id", pushdown.programmeIds);
+        }
+        if (pushdown?.cycleIds.length) {
+          query = query.in(
+            "admission_program_offerings.admission_intakes.admission_cycle_id",
+            pushdown.cycleIds,
+          );
+        }
+        // Event-date window: submitted_at in range OR (null submitted_at AND created_at in range).
+        if (pushdown?.fromIso && pushdown?.toIso) {
+          query = query.or(
+            `and(submitted_at.gte.${pushdown.fromIso},submitted_at.lte.${pushdown.toIso}),and(submitted_at.is.null,created_at.gte.${pushdown.fromIso},created_at.lte.${pushdown.toIso})`,
+          );
+        } else if (pushdown?.fromIso) {
+          query = query.or(
+            `submitted_at.gte.${pushdown.fromIso},and(submitted_at.is.null,created_at.gte.${pushdown.fromIso})`,
+          );
+        } else if (pushdown?.toIso) {
+          query = query.or(
+            `submitted_at.lte.${pushdown.toIso},and(submitted_at.is.null,created_at.lte.${pushdown.toIso})`,
+          );
+        }
+        const { data, error } = await query;
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return {
-          rows: (data ?? []).map((row) => {
+          rows: ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
             const offering = nested(
               row.admission_program_offerings as unknown as
                 | {
@@ -449,10 +544,44 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
       ? null
       : resolveDateRangePreset(filters.datePreset, filters.from, filters.to, new Date(), timeZone);
 
-  const [leadRows, offeringMap, applicationRows, confirmationEvents] = await Promise.all([
-    loadInstitutionLeads(institutionId),
-    loadOfferings(institutionId),
-    loadApplications(institutionId),
+  const offeringMap = await loadOfferings(institutionId);
+  const cycleOfferingIds =
+    filters.cycleIds.length > 0
+      ? [...offeringMap.entries()]
+          .filter(([, ref]) => ref.cycleId != null && filters.cycleIds.includes(ref.cycleId))
+          .map(([id]) => id)
+      : null;
+  const programmeOfferingIds =
+    filters.programmeIds.length > 0
+      ? [...offeringMap.entries()]
+          .filter(
+            ([, ref]) => ref.programmeId != null && filters.programmeIds.includes(ref.programmeId),
+          )
+          .map(([id]) => id)
+      : null;
+  const createdRange =
+    created?.from && created.to ? { fromIso: created.from, toIso: created.to } : null;
+
+  const [leadRows, applicationRows, confirmationEvents] = await Promise.all([
+    loadInstitutionLeads(institutionId, {
+      programmeIds: filters.programmeIds,
+      counsellorIds: filters.counsellorIds,
+      sources: filters.sources,
+      vendorIds: filters.vendorIds,
+      leadStatuses: filters.leadStatuses,
+      unassigned: filters.unassigned,
+      fromIso: createdRange?.fromIso ?? null,
+      toIso: createdRange?.toIso ?? null,
+      cycleOfferingIds,
+      programmeOfferingIds,
+    }),
+    loadApplications(institutionId, {
+      programmeIds: filters.programmeIds,
+      applicationStatuses: filters.applicationStatuses,
+      fromIso: createdRange?.fromIso ?? null,
+      toIso: createdRange?.toIso ?? null,
+      cycleIds: filters.cycleIds,
+    }),
     loadConfirmationEvents(institutionId),
   ]);
 
@@ -468,8 +597,6 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
       if (row.code) vendorCodes.add(String(row.code));
     }
   }
-  const createdRange =
-    created?.from && created.to ? { fromIso: created.from, toIso: created.to } : null;
   const columnFiltered = applyCommandCenterPopulation({
     leads: leadRows,
     applications: applicationRows.map((row) => ({ ...row, currentRound: null, confirmationStatus: null })),
@@ -604,6 +731,7 @@ export async function getCommandCenterMetrics(
   names?: { counsellors?: Map<string, string>; programmes?: Map<string, string> },
 ): Promise<AdmissionsCommandCenterMetrics> {
   if (!hasAdvancedCommandCenterFilters(filters)) {
+    // Full payload when callers need charts in one round-trip (exports / non-streaming).
     return getAdmissionsCommandCenterMetrics(null, {
       datePreset: filters.datePreset,
       from: filters.from,
@@ -611,6 +739,39 @@ export async function getCommandCenterMetrics(
     });
   }
 
+  return getFilteredCommandCenterMetrics(filters, names);
+}
+
+/** Streaming-friendly primary metrics for date-only dashboards. */
+export async function getCommandCenterPrimaryMetrics(
+  filters: CommandCenterFilters,
+): Promise<AdmissionsCommandCenterMetrics> {
+  if (hasAdvancedCommandCenterFilters(filters)) {
+    return getCommandCenterMetrics(filters);
+  }
+  return getAdmissionsCommandCenterPrimaryMetrics(null, {
+    datePreset: filters.datePreset,
+    from: filters.from,
+    to: filters.to,
+  });
+}
+
+/** Secondary charts for date-only dashboards (no-op payload for advanced filters). */
+export async function getCommandCenterSecondaryMetrics(
+  filters: CommandCenterFilters,
+): Promise<Awaited<ReturnType<typeof getAdmissionsCommandCenterSecondaryMetrics>> | null> {
+  if (hasAdvancedCommandCenterFilters(filters)) return null;
+  return getAdmissionsCommandCenterSecondaryMetrics(null, {
+    datePreset: filters.datePreset,
+    from: filters.from,
+    to: filters.to,
+  });
+}
+
+async function getFilteredCommandCenterMetrics(
+  filters: CommandCenterFilters,
+  names?: { counsellors?: Map<string, string>; programmes?: Map<string, string> },
+): Promise<AdmissionsCommandCenterMetrics> {
   const {
     institutionId,
     todayStart,

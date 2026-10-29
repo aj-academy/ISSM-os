@@ -84,17 +84,19 @@ describe("Performance Phase 1 — query shape regressions", () => {
     expect(workQueue).toContain("countCrmTasksForWorkQueue");
   });
 
-  it("admissions dashboard runs KPI counts and performance reports in one Promise.all", () => {
+  it("admissions dashboard splits primary KPIs from secondary performance reports", () => {
     const src = read("src/server/services/admissions/reporting/index.ts");
-    const fnStart = src.indexOf("export async function getDashboardAnalytics");
-    const slice = src.slice(fnStart, fnStart + 12000);
-    expect(slice).toContain("getProgrammePerformanceReport(rawFilters)");
-    expect(slice).toContain("getSourcePerformanceReport(rawFilters)");
-    expect(slice).toContain("getCounsellorPerformanceReport(rawFilters)");
-    // sequential wave of reports after counts should be gone
-    expect(slice).not.toMatch(
-      /\]\);\s*\r?\n\s*const counts: FunnelCounts[\s\S]*?await Promise\.all\(\[\s*\r?\n\s*getProgrammePerformanceReport/,
-    );
+    expect(src).toContain("export async function getDashboardPrimaryAnalytics");
+    expect(src).toContain("export async function getDashboardSecondaryAnalytics");
+    const secondaryStart = src.indexOf("export async function getDashboardSecondaryAnalytics");
+    const secondary = src.slice(secondaryStart, secondaryStart + 4000);
+    expect(secondary).toContain("getProgrammePerformanceReport(rawFilters)");
+    expect(secondary).toContain("getSourcePerformanceReport(rawFilters)");
+    expect(secondary).toContain("getCounsellorPerformanceReport(rawFilters)");
+    const primaryStart = src.indexOf("export async function getDashboardPrimaryAnalytics");
+    const primary = src.slice(primaryStart, primaryStart + 8000);
+    expect(primary).not.toContain("getProgrammePerformanceReport(rawFilters)");
+    expect(primary).toContain("getBusinessJourneyDashboardAnalytics");
   });
 
   it("placement report facts load companies and drives in parallel", () => {

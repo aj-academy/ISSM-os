@@ -7,11 +7,15 @@ function read(rel: string) {
 }
 
 describe("Performance whole-app speed — query shape", () => {
-  it("admissions dashboard loads context and metrics in parallel", () => {
+  it("admissions dashboard streams metrics after parallel context/filter loads", () => {
     const src = read("src/app/(protected)/admissions/dashboard/page.tsx");
+    const metrics = read("src/app/(protected)/admissions/dashboard/dashboard-metrics.tsx");
     expect(src).toContain("Promise.all([");
     expect(src).toContain("getAdmissionsDashboardContext");
-    expect(src).toContain("getCommandCenterMetrics");
+    expect(src).toContain("Suspense");
+    expect(src).toContain("DashboardMetricsPanel");
+    expect(metrics).toContain("getCommandCenterPrimaryMetrics");
+    expect(metrics).toContain("getCommandCenterSecondaryMetrics");
     expect(src).not.toMatch(
       /await getAdmissionsDashboardContext[\s\S]*await getCommandCenterMetrics/,
     );

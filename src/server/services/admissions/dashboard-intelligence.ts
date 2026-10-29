@@ -513,11 +513,7 @@ async function loadCommunicationHealth(
   };
 }
 
-/**
- * Period activity, growth trend, stage aging and lead risk for the Command Center.
- * Uses authenticated client + RLS. Does not invent stage-entry timestamps.
- */
-export async function loadDashboardIntelligence(input: {
+type IntelligenceInput = {
   institutionId: string;
   timeZone: string;
   datePreset?: string;
@@ -525,7 +521,11 @@ export async function loadDashboardIntelligence(input: {
   customTo?: string | null;
   scope?: AdmissionsPopulationScope | null;
   includeCommunicationHealth?: boolean;
-}): Promise<DashboardIntelligence> {
+  /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
+  confirmationPending?: number;
+};
+
+function resolveIntelligenceWindows(input: IntelligenceInput) {
   const range = resolveInstitutionDateRange({
     preset: input.datePreset ?? "LAST_30_DAYS",
     customFrom: input.customFrom,
@@ -536,7 +536,6 @@ export async function loadDashboardIntelligence(input: {
     preset: "TODAY",
     timeZone: input.timeZone,
   }).fromIso!;
-
   const fromCivil =
     range.fromIso && range.toIso ? civilFromIso(range.fromIso, input.timeZone) : null;
   const toCivil =
@@ -551,22 +550,32 @@ export async function loadDashboardIntelligence(input: {
         timeZone: input.timeZone,
       })
     : null;
+  return { range, todayStart, fromCivil, toCivil, prevRange };
+}
 
-  // Stage aging (paged apps + snapshots) must not block period series / risk counts.
-  const [stageAging, communicationHealth, periodBundle, leadRiskBase] = await Promise.all([
-    loadStageAging({
+/**
+ * Fast path for Executive KPIs + operational alerts: head counts only.
+ * Growth series and stage aging stay on the secondary path.
+ */
+export async function loadDashboardPrimaryIntelligence(
+  input: IntelligenceInput,
+): Promise<DashboardIntelligence> {
+  const { range, todayStart, prevRange } = resolveIntelligenceWindows(input);
+
+  const [leadRiskBase, communicationHealth, periodCounts] = await Promise.all([
+    loadLeadRisk({
       institutionId: input.institutionId,
-      scope: input.scope,
-      nowIso: new Date().toISOString(),
+      todayStart,
+      confirmationPending: input.confirmationPending ?? 0,
     }),
     input.includeCommunicationHealth
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
     range.fromIso && range.toIso
       ? Promise.all([
-          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso),
-          loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
-          loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
+          countLeadsInRange(input.institutionId, range.fromIso, range.toIso),
+          countApplicationsInRange(input.institutionId, range.fromIso, range.toIso),
+          countConfirmationsInRange(input.institutionId, range.fromIso, range.toIso),
           prevRange?.fromIso && prevRange.toIso
             ? countLeadsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
             : Promise.resolve(null),
@@ -576,80 +585,95 @@ export async function loadDashboardIntelligence(input: {
           prevRange?.fromIso && prevRange.toIso
             ? countConfirmationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
             : Promise.resolve(null),
-        ]).then(([leadAts, appAts, confAts, prevLeads, prevApps, prevConfs]) => ({
-          leadAts,
-          appAts,
-          confAts,
-          prevLeads,
-          prevApps,
-          prevConfs,
-        }))
+        ])
       : Promise.resolve(null),
-    loadLeadRisk({
-      institutionId: input.institutionId,
-      todayStart,
-      confirmationPending: 0,
-    }),
   ]);
 
-  const confirmationPending =
-    stageAging.rows.find((row) => row.stageKey === "ROUND_5_CONFIRMATION")?.pending ?? 0;
-  const leadRisk = leadRiskBase.map((item) =>
-    item.key === "pending_confirmation"
-      ? {
-          ...item,
-          count: confirmationPending,
-          severity: (confirmationPending > 0 ? "warning" : "info") as LeadRiskItem["severity"],
-        }
-      : item,
-  );
-
-  if (!periodBundle || !fromCivil || !toCivil) {
-    return {
-      status: "ok",
-      unavailableReason: null,
-      periodActivity: {
-        dateRangeLabel: range.label,
-        newLeads: 0,
-        submittedApplications: 0,
-        confirmedAdmissions: 0,
-        previous: {
-          newLeads: computePeriodDelta(0, null),
-          submittedApplications: computePeriodDelta(0, null),
-          confirmedAdmissions: computePeriodDelta(0, null),
-        },
-      },
-      growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: true },
-      stageAging,
-      leadRisk,
-      communicationHealth,
-    };
-  }
-
-  const { leadAts, appAts, confAts, prevLeads, prevApps, prevConfs } = periodBundle;
-  const growth = buildGrowthTrendSeries({
-    leadCreatedAts: leadAts,
-    applicationEventAts: appAts,
-    confirmationAts: confAts,
-    fromCivil,
-    toCivil,
-    timeZone: input.timeZone,
-  });
+  const [newLeads, submittedApplications, confirmedAdmissions, prevLeads, prevApps, prevConfs] =
+    periodCounts ?? [0, 0, 0, null, null, null];
 
   return {
     status: "ok",
     unavailableReason: null,
     periodActivity: {
       dateRangeLabel: range.label,
-      newLeads: leadAts.length,
-      submittedApplications: appAts.length,
-      confirmedAdmissions: confAts.length,
+      newLeads,
+      submittedApplications,
+      confirmedAdmissions,
       previous: {
-        newLeads: computePeriodDelta(leadAts.length, prevLeads),
-        submittedApplications: computePeriodDelta(appAts.length, prevApps),
-        confirmedAdmissions: computePeriodDelta(confAts.length, prevConfs),
+        newLeads: computePeriodDelta(newLeads, prevLeads),
+        submittedApplications: computePeriodDelta(submittedApplications, prevApps),
+        confirmedAdmissions: computePeriodDelta(confirmedAdmissions, prevConfs),
       },
     },
+    growthTrend: {
+      ...emptyGrowthTrend(),
+      dateRangeLabel: range.label,
+      complete: false,
+    },
+    stageAging: {
+      rows: [],
+      agingBasis: "application_submission_age",
+      note: "Application-age aging loads with secondary analytics.",
+      truncated: false,
+      sampledApplicationCount: 0,
+      eligibleApplicationCount: null,
+    },
+    leadRisk: leadRiskBase,
+    communicationHealth,
+  };
+}
+
+/**
+ * Growth trend + stage aging. Period KPI cards already come from the primary path.
+ */
+export async function loadDashboardSecondaryIntelligence(
+  input: IntelligenceInput,
+): Promise<Pick<DashboardIntelligence, "growthTrend" | "stageAging" | "leadRisk">> {
+  const { range, todayStart, fromCivil, toCivil, prevRange } = resolveIntelligenceWindows(input);
+
+  const [stageAging, periodBundle] = await Promise.all([
+    loadStageAging({
+      institutionId: input.institutionId,
+      scope: input.scope,
+      nowIso: new Date().toISOString(),
+    }),
+    range.fromIso && range.toIso && fromCivil && toCivil
+      ? Promise.all([
+          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso),
+          loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
+          loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
+        ]).then(([leadAts, appAts, confAts]) => ({ leadAts, appAts, confAts }))
+      : Promise.resolve(null),
+  ]);
+
+  const confirmationPending =
+    stageAging.rows.find((row) => row.stageKey === "ROUND_5_CONFIRMATION")?.pending ?? 0;
+  const leadRisk = await loadLeadRisk({
+    institutionId: input.institutionId,
+    todayStart,
+    confirmationPending,
+  });
+
+  void prevRange;
+  if (!periodBundle || !fromCivil || !toCivil) {
+    return {
+      growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: true },
+      stageAging,
+      leadRisk,
+    };
+  }
+
+  const growth = buildGrowthTrendSeries({
+    leadCreatedAts: periodBundle.leadAts,
+    applicationEventAts: periodBundle.appAts,
+    confirmationAts: periodBundle.confAts,
+    fromCivil,
+    toCivil,
+    timeZone: input.timeZone,
+  });
+
+  return {
     growthTrend: {
       ...growth,
       dateRangeLabel: range.label,
@@ -657,6 +681,23 @@ export async function loadDashboardIntelligence(input: {
     },
     stageAging,
     leadRisk,
-    communicationHealth,
+  };
+}
+
+/**
+ * Full intelligence (primary counts + secondary charts). Used when callers need one payload.
+ */
+export async function loadDashboardIntelligence(
+  input: IntelligenceInput,
+): Promise<DashboardIntelligence> {
+  const [primary, secondary] = await Promise.all([
+    loadDashboardPrimaryIntelligence({ ...input, includeCommunicationHealth: true }),
+    loadDashboardSecondaryIntelligence(input),
+  ]);
+  return {
+    ...primary,
+    growthTrend: secondary.growthTrend,
+    stageAging: secondary.stageAging,
+    leadRisk: secondary.leadRisk,
   };
 }

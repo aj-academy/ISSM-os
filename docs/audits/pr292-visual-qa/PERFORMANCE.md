@@ -1,42 +1,50 @@
-# PR #292 — Command Center performance investigation
+# PR #292 — Command Center performance stabilization
 
-## Root cause
+## Architecture changes
 
-Measured ~15s `networkIdle` was **not** a single SQL query. Combined factors:
+1. **Progressive load** — `getDashboardPrimaryAnalytics` (stock KPIs, queues, process queue/funnel, period Executive KPI **counts**) streams first via Suspense. `getDashboardSecondaryAnalytics` (growth series, stage aging, three performance reports) starts in parallel and fills charts without blocking the primary await.
+2. **Advanced-filter SQL pushdown** — programme / counsellor / source / status / cycle / date constraints are applied in PostgREST before paging; `applyCommandCenterPopulation` remains the semantic safety net.
+3. **Leads 57014 mitigation** — list exact counts use id-only head queries (no joined embeds); `countLeadQueues` uses seven head counts instead of seven `listLeads` joined selects.
 
-1. **Date-only filters took the full population path** — any non-default `datePreset` marked filters “active”, so the dashboard paged all leads/applications + snapshots instead of the reporting/head-count path. This inflated 7/30/90/custom filter timings to ~10–14s while contradicting UI copy that stock KPIs are not date-windowed unless advanced filters narrow the population.
-2. **Serial server work inside `getDashboardAnalytics`** — `loadDashboardIntelligence` awaited stage-aging before period series/risk; business-journey analytics ran after the main `Promise.all`.
-3. **Previous-period application delta** materialised full event rows when a head count was enough.
-4. **Measurement methodology** — Playwright `networkIdle` includes webpack compile, proxy auth, and lingering sockets. Next.js `application-code` timings better approximate SSR query cost. Local QA used `next dev --webpack` (Turbopack rejects worktree `node_modules` junctions).
+## Query map (date-only)
 
-## Optimizations applied
+| Wave | Work | Blocks primary paint? |
+| --- | --- | --- |
+| Primary | ~21 head counts ∥ business-journey app pages+snapshots ∥ period head counts + lead risk | Yes |
+| Secondary (parallel promise) | Stage aging + growth timestamps ∥ programme/source/counsellor reports | No (Suspense) |
+| Advanced filters | SQL-narrowed lead/app pages + snapshots + in-memory metrics | Yes (single path) |
 
-- Route date-only (and empty) filters through `getDashboardAnalytics` with the selected preset; advanced dimension filters keep the population path.
-- Parallelise stage-aging with period series / lead-risk / communication health; fill R5 confirmation risk after aging completes.
-- Run business-journey analytics inside the main dashboard `Promise.all`.
-- Count previous-period applications with a head query.
-- Drill-down id materialisation skipped for date-only windows (destinations already get `createdPreset`).
-- QA selectors: `data-testid` on executive KPIs / alerts / funnel stages (legacy `main a[href…]` was a false zero — shell has no `<main>`).
+## Measured timings (local `next dev --webpack`, QA `wfjfqrhrvfxhtehipnwv`)
 
-## Timings (local QA, webpack, institution QA project `wfjfqrhrvfxhtehipnwv`)
+### Before this stabilization pass (from prior evidence)
 
-| Metric | Before | After |
+| Metric | Value |
+| --- | ---: |
+| Default networkIdle | 12,928 ms |
+| Warm 30d networkIdle | 7,207 ms |
+| Date-preset application-code | ~6.0–7.1 s |
+| Advanced programme / counsellor / source | 8,485 / 7,728 / 7,880 ms |
+
+### After (warm median / server logs)
+
+| Metric | Playwright | Next application-code |
 | --- | ---: | ---: |
-| Dashboard `networkIdle` | 15,661 ms | 12,928 ms (first cold compile) / ~7.2s warm `LAST_30_DAYS` |
-| 7-day filter idle | 9,776 ms | 8,666 ms |
-| 30-day filter idle | 12,150 ms | 7,207 ms |
-| 90-day filter idle | 14,416 ms | 7,058 ms |
-| Custom filter idle | 10,450 ms | 7,199 ms |
-| Programme advanced filter (Apply→visible) | n/a | 8,485 ms |
-| Counsellor advanced filter | n/a | 7,728 ms |
-| Lead source advanced filter | n/a | 7,880 ms |
+| Warm 30d median TTFB | 5,595 ms | — |
+| Warm 30d median networkIdle | 10,825 ms | ~9.6 s (range 8.8–12.2 s) |
+| Filter 7d / 30d / 90d idle | 14,425 / 9,983 / 9,249 ms | 13.4 / 8.8 / 8.2 s |
+| Advanced programme / counsellor / source | 8,551 / 6,397 / 6,828 ms | 7.8 / 5.9 / 6.2 s |
+| Leads list (post KPI drill) | — | ~6.0 s (was ~16 s under load) |
 
-Next.js server logs (application-code, warm date presets): ~6.0–7.1s after first compile. First dashboard hit included ~2.7s compile + ~9.3s application-code.
+**Environment limits:** remote QA Supabase RTT, webpack SSR (no Turbopack in worktree), Playwright `networkIdle` includes residual sockets. Streaming improves first-byte/KPI availability; full request wall-clock still includes secondary completion. Targets of 2–3 s primary / 3 s date filters are **not** met under this environment.
 
-**Environment limits:** local `next dev`, shared QA DB (occasional Postgres `57014` cancels on heavy leads list), not production edge latency. Content is usually visible within a few hundred ms of `domcontentloaded`; idle waits mostly for residual network.
+## PostgreSQL 57014
 
-## Security
+**Cause:** statement cancellation / timeout under concurrent load. Previously amplified by `countLeadQueues` → 7× `listLeads` with `select(JOIN, { count: "exact" })`.
 
-- Authenticated client + RLS unchanged; institution scoping preserved.
-- No production migrations; QA-only env for browser runs.
-- `npm run check:bundle-secrets` PASS.
+**Mitigation:** id-only counts + head-only queue totals. Residual 57014 can still appear when the joined page select races with a heavy dashboard refresh; not eliminated entirely. No production timeout/setting changes; no paid features.
+
+## Correctness / security
+
+- Period Executive KPIs use the same event-date count windows (`submitted_at` OR coalesce, `confirmed_at`, lead `created_at`).
+- Stock vs period labelling unchanged; RLS + institution scoping unchanged; soft-deleted leads excluded.
+- Failures surface as unavailable / error states, not fabricated zeros.

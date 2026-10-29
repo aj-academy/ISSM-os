@@ -417,7 +417,7 @@ function BusinessObjectives({
   );
 }
 
-function TeamPerformance({
+export function TeamPerformance({
   performance,
   queues,
   kpis,
@@ -639,6 +639,8 @@ export function AdmissionsCommandCenter({
   scopeLabel,
   filters = EMPTY_COMMAND_CENTER_FILTERS,
   filterOptions,
+  deferSecondaryCharts = false,
+  secondarySlot = null,
 }: {
   metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
@@ -657,6 +659,9 @@ export function AdmissionsCommandCenter({
   scopeLabel?: string;
   filters?: CommandCenterFilters;
   filterOptions?: CommandCenterFilterOptions;
+  /** When true, growth/aging/performance sections come from secondarySlot. */
+  deferSecondaryCharts?: boolean;
+  secondarySlot?: ReactNode;
 }) {
   if (!configured) {
     return (
@@ -1145,7 +1150,10 @@ export function AdmissionsCommandCenter({
         ) : null}
       </DashboardSection>
 
-      {showPipelineOverview && !intelligenceUnavailable && intelligence?.growthTrend ? (
+      {showPipelineOverview &&
+      !deferSecondaryCharts &&
+      !intelligenceUnavailable &&
+      intelligence?.growthTrend?.complete !== false ? (
         <DashboardSection
           title="Admissions Growth Trend"
           description={`${intelligence.growthTrend.dateRangeLabel} · separate event dates per series — not cohort conversion.`}
@@ -1154,7 +1162,7 @@ export function AdmissionsCommandCenter({
             points={intelligence.growthTrend.points}
             granularity={intelligence.growthTrend.granularity}
             dateRangeLabel={intelligence.growthTrend.dateRangeLabel}
-            complete={intelligence.growthTrend.complete !== false}
+            complete
           />
         </DashboardSection>
       ) : null}
@@ -1218,7 +1226,7 @@ export function AdmissionsCommandCenter({
                 <AdmissionsFunnel funnel={businessFunnel} />
               </div>
             </DashboardSection>
-            {!intelligenceUnavailable && intelligence?.stageAging ? (
+            {!deferSecondaryCharts && !intelligenceUnavailable && intelligence?.stageAging?.rows?.length ? (
               <DashboardSection
                 title="Admission Bottleneck & Application Age"
                 description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
@@ -1271,7 +1279,7 @@ export function AdmissionsCommandCenter({
         </DashboardSection>
       ) : null}
 
-      {showTeamPerformance ? (
+      {!deferSecondaryCharts && showTeamPerformance ? (
         <DashboardSection
           title={`Team performance · ${performance.dateRangeLabel}`}
           description={`Counsellor activity in ${performance.dateRangeLabel}. Confirmations here are period-attributed via assigned leads — overall confirmed inventory may be higher.`}
@@ -1306,7 +1314,7 @@ export function AdmissionsCommandCenter({
         </DashboardSection>
       ) : null}
 
-      {showTeamPerformance ? (
+      {!deferSecondaryCharts && showTeamPerformance ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <DashboardSection
             title="Lead source performance"
@@ -1350,6 +1358,8 @@ export function AdmissionsCommandCenter({
           href={intelligence.communicationHealth.href}
         />
       ) : null}
+
+      {deferSecondaryCharts && secondarySlot ? secondarySlot : null}
 
       {/* Keep string anchors used by foundation tests */}
       <span className="sr-only">Today&apos;s priorities</span>

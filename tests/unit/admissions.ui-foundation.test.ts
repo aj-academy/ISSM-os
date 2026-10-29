@@ -259,11 +259,12 @@ describe("admissions UI foundation — command center", () => {
     const service = read("src/server/services/admissions/command-center.ts");
     const population = read("src/server/services/admissions/command-center-population.ts");
     const reportingService = read("src/server/services/admissions/reporting/index.ts");
-    expect(dashboard).toContain("getCommandCenterMetrics");
+    expect(dashboard).toContain("DashboardMetricsPanel");
     expect(population).toContain("getAdmissionsCommandCenterMetrics");
+    expect(population).toContain("getCommandCenterPrimaryMetrics");
     expect(commandCenter).toContain("visibleCommandCenterFunnelStages");
     expect(commandCenter).toContain("CommandCenterFiltersPanel");
-    expect(dashboard).toContain("AdmissionsCommandCenter");
+    expect(dashboard).toContain("DashboardMetricsPanel");
     expect(commandCenter).toContain("Admissions Command Center");
     expect(commandCenter).toContain("Five-round admissions funnel");
     expect(commandCenter).toContain("Today's priorities");
@@ -283,7 +284,8 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("performance.topSources");
     expect(commandCenter).toContain("performance.topCounsellors");
     expect(commandCenter).toContain("intelligence");
-    expect(reportingService).toContain("loadDashboardIntelligence");
+    expect(reportingService).toContain("loadDashboardPrimaryIntelligence");
+    expect(reportingService).toContain("loadDashboardSecondaryIntelligence");
     expect(reportingService).toContain("deleted_at");
     expect(commandCenter).toContain('"/admissions/queues/documents"');
     expect(commandCenter).toContain('"/admissions/queues/eligibility"');

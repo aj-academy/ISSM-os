@@ -101,7 +101,7 @@ describe("admissions leads UI contracts", () => {
     expect(nav).toContain('href: "/admissions/leads"');
     expect(nav).toContain('label: "Leads"');
     expect(nav).toContain('href: "/admissions/calls"');
-    expect(dashboard).toContain("getCommandCenterMetrics");
+    expect(dashboard).toContain("DashboardMetricsPanel");
     expect(commandCenter).toContain("/admissions/leads");
     expect(workspace).toContain("Lead Command Desk");
     expect(workspace).toContain("AdmissionsLeadWorkspaceDrawer");
