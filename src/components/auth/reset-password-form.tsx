@@ -14,7 +14,9 @@ const initialState: ActionResult | null = null;
 
 export function ResetPasswordForm() {
   const searchParams = useSearchParams();
-  const moduleCode = parseOsModule(searchParams.get("module")) ?? "ACADEMICS";
+  const moduleParam = (searchParams.get("module") || "ACADEMICS").trim().toUpperCase();
+  const moduleCode = parseOsModule(moduleParam) ?? "ACADEMICS";
+  const signInHref = moduleParam === "VENDOR" ? "/vendor/login" : MODULE_LOGIN[moduleCode];
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) =>
       resetPasswordAction(formData),
@@ -61,7 +63,7 @@ export function ResetPasswordForm() {
         {pending ? "Updating..." : "Update password"}
       </Button>
       <p className="text-center text-sm text-muted-foreground">
-        <Link href={MODULE_LOGIN[moduleCode]} className="underline-offset-4 hover:underline">
+        <Link href={signInHref} className="underline-offset-4 hover:underline">
           Back to sign in
         </Link>
       </p>

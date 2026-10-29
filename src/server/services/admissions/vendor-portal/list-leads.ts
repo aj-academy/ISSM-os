@@ -1,0 +1,348 @@
+import "server-only";
+
+import {
+  deriveVendorPortalSafeStatus,
+  maskMobile,
+} from "@/lib/admissions/vendor-portal-status";
+import {
+  requireVendorPortalUser,
+  type VendorPortalContext,
+} from "@/server/authz/vendor-portal";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  resolveVendorPortalDateRange,
+  type VendorPortalDateRange,
+} from "@/server/services/admissions/vendor-portal/date-range";
+import type {
+  VendorPortalLeadDetail,
+  VendorPortalLeadListItem,
+  VendorPortalSafeStatus,
+} from "@/types/vendor-portal";
+
+const PAGE_SIZE_MAX = 50;
+
+function displayNameFromPayload(payload: Record<string, unknown> | null): string {
+  if (!payload) return "Candidate";
+  const first =
+    (typeof payload.firstName === "string" && payload.firstName) ||
+    (typeof payload.first_name === "string" && payload.first_name) ||
+    "";
+  const last =
+    (typeof payload.lastName === "string" && payload.lastName) ||
+    (typeof payload.last_name === "string" && payload.last_name) ||
+    "";
+  const combined = `${first} ${last}`.trim();
+  return combined || "Candidate";
+}
+
+function payloadString(payload: Record<string, unknown> | null, key: string): string | null {
+  if (!payload) return null;
+  const value = payload[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+type MilestoneRow = {
+  leadStatus: string | null;
+  applicationStatus: string | null;
+  selectionStatus: string | null;
+  confirmationStatus: string | null;
+  hasApplication: boolean;
+  programmeLabel: string | null;
+  updatedAt: string;
+  email: string | null;
+  mobile: string | null;
+};
+
+async function loadMilestones(
+  institutionId: string,
+  leadIds: string[],
+): Promise<Map<string, MilestoneRow>> {
+  const map = new Map<string, MilestoneRow>();
+  if (leadIds.length === 0) return map;
+
+  const service = createServiceRoleClient();
+  const { data: leads } = await service
+    .from("admission_leads")
+    .select(
+      "id, status, email, mobile, updated_at, converted_application_id, programme_id, admission_program_offering_id",
+    )
+    .eq("institution_id", institutionId)
+    .in("id", leadIds);
+
+  const applicationIds = (leads ?? [])
+    .map((l) => l.converted_application_id as string | null)
+    .filter((id): id is string => Boolean(id));
+
+  const applicationsById = new Map<string, Record<string, unknown>>();
+  if (applicationIds.length > 0) {
+    const { data: apps } = await service
+      .from("admission_applications")
+      .select("id, status, updated_at, applicant_id")
+      .eq("institution_id", institutionId)
+      .in("id", applicationIds);
+    for (const app of apps ?? []) {
+      applicationsById.set(String(app.id), app as Record<string, unknown>);
+    }
+  }
+
+  const uniqueAppIds = [...new Set(applicationIds)];
+
+  const selectionByApp = new Map<string, string>();
+  const confirmationByApp = new Map<string, string>();
+
+  if (uniqueAppIds.length > 0) {
+    const { data: decisions } = await service
+      .from("admission_selection_decisions")
+      .select("application_id, decision")
+      .eq("institution_id", institutionId)
+      .in("application_id", uniqueAppIds);
+    for (const row of decisions ?? []) {
+      const appId = String(row.application_id);
+      selectionByApp.set(appId, String(row.decision ?? ""));
+    }
+
+    const { data: confirmations } = await service
+      .from("admission_confirmations")
+      .select("application_id, status")
+      .eq("institution_id", institutionId)
+      .in("application_id", uniqueAppIds);
+    for (const row of confirmations ?? []) {
+      confirmationByApp.set(String(row.application_id), String(row.status ?? ""));
+    }
+  }
+
+  const programmeIds = (leads ?? [])
+    .map((l) => l.programme_id as string | null)
+    .filter((id): id is string => Boolean(id));
+  const programmeNames = new Map<string, string>();
+  if (programmeIds.length > 0) {
+    const { data: programmes } = await service
+      .from("programmes")
+      .select("id, name, code")
+      .in("id", [...new Set(programmeIds)]);
+    for (const p of programmes ?? []) {
+      programmeNames.set(String(p.id), String(p.name ?? p.code ?? ""));
+    }
+  }
+
+  for (const lead of leads ?? []) {
+    const leadId = String(lead.id);
+    const convertedAppId = lead.converted_application_id as string | null;
+    const linkedApp = convertedAppId
+      ? applicationsById.get(convertedAppId) ?? null
+      : null;
+    const appId = linkedApp ? String(linkedApp.id) : convertedAppId;
+    map.set(leadId, {
+      leadStatus: (lead.status as string) ?? null,
+      applicationStatus: linkedApp ? String(linkedApp.status ?? "") : null,
+      selectionStatus: appId ? selectionByApp.get(appId) ?? null : null,
+      confirmationStatus: appId ? confirmationByApp.get(appId) ?? null : null,
+      hasApplication: Boolean(linkedApp || convertedAppId),
+      programmeLabel: lead.programme_id
+        ? programmeNames.get(String(lead.programme_id)) ?? null
+        : null,
+      updatedAt: String(
+        linkedApp?.updated_at ?? lead.updated_at ?? new Date().toISOString(),
+      ),
+      email: (lead.email as string | null) ?? null,
+      mobile: (lead.mobile as string | null) ?? null,
+    });
+  }
+
+  return map;
+}
+
+function toListItem(
+  event: Record<string, unknown>,
+  milestones: MilestoneRow | undefined,
+): VendorPortalLeadListItem {
+  const payload =
+    (event.normalized_payload as Record<string, unknown> | null) ??
+    (event.original_payload as Record<string, unknown> | null) ??
+    null;
+  const vendorStatus = deriveVendorPortalSafeStatus({
+    intakeResult: (event.result as string) ?? null,
+    needsReview: event.needs_review === true,
+    leadStatus: milestones?.leadStatus ?? null,
+    applicationStatus: milestones?.applicationStatus ?? null,
+    selectionStatus: milestones?.selectionStatus ?? null,
+    confirmationStatus: milestones?.confirmationStatus ?? null,
+    hasApplication: milestones?.hasApplication ?? false,
+  });
+
+  return {
+    id: String(event.id),
+    receiptCode: (event.receipt_code as string | null) ?? null,
+    candidateName: displayNameFromPayload(payload),
+    vendorReference:
+      (event.form_or_campaign as string | null) ??
+      payloadString(payload, "vendor_reference") ??
+      (event.external_lead_id as string | null),
+    submittedAt: String(event.received_at),
+    programmeLabel:
+      milestones?.programmeLabel ??
+      payloadString(payload, "programmeCode") ??
+      payloadString(payload, "programme_code"),
+    vendorStatus,
+    applicationStatus: milestones?.applicationStatus ?? null,
+    admissionStatus: milestones?.confirmationStatus ?? null,
+    updatedAt: milestones?.updatedAt ?? String(event.processed_at ?? event.received_at),
+  };
+}
+
+export async function listVendorPortalLeads(input: {
+  page?: number;
+  pageSize?: number;
+  search?: string | null;
+  status?: string | null;
+  programme?: string | null;
+  preset?: string | null;
+  from?: string | null;
+  to?: string | null;
+  ctx?: VendorPortalContext;
+}) {
+  const portal = input.ctx ?? (await requireVendorPortalUser());
+  const page = Math.max(1, input.page ?? 1);
+  const pageSize = Math.min(Math.max(input.pageSize ?? 20, 1), PAGE_SIZE_MAX);
+  const range = resolveVendorPortalDateRange({
+    preset: input.preset,
+    from: input.from,
+    to: input.to,
+  });
+
+  const service = createServiceRoleClient();
+  let query = service
+    .from("admission_integration_intake_events")
+    .select(
+      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload",
+      { count: "exact" },
+    )
+    .eq("institution_id", portal.institutionId)
+    .eq("vendor_id", portal.vendor.id)
+    .order("received_at", { ascending: false });
+
+  if (range.from) query = query.gte("received_at", range.from);
+  if (range.to) query = query.lte("received_at", range.to);
+
+  const search = input.search?.trim();
+  if (search) {
+    query = query.or(
+      `receipt_code.ilike.%${search}%,form_or_campaign.ilike.%${search}%,external_lead_id.ilike.%${search}%`,
+    );
+  }
+
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  const { data, error, count } = await query.range(from, to);
+  if (error) {
+    throw error;
+  }
+
+  const events = (data ?? []) as Record<string, unknown>[];
+  const leadIds = events
+    .flatMap((e) => [e.lead_id as string | null, e.existing_lead_id as string | null])
+    .filter((id): id is string => Boolean(id));
+  const milestones = await loadMilestones(portal.institutionId, [...new Set(leadIds)]);
+
+  let items = events.map((event) => {
+    const leadId =
+      (event.lead_id as string | null) ?? (event.existing_lead_id as string | null);
+    return toListItem(event, leadId ? milestones.get(leadId) : undefined);
+  });
+
+  if (input.status) {
+    const wanted = input.status.toUpperCase() as VendorPortalSafeStatus;
+    items = items.filter((row) => row.vendorStatus === wanted);
+  }
+  if (input.programme?.trim()) {
+    const needle = input.programme.trim().toLowerCase();
+    items = items.filter((row) =>
+      (row.programmeLabel ?? "").toLowerCase().includes(needle),
+    );
+  }
+
+  return {
+    items,
+    page,
+    pageSize,
+    total: count ?? items.length,
+    range,
+  };
+}
+
+export async function getVendorPortalLeadDetail(
+  receiptId: string,
+  ctx?: VendorPortalContext,
+): Promise<VendorPortalLeadDetail | null> {
+  const portal = ctx ?? (await requireVendorPortalUser());
+  const service = createServiceRoleClient();
+  const { data: event, error } = await service
+    .from("admission_integration_intake_events")
+    .select(
+      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, vendor_id",
+    )
+    .eq("institution_id", portal.institutionId)
+    .eq("vendor_id", portal.vendor.id)
+    .eq("id", receiptId)
+    .maybeSingle();
+
+  if (error || !event) return null;
+  // IDOR guard — vendor_id must match even if query is mistyped.
+  if (String(event.vendor_id) !== portal.vendor.id) return null;
+
+  const leadId =
+    (event.lead_id as string | null) ?? (event.existing_lead_id as string | null);
+  const milestones = leadId
+    ? (await loadMilestones(portal.institutionId, [leadId])).get(leadId)
+    : undefined;
+  const base = toListItem(event as Record<string, unknown>, milestones);
+  const payload =
+    (event.normalized_payload as Record<string, unknown> | null) ??
+    (event.original_payload as Record<string, unknown> | null) ??
+    null;
+
+  const timeline: VendorPortalLeadDetail["timeline"] = [
+    {
+      at: String(event.received_at),
+      label: "Submitted",
+      status: "SUBMITTED",
+    },
+  ];
+  if (event.processed_at) {
+    timeline.push({
+      at: String(event.processed_at),
+      label: "Processed",
+      status: base.vendorStatus,
+    });
+  }
+  if (milestones?.applicationStatus) {
+    timeline.push({
+      at: milestones.updatedAt,
+      label: `Application: ${milestones.applicationStatus}`,
+      status: base.vendorStatus,
+    });
+  }
+  if (milestones?.confirmationStatus === "CONFIRMED") {
+    timeline.push({
+      at: milestones.updatedAt,
+      label: "Admitted",
+      status: "ADMITTED",
+    });
+  }
+
+  return {
+    ...base,
+    maskedMobile: maskMobile(
+      milestones?.mobile ?? payloadString(payload, "mobile"),
+    ),
+    email: milestones?.email ?? payloadString(payload, "email"),
+    city: payloadString(payload, "city"),
+    state: payloadString(payload, "state"),
+    notes: payloadString(payload, "enquirySummary") ?? payloadString(payload, "notes"),
+    acknowledgementStatus: (event.acknowledgement_status as string | null) ?? null,
+    processingStatus: (event.result as string | null) ?? null,
+    timeline,
+  };
+}
+
+export type { VendorPortalDateRange };

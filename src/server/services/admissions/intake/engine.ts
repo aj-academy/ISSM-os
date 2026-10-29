@@ -106,7 +106,8 @@ export function isVendorPortalIntakeProvider(provider: string): boolean {
     provider === "CAREERS360" ||
     provider === "COLLEGEDEKHO" ||
     provider === "GETMYUNI" ||
-    provider === "OTHER_LEAD_SOURCE"
+    provider === "OTHER_LEAD_SOURCE" ||
+    provider === "VENDOR_PORTAL"
   );
 }
 
@@ -998,6 +999,8 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
         receiptRef: payload.receiptRef ?? {},
         isTest: payload.isTest === true,
         safeRetryPayload: payload.isTest ? {} : buildSafeRetryPayload(payload),
+        vendorId: payload.vendorId ?? null,
+        batchId: payload.batchId ?? null,
       }));
     } catch (error) {
       deps.effects.warn("Intake receipt could not be persisted", {

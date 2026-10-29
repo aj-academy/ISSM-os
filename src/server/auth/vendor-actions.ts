@@ -1,0 +1,145 @@
+"use server";
+
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { redirect } from "next/navigation";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError, toSafeClientError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import { forgotPasswordSchema, loginSchema } from "@/lib/validation/auth";
+import { resolveAppUrl } from "@/lib/env/app-url";
+import { recordAuthAuditEvent } from "@/server/audit/write-audit";
+import { requireAuthenticatedUser } from "@/server/authz/require-user";
+import { loadVendorPortalAccessState } from "@/server/authz/vendor-portal";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type { ActionResult } from "@/server/auth/actions";
+
+function safeAuthFailure(): ActionResult {
+  return { ok: false, message: "Invalid email or password." };
+}
+
+function isLoginNavigationRedirect(error: unknown): boolean {
+  if (isRedirectError(error)) return true;
+  if (error && typeof error === "object" && "digest" in error) {
+    const digest = String((error as { digest?: unknown }).digest ?? "");
+    if (digest.includes("NEXT_REDIRECT")) return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /NEXT_REDIRECT|destination stream closed early/i.test(message);
+}
+
+export async function vendorLoginAction(formData: FormData): Promise<ActionResult> {
+  if (!isPublicSupabaseConfigured()) {
+    return { ok: false, message: "Authentication is not configured." };
+  }
+
+  const parsed = loginSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  });
+  if (!parsed.success) {
+    return { ok: false, message: "Enter a valid email and password." };
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase.auth.signInWithPassword({
+    email: parsed.data.email,
+    password: parsed.data.password,
+  });
+
+  if (error) {
+    logger.warn("Vendor login failed", {
+      reason: error.name,
+      status: error.status ?? null,
+      code: error.code ?? null,
+    });
+    return safeAuthFailure();
+  }
+
+  try {
+    const session = await requireAuthenticatedUser();
+    if (session.user.status !== "ACTIVE") {
+      await supabase.auth.signOut();
+      return { ok: false, message: "Your account is not active." };
+    }
+
+    const access = await loadVendorPortalAccessState(
+      session.user.id,
+      session.user.institution_id,
+    );
+
+    if (access.kind === "NONE") {
+      await supabase.auth.signOut();
+      return safeAuthFailure();
+    }
+    if (access.kind === "SUSPENDED") {
+      await supabase.auth.signOut();
+      return {
+        ok: false,
+        message: "This vendor account is suspended. Contact Admissions for help.",
+      };
+    }
+    if (access.kind === "INACTIVE") {
+      await supabase.auth.signOut();
+      return {
+        ok: false,
+        message: "This vendor account is deactivated. Contact Admissions for help.",
+      };
+    }
+
+    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    redirect("/vendor/dashboard");
+  } catch (error) {
+    if (isLoginNavigationRedirect(error)) {
+      throw error;
+    }
+    await supabase.auth.signOut();
+    if (error instanceof AppError && error.code === "FORBIDDEN") {
+      return { ok: false, message: error.message };
+    }
+    logger.error("Vendor login post-auth failed", {
+      message: error instanceof Error ? error.message : "unknown",
+    });
+    return safeAuthFailure();
+  }
+}
+
+export async function vendorForgotPasswordAction(formData: FormData): Promise<ActionResult> {
+  if (!isPublicSupabaseConfigured()) {
+    return { ok: false, message: "Authentication is not configured." };
+  }
+
+  const parsed = forgotPasswordSchema.safeParse({
+    email: formData.get("email"),
+  });
+  if (!parsed.success) {
+    return { ok: false, message: "Enter a valid email address." };
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const redirectTo = `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
+  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo });
+  if (error) {
+    logger.warn("Vendor forgot password failed", { code: error.code ?? null });
+  }
+  // Always generic — do not reveal whether the email exists.
+  return {
+    ok: true,
+    message: "If an account exists for that email, password reset instructions have been sent.",
+  };
+}
+
+export async function vendorLogoutAction(): Promise<void> {
+  const supabase = await createAuthenticatedServerClient();
+  try {
+    await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
+  } catch {
+    // ignore
+  }
+  await supabase.auth.signOut();
+  redirect("/vendor/login");
+}
+
+export async function toVendorActionError(error: unknown): Promise<ActionResult> {
+  const safe = toSafeClientError(error);
+  return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+}
