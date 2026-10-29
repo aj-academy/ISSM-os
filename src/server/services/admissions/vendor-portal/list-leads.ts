@@ -20,6 +20,7 @@ import type {
 } from "@/types/vendor-portal";
 
 const PAGE_SIZE_MAX = 50;
+const DUPLICATE_RESULTS = ["DUPLICATE", "AMBIGUOUS_DUPLICATE"] as const;
 
 function displayNameFromPayload(payload: Record<string, unknown> | null): string {
   if (!payload) return "Candidate";
@@ -32,13 +33,26 @@ function displayNameFromPayload(payload: Record<string, unknown> | null): string
     (typeof payload.last_name === "string" && payload.last_name) ||
     "";
   const combined = `${first} ${last}`.trim();
-  return combined || "Candidate";
+  if (combined) return combined;
+  const full =
+    (typeof payload.studentName === "string" && payload.studentName) ||
+    (typeof payload.name === "string" && payload.name) ||
+    "";
+  return full.trim() || "Candidate";
 }
 
 function payloadString(payload: Record<string, unknown> | null, key: string): string | null {
   if (!payload) return null;
   const value = payload[key];
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function mobileFromPayload(payload: Record<string, unknown> | null): string | null {
+  return (
+    payloadString(payload, "mobile") ??
+    payloadString(payload, "phone") ??
+    payloadString(payload, "mobile_number")
+  );
 }
 
 type MilestoneRow = {
@@ -152,6 +166,14 @@ async function loadMilestones(
   return map;
 }
 
+function submissionMethodFromEvent(event: Record<string, unknown>): "SINGLE" | "BULK" {
+  const batchId = event.batch_id as string | null | undefined;
+  if (batchId && String(batchId).trim()) return "BULK";
+  const meta = event.normalized_payload as Record<string, unknown> | null;
+  if (meta && (meta.batch_id || meta.batchId)) return "BULK";
+  return "SINGLE";
+}
+
 function toListItem(
   event: Record<string, unknown>,
   milestones: MilestoneRow | undefined,
@@ -170,6 +192,8 @@ function toListItem(
     hasApplication: milestones?.hasApplication ?? false,
   });
 
+  const mobile = milestones?.mobile ?? mobileFromPayload(payload);
+
   return {
     id: String(event.id),
     receiptCode: (event.receipt_code as string | null) ?? null,
@@ -177,6 +201,7 @@ function toListItem(
     vendorReference:
       (event.form_or_campaign as string | null) ??
       payloadString(payload, "vendor_reference") ??
+      payloadString(payload, "externalReference") ??
       (event.external_lead_id as string | null),
     submittedAt: String(event.received_at),
     programmeLabel:
@@ -187,7 +212,27 @@ function toListItem(
     applicationStatus: milestones?.applicationStatus ?? null,
     admissionStatus: milestones?.confirmationStatus ?? null,
     updatedAt: milestones?.updatedAt ?? String(event.processed_at ?? event.received_at),
+    maskedMobile: maskMobile(mobile),
+    errorCategory: (event.error_category as string | null) ?? null,
+    errorSummary: (event.error_summary as string | null) ?? null,
+    submissionMethod: submissionMethodFromEvent(event),
   };
+}
+
+function applyStatusFilter(
+  items: VendorPortalLeadListItem[],
+  status: string | null | undefined,
+): VendorPortalLeadListItem[] {
+  if (!status?.trim()) return items;
+  const wanted = status.trim().toUpperCase();
+  if (wanted === "ADMISSION_CONFIRMED") {
+    return items.filter((row) => row.vendorStatus === "ADMITTED");
+  }
+  if (wanted === "LEAD_SUBMITTED") {
+    return items.filter((row) => row.vendorStatus !== "ADMITTED");
+  }
+  const legacy = wanted as VendorPortalSafeStatus;
+  return items.filter((row) => row.vendorStatus === legacy);
 }
 
 export async function listVendorPortalLeads(input: {
@@ -199,6 +244,8 @@ export async function listVendorPortalLeads(input: {
   preset?: string | null;
   from?: string | null;
   to?: string | null;
+  excludeDuplicates?: boolean;
+  duplicatesOnly?: boolean;
   ctx?: VendorPortalContext;
 }) {
   const portal = input.ctx ?? (await requireVendorPortalUser());
@@ -214,7 +261,7 @@ export async function listVendorPortalLeads(input: {
   let query = service
     .from("admission_integration_intake_events")
     .select(
-      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload",
+      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, error_category, error_summary, batch_id",
       { count: "exact" },
     )
     .eq("institution_id", portal.institutionId)
@@ -223,6 +270,14 @@ export async function listVendorPortalLeads(input: {
 
   if (range.from) query = query.gte("received_at", range.from);
   if (range.to) query = query.lte("received_at", range.to);
+
+  if (input.duplicatesOnly) {
+    query = query.in("result", [...DUPLICATE_RESULTS]);
+  } else if (input.excludeDuplicates) {
+    for (const result of DUPLICATE_RESULTS) {
+      query = query.neq("result", result);
+    }
+  }
 
   const search = input.search?.trim();
   if (search) {
@@ -250,10 +305,7 @@ export async function listVendorPortalLeads(input: {
     return toListItem(event, leadId ? milestones.get(leadId) : undefined);
   });
 
-  if (input.status) {
-    const wanted = input.status.toUpperCase() as VendorPortalSafeStatus;
-    items = items.filter((row) => row.vendorStatus === wanted);
-  }
+  items = applyStatusFilter(items, input.status);
   if (input.programme?.trim()) {
     const needle = input.programme.trim().toLowerCase();
     items = items.filter((row) =>
@@ -270,6 +322,15 @@ export async function listVendorPortalLeads(input: {
   };
 }
 
+export async function listVendorPortalDuplicates(
+  input: Omit<
+    Parameters<typeof listVendorPortalLeads>[0],
+    "excludeDuplicates" | "duplicatesOnly"
+  >,
+) {
+  return listVendorPortalLeads({ ...input, duplicatesOnly: true });
+}
+
 export async function getVendorPortalLeadDetail(
   receiptId: string,
   ctx?: VendorPortalContext,
@@ -279,7 +340,7 @@ export async function getVendorPortalLeadDetail(
   const { data: event, error } = await service
     .from("admission_integration_intake_events")
     .select(
-      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, vendor_id",
+      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, vendor_id, error_category, error_summary, batch_id",
     )
     .eq("institution_id", portal.institutionId)
     .eq("vendor_id", portal.vendor.id)
@@ -333,7 +394,7 @@ export async function getVendorPortalLeadDetail(
   return {
     ...base,
     maskedMobile: maskMobile(
-      milestones?.mobile ?? payloadString(payload, "mobile"),
+      milestones?.mobile ?? mobileFromPayload(payload),
     ),
     email: milestones?.email ?? payloadString(payload, "email"),
     city: payloadString(payload, "city"),

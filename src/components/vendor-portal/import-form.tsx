@@ -44,7 +44,7 @@ export function VendorImportForm() {
           className="mt-2 block w-full text-sm"
         />
         <p className="mt-2 text-xs text-[var(--issm-muted)]">
-          Required columns: Name, Mobile. Optional: Email, Programme, Vendor Reference, City, State.
+          Required: Name, Mobile. Optional: Email, Programme, City, External Reference.
         </p>
         {state ? (
           <p className={`mt-3 text-sm ${state.ok ? "text-emerald-700" : "text-destructive"}`}>
@@ -54,10 +54,9 @@ export function VendorImportForm() {
         {state?.summary ? (
           <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
             <li>Rows: {state.summary.rowCount}</li>
-            <li>Valid: {state.summary.valid}</li>
-            <li>Invalid: {state.summary.invalid}</li>
+            <li>Added: {state.summary.accepted}</li>
             <li>Duplicates: {state.summary.duplicates}</li>
-            <li>Accepted: {state.summary.accepted}</li>
+            <li>Invalid: {state.summary.invalid}</li>
           </ul>
         ) : null}
         <Button type="submit" className="mt-4" disabled={pending}>
@@ -68,9 +67,9 @@ export function VendorImportForm() {
         <a
           className="inline-block text-sm font-semibold text-[var(--issm-brand-dark)]"
           href={`data:text/csv;charset=utf-8,${encodeURIComponent(state.summary.errorsCsv)}`}
-          download="vendor-import-errors.csv"
+          download="vendor-import-results.csv"
         >
-          Download error rows
+          Download results CSV
         </a>
       ) : null}
     </div>

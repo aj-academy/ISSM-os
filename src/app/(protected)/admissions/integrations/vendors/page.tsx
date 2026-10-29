@@ -1,7 +1,8 @@
 import { VendorsAdminWorkspace } from "@/components/admissions/vendors-admin-workspace";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import {
-  assertCanManageAdmissionsLeadOps,
+  assertCanManageAdmissionVendors,
+  canManageAdmissionVendors,
   requireAdmissionsUser,
 } from "@/server/authz/admissions";
 import {
@@ -14,7 +15,14 @@ export const dynamic = "force-dynamic";
 
 export default async function AdmissionsVendorsPage() {
   const ctx = await requireAdmissionsUser();
-  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
+  assertCanManageAdmissionVendors(
+    canManageAdmissionVendors(
+      ctx.session.roles,
+      true,
+      ctx.session.moduleRoles,
+      ctx.membership?.role_code ?? null,
+    ),
+  );
 
   const vendors = await listAdmissionVendors();
   const usersByVendor: Record<string, Awaited<ReturnType<typeof listVendorUsers>>> = {};

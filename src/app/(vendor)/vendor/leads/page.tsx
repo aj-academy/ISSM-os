@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { VendorDateFilter } from "@/components/vendor-portal/date-filter";
+import {
+  toVendorFacingMilestone,
+  vendorFacingMilestoneLabel,
+} from "@/lib/admissions/vendor-portal-status";
 import { listVendorPortalLeads } from "@/server/services/admissions/vendor-portal/list-leads";
-import { VENDOR_PORTAL_SAFE_STATUS_LABELS, VENDOR_PORTAL_SAFE_STATUSES } from "@/types/vendor-portal";
+import { VENDOR_FACING_MILESTONES } from "@/types/vendor-portal";
 
 export default async function VendorLeadsPage({
   searchParams,
@@ -15,7 +19,6 @@ export default async function VendorLeadsPage({
   const to = typeof params.to === "string" ? params.to : null;
   const search = typeof params.search === "string" ? params.search : null;
   const status = typeof params.status === "string" ? params.status : null;
-  const programme = typeof params.programme === "string" ? params.programme : null;
 
   const data = await listVendorPortalLeads({
     page,
@@ -25,10 +28,14 @@ export default async function VendorLeadsPage({
     to,
     search,
     status,
-    programme,
+    excludeDuplicates: true,
   });
 
   const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const milestoneLabels: Record<string, string> = {
+    LEAD_SUBMITTED: "Lead Submitted",
+    ADMISSION_CONFIRMED: "Admission Confirmed",
+  };
 
   return (
     <div className="space-y-4">
@@ -36,14 +43,14 @@ export default async function VendorLeadsPage({
         <div>
           <h1 className="m-0 text-2xl font-bold">My Leads</h1>
           <p className="m-0 mt-1 text-sm text-[var(--issm-muted)]">
-            Submissions attributed to your organisation.
+            Non-duplicate submissions attributed to your organisation.
           </p>
         </div>
         <Link
           href="/vendor/leads/new"
           className="rounded-md bg-[var(--issm-navy)] px-4 py-2 text-sm font-semibold text-white no-underline"
         >
-          Submit Lead
+          Add Lead
         </Link>
       </div>
 
@@ -63,18 +70,12 @@ export default async function VendorLeadsPage({
           className="h-9 rounded-md border border-[#d7e0ea] bg-white px-2 text-sm"
         >
           <option value="">All statuses</option>
-          {VENDOR_PORTAL_SAFE_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {VENDOR_PORTAL_SAFE_STATUS_LABELS[s]}
+          {VENDOR_FACING_MILESTONES.filter((m) => m !== "DUPLICATE").map((m) => (
+            <option key={m} value={m}>
+              {milestoneLabels[m] ?? m}
             </option>
           ))}
         </select>
-        <input
-          name="programme"
-          defaultValue={programme ?? ""}
-          placeholder="Programme"
-          className="h-9 rounded-md border border-[#d7e0ea] bg-white px-3 text-sm"
-        />
         <button
           type="submit"
           className="h-9 rounded-md border border-[#d7e0ea] bg-white px-3 text-xs font-semibold"
@@ -92,15 +93,12 @@ export default async function VendorLeadsPage({
               <th className="px-3 py-3">Submitted</th>
               <th className="px-3 py-3">Programme</th>
               <th className="px-3 py-3">Status</th>
-              <th className="px-3 py-3">Application</th>
-              <th className="px-3 py-3">Admission</th>
-              <th className="px-3 py-3">Updated</th>
             </tr>
           </thead>
           <tbody>
             {data.items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-[var(--issm-muted)]">
+                <td colSpan={5} className="px-3 py-8 text-center text-[var(--issm-muted)]">
                   No leads found for this filter.
                 </td>
               </tr>
@@ -117,11 +115,8 @@ export default async function VendorLeadsPage({
                   <td className="px-3 py-3">{new Date(row.submittedAt).toLocaleString()}</td>
                   <td className="px-3 py-3">{row.programmeLabel ?? "—"}</td>
                   <td className="px-3 py-3">
-                    {VENDOR_PORTAL_SAFE_STATUS_LABELS[row.vendorStatus]}
+                    {vendorFacingMilestoneLabel(toVendorFacingMilestone(row.vendorStatus))}
                   </td>
-                  <td className="px-3 py-3">{row.applicationStatus ?? "—"}</td>
-                  <td className="px-3 py-3">{row.admissionStatus ?? "—"}</td>
-                  <td className="px-3 py-3">{new Date(row.updatedAt).toLocaleString()}</td>
                 </tr>
               ))
             )}
