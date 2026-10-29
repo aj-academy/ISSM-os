@@ -124,6 +124,7 @@ function AdmissionsFunnel({
                 href={stage.href}
                 ariaLabel={`${stage.label}: ${stage.count}`}
                 className="flex h-full flex-col p-3"
+                data-testid="funnel-stage"
               >
                 <div
                   className="mb-3 h-1.5 w-full shrink-0 rounded-full bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
@@ -154,7 +155,7 @@ function AdmissionsFunnel({
       <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
         {stages.map((stage, index) => (
           <li key={stage.key} className="list-none min-w-[16rem]">
-            <ClickableSurface href={stage.href} className="p-3">
+            <ClickableSurface href={stage.href} className="p-3" data-testid="funnel-stage">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
@@ -244,7 +245,12 @@ function AttentionCard({ item }: { item: AttentionItem }) {
 function MetricCard({ item }: { item: KpiItem }) {
   const share = item.shareOf && item.shareOf > 0 ? pct(item.value, item.shareOf) : null;
   return (
-    <ClickableSurface href={item.href} ariaLabel={`${item.label}: ${item.value}`} className="p-4">
+    <ClickableSurface
+      href={item.href}
+      ariaLabel={`${item.label}: ${item.value}`}
+      className="p-4"
+      data-testid="stock-kpi"
+    >
       <div className="flex items-start justify-between gap-2">
         <span
           className={cn(

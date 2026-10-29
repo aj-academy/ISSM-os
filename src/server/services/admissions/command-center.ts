@@ -16,6 +16,18 @@ export type AdmissionsCommandCenterMetrics = AdmissionsDashboardAnalytics;
 
 export async function getAdmissionsCommandCenterMetrics(
   scope?: AdmissionsPopulationScope | null,
+  dateFilters?: {
+    datePreset?: string;
+    from?: string | null;
+    to?: string | null;
+  },
 ): Promise<AdmissionsCommandCenterMetrics> {
-  return getDashboardAnalytics({ datePreset: "LAST_30_DAYS" }, scope);
+  return getDashboardAnalytics(
+    {
+      datePreset: dateFilters?.datePreset ?? "LAST_30_DAYS",
+      from: dateFilters?.from ?? undefined,
+      to: dateFilters?.to ?? undefined,
+    },
+    scope,
+  );
 }

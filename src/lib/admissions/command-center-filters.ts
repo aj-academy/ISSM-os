@@ -174,18 +174,29 @@ export function parseCommandCenterFilters(input: SearchInput): CommandCenterFilt
   };
 }
 
+/**
+ * Dimension filters that narrow the stock population (programme, counsellor, etc.).
+ * Date preset alone does not — stock KPIs stay institution-wide while period charts
+ * and performance rankings follow the selected window via the reporting path.
+ */
+export function hasAdvancedCommandCenterFilters(filters: CommandCenterFilters): boolean {
+  return (
+    filters.cycleIds.length > 0 ||
+    filters.programmeIds.length > 0 ||
+    filters.counsellorIds.length > 0 ||
+    filters.sources.length > 0 ||
+    filters.vendorIds.length > 0 ||
+    filters.leadStatuses.length > 0 ||
+    filters.stages.length > 0 ||
+    filters.applicationStatuses.length > 0 ||
+    filters.outcomes.length > 0 ||
+    filters.unassigned
+  );
+}
+
 export function isCommandCenterFilterEmpty(filters: CommandCenterFilters): boolean {
   return (
-    filters.cycleIds.length === 0 &&
-    filters.programmeIds.length === 0 &&
-    filters.counsellorIds.length === 0 &&
-    filters.sources.length === 0 &&
-    filters.vendorIds.length === 0 &&
-    filters.leadStatuses.length === 0 &&
-    filters.stages.length === 0 &&
-    filters.applicationStatuses.length === 0 &&
-    filters.outcomes.length === 0 &&
-    !filters.unassigned &&
+    !hasAdvancedCommandCenterFilters(filters) &&
     filters.datePreset === COMMAND_CENTER_DEFAULT_DATE_PRESET &&
     !filters.from &&
     !filters.to

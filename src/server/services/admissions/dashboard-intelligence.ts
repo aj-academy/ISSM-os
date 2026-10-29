@@ -284,6 +284,23 @@ async function countConfirmationsInRange(
   return count ?? 0;
 }
 
+/** Head count using the same OR window as loadApplicationEventAts (no row materialization). */
+async function countApplicationsInRange(
+  institutionId: string,
+  fromIso: string,
+  toIso: string,
+): Promise<number> {
+  const supabase = await createAuthenticatedServerClient();
+  const applicationWindowOr = `and(submitted_at.gte.${fromIso},submitted_at.lte.${toIso}),and(submitted_at.is.null,created_at.gte.${fromIso},created_at.lte.${toIso})`;
+  const { count, error } = await supabase
+    .from("admission_applications")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .or(applicationWindowOr);
+  if (error) throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+  return count ?? 0;
+}
+
 const STAGE_AGING_MAX_PAGES = 20; // 20 * 500 = 10_000 applications safety cap
 
 async function loadStageAging(input: {
@@ -520,25 +537,74 @@ export async function loadDashboardIntelligence(input: {
     timeZone: input.timeZone,
   }).fromIso!;
 
-  const stageAging = await loadStageAging({
-    institutionId: input.institutionId,
-    scope: input.scope,
-    nowIso: new Date().toISOString(),
-  });
-  const confirmationPending =
-    stageAging.rows.find((row) => row.stageKey === "ROUND_5_CONFIRMATION")?.pending ?? 0;
-  const [leadRisk, communicationHealth] = await Promise.all([
-    loadLeadRisk({
+  const fromCivil =
+    range.fromIso && range.toIso ? civilFromIso(range.fromIso, input.timeZone) : null;
+  const toCivil =
+    range.fromIso && range.toIso ? civilFromIso(range.toIso, input.timeZone) : null;
+  const prevCivil =
+    fromCivil && toCivil ? previousCivilWindow({ fromCivil, toCivil }) : null;
+  const prevRange = prevCivil
+    ? resolveInstitutionDateRange({
+        preset: "CUSTOM",
+        customFrom: prevCivil.fromCivil,
+        customTo: prevCivil.toCivil,
+        timeZone: input.timeZone,
+      })
+    : null;
+
+  // Stage aging (paged apps + snapshots) must not block period series / risk counts.
+  const [stageAging, communicationHealth, periodBundle, leadRiskBase] = await Promise.all([
+    loadStageAging({
       institutionId: input.institutionId,
-      todayStart,
-      confirmationPending,
+      scope: input.scope,
+      nowIso: new Date().toISOString(),
     }),
     input.includeCommunicationHealth
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
+    range.fromIso && range.toIso
+      ? Promise.all([
+          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso),
+          loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
+          loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
+          prevRange?.fromIso && prevRange.toIso
+            ? countLeadsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+            : Promise.resolve(null),
+          prevRange?.fromIso && prevRange.toIso
+            ? countApplicationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+            : Promise.resolve(null),
+          prevRange?.fromIso && prevRange.toIso
+            ? countConfirmationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+            : Promise.resolve(null),
+        ]).then(([leadAts, appAts, confAts, prevLeads, prevApps, prevConfs]) => ({
+          leadAts,
+          appAts,
+          confAts,
+          prevLeads,
+          prevApps,
+          prevConfs,
+        }))
+      : Promise.resolve(null),
+    loadLeadRisk({
+      institutionId: input.institutionId,
+      todayStart,
+      confirmationPending: 0,
+    }),
   ]);
 
-  if (!range.fromIso || !range.toIso) {
+  const confirmationPending =
+    stageAging.rows.find((row) => row.stageKey === "ROUND_5_CONFIRMATION")?.pending ?? 0;
+  const leadRisk = leadRiskBase.map((item) =>
+    item.key === "pending_confirmation"
+      ? {
+          ...item,
+          count: confirmationPending,
+          severity: (confirmationPending > 0 ? "warning" : "info") as LeadRiskItem["severity"],
+        }
+      : item,
+  );
+
+  if (!periodBundle || !fromCivil || !toCivil) {
     return {
       status: "ok",
       unavailableReason: null,
@@ -560,35 +626,7 @@ export async function loadDashboardIntelligence(input: {
     };
   }
 
-  const fromCivil = civilFromIso(range.fromIso, input.timeZone);
-  const toCivil = civilFromIso(range.toIso, input.timeZone);
-  const prevCivil = previousCivilWindow({ fromCivil, toCivil });
-  const prevRange = prevCivil
-    ? resolveInstitutionDateRange({
-        preset: "CUSTOM",
-        customFrom: prevCivil.fromCivil,
-        customTo: prevCivil.toCivil,
-        timeZone: input.timeZone,
-      })
-    : null;
-
-  const [leadAts, appAts, confAts, prevLeads, prevApps, prevConfs] = await Promise.all([
-    loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso),
-    loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
-    loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
-    prevRange?.fromIso && prevRange.toIso
-      ? countLeadsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
-      : Promise.resolve(null),
-    prevRange?.fromIso && prevRange.toIso
-      ? loadApplicationEventAts(input.institutionId, prevRange.fromIso, prevRange.toIso).then(
-          (rows) => rows.length,
-        )
-      : Promise.resolve(null),
-    prevRange?.fromIso && prevRange.toIso
-      ? countConfirmationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
-      : Promise.resolve(null),
-  ]);
-
+  const { leadAts, appAts, confAts, prevLeads, prevApps, prevConfs } = periodBundle;
   const growth = buildGrowthTrendSeries({
     leadCreatedAts: leadAts,
     applicationEventAts: appAts,

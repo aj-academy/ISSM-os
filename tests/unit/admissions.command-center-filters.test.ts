@@ -24,6 +24,7 @@ import {
   commandCenterFiltersHref,
   commandCenterListSuppressions,
   EMPTY_COMMAND_CENTER_FILTERS,
+  hasAdvancedCommandCenterFilters,
   isCommandCenterFilterEmpty,
   isLatestNavigation,
   parseCommandCenterFilters,
@@ -142,12 +143,24 @@ describe("command center filters", () => {
     const filters = parseCommandCenterFilters({ datePreset: "ALL" });
     expect(filters.datePreset).toBe("ALL");
     expect(isCommandCenterFilterEmpty(filters)).toBe(false);
+    expect(hasAdvancedCommandCenterFilters(filters)).toBe(false);
     expect(commandCenterFilterCount(filters)).toBe(1);
     expect(commandCenterFiltersHref("/admissions/dashboard", filters)).toBe(
       "/admissions/dashboard?datePreset=ALL",
     );
     expect(commandCenterListSuppressions(filters).leadCreated).toBe(false);
     expect(commandCenterFilterChips(filters, emptyOptions()).map((chip) => chip.label)).toEqual(["All time"]);
+  });
+
+  it("treats date-only windows as non-advanced so stock KPIs stay institution-wide", () => {
+    const seven = parseCommandCenterFilters({ datePreset: "LAST_7_DAYS" });
+    expect(isCommandCenterFilterEmpty(seven)).toBe(false);
+    expect(hasAdvancedCommandCenterFilters(seven)).toBe(false);
+    const withProgramme = parseCommandCenterFilters({
+      datePreset: "LAST_7_DAYS",
+      programmeId: PROGRAMME_A,
+    });
+    expect(hasAdvancedCommandCenterFilters(withProgramme)).toBe(true);
   });
 
   it("restores the 30-day default when the date chip is cleared", () => {

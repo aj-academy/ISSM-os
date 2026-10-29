@@ -19,6 +19,7 @@ import {
   applicationConfirmationEventAt,
   applicationSubmissionEventAt,
   applyCommandCenterPopulation,
+  hasAdvancedCommandCenterFilters,
   isCommandCenterFilterEmpty,
   parseCommandCenterFilters,
   type CommandCenterApplicationRow,
@@ -557,7 +558,11 @@ export async function commandCenterDrillDownForParams(
 export async function resolveCommandCenterDrillDown(
   filters: CommandCenterFilters,
 ): Promise<CommandCenterDrillDown | null> {
-  if (isCommandCenterFilterEmpty(filters)) return null;
+  // Date-only windows keep destinations on createdPreset / event-date params —
+  // do not materialize a full id set (expensive and redundant).
+  if (isCommandCenterFilterEmpty(filters) || !hasAdvancedCommandCenterFilters(filters)) {
+    return null;
+  }
   const selected = await selectCommandCenterPopulation(filters);
   const funnelCounts = countBusinessFunnelFromSnapshots(selected.populationSnapshots);
   const queueCounts = countBusinessQueueFromSnapshots(selected.populationSnapshots);
@@ -589,16 +594,21 @@ export async function resolveCommandCenterDrillDown(
 }
 
 /**
- * Unfiltered dashboard keeps the existing reporting queries.
- * Any active filter rebuilds lead metrics and application metrics separately,
- * then intersects them. RLS stays on the authenticated client.
+ * Date-only (or empty) dashboards use reporting queries: stock KPIs stay
+ * institution-wide; period intelligence and performance rankings follow the
+ * selected date window. Advanced dimension filters rebuild a narrowed
+ * population. RLS stays on the authenticated client.
  */
 export async function getCommandCenterMetrics(
   filters: CommandCenterFilters,
   names?: { counsellors?: Map<string, string>; programmes?: Map<string, string> },
 ): Promise<AdmissionsCommandCenterMetrics> {
-  if (isCommandCenterFilterEmpty(filters)) {
-    return getAdmissionsCommandCenterMetrics(null);
+  if (!hasAdvancedCommandCenterFilters(filters)) {
+    return getAdmissionsCommandCenterMetrics(null, {
+      datePreset: filters.datePreset,
+      from: filters.from,
+      to: filters.to,
+    });
   }
 
   const {

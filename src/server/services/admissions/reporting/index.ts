@@ -2324,6 +2324,7 @@ export async function getDashboardAnalytics(
     sourceReport,
     counsellorReport,
     intelligence,
+    businessJourneyBase,
   ] = await Promise.all([
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null),
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).eq("status", "NEW"),
@@ -2368,12 +2369,17 @@ export async function getDashboardAnalytics(
       });
       return null;
     }),
+    // Overlaps stage-aging app loads but must not wait for the rest of the wave.
+    getBusinessJourneyDashboardAnalytics({ scope }),
   ]);
 
-  const businessJourney = await getBusinessJourneyDashboardAnalytics({
-    totalLeads: totalLeads ?? 0,
-    scope,
-  });
+  const businessJourney = {
+    ...businessJourneyBase,
+    overview: {
+      ...businessJourneyBase.overview,
+      totalLeads: totalLeads ?? 0,
+    },
+  };
 
   const counts: FunnelCounts = {
     leads: totalLeads ?? 0,
@@ -2411,13 +2417,7 @@ export async function getDashboardAnalytics(
       callbacksDue: callbacksDue ?? 0,
     },
     funnel,
-    businessJourney: {
-      ...businessJourney,
-      overview: {
-        ...businessJourney.overview,
-        totalLeads: totalLeads ?? 0,
-      },
-    },
+    businessJourney,
     performance: {
       dateRangeLabel: programmeReport.dateRangeLabel,
       topProgrammes: programmeReport.rows.slice(0, 5),

@@ -47,7 +47,12 @@ export function ExecutiveKpiCard({
   icon: ReactNode;
 }) {
   return (
-    <ClickableSurface href={href} ariaLabel={`${label}: ${value}. ${hint}`} className="flex h-full flex-col p-4">
+    <ClickableSurface
+      href={href}
+      ariaLabel={`${label}: ${value}. ${hint}`}
+      className="flex h-full flex-col p-4"
+      data-testid="executive-kpi"
+    >
       <div className="flex items-start justify-between gap-2">
         <span
           className={cn(
@@ -269,6 +274,7 @@ export function LeadRiskMonitor({
         <li key={item.key} className="list-none">
           <ClickableSurface
             href={linkTo(item.href)}
+            data-testid="operational-alert"
             className={cn(
               "px-3 py-3",
               item.severity === "urgent" && item.count > 0 && "border-[var(--issm-amber)]/35",
