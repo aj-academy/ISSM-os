@@ -29,7 +29,9 @@ describe("controlled user provisioning", () => {
 
   it("passes redirectTo on inviteUserByEmail using resolveAppUrl", () => {
     expect(source).toContain("authInviteRedirectTo");
-    expect(source).toContain("redirectTo: authInviteRedirectTo");
+    expect(source).toContain("redirectTo:");
+    expect(source).toContain("authInviteRedirectTo(");
+    expect(source).toContain('inviteRedirectModule ?? "ACADEMICS"');
     expect(source).not.toContain("issm-os.vercel.app");
   });
 

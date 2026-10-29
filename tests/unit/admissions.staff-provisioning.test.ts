@@ -32,7 +32,9 @@ describe("admissions staff provisioning", () => {
 
   it("passes invite redirectTo via resolveAppUrl and shared auth callback", () => {
     expect(provision).toContain("authInviteRedirectTo");
-    expect(provision).toContain("redirectTo: authInviteRedirectTo");
+    expect(provision).toContain("redirectTo:");
+    expect(provision).toContain("authInviteRedirectTo(");
+    expect(provision).toContain('inviteRedirectModule ?? "ACADEMICS"');
     expect(staffInvite).toContain('inviteRedirectModule: "ADMISSIONS"');
     expect(staffInvite).toContain('authInviteRedirectTo("ADMISSIONS")');
     expect(provision).not.toContain("issm-os.vercel.app");
